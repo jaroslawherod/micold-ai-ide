@@ -11,18 +11,22 @@ supervised: false
 worktree_branch: claude/project-thread-duu3a2
 started: 2026-12-28
 phase: milestones
-next_step: "M1 review round 2 fixed (F1, F2); run round 3 scoped to the diff since cd7e822 (/tmp/s/m1-review-r3-prompt.txt), then the PR (labels visual-update, run-e2e)."
+next_step: "M2: review round 1 findings fixed; round 2 on the fix diff, then the PR from /tmp/s/pr-title and pr-body.md. T064 waits for the owner's real-sizes.json; its constants and test follow in M3."
 prs:
   - pr: 3148
     purpose: design
     state: merged
     sha: 62eb45f401b37e263d312fc273b38b63f8466135
+  - pr: 3164
+    purpose: M1
+    state: merged
+    sha: 007daa47
 milestones:
   - id: M1
     tasks: T001-T063
     tier: full
     deliverable: "After a task's worker is released and the orchestrator restarted, its page Token use shows its tokens by part, by source and by tool, each summing to the reported total"
-    state: queued
+    state: merged
   - id: M2
     tasks: T064-T078
     tier: full
@@ -75,6 +79,34 @@ tasks:
       - gate: e2e-firefox-webkit
         status: excluded
         reason: "Firefox and WebKit are not installed here (Chromium 1243 only). CI runs Chromium alone on a pull request and all three on main, the nightly and under the run-e2e or full-ci label (ci.yml, job client-e2e matrix), so the PR takes run-e2e"
+  - id: M2
+    unit: M2 3141
+    model: sonnet
+    effort: default
+    executes: unit
+    state: in-review
+    gates:
+      - gate: scoped-clippy
+        status: run
+        result: "cargo fmt --check and clippy --workspace --all-targets green after the merge of origin/main bc27a309"
+      - gate: crate-tests
+        status: run
+        result: "micold-core, -daemon, -orchestrator: the M2 cases green; red here only the 6 tests that fail as root, auth_http's log test once under load (green alone) and two worker_pods held-read tests, which fail the same on origin/main bc27a309 (main's CI is green)"
+      - gate: client
+        status: run
+        result: "tsc, eslint, protocol tsc green; jest 3605 passed; playwright chromium full: 682 passed, 6 skipped, 1 failed (focus-ring Settings projects 390 px), fixed (D62); focus-ring again: 22 passed, 2 skipped"
+      - gate: e2e-real-browser
+        status: excluded
+        reason: "M2 changes no real-browser case; the M2 e2e tests are cluster-free and ran with the crate tests"
+      - gate: docs
+        status: run
+        result: "check-doc-set-complete.sh complete; plan-drift M2 none (drift-M2.md)"
+      - gate: client-visual
+        status: excluded
+        reason: "the look changes on purpose: label visual-update; ui review is round 1 of M2"
+      - gate: e2e-firefox-webkit
+        status: excluded
+        reason: "not installed here; the PR takes run-e2e"
 decisions:
   - id: D1
     phase: spec
@@ -304,6 +336,18 @@ decisions:
     answer: "Records, owners, kinds and the launch note are in micold_core::platform::token_use (re-exported by sessions::token_use); the daemon's handle, taps and outbox are in platform/token_use.rs, and sessions/token_use fills them; no baseline entry. A launch is noted only where a collector is set"
     by: agent-resolved
     evidence: "scripts/checks/check-platform-imports.py; docs/development/session-operations.md"
+  - id: D63
+    phase: milestones
+    question: "Which sessions make a view's notes, `nothing` and `beside` (review A2, A3, A6)?"
+    answer: "`incomplete` and `at_least` only of sessions with a day, last request or loss in the period; `nothing` unset while `beside` is non-zero; a coordinator's `beside` leaves out its workers without a task (contracts/client-api.md §1 updated)"
+    by: agent-resolved
+    evidence: "US5.3, FR-018, US4.1"
+  - id: D64
+    phase: milestones
+    question: "Rebuilds by cause count only the entries a day kept (review A5)"
+    answer: "New field `measures.causes_at_least`, said under the table; the day's savings hold no tokens and only two of the four causes"
+    by: agent-resolved
+    evidence: "contracts/analysis.md: CacheRebuilt savings, tokens 0, by pause or changed only"
   - id: CI-3164-1
     phase: milestones
     question: "PR #3164 CI failed worker_pods::done::the_first_task_goes_before_a_come_back on afc608a7a: ours?"
@@ -322,7 +366,36 @@ decisions:
     answer: "Not ours: test-side race on main since #2680 (the returned link sends the owed order after listed_online). Fixed in the test: wait for that order, hold the entry again, then require the restart to drop it"
     by: agent-resolved
     evidence: "origin/main 37/40 and branch 36/40 failures before; 0/250 after (100 of them loaded); ws_session_token 29/0"
-
+  - id: D58
+    phase: milestones
+    question: "The view's contract gave a coordinator only task rows (US4.1 lists each session), rows no kind (US5.5 opens a page) and no links beside"
+    answer: "Rows have a kind; a coordinator's rows are its sessions (sum: total) and handed-out tasks (sum: beside); `coordinators` holds the links (client-api.md §1 updated)"
+    by: agent-resolved
+    evidence: "spec US4.1, US5.4, US5.5; T077"
+  - id: D59
+    phase: milestones
+    question: "SC-005: do views need a cache?"
+    answer: "No. Release build, 500 tasks of 1,500 days: 0.43 s (d90), 0.38 s (all); a coordinator of 90 days of 89 KB each: 0.25 s and 0.31 s. Debug build: 0.62 to 1.12 s; its test bound is 5 s"
+    by: agent-resolved
+    evidence: "token_use_store::sc005_a_view_of_a_large_history_is_shown_in_time"
+  - id: D60
+    phase: milestones
+    question: "A viewer's desk had no menu, and a viewer's Settings has its own project cards: how does a viewer reach the new pages?"
+    answer: "The desk menu has Token use alone for a viewer (deskHeader test updated); the viewer's repositories card has the same project link"
+    by: agent-resolved
+    evidence: "client-api.md: every role may read"
+  - id: D61
+    phase: milestones
+    question: "axe label-content-name-mismatch on the period field (the kit's SelectField)"
+    answer: "That one rule is left out in the new e2e case, as rtl.spec.ts does; the kit is unchanged"
+    by: agent-resolved
+    evidence: "token-use.spec.ts; Chromium only here, Firefox and WebKit run in CI"
+  - id: D62
+    phase: milestones
+    question: "The project's new token-use link moved a default-prompt field to the window's edge at 390 px, where Tab left it cut (focus-ring.spec.ts)"
+    answer: "The kit's AppTextField scrolls a focused multiline field into view: a browser scrolls only a textarea's caret into view"
+    by: agent-resolved
+    evidence: "focus-ring.spec.ts red before, 22 passed after"
 reviews:
   - review: spec
     round: 1
@@ -474,10 +547,30 @@ reviews:
     snapshot: "e6b2c2486206ca43ec6e1104f1959584234da9fe:c3a616c810fc6d35191a8e20b4126f137deed1cd"
     head: c3a616c810fc6d35191a8e20b4126f137deed1cd
     verdict: "CLEAN (no client change since the UI review)"
+  - review: A
+    round: 1
+    scope: M2
+    snapshot: "6ae67b5dd9873415e5603b79c2bd617310f3b860:59898f42fb0745ed3bed014a5f6f6985746f6754"
+    head: 59898f42fb0745ed3bed014a5f6f6985746f6754
+    verdict: pending
+  - review: B
+    round: 1
+    scope: M2
+    snapshot: "6ae67b5dd9873415e5603b79c2bd617310f3b860:59898f42fb0745ed3bed014a5f6f6985746f6754"
+    head: 59898f42fb0745ed3bed014a5f6f6985746f6754
+    verdict: pending
+  - review: ui
+    round: 1
+    scope: M2
+    snapshot: "6ae67b5dd9873415e5603b79c2bd617310f3b860:59898f42fb0745ed3bed014a5f6f6985746f6754"
+    head: 59898f42fb0745ed3bed014a5f6f6985746f6754
+    verdict: pending
 declined: []
-handover: None.
+handover: |
+  M2 verified and gated; waiting for reviews A, B and ui (see next_step). After them: fix findings test-first, record verdicts, commit, push.
 escalation: None.
-followups: []
+followups:
+  - "Possible coordination bug, seen in T065, not ours: after answer_question of a question the coordinator never acknowledged, later coordinator events type no pointer (messages.rs pointer_of / core needs_pointer: the answered question keeps pointer_pending with acked_at null, and read_inbox no longer lists it). The e2e reads and acknowledges before answering."
 phase_times:
   - phase: spec
     kind: work

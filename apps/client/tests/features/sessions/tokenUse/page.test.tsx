@@ -11,6 +11,11 @@ import { formatTokens } from "../../../../src/features/sessions/tokenUse/format"
 import { TokenUsePage, type TokenUsePageProps } from "../../../../src/features/sessions/tokenUse/TokenUsePage";
 import { renderWithApi } from "../../../support/renderWithApi";
 
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({ __esModule: true, default: jest.fn() }));
+const dims = require("react-native/Libraries/Utilities/useWindowDimensions").default as jest.Mock;
+const WIDE = { width: 1280, height: 900, scale: 1, fontScale: 1 };
+dims.mockReturnValue(WIDE);
+
 const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
 
 async function show(props: Partial<TokenUsePageProps> = {}, mock = createMockApi()) {
@@ -20,7 +25,7 @@ async function show(props: Partial<TokenUsePageProps> = {}, mock = createMockApi
   const onSort = jest.fn();
   await renderWithApi(
     <SnapshotProvider>
-      <TokenUsePage subject={{ kind: "task", id: "t-1" }} onBack={onBack} onOpen={onOpen} sort="total" onSort={onSort} {...props} />
+      <TokenUsePage subject={{ kind: "task", id: "t-1" }} onBack={onBack} onOpen={onOpen} sort="total" onSort={onSort} period="d30" onPeriod={() => undefined} {...props} />
     </SnapshotProvider>,
     mock,
   ).view;
@@ -80,9 +85,10 @@ describe("Token use: what a task's page shows", () => {
     await show();
     for (const s of ["micold", "harness", "claude_code", "conversation"]) expect(screen.getByTestId(`token-use-source-${s}`)).toBeTruthy();
     expect(screen.getByText("Its tools' outputs, 34,000 tokens, count as conversation.")).toBeTruthy();
-    expect(screen.queryByText("Instructions: CLAUDE.md")).toBeNull();
+    const sources = within(screen.getByTestId("token-use-sources"));
+    expect(sources.queryByText("Instructions: CLAUDE.md")).toBeNull();
     await act(async () => void fireEvent.press(screen.getByRole("button", { name: "Named parts of Project harness (4)" })));
-    expect(screen.getByText("Instructions: CLAUDE.md")).toBeTruthy();
+    expect(sources.getByText("Instructions: CLAUDE.md")).toBeTruthy();
     expect(within(screen.getByTestId("token-use-source-harness")).getAllByText("estimate").length).toBeGreaterThanOrEqual(4);
   });
 
@@ -140,6 +146,18 @@ describe("Token use: what a task's page shows", () => {
     const { onBack } = await show();
     await act(async () => void fireEvent.press(screen.getByTestId("token-use-back")));
     expect(onBack).toHaveBeenCalled();
+  });
+});
+
+describe("Token use: at phone width", () => {
+  afterEach(() => dims.mockReturnValue(WIDE));
+
+  it("gives the bar's title to the name alone and keeps the period's name for a screen reader", async () => {
+    dims.mockReturnValue({ ...WIDE, width: 360 });
+    await show({ subject: { kind: "project", id: "remote:github.com/acme-org/app" } });
+    expect(screen.getByTestId("token-use-title")).toHaveTextContent(/^app$/);
+    expect(screen.getByRole("button", { name: "Period: Last 30 days" })).toBeTruthy();
+    expect(within(screen.getByTestId("token-use-period")).queryByText("Period")).toBeNull();
   });
 });
 
@@ -234,7 +252,7 @@ describe("Token use: live", () => {
     mock.control.pushChange({ kind: "upsert", entity: { type: "task", value: { id: "t-1", title: "Fix", project: "p", coordinator: "c", phase: "ci" } as never } });
     await renderWithApi(
       <SnapshotProvider>
-        <TokenUsePage subject={{ kind: "task", id: "t-1" }} onBack={() => undefined} onOpen={() => undefined} sort="total" onSort={() => undefined} />
+        <TokenUsePage subject={{ kind: "task", id: "t-1" }} onBack={() => undefined} onOpen={() => undefined} sort="total" onSort={() => undefined} period="d30" onPeriod={() => undefined} />
       </SnapshotProvider>,
       mock,
     ).view;
@@ -254,4 +272,27 @@ describe("Token use: live", () => {
     await tick(5000);
     expect(asked).toHaveBeenCalledTimes(2);
   });
+
+  it.each([
+    ["project", "remote:github.com/acme-org/app", { project: "remote:github.com/acme-org/app" }],
+    ["coordinator", "use-removed", { coordinator: "use-removed" }],
+    ["coordinator", "use-removed", { handedBy: "use-removed" }],
+  ] as const)("reloads a %s's page on a change that names it (%#)", async (kind, id, named) => {
+    jest.useFakeTimers();
+    const mock = createMockApi();
+    const asked = jest.fn(mock.api.orchestrator.getTokenUse.bind(mock.api.orchestrator));
+    mock.api.orchestrator.getTokenUse = asked;
+    await renderWithApi(
+      <SnapshotProvider>
+        <TokenUsePage subject={{ kind, id }} onBack={() => undefined} onOpen={() => undefined} sort="total" onSort={() => undefined} period="d30" onPeriod={() => undefined} />
+      </SnapshotProvider>,
+      mock,
+    ).view;
+    const tick = (ms: number) => act(async () => void (await jest.advanceTimersByTimeAsync(ms)));
+    await tick(0);
+    await act(async () => mock.control.pushChange({ kind: "token-use", session: "x", ...named } as never));
+    await tick(5000);
+    expect(asked).toHaveBeenCalledTimes(2);
+  });
 });
+
