@@ -145,8 +145,8 @@ decisions:
   - id: D10
     phase: milestones
     question: "Most of M1's tests were not seen red before their code (constitution I). What now?"
-    answer: "The order cannot be redone. It is a recorded deviation, named in the body of PR #3241 for the coordinator or the user to accept or refuse; nobody has accepted it yet. From M2 on each test is written and seen red first"
-    by: agent-resolved
+    answer: "The order cannot be redone. It is a recorded deviation, named in the body of PR #3241. The user accepted it for M1 on 2026-12-30 (option A), as the coordinator reports. From M2 on each test is written and seen red first"
+    by: user
     evidence: "review B round 1 F1; tdd/cycle-log.md, Deviation from constitution I"
 reviews:
   - review: Spec review
@@ -246,7 +246,9 @@ declined:
     why: "When both wait in the CLI it answers them in one turn with one result (research S-5, S-8), so ending the open turn there is right; taking it over would leave a turn open with no result to come. Only a message written in the instant between the CLI's result and its started differs, and then the session reads as in any turn that the CLI began itself (#2995)"
 handover: |
   Part 7. Review B is done (2 rounds, CLEAN) and main is merged in. PR #3241 is open and ready;
-  the orchestrator waits on CI and merges. The deviation of D10 waits for the coordinator or the user.
+  the orchestrator waits on CI and merges. The user accepted the deviation of D10.
+  CI was red on the platform import check only (the other jobs were cancelled by it); the code it named
+  moved to the session domain, the baseline is unchanged.
   Test runs here: TMPDIR in /dev/shm, `env -u CLAUDE_CODE_FORWARD_SUBAGENT_TEXT`, cargo only through
   `mise exec -- scripts/dev/build-lock.sh cargo`, detached.
 escalation: None.
