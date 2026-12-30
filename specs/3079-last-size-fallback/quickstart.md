@@ -3,7 +3,7 @@
 ## A. On kind (`t10` in `crates/micold-e2e/tests/workers/tuning.rs`)
 
 1. As `t8`: a worker runs, a larger memory is confirmed, and its next pod finds no room. **Verify**: `waiting_for_room`; both sizes in its view.
-2. Wait past the relink bound. **Verify**: it still waits; `keepLastSize` is not set.
+2. Leave it alone for a while. **Verify**: it still waits; `keepLastSize` is not set. (The relink bound of the workers release is 900 s, too long for the case; that no time ends the wait is in the step function's tests.)
 3. `continue_at_last_size`. **Verify**: within 240 s the worker is back; the pod's requests and limits are those of the pod before; the claim's name and a file that is not committed are the same; the project's value and its changes are unchanged; one `worker_back` names the size; `keepLastSize` is gone.
 4. Make room and delete the pod. **Verify**: the next pod has the value in force.
 

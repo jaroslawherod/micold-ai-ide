@@ -14,7 +14,8 @@ use serde_json::{json, Value};
 
 use crate::crew::{delete, kubectl, Crew};
 use crate::proposals::{
-    both_of, create, gib, listeners, memory_of, read, restart_listener, FullQuota, LostNode, Tuned,
+    both_of, bytes, create, gib, listeners, memory_of, read, restart_listener, FullQuota, LostNode,
+    Tuned,
 };
 use crate::rig::refusal;
 use crate::rows::{
@@ -582,4 +583,78 @@ fn t9_a_processor_limit_above_the_request_reaches_a_workers_pod() {
     let cpu = [&resources["requests"]["cpu"], &resources["limits"]["cpu"]];
     assert_eq!(cpu, ["250m", "1"], "{pod}");
     assert!(pod["spec"]["schedulingGates"].is_null(), "{pod}");
+}
+
+/// #3079 SC-001, FR-025: a worker that waits for room goes on at its last size once a user chooses it, with its files and
+/// conversation; the project's value stays, and the next pod with room has it. That no time alone ends the wait is in the
+/// step function's tests: the relink bound of this release is too long to wait out here.
+#[test]
+fn t10_a_worker_that_waits_for_room_goes_on_at_its_last_size() {
+    let Some(cluster) = cluster_or_skip("workers::t10") else {
+        return;
+    };
+    let _alone = claude_sessions_lock();
+    let api = Api::open(&cluster);
+    let _tuned = Tuned::with_largest(&api, &cluster, DOUBLE);
+    let crew = Crew::start(&api, "e2e-t10");
+    let AtWork {
+        unit,
+        daemon,
+        pod,
+        conversation,
+        ..
+    } = at_work(&crew);
+    let resources =
+        |daemon: &str| crew.pods(daemon)[0]["spec"]["containers"][0]["resources"].clone();
+    let claims = || {
+        let selector = format!("micold.dev/daemon={daemon}");
+        let all = [
+            "get",
+            "persistentvolumeclaims",
+            "-l",
+            &selector,
+            "-o",
+            "name",
+        ];
+        kubectl(&cluster, &all)
+    };
+    let (before, claim) = (resources(&daemon), claims());
+    let full = FullQuota::of(&api, gib(1) + WORKER);
+    crew.gives(DOUBLE);
+    let (value, changes) = (crew.memory()["value"].clone(), crew.changes());
+
+    delete(&cluster, "pods", &daemon);
+    let shown = api.until("the wait with both sizes", RESUMED, || {
+        let shown = crew.child()?["pod"]["last_size"].clone();
+        (shown["can_choose"] == true).then_some(shown)
+    });
+    assert_eq!(shown["stage"], "waits", "{shown}");
+    assert_eq!(bytes(&shown["size"]["memory"]), WORKER, "{shown}");
+    assert_eq!(bytes(&shown["waits_for"]["memory"]), gib(3), "{shown}");
+    std::thread::sleep(LEFT_ALONE);
+    assert!(crew.pods(&daemon).is_empty(), "no choice, no pod");
+    let keeps = || instance(&cluster, &daemon)["spec"]["keepLastSize"].clone();
+    assert_ne!(keeps(), true);
+
+    crew.read_all();
+    let choice = json!({"type": "continue_at_last_size", "unit": unit});
+    let reply = api.connect().ask(choice).expect("the choice");
+    assert_eq!(reply["type"], "ok", "{reply}");
+    let last = crew.goes_on_with(&daemon, &pod, WORKER, &conversation);
+    assert_eq!(resources(&daemon), before);
+    assert_eq!(claims(), claim, "the same volume");
+    crew.has_its_draft(&daemon);
+    assert_eq!(crew.memory()["value"], value);
+    assert_eq!(crew.changes(), changes);
+    api.until("its coordinator told once", TOLD, || {
+        (crew.events_of_type("worker_back") == 1 && crew.events("which a user chose") == 1)
+            .then_some(())
+    });
+    api.until("the flag dropped", TOLD, || (keeps() != true).then_some(()));
+
+    drop(full);
+    delete(&cluster, "pods", &daemon);
+    crew.goes_on_with(&daemon, &last, gib(3), &conversation);
+    assert_eq!(both_of(&crew.pods(&daemon)[0]), (gib(3), gib(3)));
+    crew.has_its_draft(&daemon);
 }
