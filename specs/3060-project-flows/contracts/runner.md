@@ -97,3 +97,4 @@ Format 1, a JSON object. A reader of a later version goes on from it (bundle.md,
 | `planning` | whether `at plan` was called and the flow is in Plan since; absent in a journal from before |
 | `stop` | `id` and `reason` of the stop that waits for `answered`, or null |
 | `visit`, `log` | the number of the visit, and what `report` tells: `visit`, `action`, `id`, `name`, `kind`, `result`, `reason`, `commit` |
+| `began`, `changes`, `planned`, `results` | for the runtime: [#3061's steps.md](../../3061-visible-steps/contracts/steps.md), *Journal* |

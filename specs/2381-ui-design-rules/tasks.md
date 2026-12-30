@@ -78,9 +78,9 @@ Each area PR: tests first (geometry or e2e and spec 019 assertions for the L1 st
 
 ### M5.2 shell and navigation (US5)
 
-- [ ] T040 [US5] Write failing geometry assertions for labelled regions, top bar, narrow collapse of the tree and right-drawer host with no hidden action; new region and control labels use the i18n layer.
-- [ ] T041 [US5] Restructure `apps/client/src/features/shell/`, `features/navigation/`, `components/TopAppBar.tsx`, `NavigationDrawer.tsx`, `NavigationRail.tsx`, `ModalDrawer.tsx` to L1 regions; add the right-drawer host.
-- [ ] T042 [US5] Restyle to theme A on primitives; prune suppressions; update e2e (`navigation.spec.ts`, `drawer.spec.ts`, `phone.spec.ts`) and spec 019 assertions.
+- [x] T040 [US5] Write failing geometry assertions for labelled regions, top bar, narrow collapse of the tree and right-drawer host with no hidden action; new region and control labels use the i18n layer.
+- [x] T041 [US5] Restructure `apps/client/src/features/shell/`, `features/navigation/`, `components/TopAppBar.tsx`, `NavigationDrawer.tsx`, `NavigationRail.tsx`, `ModalDrawer.tsx` to L1 regions; add the right-drawer host.
+- [x] T042 [US5] Restyle to theme A on primitives; prune suppressions; update e2e (`navigation.spec.ts`, `drawer.spec.ts`, `phone.spec.ts`) and spec 019 assertions.
 - [x] T043 [US5] Document the shell regions in `docs/development/client.md`; user guide or `docs-not-needed`.
 
 ### M5.3 transcript and tool cards (US4)

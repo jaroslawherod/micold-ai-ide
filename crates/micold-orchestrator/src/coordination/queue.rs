@@ -15,12 +15,14 @@ use micold_core::coordination::queue::{
     capacity_free_for, Candidate, StartRefusal, Task, CAPACITY_FREE_EVENT,
 };
 use micold_core::coordination::task_flow::ContextIssue;
+use micold_core::coordination::task_steps::StepsView;
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_pod::WorkerRecord;
 use micold_core::coordination::worker_pod::{Ended, WorkerState};
 use micold_core::fleet::store::UnitStore;
 use micold_core::platform::client_api::flow_refusal::FlowUnread;
-use micold_core::platform::protocol::messages::CoordinatorCallError;
+use micold_core::platform::client_api::messages::{RefusedReport, TaskStepsRow};
+use micold_core::platform::protocol::messages::{CoordinatorCallError, TaskFlowRef};
 use micold_daemon::trackers::github_http::HttpGh;
 use serde_json::{json, Value};
 
@@ -30,11 +32,13 @@ use super::flow_source::{Repository, Unread};
 use super::holds::OrderedBy;
 use super::messages::{store_event, MessageEnv, Pointer};
 use super::operations::enqueue_task::{self, NewTask};
+use super::operations::record_steps;
 use super::operations::start_task::unclaim;
 use super::operations::{
     cancel_task, clear_task_first, hold_task, list_queue, remove_dependency, reorder_task,
     resume_task, run_task_first, set_task_after, Asker,
 };
+use super::task_steps_store::version;
 use crate::coordination::board_store::{Capacity, Loaded};
 use crate::coordination::decisions_store::StoredDecision;
 use crate::coordination::queue_store::{SqlQueueStore, StoredTask};
@@ -251,7 +255,29 @@ pub fn task_value(t: &StoredTask, loaded: &Loaded) -> Value {
             if matches!(o.slot, Slot::AfterHold { .. })),
         "first": super::holds::first_value(t, loaded),
         "auto_fix": super::auto_fix::auto_fix_value(t, loaded),
+        "refused_reports": refused_reports(t, loaded),
     })
+}
+
+/// The reports of `t` that were not accepted and stand (#3061).
+fn refused_reports(t: &StoredTask, loaded: &Loaded) -> Vec<RefusedReport> {
+    let of = loaded.refusals(&t.task.id).into_iter();
+    of.map(|((repository, number), refusal)| RefusedReport {
+        repository: repository.clone(),
+        number: *number,
+        commit: refusal.commit.clone(),
+        missing: refusal.missing.clone(),
+    })
+    .collect()
+}
+
+/// How far `t` is with its flow, by the stored `short` (#3061 FR-018); `None` when it never started.
+pub fn steps_row(
+    t: &StoredTask,
+    short: &mut BTreeMap<String, TaskStepsRow>,
+) -> Option<TaskStepsRow> {
+    t.started_at?;
+    Some(short.remove(&t.task.id).unwrap_or_default())
 }
 
 /// Whether the task waits for room to come back to an earlier phase (FR-014).
@@ -340,6 +366,7 @@ pub(crate) fn about(
         ),
         needs_worker: task.is_some_and(|t| board.wants_session(&t.task.id)),
         awaits_report: task.is_some_and(|t| board.awaits_report(&t.task.id)),
+        refused: task.map(|t| super::board::refused_words(&board, &t.task.id)),
         task: task.map(|t| t.task.id.clone()),
         failure: health.as_ref().and_then(|h| h.of_cut_off().cloned()),
         started_again: health.is_some() && starts.is_some_and(|starts| starts > 1),
@@ -1253,6 +1280,8 @@ pub fn task_row(
         first: super::holds::first_row(t, loaded, sessions).map(Box::new),
         auto_fix: loaded.auto_fix_of(t),
         go_ahead: super::auto_fix::go_ahead_row(t).map(Box::new),
+        steps: None,
+        refused_reports: refused_reports(t, loaded),
     }
 }
 
@@ -1302,12 +1331,17 @@ impl crate::coordination::service::CoordinationService {
         // A removed coordinator's rows go with it (contracts/client-api.md, *Feed*).
         let (loaded, sessions) = self.board_read()?;
         let pods = self.worker_pods.list().map_err(internal)?;
+        let mut short = self.steps.short().map_err(internal)?;
         Ok(loaded
             .tasks
             .iter()
             .filter(|t| coordinator.is_none_or(|only| t.task.coordinator == only))
             .filter(|t| known.contains(&t.task.coordinator))
-            .map(|t| with_pod(task_row(t, &loaded, &sessions), &pods))
+            .map(|t| {
+                let mut row = with_pod(task_row(t, &loaded, &sessions), &pods);
+                row.steps = steps_row(t, &mut short).map(Box::new);
+                row
+            })
             .collect())
     }
 
@@ -1330,9 +1364,14 @@ impl crate::coordination::service::CoordinationService {
     ) -> Result<micold_core::platform::client_api::messages::TaskRow, CoordinatorCallError> {
         let (loaded, sessions) = self.board_read()?;
         let pods = self.worker_pods.list().map_err(internal)?;
+        let mut short = self.steps.short().map_err(internal)?;
         loaded
             .task(task)
-            .map(|t| with_pod(task_row(t, &loaded, &sessions), &pods))
+            .map(|t| {
+                let mut row = with_pod(task_row(t, &loaded, &sessions), &pods);
+                row.steps = steps_row(t, &mut short).map(Box::new);
+                row
+            })
             .ok_or_else(|| refusal("not_found", "no such task"))
     }
 
@@ -1401,6 +1440,27 @@ impl crate::coordination::service::CoordinationService {
             .plan(task)
             .map_err(internal)?
             .ok_or_else(|| refusal("not_found", "no such task, or it has no plan"))
+    }
+
+    /// Which steps of `task` ran (`get_task_steps`, #3061), with what changes when they do.
+    /// **Blocking.**
+    pub fn task_steps(&self, task: &str) -> Result<(String, StepsView), CoordinatorCallError> {
+        let stored = self.steps.get(task).map_err(internal)?;
+        let stored = stored
+            .ok_or_else(|| refusal("not_found", "no such task, or its steps are not known"))?;
+        Ok((version(stored.told), stored.view.for_client()))
+    }
+
+    /// `daemon` tells which steps of a task ran (#3061); wakes the feed when that is news. **Blocking.**
+    pub fn steps_told(&self, daemon: &str, flow: &TaskFlowRef, steps: &str) {
+        match record_steps::run(&self.queue_env(), &self.steps, daemon, flow, steps) {
+            Ok(true) => self.messages_changed(),
+            Ok(false) => {}
+            Err(error) => {
+                let task = flow.task.as_str();
+                tracing::warn!(daemon, task, %error, "the steps of a task were not stored");
+            }
+        }
     }
 
     /// The user moves a task (`reorder_queue_task`, FR-065): starts nothing; wakes the feed.
@@ -1487,6 +1547,31 @@ impl crate::coordination::service::CoordinationService {
         };
         let decided = super::merge_gate::decide(&self.queue_env(), &audit, task, asked);
         self.changed_by_user(task, decided)
+    }
+
+    /// Refuses feedback on a task that has no worker to take it (#3178). **Blocking.**
+    pub fn feedback_session(&self, task: &str) -> Result<String, CoordinatorCallError> {
+        super::board::feedback_worker(&self.queue_env(), task).map(|(_, _, session)| session)
+    }
+
+    /// The user's feedback on the changes of `task`, which keeps its phase (#3178). **Blocking.**
+    pub fn feedback_as_user(
+        &self,
+        by: (String, String),
+        task: &str,
+        text: &str,
+    ) -> Result<
+        (
+            micold_core::platform::client_api::messages::TaskRow,
+            Option<Pointer>,
+        ),
+        CoordinatorCallError,
+    > {
+        let told = super::board::tell_feedback(&self.queue_env(), task, &by.1, text);
+        if told.is_ok() {
+            self.audit(&by.0, "item.feedback", task, "");
+        }
+        self.changed_by_user(task, told.map(|p| p.into_iter().collect()))
     }
 
     /// A user's `WithdrawApproval` of `task` (#3158); `user` is the user's id. The caller checked the

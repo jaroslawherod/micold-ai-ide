@@ -1896,6 +1896,14 @@ impl Connection {
                 })
                 .await?
             }
+            RequestBody::GetTaskSteps { task } => {
+                self.messages(id, move |s| {
+                    s.coordination
+                        .task_steps(&task)
+                        .map(|(version, steps)| ServerBody::TaskSteps { version, steps })
+                })
+                .await?
+            }
             RequestBody::ReorderQueueTask { task, position } => {
                 self.messages(id, move |s| {
                     s.coordination
@@ -1986,6 +1994,16 @@ impl Connection {
                             .map(|task| ServerBody::Task { task })
                     })
                     .await?;
+                self.run_merge_gate(id);
+                body
+            }
+            body @ RequestBody::SendTaskFeedback { .. } => {
+                let (coordinating, by) = (self.coordinating(id)?, self.named_user());
+                let answer = self
+                    .operations(id)?
+                    .task_feedback(coordinating, by, body)
+                    .await;
+                let body = answer.map_err(|e| Box::new(e.to_message(id)))?;
                 self.run_merge_gate(id);
                 body
             }

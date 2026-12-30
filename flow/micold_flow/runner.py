@@ -11,6 +11,7 @@ import tempfile
 import time
 import uuid
 from pathlib import Path
+from typing import NamedTuple
 
 from . import process
 from .files import Checkout, Refused, digest, frozen, printable
@@ -28,6 +29,9 @@ MINUTE = 60
 LEEWAY = 30
 # How long a command may take to end after it was told to.
 GRACE = 5
+# What a result keeps of a reason, and of how many sets of commits it keeps what was found.
+MOST_REASON = 1000
+MOST_FOUND = 8
 NOT_FOR_COMMANDS = ("MICOLD_FLOW_PROGRAM", "MICOLD_FLOW_DIR", "MICOLD_FLOW_CONTEXT", "MICOLD_FLOW_JOURNAL", "MICOLD_FLOW_LAUNCH")
 STOP = "stop: ask your coordinator"
 
@@ -40,6 +44,18 @@ class Stop(Exception):
 
 class Misuse(Exception):
     """A call that makes no sense where the flow stands. It changed nothing."""
+
+
+class Why(NamedTuple):
+    """The reason of a result, as text and, where the program itself gives it, as a code with a value."""
+
+    text: str | None
+    code: str | None = None
+    value: str | None = None
+
+
+NOTHING = Why(None)
+CUT_OFF = "cut_off"
 
 
 def call(name, arguments, environment, program):
@@ -96,7 +112,7 @@ class _Runner:
             self.context["task"]
         except (KeyError, TypeError, AttributeError, ValueError, StopIteration) as error:
             raise Stop(f"The flow, the context of the task and its worktrees do not fit together: {error!r}") from error
-        self.journal, self.fresh, self.found = None, False, None
+        self.journal, self.before, self.fresh, self.found = None, None, False, None
 
     # The journal
 
@@ -124,7 +140,7 @@ class _Runner:
             os.close(held)
 
     def _load(self):
-        self.fresh, self.found = not self.path.exists(), None
+        self.fresh, self.found, self.before = not self.path.exists(), None, None
         if self.fresh:
             first = next(iter(self.actions.values()))
             self.journal = {
@@ -132,9 +148,33 @@ class _Runner:
                 "marks": {}, "attempts": {}, "corrected": False, "stop": None, "planning": False, "visit": 1, "log": [],
             }
         else:
-            self.journal = _document(_read(self.path, "The journal of the flow"), "The journal of the flow")
+            text = _read(self.path, "The journal of the flow")
+            self.journal, self.before = (_document(text, "The journal of the flow") for _ in range(2))
+        if "results" not in self.journal:
+            self._begin_results()
+
+    def _begin_results(self):
+        """The keys for the runtime. A journal from before them gets the results that its marks and its log still tell, without a time."""
+        journal = self.journal
+        entries = {}
+        for entry in journal["log"]:
+            if entry["id"] in self.steps:
+                entries.setdefault(entry["id"], {})[entry["result"]] = entry
+                entries[entry["id"]]["last"] = entry
+        planned = journal.get("planning") or any(self.steps[step][0]["column"] == "plan" for step in entries)
+        journal.update(began=_milliseconds(), changes=0, planned=bool(self.fast_path and planned), results={})
+        for name, said in entries.items():
+            mark = journal["marks"].get(name, {})
+            # The log says once that a step did not apply, so its last entry can be older than the mark.
+            marked = {"passed over": "did not apply"}.get(mark.get("result"), mark.get("result"))
+            entry = said.get(marked, said["last"])
+            stopped = journal["stop"] and journal["stop"]["id"] == name
+            self._result(*self.steps[name], "stopped" if stopped else entry["result"], Why(entry["reason"]), _seen(mark), at=None)
 
     def _save(self):
+        if self.journal == self.before:
+            return
+        self.journal["changes"] += 1
         handle, name = tempfile.mkstemp(dir=self.path.parent, prefix=f".{self.path.name}.")
         try:
             with open(handle, "w", encoding="utf-8") as file:
@@ -152,15 +192,20 @@ class _Runner:
             self.journal["running"] = None
             action, step = self.steps[running["id"]]
             if running["launch"] == self.launch:
-                self._count(action, step, "it was cut off")
+                self._count(action, step, Why("it was cut off", CUT_OFF), seen=_seen(current))
             else:
-                self._note(action, step, "failed", "it was cut off with its session")
+                why = Why("it was cut off with its session", CUT_OFF)
+                self._note(action, step, "failed", why.text)
+                self._result(action, step, "failed", why, _seen(current))
             current = self.journal["current"] = None if self.journal["stop"] else self._given(running["id"], cut=True)
         if current and current["launch"] != self.launch:
             self.journal["current"] = self._given(current["id"], cut=current["cut"])
 
     def _given(self, step, cut=False):
-        return {"id": step, "launch": self.launch, "since": clock(), "begun": None, "cut": cut}
+        given = {"id": step, "launch": self.launch, "since": clock(), "begun": None, "cut": cut}
+        if self.steps[step][0]["action"] in CHECKED:
+            given["heads"], given["clean"] = self._commits()
+        return given
 
     def _note(self, action, step, result, reason=None, commit=None):
         entry = {"visit": self.journal["visit"], "action": action["action"], "id": step and step["id"], "name": step and step["name"],
@@ -168,6 +213,21 @@ class _Runner:
         # What did not apply is found again for each new commit, and said once.
         if result in ("passed", "failed") or entry not in self.journal["log"]:
             self.journal["log"].append(entry)
+
+    def _result(self, action, step, result, why=NOTHING, seen=None, **known):
+        """Keep the last result of a step for the runtime (specs/3061-visible-steps/contracts/steps.md). `seen`: the commits and
+        whether nothing was uncommitted, when it is not what is there now. `known`: what is not as at a result of now. No output of
+        a command comes here."""
+        text = why.text and why.text[:MOST_REASON]
+        kept = {"result": result, "at": _milliseconds(), "code": why.code, "value": why.value, "reason": text, "cut": text != why.text, **known}
+        if action["action"] in CHECKED:
+            heads, clean = seen or self._commits()
+            found = self.journal["results"].get(step["id"], {}).get("found", [])
+            if clean and heads:
+                found = [one for one in found if one["heads"] != heads][1 - MOST_FOUND:]
+                found.append({**{key: kept[key] for key in ("result", "at", "code", "value", "reason", "cut")}, "heads": heads})
+            kept.update(heads=heads, clean=clean, found=found)
+        self.journal["results"][step["id"]] = kept
 
     def _visit(self, column, returned=None):
         self.journal.update(column=column, returned=returned, current=None, running=None, marks={}, attempts={}, corrected=False, stop=None,
@@ -184,6 +244,14 @@ class _Runner:
             left = [name if len(self.trees) == 1 else f"{tree.label}: {name}" for tree in self.trees for name in tree.uncommitted()]
             self.found = {tree.label: tree.head() for tree in self.trees}, left
         return self.found
+
+    def _commits(self):
+        """Commit by label and whether nothing is uncommitted, for a result; none when Git cannot tell."""
+        try:
+            heads, left = self._now()
+        except GitFailed:
+            return None, False
+        return heads, not left
 
     def _mark(self, action, step, result):
         self.journal["marks"][step["id"]] = {"result": result}
@@ -210,9 +278,8 @@ class _Runner:
             attempts[step["id"]] = attempts.get(step["id"], 0) + 1
         for step in passed:
             if self.journal["attempts"][step["id"]] >= MOST_ATTEMPTS:
-                self._stop(self.steps[step["id"]][0], step,
-                           f"the commit, or a file, changed again after it had passed; after {MOST_ATTEMPTS} attempts the coordinator decides",
-                           failed=False)
+                why = f"the commit, or a file, changed again after it had passed; after {MOST_ATTEMPTS} attempts the coordinator decides"
+                self._stop(self.steps[step["id"]][0], step, Why(why, "commit_changed"), failed=False)
 
     def _remember(self):
         """Where each branch left the default branch, and its head. After the merge Git no longer tells them."""
@@ -245,44 +312,49 @@ class _Runner:
             self.journal["corrected"] = False
             commit = self._now()[0][self.harness.label]
         self._note(action, step, "passed", commit=commit)
+        self._result(action, step, "passed")
         if self.journal["column"] == "implement":
             self._remember()
         chosen = f"Call `{self.program} flow <name>` with the flow that was chosen, unless you did. Then call" if action["action"] == "choose-flow" else "Call"
         return 0, f"passed: {step['id']}\n{chosen} `{self.program} next`."
 
-    def _count(self, action, step, reason, output=""):
+    def _count(self, action, step, why, output="", seen=None):
         """A failed attempt; the third ends the visit until the coordinator answers."""
         attempts = self.journal["attempts"]
         attempts[step["id"]] = attempts.get(step["id"], 0) + 1
         self.journal["current"] = None
         if action["action"] in CHECKED:
             self.journal["corrected"] = True
-        self._note(action, step, "failed", reason)
-        if attempts[step["id"]] >= MOST_ATTEMPTS:
-            self.journal["stop"] = {"id": step["id"], "reason": f"{reason}; after {MOST_ATTEMPTS} attempts the coordinator decides{output}"}
+        self._note(action, step, "failed", why.text)
+        third = attempts[step["id"]] >= MOST_ATTEMPTS
+        self._result(action, step, "stopped" if third else "failed", why, seen)
+        if third:
+            self.journal["stop"] = {"id": step["id"], "reason": f"{why.text}; after {MOST_ATTEMPTS} attempts the coordinator decides{output}"}
 
-    def _failed(self, step, reason, output=""):
+    def _failed(self, step, why, output=""):
         """The step says no: of `ready` that is an answer, of any other a failed attempt."""
         action, step = self.steps[step]
         if action["action"] == "ready":
-            self._note(action, step, "failed", reason)
+            self._note(action, step, "failed", why.text)
+            self._result(action, step, "failed", why)
             self.journal["current"] = None
             return f"wait: report that the task is not ready\nReport what is missing, as your instructions say, and write no plan.{output}"
-        return self._again(action, step, reason, output)
+        return self._again(action, step, why, output)
 
-    def _again(self, action, step, reason, output=""):
-        self._count(action, step, reason, output)
+    def _again(self, action, step, why, output="", seen=None):
+        self._count(action, step, why, output, seen)
         self._go_on()
         left = MOST_ATTEMPTS - self.journal["attempts"][step["id"]]
-        return (f"failed: {step['id']}\n{reason[0].upper()}{reason[1:]}. {left} of {MOST_ATTEMPTS} attempts left. "
+        return (f"failed: {step['id']}\n{why.text[0].upper()}{why.text[1:]}. {left} of {MOST_ATTEMPTS} attempts left. "
                 f"Correct the cause, commit, and call `{self.program} next`.{output}")
 
-    def _stop(self, action, step, reason, output="", failed=True, late=False):
+    def _stop(self, action, step, why, output="", failed=True, late=False):
         self.journal["current"] = None
         if failed and action["action"] in CHECKED:
             self.journal["corrected"] = True
-        self._note(action, step, "stopped", reason)
-        self.journal["stop"] = {"id": step["id"], "reason": reason + output, "late": late}
+        self._note(action, step, "stopped", why.text)
+        self._result(action, step, "stopped", why)
+        self.journal["stop"] = {"id": step["id"], "reason": why.text + output, "late": late}
         self._go_on()
 
     def _go_on(self):
@@ -305,7 +377,7 @@ class _Runner:
 
     def _in_time(self, action, step):
         if clock() - self.journal["current"]["since"] > step["minutes"] * MINUTE:
-            self._stop(action, step, f"it took longer than its limit of {step['minutes']} minutes", late=True)
+            self._stop(action, step, _over(step), late=True)
 
     def _unchanged(self, step):
         """A step whose files are not those the task was started with is not run."""
@@ -352,28 +424,31 @@ class _Runner:
             for step in action["steps"]:
                 if step["id"] in self.journal["marks"]:
                     continue
-                reason = self._does_not_apply(action, step)
-                if reason is None:
+                why = self._does_not_apply(action, step)
+                if why is None:
                     self.journal["column"] = action["column"]
                     return action, step
                 self._mark(action, step, "passed over")
-                self._note(action, step, "did not apply", reason)
+                self._note(action, step, "did not apply", why.text)
+                self._result(action, step, "did not apply", why)
         return None
 
     def _does_not_apply(self, action, step):
         if step["part"] == "default":
             for other in action["steps"]:
                 if other["part"] == "replace" and self.journal["marks"][other["id"]]["result"] == "passed":
-                    return f"{other['id']} takes its place"
+                    return Why(f"{other['id']} takes its place", "replaced", other["id"])
         when = step["when"]
         if when["flow"] is not None and when["flow"] != self.journal["flow"]:
-            return f"the flow is {self.journal['flow']}, not {when['flow']}"
+            return Why(f"the flow is {self.journal['flow']}, not {when['flow']}", "flow", when["flow"])
         if when["labels"] and not self.labels & {label.casefold() for label in when["labels"]}:
-            return f"the issue has none of the labels {', '.join(when['labels'])}"
+            named = ", ".join(when["labels"])
+            return Why(f"the issue has none of the labels {named}", "labels", named)
         if when["paths"]:
             patterns = [pattern(glob) for glob in when["paths"]]
             if not any(one.fullmatch(name) for tree in self.trees for name in tree.changed(*self._branch(tree)) for one in patterns):
-                return f"no changed file matches {', '.join(when['paths'])}"
+                named = ", ".join(when["paths"])
+                return Why(f"no changed file matches {named}", "paths", named)
         return None
 
     # The calls
@@ -449,6 +524,8 @@ class _Runner:
             number = uuid.uuid4().hex
             journal["running"] = {"id": name, "launch": self.launch, "run": number}
             journal["current"]["cut"] = False
+            if self.steps[name][0]["action"] in CHECKED:
+                journal["current"].update(heads=before[0], clean=not before[1])
         code, output = process.run(step["run"], self.harness.path, environment, number, step["minutes"] * MINUTE, GRACE)
         with self.opened(settle=False) as journal:
             if not journal["running"] or journal["running"]["run"] != number:
@@ -461,9 +538,10 @@ class _Runner:
             if code == 0:
                 return 0, self._passed(name)[1] + shown
             if code == 1:
-                return 1, self._failed(name, "it ended with 1", shown)
-            self._stop(action, step, f"it took longer than its limit of {step['minutes']} minutes" if code is None else
-                       f"it could not run, it ended with {code}" if code > 0 else f"it could not run, signal {-code} ended it", shown)
+                return 1, self._failed(name, Why("it ended with 1", "exit", "1"), shown)
+            said = _over(step) if code is None else Why(
+                f"it could not run, it ended with {code}" if code > 0 else f"it could not run, signal {-code} ended it", "could_not_run", str(code))
+            self._stop(action, step, said, shown)
         return None
 
     def _variables(self, step):
@@ -497,8 +575,9 @@ class _Runner:
                 raise Misuse(f"no review of {name} began in this session: call `{self.program} begin {name}`")
             self._in_time(action, step)
             if self._state() != journal["current"]["begun"]:
-                return 0, self._again(action, step, "the commit or a file changed during the review, so its verdict does not count")
-            return self._passed(name) if found == "clean" else (0, self._failed(name, "the reviewer asks for changes"))
+                why = Why("the commit or a file changed during the review, so its verdict does not count", "review_changed")
+                return 0, self._again(action, step, why, seen=_seen(journal["current"]))
+            return self._passed(name) if found == "clean" else (0, self._failed(name, Why("the reviewer asks for changes", "changes")))
 
     def done(self, name):
         with self.opened(lambda: self._in_hand(name, ["prompt", "skill"])):
@@ -508,7 +587,7 @@ class _Runner:
     def failed(self, name, *reason):
         with self.opened(lambda: self._in_hand(name, ["prompt", "skill", "review"])):
             self._in_time(*self.steps[name])
-            return 0, self._failed(name, " ".join(reason).strip() or "the worker gave no reason")
+            return 0, self._failed(name, Why(" ".join(reason).strip() or "the worker gave no reason"))
 
     def _unchosen(self):
         """Whether a flow should be chosen and the journal knows of no choice: before choose-flow, and when it was lost after it."""
@@ -566,6 +645,7 @@ class _Runner:
                 elif journal["current"]:
                     journal["current"]["since"] = clock()
             journal["planning"] = column == "plan"
+            journal["planned"] = journal["planned"] or (self.fast_path and column == "plan")
             return 0, f"at: {column}\n{self._then_next(column != 'todo')}"
 
     def answered(self):
@@ -591,6 +671,19 @@ class _Runner:
             said = entry["result"] + (f" for {entry['commit'][:12]}" if entry["commit"] else "") + (f", {entry['reason']}" if entry["reason"] else "")
             lines.append(f"- {what}: {said}")
         return 0, "\n".join(lines) or "Nothing ran yet."
+
+
+def _milliseconds():
+    return int(clock() * 1000)
+
+
+def _seen(kept):
+    """The commits that a mark or the step in hand has; one from before they were kept has none."""
+    return kept.get("heads"), kept.get("clean", False)
+
+
+def _over(step):
+    return Why(f"it took longer than its limit of {step['minutes']} minutes", "time_limit", str(step["minutes"]))
 
 
 def _some(names):

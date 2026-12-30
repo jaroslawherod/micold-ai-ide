@@ -1134,7 +1134,7 @@ pub fn diff_failure(outcome: &RunOutcome, now: u64) -> DiffReadFailure {
 
 /// `text` with every byte outside the unreserved set percent-encoded, as one URL path segment or
 /// query value.
-fn percent_encoded(text: &str) -> String {
+pub(crate) fn percent_encoded(text: &str) -> String {
     use std::fmt::Write as _;
     let mut out = String::with_capacity(text.len());
     for byte in text.bytes() {

@@ -130,9 +130,11 @@ pub const KINDS: &[&str] = &[
     "run_task_first",
     "clear_task_first",
     "decide_task",
+    "send_task_feedback",
     "withdraw_approval",
     "retry_merge",
     "get_task_plan",
+    "get_task_steps",
     "get_first_room",
     "answer_question",
     "answer_worker_proposal",
@@ -223,6 +225,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ListChildren { .. }
         | RequestBody::ListQueue { .. }
         | RequestBody::GetTaskPlan { .. }
+        | RequestBody::GetTaskSteps { .. }
         | RequestBody::GetFirstRoom { .. }
         | RequestBody::ListPrs { .. }
         | RequestBody::GetLabelMapping { .. }
@@ -330,6 +333,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::RunTaskFirst { .. }
         | RequestBody::ClearTaskFirst { .. }
         | RequestBody::DecideTask { .. }
+        | RequestBody::SendTaskFeedback { .. }
         | RequestBody::WithdrawApproval { .. }
         | RequestBody::RetryMerge { .. } => Access::Write,
         // The orchestrator's token store (#2126, FR-004): settings writes, Owner only.
@@ -507,9 +511,11 @@ pub fn changes_daemon(request: &RequestBody) -> Option<Changes<'_>> {
         | RequestBody::RunTaskFirst { .. }
         | RequestBody::ClearTaskFirst { .. }
         | RequestBody::DecideTask { .. }
+        | RequestBody::SendTaskFeedback { .. }
         | RequestBody::WithdrawApproval { .. }
         | RequestBody::RetryMerge { .. }
         | RequestBody::GetTaskPlan { .. }
+        | RequestBody::GetTaskSteps { .. }
         | RequestBody::GetFirstRoom { .. }
         | RequestBody::ListPrs { .. }
         | RequestBody::AnswerQuestion { .. }
@@ -641,6 +647,7 @@ pub fn sample(kind: &str) -> ClientRequest {
         "list_children" | "list_queue" | "list_prs" => r#","coordinator":"c""#,
         "reorder_queue_task" => r#","task":"t","position":0"#,
         "run_task_first" => r#","task":"t","hold":[]"#,
+        "send_task_feedback" => r#","task":"t","note":"n""#,
         "decide_task" => r#","task":"t","decision":"request_changes","heads":[],"note":"n""#,
         "cancel_queue_task"
         | "remove_task_dependency"
@@ -650,7 +657,8 @@ pub fn sample(kind: &str) -> ClientRequest {
         | "get_first_room"
         | "withdraw_approval"
         | "retry_merge"
-        | "get_task_plan" => r#","task":"t""#,
+        | "get_task_plan"
+        | "get_task_steps" => r#","task":"t""#,
         "answer_question" => r#","request_id":"q","text":"yes""#,
         "answer_worker_proposal" => r#","proposal":"p","answer":"decline""#,
         "worker_settings" => r#","project":"remote:x/y""#,
@@ -851,6 +859,7 @@ mod tests {
             "list_questions",
             "list_children",
             "get_task_plan",
+            "get_task_steps",
             "get_first_room",
             "list_queue",
             "list_prs",
@@ -955,6 +964,7 @@ mod tests {
             "run_task_first",
             "clear_task_first",
             "decide_task",
+            "send_task_feedback",
             "withdraw_approval",
             "retry_merge",
         ] {

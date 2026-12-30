@@ -484,6 +484,7 @@ impl World {
             failing_checks: vec![],
             review: Review::None,
             head: Some(head.to_owned()),
+            branch: None,
             url: None,
             details: Box::new(PrDetails {
                 checks_key: "t1".to_owned(),
@@ -495,6 +496,7 @@ impl World {
             messages: &self.messages,
             units: &self.units,
             now: self.now,
+            facts: &micold_orchestrator::coordination::operations::judge_report::NoFacts,
         };
         apply_read(&env, &m, &read).unwrap();
         advance(&self.env(), &Projects::default()).unwrap();
@@ -2289,6 +2291,7 @@ fn a_conflict_during_a_hold_is_named_by_the_resume_alone() {
             failing_checks: vec![],
             review: Review::None,
             head: Some("h1".to_owned()),
+            branch: None,
             url: None,
             details: Box::new(PrDetails {
                 mergeable: Mergeable::Conflicting,
@@ -2301,6 +2304,7 @@ fn a_conflict_during_a_hold_is_named_by_the_resume_alone() {
             messages: &w.messages,
             units: &w.units,
             now: w.now,
+            facts: &micold_orchestrator::coordination::operations::judge_report::NoFacts,
         };
         apply_read(&env, &m, &read).unwrap();
         advance(&w.env(), &Projects::default()).unwrap();
@@ -3045,5 +3049,34 @@ fn an_answer_leaves_a_worker_stopped_while_its_task_is_on_hold_or_has_no_room() 
         w.look();
         w.look();
         assert!(w.fake.called().is_empty(), "on hold");
+    });
+}
+
+/// #3178: the user's feedback on the changes brings a parked worker back as an answer does, and
+/// leaves its item where it is.
+#[test]
+fn feedback_resumes_a_worker_parked_in_ci_without_moving_its_item() {
+    each(|w| {
+        let (task, unit, session, _) = w.parked();
+        let message = NewMessage {
+            coordinator: C.to_owned(),
+            kind: MessageKind::Event,
+            from_session: "runtime".to_owned(),
+            to_session: Some(session.clone()),
+            unit: Some(unit.clone()),
+            request_id: "feedback-1".to_owned(),
+            reply_to: None,
+            subject: String::new(),
+            body: "rename it".to_owned(),
+            options: vec![],
+            outcome: None,
+            prs: vec![],
+            event_type: Some("feedback".to_owned()),
+        };
+        w.messages.insert(message, w.now).unwrap();
+        let before = w.queue.get(&task).unwrap().unwrap().phase_text();
+        w.look();
+        assert_eq!(w.fake.called(), [format!("restart {session}")]);
+        assert_eq!(w.queue.get(&task).unwrap().unwrap().phase_text(), before);
     });
 }

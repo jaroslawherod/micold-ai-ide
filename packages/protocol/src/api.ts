@@ -2,7 +2,7 @@
 // an `Api` only from its `ApiProvider`; the mock and the real client (#1732, #1733) both implement it.
 import type { ChecksState, ClaudeMethod, ClaudeSignIn, ClaudeStateReport, ClaudeUnknownReason, ContentEntry, ErrorCode, HandedView, PermissionChoice, ProjectTracker, PermissionPrompt, MemorySnapshot, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, QueuedView, ReviewDecision, SessionInputView, TakenMessage, TurnUsage, TurnView } from "./generated/client-api";
 import type { FailureRecord, FieldError, KindSettings, ProvisionedSummary, ProvisionerKind, Step } from "./generated/client-api";
-import type { MarkState, TokenRule, Period, Subject as TokenSubject, TokenUseView, AutoFix, DefaultModelRole, CoordinatorChoicesWire, ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskRow, BlockCause, BoardLimits, BoardRules, KanbanOverride, Phase, ProjectBoard, TaskBlock, TaskDecision, TaskDecisionRow, TaskHold, TaskFirst, FirstLacks, FirstRoom, FullRoom, RoomKind, Outside, Taker, TaskName, OrderedBy, DecidedHead, TaskPhase, AccessRefusal, FlowRefusal, FlowUnread, MissingItem, TokenReason, WaitCause, PrRow, PrState, CiState, CiReason, PrReview, RepositoryUnsaved, StartEnd, UnsavedWork, WorkerLoss, WorkerPodState, WorkerPodView, WithoutPod, ComingBack, Cited, EvidenceKind, ProposalAnswer, ProposalOutcome, ProposalState, RevertOutcome, WorkerChangeRow, WorkerProposal, WorkerSettingRow, WorkerSettingsView, AreaFile, StateFileWrite, ImplementationRules } from "./generated/client-api";
+import type { MarkState, TokenRule, Period, Subject as TokenSubject, TokenUseView, AutoFix, DefaultModelRole, CoordinatorChoicesWire, ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskRow, BlockCause, BoardLimits, BoardRules, KanbanOverride, Phase, ProjectBoard, TaskBlock, TaskDecision, TaskDecisionRow, TaskHold, TaskFirst, FirstLacks, FirstRoom, FullRoom, RoomKind, Outside, Taker, TaskName, OrderedBy, DecidedHead, TaskPhase, AccessRefusal, FlowRefusal, FlowUnread, MissingItem, TokenReason, WaitCause, PrRow, PrState, CiState, CiReason, PrReview, RepositoryUnsaved, StartEnd, UnsavedWork, WorkerLoss, WorkerPodState, WorkerPodView, WithoutPod, ComingBack, Cited, EvidenceKind, ProposalAnswer, ProposalOutcome, ProposalState, RevertOutcome, WorkerChangeRow, WorkerProposal, WorkerSettingRow, WorkerSettingsView, AreaFile, StateFileWrite, ImplementationRules, StepsView } from "./generated/client-api";
 import type { AuthProvider, Change, ConnectionState, DaemonId, DefaultModels, DaemonStatus, LocationId, PermissionMode, ProjectId, SessionId, Snapshot } from "./types";
 
 export type Unsubscribe = () => void;
@@ -20,6 +20,18 @@ export type ConfirmationOperation =
 
 /** The parent an adoption gives a worktree (BUG-2600): the project folder is no worktree's name. */
 export type ConfirmationParent = { kind: "project_root" } | { kind: "worktree"; name: string; dirName: string };
+
+/** What `send_task_feedback` carries (#3178). */
+export interface TaskFeedback {
+  note?: string;
+  /** Sends the item back to implementation, from CI or review. */
+  requestChanges?: boolean;
+  /** There are draft comments: refuse rather than send the note without them. */
+  withComments?: boolean;
+  /** The pull request whose drafts go along with the working tree's. */
+  pr?: number;
+  heads?: DecidedHead[];
+}
 
 /** An agent's request that waits for the user (#2284). */
 export interface PendingConfirmation {
@@ -309,6 +321,8 @@ export interface OrchestratorApi {
   markSuggestion(subject: TokenSubject, rule: TokenRule, key: string, state: MarkState): Promise<void>;
   /** A task's recorded plan (#2814 FR-021), for any role. Refused `not_found` for a task without one. */
   getTaskPlan(task: string): Promise<TaskPlan>;
+  /** Every step of a task's flow with its state (#3061), for any role. Refused `not_found` for a task whose steps are not known. */
+  getTaskSteps(task: string): Promise<TaskSteps>;
   /** Moves a task in TODO to `position` (0 first; past the end means last); starts nothing (#2778 FR-065). Refused `not_found`, `task_running`, `task_finished`. */
   reorderQueueTask(task: string, position: number): Promise<TaskRow>;
   /** Cancels a task in TODO (#2778 FR-065, #2814 FR-053). Refused `not_found`, `task_running`, `task_finished`. */
@@ -332,6 +346,8 @@ export interface OrchestratorApi {
    * Refused `not_found`, `not_in_review`, `heads_changed`, `already_decided`, `note_required`, `too_large`.
    */
   decideTask(task: string, decision: TaskDecision, heads: DecidedHead[], note?: string): Promise<TaskRow>;
+  /** Feedback on a task's changes: the note and the draft comments reach its worker (#3178). */
+  sendTaskFeedback(task: string, feedback: TaskFeedback): Promise<TaskRow>;
   /**
    * Takes the approval of an item back while nothing of it was sent to GitHub (#3158); only an owner. Refused
    * `not_found`, `already_merged`, `merge_under_way`, `not_approved`, `merges_without_approval`.
@@ -524,6 +540,13 @@ export interface RegistryPatch {
   kanban?: KanbanOverride;
   /** Whether an item is merged only after the owner approved it (#2814 FR-049). Owner only. */
   requireApproval?: boolean;
+}
+
+/** Which steps of a task ran (#3061). */
+export interface TaskSteps {
+  /** Another one once a step changed. */
+  version: string;
+  steps: StepsView;
 }
 
 /** A task's recorded plan (#2814 FR-021). */
@@ -1208,6 +1231,9 @@ export function createAuthSession(accessToken: string, identity: { name: string 
 }
 
 /** The client's own failures plus every code the orchestrator can answer with (FR-015: each maps to a translated line). */
+/** The steps of a task as the orchestrator says them (#3061); their fields keep the wire's names. */
+export type { ActionState, ActionView, LeftOut, MissingStep, RefusedReport, ShortStanding, Standing, StepCommit, StepKnown, StepPart, StepsView, StepState, StepView, TaskStepsRow } from "./generated/client-api";
+
 /** The token use of a task or a session as the orchestrator says it (#3141); its fields keep the wire's names. */
 export type {
   AgentRow as UseAgentRow,

@@ -6,14 +6,16 @@
 //! worker writes the flow's files from them again, read-only, and starts the CLI on those files alone,
 //! so nothing on the worker's branch and no later change of the project reaches a running task.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
+use std::time::SystemTime;
 
 use base64::Engine as _;
 use micold_core::coordination::role_prompt::{render_flow_parts, RoleFacts};
 use micold_core::coordination::task_flow::{digest, FrozenContent, TaskContext, TaskFlow};
+use micold_core::coordination::task_steps::StepsReport;
 use micold_core::platform::owner_only;
 use micold_core::platform::protocol::messages::TaskFlowRef;
 use micold_core::sessions::token_use::Source;
@@ -53,6 +55,8 @@ pub struct StoredFlows {
     plugin: PathBuf,
     /// What is known of each flow asked about: whether it is here.
     known: Mutex<HashMap<(String, String), bool>>,
+    /// The digest of each flow whose steps could not be told, with why: each is logged once.
+    untold: Mutex<HashSet<(String, String)>>,
 }
 
 /// The files of one flow.
@@ -69,6 +73,11 @@ impl Files {
     /// The folder that a launch lays out.
     fn frozen(&self) -> PathBuf {
         self.dir.join(&self.digest)
+    }
+
+    /// Where the flow program keeps what ran.
+    fn journal(&self) -> PathBuf {
+        self.of("journal.json")
     }
 
     /// Both texts, when they are those that the digest names.
@@ -106,6 +115,7 @@ impl StoredFlows {
             root: data.join(FLOWS_DIR),
             plugin,
             known: Mutex::default(),
+            untold: Mutex::default(),
         }
     }
 
@@ -309,7 +319,7 @@ impl TaskFlows for StoredFlows {
             ("MICOLD_FLOW_PROGRAM", program),
             ("MICOLD_FLOW_DIR", path(frozen)),
             ("MICOLD_FLOW_CONTEXT", path(files.of("context.json"))),
-            ("MICOLD_FLOW_JOURNAL", path(files.of("journal.json"))),
+            ("MICOLD_FLOW_JOURNAL", path(files.journal())),
             ("MICOLD_FLOW_REPOS", repositories.to_string()),
             ("MICOLD_FLOW_LAUNCH", launch.id.to_owned()),
         ];
@@ -327,6 +337,35 @@ impl TaskFlows for StoredFlows {
             settings_env,
             names: names_of(&flow),
         })
+    }
+
+    fn steps(&self, flow: &TaskFlowRef) -> Result<Option<String>, String> {
+        let files = self
+            .files(flow)
+            .ok_or("the flow's task or digest is no name of one")?;
+        let report = match std::fs::read(files.journal()) {
+            Ok(journal) => StepsReport::from_journal(&String::from_utf8_lossy(&journal)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(StepsReport::default()),
+            Err(error) => {
+                return Err(format!(
+                    "the journal of the task could not be read: {error}"
+                ))
+            }
+        };
+        let told = report.and_then(|report| report.write());
+        if let Err(why) = &told {
+            let mut untold = self.untold.lock().unwrap_or_else(PoisonError::into_inner);
+            if untold.insert((flow.digest.clone(), why.to_string())) {
+                let task = flow.task.as_str();
+                tracing::warn!(task, %why, "which steps of the task ran cannot be told");
+            }
+        }
+        Ok(told.ok())
+    }
+
+    fn steps_stamp(&self, flow: &TaskFlowRef) -> Option<(SystemTime, u64)> {
+        let about = std::fs::metadata(self.files(flow)?.journal()).ok()?;
+        Some((about.modified().ok()?, about.len()))
     }
 
     fn remove(&self, workspace: &Path, in_use: &[TaskFlowRef]) {

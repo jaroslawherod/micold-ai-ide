@@ -854,6 +854,34 @@ pub enum ClientMsg {
         pr: Option<PrSend>,
     },
 
+    /// The prompt that [`ClientMsg::ReviewSend`] would type for the entry's drafts, and their ids,
+    /// changing nothing (#3178). Answered [`OperationResult::ReviewRendered`], empty with no draft.
+    /// Sent only to a daemon announcing `review-render/1`.
+    ReviewRender {
+        /// Correlation id.
+        req: u64,
+        /// The project.
+        project: PathBuf,
+        /// The worktree directory name; `""` is the Default entry.
+        worktree_dir: String,
+        /// The pull request to render the drafts of; `None` renders the working tree's.
+        pr: Option<PrSend>,
+    },
+    /// Mark the drafts `ids` of the entry sent (#3178), after what [`ClientMsg::ReviewRender`]
+    /// rendered of them reached the worker. An id that is no draft is left as it is. Answered
+    /// `OperationOk(Ack)` and pushed as [`DaemonMsg::ReviewChanged`]. Sent only to a daemon
+    /// announcing `review-render/1`.
+    ReviewMarkSent {
+        /// Correlation id.
+        req: u64,
+        /// The project.
+        project: PathBuf,
+        /// The worktree directory name; `""` is the Default entry.
+        worktree_dir: String,
+        /// The drafts that were delivered.
+        ids: Vec<CommentId>,
+    },
+
     // --- AI CLIs ---
     /// Ask which AI CLIs exist **where sessions run** (feature 027, FR-023c).
     ///
@@ -1544,6 +1572,27 @@ pub enum ClientMsg {
         coordinator: String,
         /// What is asked.
         ask: crate::platform::area_files::AreaFilesAsk,
+    },
+    /// Which steps of a task's flow ran (#3061), pushed by the daemon of its worker at a change and
+    /// from time to time. Sent only when the verdict listed `task-steps/1`; the orchestrator answers
+    /// nothing, and a daemon that receives it refuses it.
+    TaskSteps {
+        /// The task on the board.
+        task: crate::coordination::work_order::TaskId,
+        /// The digest of the flow the steps are of.
+        digest: String,
+        /// `coordination::task_steps::StepsReport`, JSON, at most 4 MiB.
+        steps: String,
+    },
+    /// The orchestrator asks which steps of a task's flow ran (#3061). Sent only to a daemon
+    /// announcing `task-steps/1`. Answered [`OperationResult::TaskSteps`] within 3 s.
+    ReadTaskSteps {
+        /// Correlation id.
+        req: u64,
+        /// The task on the board.
+        task: crate::coordination::work_order::TaskId,
+        /// The digest of its flow.
+        digest: String,
     },
 }
 
@@ -3119,6 +3168,13 @@ pub enum OperationResult {
         /// Every branch, ordered and annotated with any block reason.
         candidates: Vec<BranchCandidate>,
     },
+    /// The answer to [`ClientMsg::ReviewRender`] (#3178).
+    ReviewRendered {
+        /// The prompt, empty with no draft.
+        text: String,
+        /// The drafts it was built from.
+        ids: Vec<CommentId>,
+    },
     /// An entry's review comments were delivered to `session` (feature 482, W8).
     ReviewSent {
         /// The session that received the prompt.
@@ -3331,6 +3387,16 @@ pub enum OperationResult {
     },
     /// The answer to [`ClientMsg::CoordinatorAreaFiles`] (#3160).
     CoordinatorAreaFiles(crate::platform::area_files::AreaFilesAnswer),
+    /// The answer to [`ClientMsg::ReadTaskSteps`] (#3061).
+    TaskSteps {
+        /// The task.
+        task: crate::coordination::work_order::TaskId,
+        /// The flow's digest.
+        digest: String,
+        /// As in [`ClientMsg::TaskSteps`]; `None` when the daemon cannot tell them, for whatever
+        /// reason but an error of its disk, which is an error.
+        steps: Option<String>,
+    },
 }
 
 /// The flow a worker's session runs by (#3060): the task it was fixed for, and the digest of the flow
@@ -4340,6 +4406,37 @@ mod coordinator_area_tests {
         );
         create["SessionCreate"]["flow"] = serde_json::json!({"task": "t-1", "digest": digest});
         assert_eq!(read(&create), Some(TaskFlowRef { task, digest }));
+    }
+
+    /// #3061: the steps travel as the text the daemon wrote, and "it cannot tell them" is said.
+    #[test]
+    fn the_steps_of_a_task_survive_both_wires() {
+        let task: crate::coordination::work_order::TaskId =
+            serde_json::from_value(serde_json::json!("t-1")).unwrap();
+        let digest = "0".repeat(64);
+        let steps = "{\"reason\":\"“a”\\n\"}".to_owned();
+        let pushed = ClientMsg::TaskSteps {
+            task: task.clone(),
+            digest: digest.clone(),
+            steps: steps.clone(),
+        };
+        both_wires(&pushed);
+        assert_eq!(
+            serde_json::to_value(&pushed).unwrap(),
+            serde_json::json!({"TaskSteps": {"task": "t-1", "digest": digest, "steps": steps}})
+        );
+        both_wires(&ClientMsg::ReadTaskSteps {
+            req: 4,
+            task: task.clone(),
+            digest: digest.clone(),
+        });
+        for steps in [Some(steps), None] {
+            both_wires(&OperationResult::TaskSteps {
+                task: task.clone(),
+                digest: digest.clone(),
+                steps,
+            });
+        }
     }
 
     #[test]

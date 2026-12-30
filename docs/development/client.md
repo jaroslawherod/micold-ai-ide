@@ -37,7 +37,7 @@ buttons are compact (32 px).
 | `mise run client-test` | install, lint, typecheck, Jest with coverage |
 | `mise run client-web` | the production web export into `apps/client/dist` |
 | `mise run client-e2e` | the mock export into `apps/client/dist-mock`, then Playwright in Chromium, Firefox and WebKit |
-| `mise run client-e2e-real` | the real export, then five Playwright cases in Chromium, each against a real orchestrator and daemon: a worker setting confirmed and reverted with a played cluster (#2996), a refused start on its card (#3060), **Go on** for a worker's fix with a scripted GitHub (#3072), a released task's Token use after a restart (#3141), and **Send now** to an agent whose command runs (#3218); on demand, not in CI |
+| `mise run client-e2e-real` | the real export, then six Playwright cases in Chromium, each against a real orchestrator and daemon: a worker setting confirmed and reverted with a played cluster (#2996), a refused start on its card (#3060), **Go on** for a worker's fix with a scripted GitHub (#3072), a released task's Token use after a restart (#3141), a task's steps followed in two windows with a refused report (#3061), and **Send now** to an agent whose command runs (#3218); on demand, not in CI |
 | `mise run client-visual` | the mock export, then the Chromium pixel diff of the key screens against baselines you captured from the merge base ([UI design rules](ui-design-rules.md#guards-ci)) |
 
 `mise run client-e2e` installs the browsers without their system libraries. On a fresh Linux
@@ -132,6 +132,10 @@ The regions, in Tab order (`AppShell`): the 48 px top bar, then the side column,
 the side column is `NavigationDrawer` (240 to 480 px, resized with `ResizeHandle`, collapsed to the 80 px
 `NavigationRail`, a `navigation` landmark); below 600 px it is `ModalDrawer`, opened by the navigation icon. A
 session's changes open in their own panel on the right where there is room (see *Changes view*).
+
+Drawer and rail are flat with a 1 px `outlineVariant` edge. The rail's selected destination is one
+`primaryContainer` tile (`shape.medium`) holding its icon and label, and its New session button is flat with
+the same corner. `e2e/geometry.spec.ts` (*the frame at …*) checks the regions at 1280 and 390 px.
 
 `features/platform/shell/` holds the top bar (`TopAppBar`: navigation icon and home link; `ContextBar` fills the rest
 from the slot in `barSlot.tsx`, where screens publish their identity, state, views, details and menu with

@@ -18,5 +18,6 @@ pub mod origin;
 pub mod permission;
 pub mod schema;
 pub mod session_input;
+pub mod task_steps;
 pub mod token_use;
 pub mod worker_tuning;

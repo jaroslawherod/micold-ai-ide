@@ -15,6 +15,8 @@ export interface HomeView {
   changes?: LocationId;
   /** A worktree's Runs screen (#1956): its sessions in two groups. */
   runs?: LocationId;
+  /** The board task whose changes an open Changes view reviews (#3178). */
+  task?: string;
   file?: string;
   drawer?: boolean;
 }
@@ -23,6 +25,8 @@ export interface SessionHistory {
   open: SessionId | undefined;
   changes: LocationId | undefined;
   runs: LocationId | undefined;
+  /** The task the Changes view reviews, when it was opened for one (#3178). */
+  task: string | undefined;
   /** The file a narrow Changes view shows as its own level. */
   file: string | undefined;
   /** The phone's modal drawer is open over the view. */
@@ -46,14 +50,14 @@ export interface SessionHistory {
   closeDrawer(): void;
 }
 
-const KEYS = ["session", "changes", "runs", "file", "drawer"] as const;
-const keyOf = (v: HomeView) => JSON.stringify([v.session ?? null, v.changes ?? null, v.runs ?? null, v.file ?? null, !!v.drawer]);
+const KEYS = ["session", "changes", "task", "runs", "file", "drawer"] as const;
+const keyOf = (v: HomeView) => JSON.stringify([v.session ?? null, v.changes ?? null, v.runs ?? null, v.task ?? null, v.file ?? null, !!v.drawer]);
 
 /** The view one level above `v`. */
 function parentOf(v: HomeView): HomeView {
   if (v.drawer) return { ...v, drawer: false };
   const under = v.session ? { session: v.session } : {};
-  if (v.file !== undefined && v.changes) return { ...under, changes: v.changes };
+  if (v.file !== undefined && v.changes) return { ...under, changes: v.changes, ...(v.task ? { task: v.task } : {}) };
   return v.changes ? under : {};
 }
 
@@ -111,10 +115,12 @@ export function useSessionHistory(pathname = "/"): SessionHistory {
   const rawSession = one("session");
   const rawChanges = one("changes");
   const rawRuns = one("runs");
+  const rawTask = one("task");
   const rawFile = one("file");
   const view: HomeView = {
     ...(rawSession ? { session: toSessionId(rawSession) } : {}),
     ...(rawChanges ? { changes: toLocationId(rawChanges) } : rawRuns && !rawSession ? { runs: toLocationId(rawRuns) } : {}),
+    ...(rawChanges && rawTask ? { task: rawTask } : {}),
     ...(rawChanges && rawFile ? { file: rawFile } : {}),
     ...(one("drawer") === "1" ? { drawer: true } : {}),
   };
@@ -167,6 +173,7 @@ export function useSessionHistory(pathname = "/"): SessionHistory {
       }
       if (target.session) next.session = target.session;
       if (target.changes) next.changes = target.changes;
+      if (target.task && target.changes) next.task = target.task;
       if (target.runs) next.runs = target.runs;
       if (target.file !== undefined && target.changes) next.file = target.file;
       if (target.drawer) next.drawer = "1";
@@ -187,8 +194,8 @@ export function useSessionHistory(pathname = "/"): SessionHistory {
   const openRuns = useCallback((id: LocationId) => open({ runs: id }), [open]);
   /** The Changes view shown, with its file. */
   const over = useCallback((): HomeView => {
-    const { changes, file } = seen.current?.view ?? {};
-    return changes ? { changes, ...(file !== undefined ? { file } : {}) } : {};
+    const { changes, task, file } = seen.current?.view ?? {};
+    return changes ? { changes, ...(task ? { task } : {}), ...(file !== undefined ? { file } : {}) } : {};
   }, []);
   const switchSession = useCallback((id: SessionId) => navigate({ ...over(), session: id }, "replace"), [navigate, over]);
   const leaveSession = useCallback(() => navigate(over(), "replace"), [navigate, over]);
@@ -209,11 +216,11 @@ export function useSessionHistory(pathname = "/"): SessionHistory {
   }, [navigate, router]);
   const openFile = useCallback(
     (path: string | undefined) => {
-      const changes = seen.current?.view.changes;
+      const { changes, task } = seen.current?.view ?? {};
       if (!changes) return;
       if (path === undefined) {
         if (seen.current?.view.file !== undefined) up();
-      } else navigate({ ...behind(), changes, file: path }, "push");
+      } else navigate({ ...behind(), changes, ...(task ? { task } : {}), file: path }, "push");
     },
     [navigate, up, behind],
   );
@@ -228,6 +235,7 @@ export function useSessionHistory(pathname = "/"): SessionHistory {
     open: view.session,
     changes: view.changes,
     runs: view.runs,
+    task: view.task,
     file: view.file,
     drawer: !!view.drawer,
     fromHistory: seen.current.fromHistory,

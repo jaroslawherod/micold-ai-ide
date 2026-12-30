@@ -1001,6 +1001,10 @@ pub struct Follow {
     pub merged: Vec<String>,
     /// The pull requests the worker itself reported, by [`PrFacts::key`].
     pub reported: BTreeSet<String>,
+    /// Those that its latest `done` named and that are not the task's, by [`PrFacts::key`]: refused, and watched by
+    /// nobody (#3061).
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub not_own: BTreeSet<String>,
 }
 
 impl Follow {
@@ -1224,6 +1228,8 @@ pub struct Facts {
     pub approval_off: bool,
     /// What was decided about it, void and finished decisions too.
     pub decisions: Vec<Decision>,
+    /// Its pull requests whose report was refused for a missing step, as long as that stands (#3061).
+    pub refused: BTreeSet<String>,
 }
 
 impl Facts {
@@ -1385,7 +1391,8 @@ fn ending(open: &Open, facts: &Facts) -> Option<(Ending, MoveCause)> {
             .then_some((Ending::Cancelled, MoveCause::CoordinatorRemoved));
     }
     let latest = latest(&facts.prs);
-    if all_merged(facts) {
+    let refused = held_by_refusal(open, facts);
+    if all_merged(facts) && !refused {
         return Some((Ending::Done, MoveCause::Merged));
     }
     if open.phase == Phase::ReviewShip
@@ -1416,9 +1423,16 @@ fn ending(open: &Open, facts: &Facts) -> Option<(Ending, MoveCause)> {
             } else {
                 MoveCause::DoneWithoutPr
             };
-            (succeeded && latest.is_empty() && (working || parts)).then_some((Ending::Done, cause))
+            let ends = succeeded && !refused && latest.is_empty() && (working || parts);
+            ends.then_some((Ending::Done, cause))
         }
     }
+}
+
+/// Whether a refused report keeps an item in PLAN or IMPLEMENT (#3061 FR-007): it takes no place in CI and
+/// does not end by itself. In CI and later one holds nothing.
+fn held_by_refusal(open: &Open, facts: &Facts) -> bool {
+    !facts.refused.is_empty() && matches!(open.phase, Phase::Plan | Phase::Implement)
 }
 
 /// Whether there are pull requests and the latest of every repository is merged. An older one still
@@ -1676,7 +1690,11 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
     let mut judged = Judged::Accepted;
     let decided = facts
         .decision()
-        .filter(|_| open.phase == Phase::ReviewShip)
+        // Changes may be asked for while the checks still run (#3178).
+        .filter(|d| {
+            open.phase == Phase::ReviewShip
+                || (open.phase == Phase::Ci && d.kind == DecisionKind::Changes)
+        })
         .map(|d| d.kind);
     if merging {
         // Whatever arrives now is stored and applies once the result of the merge is read.
@@ -1799,6 +1817,7 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
             open.blocks.contains(&BlockCause::BounceLimit) && facts.reported_at.is_none();
         record.tell(conflicts, facts.resuming || answered);
     }
+    let want = want.filter(|(to, _)| *to != Phase::Ci || !held_by_refusal(open, facts));
     Some(Observation {
         ending,
         want,
@@ -2342,6 +2361,8 @@ mod approval;
 mod dead;
 #[cfg(test)]
 mod holds;
+#[cfg(test)]
+mod refused;
 #[cfg(test)]
 mod returns;
 #[cfg(test)]

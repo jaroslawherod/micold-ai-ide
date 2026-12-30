@@ -13,7 +13,7 @@ use micold_e2e::platform::mcp_tools::on_daemon;
 use micold_e2e::trackers::gh::reaches_the_fake;
 use serde_json::{json, Value};
 
-use crate::crew::{Crew, TOKEN};
+use crate::crew::{kubectl, Crew, TOKEN};
 use crate::rig::{decide, merges, Reviewed, REPO};
 use crate::rows::{RELEASED, STARTS};
 use crate::support::{claude_sessions_lock, ok, Api};
@@ -110,14 +110,19 @@ impl<'a> DefaultBranch<'a> {
         self.try_git(&[command, &[&url, what]].concat())
     }
 
-    /// The files that differ on the branch that was pushed last from those of this one.
-    fn changed_by_the_worker(&self) -> Vec<String> {
+    /// The branch that a worker pushed last, and its commit.
+    fn pushed(&self) -> (String, String) {
         let pushes = self.api.fake_control("/__pushes", None);
         let pushes = pushes.as_array().expect("pushes").iter().rev();
         let mut of_workers = pushes.filter(|p| p["ref"] != "refs/heads/main");
         let last = of_workers.next().expect("the worker's push");
-        let branch = last["ref"].as_str().expect("a ref");
-        self.over_the_fake(&["fetch", "-q"], branch)
+        let text = |key: &str| last[key].as_str().expect("a text").to_owned();
+        (text("ref"), text("commit"))
+    }
+
+    /// The files that differ on the branch that was pushed last from those of this one.
+    fn changed_by_the_worker(&self) -> Vec<String> {
+        self.over_the_fake(&["fetch", "-q"], &self.pushed().0)
             .expect("its branch");
         let changed = self.git(&["diff", "--name-only", "HEAD", "FETCH_HEAD"]);
         changed.lines().map(str::to_owned).collect()
@@ -240,7 +245,7 @@ fn f1_a_project_goes_from_its_issue_to_the_merge_by_its_flow_and_without_one_by_
     );
     let green = json!([{"name": "build", "conclusion": "SUCCESS"}]);
     let pull =
-        json!({"repo": REPO, "number": PULL, "state": "OPEN", "head": "h1", "checks": green});
+        json!({"repo": REPO, "number": PULL, "state": "OPEN", "head": "pushed", "checks": green});
     api.fake_control("/__pr", Some(&pull));
     let crew = Crew::start(&api, "e2e-f1");
     // The worker's pod has the same image.
@@ -263,6 +268,8 @@ fn f1_a_project_goes_from_its_issue_to_the_merge_by_its_flow_and_without_one_by_
     };
     let task = enqueue("one", json!({ "number": ISSUE }));
     let (_, daemon) = crew.run_task(&task, STARTS);
+    // While its pod is sure to be there. The hand-off's command starts the forwarder again in its own.
+    reaches_the_fake(&cluster, &daemon);
     let said = || format!("the worker's tools said:\n{}", Asked::of(&api).answers());
     let what = "the pull request that waits for the owner";
     api.until_explained(what, WORKS, said, || {
@@ -320,11 +327,22 @@ fn f1_a_project_goes_from_its_issue_to_the_merge_by_its_flow_and_without_one_by_
         ]
     );
 
-    // Before the merge: the worker's hand-off comments on the issue and closes it with `gh`.
-    reaches_the_fake(&cluster, &daemon);
+    // The parked worker's pod goes while its pull request waits (#2968), so the hand-off is in a new one: waited
+    // for, as an approval that came first would find the old one.
+    let pods = format!("micold.dev/daemon={daemon}");
+    api.until("the parked worker's pod to go", STARTS, || {
+        kubectl(&cluster, &["get", "pods", "-l", &pods, "-o", "name"])
+            .is_empty()
+            .then_some(())
+    });
+
+    // The worker's hand-off comments on the issue and closes it with `gh`.
     let item = Reviewed { task, pr: PULL };
     let merged = merges(&api, PULL);
-    ok(decide(&api, &item, "approve", "h1"), "decide_task");
+    ok(
+        decide(&api, &item, "approve", &branch.pushed().1),
+        "decide_task",
+    );
     api.until("the merge", Duration::from_secs(90), || {
         (crew.task(&item.task)?["phase"] == "done").then_some(())
     });

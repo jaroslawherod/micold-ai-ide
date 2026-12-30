@@ -24,7 +24,7 @@ pub struct CoordinationService {
     pub(crate) coordinators: Arc<crate::coordination::coordinators_store::SqlCoordinatorStore>,
     /// The default models of Settings (#2992, migration 0039).
     pub(crate) default_models: crate::coordination::default_models_store::SqlDefaultModelsStore,
-    /// The projects' implementation rules (#3160, migration 0051).
+    /// The projects' implementation rules (#3160, migration 0052).
     pub(crate) rules: crate::coordination::rules_store::SqlRulesStore,
     /// The coordinators' runtime and state areas (#2460, migration 0019).
     pub(crate) coordinator_runtime:
@@ -53,6 +53,8 @@ pub struct CoordinationService {
     pub(crate) queue: Arc<crate::coordination::queue_store::SqlQueueStore>,
     /// The flow each task got at its start (#3060, migration 0047).
     pub(crate) flows: crate::coordination::task_flows_store::SqlTaskFlowsStore,
+    /// Which steps of those flows ran (#3061, migration 0053).
+    pub(crate) steps: crate::coordination::task_steps_store::SqlTaskStepsStore,
     /// The hand-off of each finished task (#3060, migration 0047).
     pub(crate) hand_offs: crate::coordination::hand_offs_store::SqlHandOffsStore,
     /// What a board change still has to tell (#2814).
@@ -76,6 +78,8 @@ pub struct CoordinationService {
     pub(crate) go_ons: crate::coordination::go_on::GoOns,
     /// The PR monitors (#2778 M6, migration 0025).
     pub(crate) prs: Arc<crate::coordination::pr_monitors_store::SqlPrStore>,
+    /// CI on the default branches of the coordinators' repositories (#2905, migration 0052).
+    pub(crate) main_ci: crate::coordination::main_ci_store::SqlMainCiStore,
     /// The approvals and unanswered drafts of the coordinators' issue writes (#2816, migration 0030).
     pub(crate) issue_writes: crate::trackers::issue_writes_store::SqlIssueWriteStore,
     /// Wakes the PR poller: a monitor was registered (#2778 M6).
@@ -162,6 +166,10 @@ impl CoordinationService {
                 Arc::clone(&db),
                 tenant.clone(),
             ),
+            steps: crate::coordination::task_steps_store::SqlTaskStepsStore::new(
+                Arc::clone(&db),
+                tenant.clone(),
+            ),
             hand_offs: crate::coordination::hand_offs_store::SqlHandOffsStore::new(
                 Arc::clone(&db),
                 tenant.clone(),
@@ -179,6 +187,10 @@ impl CoordinationService {
                 Arc::clone(&db),
                 tenant.clone(),
             )),
+            main_ci: crate::coordination::main_ci_store::SqlMainCiStore::new(
+                Arc::clone(&db),
+                tenant.clone(),
+            ),
             issue_writes: crate::trackers::issue_writes_store::SqlIssueWriteStore::new(
                 Arc::clone(&db),
                 tenant,

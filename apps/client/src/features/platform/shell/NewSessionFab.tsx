@@ -8,7 +8,7 @@ import { Pressable, View, type ViewStyle } from "react-native";
 import { FAB, useTheme } from "react-native-paper";
 import { withShortcut } from "../../../platform/shortcuts";
 import { useFocusRing } from "../../../platform/focusRing";
-import { spacing } from "../../../theme/tokens.generated";
+import { shape, spacing } from "../../../theme/tokens.generated";
 import { Tooltip } from "../../../ui/Tooltip";
 
 export type NewSessionFabVariant = "extended" | "icon" | "floating";
@@ -43,7 +43,9 @@ export function NewSessionFab({ variant, label, onPress, disabledReason }: NewSe
       onPress={disabled ? undefined : onPress}
       onFocus={ring.onFocus}
       onBlur={ring.onBlur}
-      style={ring.style}
+      // On the rail it sits among the flat tiles (R-ELEV-1, R-SHAPE-1).
+      mode={variant === "icon" ? "flat" : "elevated"}
+      style={variant === "icon" ? [{ borderRadius: shape.medium }, ring.style] : ring.style}
     />
   );
   return (

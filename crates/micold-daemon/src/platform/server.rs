@@ -2047,20 +2047,36 @@ where
             } => {
                 let state = Arc::clone(state);
                 tokio::spawn(async move {
-                    let answer = match state
+                    let sent = state
                         .review_send(&project, &worktree_dir, &outdated, pr.as_ref())
-                        .await
-                    {
-                        Ok(result) => DaemonMsg::OperationOk { req, result },
-                        Err(refusal) => DaemonMsg::OperationError {
-                            req,
-                            kind: refusal.kind,
-                            message: refusal.message,
-                            detail: None,
-                        },
-                    };
+                        .await;
+                    let answer = review_answer(req, sent);
                     state.send(id, answer);
                 });
+            }
+            // #3178: a render may read files and git, so it runs off the connection loop.
+            ClientMsg::ReviewRender {
+                req,
+                project,
+                worktree_dir,
+                pr,
+            } => {
+                let state = Arc::clone(state);
+                tokio::spawn(async move {
+                    let rendered = state
+                        .review_render(&project, &worktree_dir, pr.as_ref())
+                        .await;
+                    state.send(id, review_answer(req, rendered));
+                });
+            }
+            ClientMsg::ReviewMarkSent {
+                req,
+                project,
+                worktree_dir,
+                ids,
+            } => {
+                let marked = state.review_mark_sent(&project, &worktree_dir, &ids);
+                state.send(id, review_answer(req, marked));
             }
             // #2460 FR-018: the state area's worktree is the runtime's, not the user's.
             ClientMsg::WorktreeCreate { req, project, .. }
@@ -2702,6 +2718,7 @@ where
             | ClientMsg::WorkerResume { req, .. }
             | ClientMsg::WorkerHold { req }
             | ClientMsg::PutTaskFlow { req, .. }
+            | ClientMsg::ReadTaskSteps { req, .. }
             | ClientMsg::WorkspaceProvision { req, .. }
             | ClientMsg::WorkspaceHold { req, .. }
             | ClientMsg::CoordinatorSessionStart { req, .. }
@@ -2788,6 +2805,30 @@ where
                         },
                     ),
                 }
+            }
+            // #3061: which steps of a task's flow ran.
+            ClientMsg::ReadTaskSteps { req, task, digest } => {
+                let flow = TaskFlowRef { task, digest };
+                let (reading, named) = (Arc::clone(state), flow.clone());
+                let read = tokio::task::spawn_blocking(move || reading.task_steps(&named)).await;
+                let answer = match read.unwrap_or_else(|e| Err(e.to_string())) {
+                    Ok(steps) => {
+                        let TaskFlowRef { task, digest } = flow;
+                        let result = OperationResult::TaskSteps {
+                            task,
+                            digest,
+                            steps,
+                        };
+                        DaemonMsg::OperationOk { req, result }
+                    }
+                    Err(message) => DaemonMsg::OperationError {
+                        req,
+                        kind: ErrorKind::IoFailed,
+                        message,
+                        detail: None,
+                    },
+                };
+                state.send(id, answer);
             }
             // #2816: the access of a workspace session, again: held before the session resumes.
             ClientMsg::WorkspaceHold {
@@ -3200,6 +3241,16 @@ where
                     req: 0,
                     kind: ErrorKind::Refused,
                     message: "a daemon keeps no token use".into(),
+                    detail: None,
+                },
+            ),
+            // The steps of a task, likewise (#3061).
+            ClientMsg::TaskSteps { .. } => state.send(
+                id,
+                DaemonMsg::OperationError {
+                    req: 0,
+                    kind: ErrorKind::Refused,
+                    message: "a daemon keeps no steps of another's tasks".into(),
                     detail: None,
                 },
             ),
@@ -4321,5 +4372,24 @@ mod link_failure_tests {
         assert_eq!((req, kind), (7, ErrorKind::IoFailed));
         assert_eq!(detail.as_deref(), Some("feat-x"));
         assert!(message.contains("disk full"), "{message}");
+    }
+}
+
+/// The answer to review request `req`; a refusal gives its kind and words.
+fn review_answer(
+    req: u64,
+    result: Result<OperationResult, impl Into<(ErrorKind, String)>>,
+) -> DaemonMsg {
+    match result {
+        Ok(result) => DaemonMsg::OperationOk { req, result },
+        Err(refusal) => {
+            let (kind, message) = refusal.into();
+            DaemonMsg::OperationError {
+                req,
+                kind,
+                message,
+                detail: None,
+            }
+        }
     }
 }

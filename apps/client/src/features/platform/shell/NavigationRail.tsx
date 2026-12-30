@@ -1,13 +1,15 @@
-// The MD3 navigation rail (2174 FR-026, FR-042, US7 scenario 3, contracts/client-ui.md NavigationRail):
+// The navigation rail (L1, theme A; 2174 FR-026, FR-042, US7 scenario 3, contracts/client-ui.md NavigationRail):
 // what the drawer collapses to on a wide screen, at most 80 px wide, on the drawer's tone, holding in
 // order the icon-only New session FAB, the destinations (an icon over its label), what `foot` holds (#3030)
-// and the expand control. The destinations scroll when they do not fit; the rest stays (#2989).
+// and the expand control. The destinations scroll when they do not fit; the rest stays (#2989). The
+// selected destination is a `primaryContainer` tile holding its icon and label (R-LIST-1, #3127).
 import React, { type ReactNode } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import { Badge, Icon, useTheme } from "react-native-paper";
 import { useFocusRing } from "../../../platform/focusRing";
 import type { AppTheme } from "../../../theme/buildTheme";
-import { spacing } from "../../../theme/tokens.generated";
+import { shape, spacing, state } from "../../../theme/tokens.generated";
+import { stateLayer } from "../../../ui/AppListRow";
 import { AppText } from "../../../ui/AppText";
 import { Tooltip } from "../../../ui/Tooltip";
 import { IconAction } from "../../../ui/IconAction";
@@ -54,7 +56,7 @@ export function NavigationRail({ label, expandLabel, fab, destinations, foot, on
         paddingVertical: spacing.md,
         gap: spacing.md,
         backgroundColor: theme.extraColors.surfaceContainerLow,
-        borderEndWidth: StyleSheet.hairlineWidth,
+        borderEndWidth: 1,
         borderColor: theme.colors.outlineVariant,
       }}
     >
@@ -86,17 +88,28 @@ function Destination({ destination: d }: { destination: RailDestination }) {
         onPress={d.onPress}
         onFocus={ring.onFocus}
         onBlur={ring.onBlur}
-        style={[{ alignItems: "center", gap: spacing.xs, width: RAIL_WIDTH - 2 * spacing.xs, borderRadius: 16 }, ring.style]}
+        style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
+          {
+            alignItems: "center",
+            gap: spacing.xs,
+            width: RAIL_WIDTH - 2 * spacing.xs,
+            paddingVertical: spacing.xs,
+            borderRadius: shape.medium,
+            backgroundColor: d.selected ? theme.colors.primaryContainer : pressed ? stateLayer(theme.colors.onSurface, state.opacity.pressed) : hovered ? stateLayer(theme.colors.onSurface, state.opacity.hover) : "transparent",
+          },
+          ring.style,
+        ]}
       >
-        <View style={{ width: 56, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: d.selected ? theme.colors.secondaryContainer : "transparent" }}>
-          <Icon source={d.icon} size={24} color={d.selected ? theme.colors.onSecondaryContainer : theme.colors.onSurfaceVariant} />
+        {/* Its own box, so the badge sits at the icon's corner, not over it. */}
+        <View style={{ paddingHorizontal: spacing.md }}>
+          <Icon source={d.icon} size={24} color={d.selected ? theme.colors.onPrimaryContainer : theme.colors.onSurfaceVariant} />
           {d.badge ? (
             <Badge testID={`rail-badge-${d.id}`} style={{ position: "absolute", top: 0, end: 0 }}>
               {d.badge.count}
             </Badge>
           ) : null}
         </View>
-        <AppText role="labelMedium" tone={d.selected ? "default" : "muted"} numberOfLines={1}>
+        <AppText role="labelMedium" tone={d.selected ? "onSelected" : "muted"} numberOfLines={1}>
           {d.label}
         </AppText>
       </Pressable>

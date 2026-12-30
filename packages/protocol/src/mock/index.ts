@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/checks/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type CoordinatorChoicesWire, type QuestionRow, type ProposalOutcome, type WorkerChangeRow, type WorkerProposal, type WorkerSettingRow, type WorkerSettingsView, type ImplementationRules, type TaskRow, type FirstLacks, type FirstRoom, type RoomKind, type Taker, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PermissionResolution, type PendingConfirmation, type SessionInputView, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult } from "../api";
+import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type CoordinatorChoicesWire, type QuestionRow, type ProposalOutcome, type WorkerChangeRow, type WorkerProposal, type WorkerSettingRow, type WorkerSettingsView, type ImplementationRules, type TaskRow, type FirstLacks, type FirstRoom, type RoomKind, type Taker, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PermissionResolution, type PendingConfirmation, type SessionInputView, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult, type TaskSteps } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Session, Snapshot } from "../types";
 import type { DecidedHead, ClaudeStateReport, MemorySnapshot, RepositoryView } from "../generated/client-api";
@@ -139,6 +139,8 @@ export interface MockControl {
   setOwner(owner: boolean): void;
   /** Sets the plan `getTaskPlan` reads for a task (#2814 FR-021); the task's row is pushed apart. */
   setTaskPlan(task: string, plan: TaskPlan): void;
+  /** Sets the steps `getTaskSteps` reads for a task (#3061), a promise for an answer that takes its time; those of any other task are not known. */
+  setTaskSteps(task: string, steps: TaskSteps | Promise<TaskSteps>): void;
   /** The pull requests, by key, that wait for a review a rule of GitHub requires (#2814 FR-044). */
   setReviewRequired(prs: string[]): void;
 }
@@ -578,6 +580,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
   // The pull requests that wait for a review on GitHub (`setReviewRequired`).
   const reviewRequired = new Set<string>();
   const taskPlans = new Map<string, TaskPlan>();
+  const taskSteps = new Map<string, TaskSteps | Promise<TaskSteps>>();
   const dropPlaced = (project: string) => {
     const at = placedAt.get(project);
     if (!at) return;
@@ -2035,6 +2038,11 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (!plan) throw new ApiError("refused", "not_found");
         return { ...plan };
       },
+      async getTaskSteps(task) {
+        const steps = await taskSteps.get(task);
+        if (!steps) throw new ApiError("refused", "not_found");
+        return structuredClone(steps);
+      },
       async reorderQueueTask(task, position) {
         if (!isOwner) throw new ApiError("forbidden");
         const row = (snap.tasks ?? []).find((t) => t.id === task);
@@ -2136,13 +2144,25 @@ export function createMockApi(): { api: Api; control: MockControl } {
         pushBatch([{ kind: "upsert", entity: { type: "task", value: next } }]);
         return structuredClone(next);
       },
+      async sendTaskFeedback(task, { note, requestChanges, withComments, heads }) {
+        if (!isOwner) throw new ApiError("forbidden");
+        const row = (snap.tasks ?? []).find((t) => t.id === task);
+        if (!row) throw new ApiError("refused", "not_found");
+        if (row.hold) throw new ApiError("refused", "on_hold");
+        if (!row.session) throw new ApiError("refused", "no_worker");
+        if (!note?.trim() && !withComments) throw new ApiError("refused", "note_required");
+        if (new TextEncoder().encode(note ?? "").length > 16 * 1024) throw new ApiError("refused", "too_large");
+        if (!requestChanges) return structuredClone(row);
+        if (row.phase !== "ci" && row.phase !== "review_ship") throw new ApiError("refused", "not_in_review");
+        return this.decideTask(task, "request_changes", heads ?? [], note?.trim() || "see the comments");
+      },
       async decideTask(task, decision, heads, note) {
         if (!isOwner || (decision === "approve" && role !== "owner")) throw new ApiError("forbidden");
         if (decision !== "approve" && !note?.trim()) throw new ApiError("refused", "note_required");
         if (new TextEncoder().encode(note ?? "").length > 16 * 1024) throw new ApiError("refused", "too_large");
         const row = (snap.tasks ?? []).find((t) => t.id === task);
         if (!row) throw new ApiError("refused", "not_found");
-        if (row.phase !== "review_ship") throw new ApiError("refused", "not_in_review");
+        if (row.phase !== "review_ship" && !(row.phase === "ci" && decision === "request_changes")) throw new ApiError("refused", "not_in_review");
         if (row.hold && (decision === "approve" || decision === "request_changes")) throw new ApiError("refused", "on_hold");
         // Changes asked for in an earlier stay are shown still, and decide nothing.
         const held = row.decision;
@@ -2157,7 +2177,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         const kind = decision === "request_changes" ? "changes" : decision;
         const { waiting: _waiting, ...rest } = row;
         const decided: TaskRow = { ...rest, decision: { kind, by: "you", at: now, merging: false } };
-        const { unit: _unit, session: _session, ...fresh } = decided;
+        const { unit: _unit, session: _session, steps: _steps, refused_reports: _refused, ...fresh } = decided;
         // No rule here merges: a test pushes what the runtime does next.
         const next: TaskRow =
           decision === "approve" ? { ...decided, ...(prs.some((p) => reviewRequired.has(p.key)) ? { waiting: { cause: "github_review" as const } } : {}) }
@@ -2493,6 +2513,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
     },
     setTaskPlan: (task, plan) => {
       taskPlans.set(task, plan);
+    },
+    setTaskSteps: (task, steps) => {
+      taskSteps.set(task, steps);
     },
     setProvisionerKinds: (kinds) => {
       provisionerKinds = kinds.map((k) => ({ ...k }));

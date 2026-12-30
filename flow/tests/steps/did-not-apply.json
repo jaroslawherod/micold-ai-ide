@@ -1,0 +1,259 @@
+{
+ "format": 1,
+ "column": "implement",
+ "returned": null,
+ "flow": "default",
+ "current": {
+  "id": "review/1",
+  "launch": "one",
+  "since": 1800000000,
+  "begun": null,
+  "cut": false,
+  "heads": {
+   "shop": "2c48023e630dff15c33978ae6c98a8b56db3e7ef"
+  },
+  "clean": true
+ },
+ "running": null,
+ "marks": {
+  "build/1": {
+   "result": "passed"
+  },
+  "check/1": {
+   "result": "passed over",
+   "heads": {
+    "shop": "2c48023e630dff15c33978ae6c98a8b56db3e7ef"
+   },
+   "clean": true
+  },
+  "check/2": {
+   "result": "passed over",
+   "heads": {
+    "shop": "2c48023e630dff15c33978ae6c98a8b56db3e7ef"
+   },
+   "clean": true
+  },
+  "check/3": {
+   "result": "passed over",
+   "heads": {
+    "shop": "2c48023e630dff15c33978ae6c98a8b56db3e7ef"
+   },
+   "clean": true
+  }
+ },
+ "attempts": {},
+ "corrected": false,
+ "stop": null,
+ "planning": false,
+ "visit": 2,
+ "log": [
+  {
+   "visit": 1,
+   "action": "ready",
+   "id": "ready/1",
+   "name": "ready",
+   "kind": "prompt",
+   "result": "passed",
+   "reason": null,
+   "commit": null
+  },
+  {
+   "visit": 1,
+   "action": "choose-flow",
+   "id": "choose-flow/1",
+   "name": "choose",
+   "kind": "prompt",
+   "result": "passed",
+   "reason": null,
+   "commit": null
+  },
+  {
+   "visit": 1,
+   "action": "prepare",
+   "id": null,
+   "name": null,
+   "kind": null,
+   "result": "nothing to do",
+   "reason": "the project names no step",
+   "commit": null
+  },
+  {
+   "visit": 1,
+   "action": "write-plan",
+   "id": "write-plan/1",
+   "name": "write-plan",
+   "kind": "prompt",
+   "result": "passed",
+   "reason": null,
+   "commit": null
+  },
+  {
+   "visit": 1,
+   "action": "review-plan",
+   "id": null,
+   "name": null,
+   "kind": null,
+   "result": "nothing to do",
+   "reason": "the project names no step",
+   "commit": null
+  },
+  {
+   "visit": 2,
+   "action": "build",
+   "id": "build/1",
+   "name": "build",
+   "kind": "prompt",
+   "result": "passed",
+   "reason": null,
+   "commit": null
+  },
+  {
+   "visit": 2,
+   "action": "check",
+   "id": "check/1",
+   "name": "true",
+   "kind": "command",
+   "result": "did not apply",
+   "reason": "the issue has none of the labels Docs, guide",
+   "commit": null
+  },
+  {
+   "visit": 2,
+   "action": "check",
+   "id": "check/2",
+   "name": "true",
+   "kind": "command",
+   "result": "did not apply",
+   "reason": "no changed file matches docs/**, *.md",
+   "commit": null
+  },
+  {
+   "visit": 2,
+   "action": "check",
+   "id": "check/3",
+   "name": "true",
+   "kind": "command",
+   "result": "did not apply",
+   "reason": "the flow is default, not bug",
+   "commit": null
+  }
+ ],
+ "branches": {
+  "shop": {
+   "base": "2c48023e630dff15c33978ae6c98a8b56db3e7ef",
+   "head": "2c48023e630dff15c33978ae6c98a8b56db3e7ef"
+  }
+ },
+ "began": 1800000000000,
+ "changes": 11,
+ "planned": false,
+ "results": {
+  "ready/1": {
+   "result": "passed",
+   "at": 1800000000000,
+   "code": null,
+   "value": null,
+   "reason": null,
+   "cut": false
+  },
+  "write-plan/1": {
+   "result": "passed",
+   "at": 1800000000000,
+   "code": null,
+   "value": null,
+   "reason": null,
+   "cut": false
+  },
+  "build/1": {
+   "result": "passed",
+   "at": 1800000000000,
+   "code": null,
+   "value": null,
+   "reason": null,
+   "cut": false
+  },
+  "choose-flow/1": {
+   "result": "passed",
+   "at": 1800000000000,
+   "code": null,
+   "value": null,
+   "reason": null,
+   "cut": false
+  },
+  "check/1": {
+   "result": "did not apply",
+   "at": 1800000000000,
+   "code": "labels",
+   "value": "Docs, guide",
+   "reason": "the issue has none of the labels Docs, guide",
+   "cut": false,
+   "heads": {
+    "shop": "2c48023e630dff15c33978ae6c98a8b56db3e7ef"
+   },
+   "clean": true,
+   "found": [
+    {
+     "result": "did not apply",
+     "at": 1800000000000,
+     "code": "labels",
+     "value": "Docs, guide",
+     "reason": "the issue has none of the labels Docs, guide",
+     "cut": false,
+     "heads": {
+      "shop": "2c48023e630dff15c33978ae6c98a8b56db3e7ef"
+     }
+    }
+   ]
+  },
+  "check/2": {
+   "result": "did not apply",
+   "at": 1800000000000,
+   "code": "paths",
+   "value": "docs/**, *.md",
+   "reason": "no changed file matches docs/**, *.md",
+   "cut": false,
+   "heads": {
+    "shop": "2c48023e630dff15c33978ae6c98a8b56db3e7ef"
+   },
+   "clean": true,
+   "found": [
+    {
+     "result": "did not apply",
+     "at": 1800000000000,
+     "code": "paths",
+     "value": "docs/**, *.md",
+     "reason": "no changed file matches docs/**, *.md",
+     "cut": false,
+     "heads": {
+      "shop": "2c48023e630dff15c33978ae6c98a8b56db3e7ef"
+     }
+    }
+   ]
+  },
+  "check/3": {
+   "result": "did not apply",
+   "at": 1800000000000,
+   "code": "flow",
+   "value": "bug",
+   "reason": "the flow is default, not bug",
+   "cut": false,
+   "heads": {
+    "shop": "2c48023e630dff15c33978ae6c98a8b56db3e7ef"
+   },
+   "clean": true,
+   "found": [
+    {
+     "result": "did not apply",
+     "at": 1800000000000,
+     "code": "flow",
+     "value": "bug",
+     "reason": "the flow is default, not bug",
+     "cut": false,
+     "heads": {
+      "shop": "2c48023e630dff15c33978ae6c98a8b56db3e7ef"
+     }
+    }
+   ]
+  }
+ }
+}

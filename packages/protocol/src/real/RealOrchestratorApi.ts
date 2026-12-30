@@ -11,8 +11,8 @@ import {
   type ChildRow,
   type CoordinatorRemoveResult,
   type WorkerDiscardResult,
-  type TaskPlan, type Period, type TokenSubject, type TokenUseView, type TokenRule, type MarkState,
-  type AutoFix, type DecidedHead, type TaskDecision, type TaskRow, type FirstRoom,
+  type TaskPlan, type TaskSteps, type Period, type TokenSubject, type TokenUseView, type TokenRule, type MarkState,
+  type AutoFix, type DecidedHead, type TaskDecision, type TaskFeedback, type TaskRow, type FirstRoom,
   type PrRow,
   type CoordinatorChoicesWire,
   type DefaultModelRole, CoordinatorRow,
@@ -1237,6 +1237,12 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return { body: reply.body, recordedAt: reply.recorded_at };
   }
 
+  async getTaskSteps(task: string): Promise<TaskSteps> {
+    const reply = await this.request({ type: "get_task_steps", task });
+    if (reply.type !== "task_steps") throw new ApiError("internal");
+    return { version: reply.version, steps: reply.steps };
+  }
+
   async reorderQueueTask(task: string, position: number): Promise<TaskRow> {
     return this.taskRow({ type: "reorder_queue_task", task, position });
   }
@@ -1277,6 +1283,18 @@ export class RealOrchestratorApi implements OrchestratorApi {
 
   async decideTask(task: string, decision: TaskDecision, heads: DecidedHead[], note?: string): Promise<TaskRow> {
     return this.taskRow({ type: "decide_task", task, decision, heads, ...(note === undefined ? {} : { note }) });
+  }
+
+  async sendTaskFeedback(task: string, { note, requestChanges, withComments, pr, heads }: TaskFeedback): Promise<TaskRow> {
+    return this.taskRow({
+      type: "send_task_feedback",
+      task,
+      ...(note === undefined ? {} : { note }),
+      ...(requestChanges ? { request_changes: true } : {}),
+      ...(withComments ? { with_comments: true } : {}),
+      ...(pr === undefined ? {} : { pr }),
+      ...(heads?.length ? { heads } : {}),
+    });
   }
 
   async withdrawApproval(task: string): Promise<TaskRow> {

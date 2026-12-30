@@ -746,6 +746,27 @@ has the `reason` `evicted` in the events, and its `cause` says so.
 No tool confirms, declines or reverts. When a project has a confirmed model or effort, `create_worktree` and
 `create_session` that ask for another one are refused `project_value`: leave the field out, or propose the change.
 
+#### When a report is refused for its steps
+
+`report_pr`, `watch_pr` with a `task` and `report_done` compare the commit of each pull request with the steps of `check` and `review` of
+[the task's flow](project-flows.md#how-a-flow-runs). What each step did is what the worker told the flow program, and no proof.
+
+| Code | What it means | What to do |
+|---|---|---|
+| `steps_missing` | Steps have not passed for the pull request's commit; the text names each with what is known of it. The task stays in IMPLEMENT | A worker runs them with the flow program, pushes the commit they passed for and reports again; for a step that cannot pass it calls `ask_coordinator` first. A coordinator answers the worker, or calls `close_unit` and queues the work again once the flow is corrected |
+| `pr_commit_unread` | GitHub did not tell the pull request's commit. Nothing was reported | Report again in a minute |
+| `steps_unread` | The worker's host did not say which steps ran, or is not connected. Nothing was reported | The same; a coordinator once the worker is connected |
+
+`report_done` is not refused for missing steps: each entry of its answer's `prs` has a `pr_link` (`linked`, `not_linked` or `refused`), and a
+refused one its `missing` steps. The report is stored, and the task goes on once that pull request is accepted by `report_pr` or closed: a
+success whose pull requests were all refused ends the task once each of them is closed or merged. One of another branch than the task's
+is not waited for: a success that names no other ends the task about 20 seconds later, unless the right one is reported before. With `pr_commit_unread` or
+`steps_unread` a call with `succeeded` is refused as a whole and stores nothing; one with `failed` is stored, and the pull requests that
+could not be read are `not_linked`.
+
+While a refusal stands, an accepted report of another pull request names it in `next`, `list_queue` has it in the task's
+`refused_reports`, and the `unreported_pr` and `worker_idle` events name the missing steps.
+
 ### Pull requests the runtime watches
 
 The runtime watches each pull request once, for every party that cares, and tells them when it
@@ -785,6 +806,45 @@ repository), `not_in_unit` (a repository of the project that the worker's unit d
 `pr_watched_elsewhere` (another coordinator watches it), `unknown_pr` (`get_pr` of one not
 watched), `wrong_phase` (the task is in PLAN: `record_plan` comes first), `coordinator_report_pr`
 and `worker_pr` (the other role's tool).
+
+### CI on the default branch
+
+While a coordinator runs, the runtime also watches GitHub Actions on the default branch of each GitHub
+repository of its selected projects. Nobody has to ask for it. The coordinator gets one message per
+change through `read_inbox`; a worker gets none.
+
+| Event | Means |
+|---|---|
+| `main_ci_failed` | a workflow fails on the default branch. It names the `workflow` (by its file as long as its runs do not give its name: when it sets `run-name`, or when all of them were scheduled or started by hand), the `run` with its number and page, the `commit` and up to 20 `failed_jobs`, with the number of the others in `more_failed_jobs`. A job with `new: true` is one you were not told of before; a job whose `name` is `null` stands for a run that failed without a failed job, as one that could not start. `already_failing` says that you were told before that this workflow fails |
+| `main_ci_recovered` | each job of the workflow that was failing has passed since, in the `run` named or an earlier one. A later failure is told again |
+
+A run that GitHub shows as cancelled counts as failed when one of its jobs failed or timed out, and its cancelled jobs
+are among the `failed_jobs`. So a job that hits its time limit is told when the workflow has a job that fails for it, such as a
+summary job that always runs; so is a run that somebody stops by hand while such a job fails.
+
+The runtime starts no fix: the coordinator looks at the run and decides. An event comes within about a
+minute of the end of the run.
+
+No event comes for:
+
+- the same failure again: the next run fails in the same jobs or in fewer, a run started again fails again, or the
+  orchestrator starts again. A job that newly breaks is told with one more `main_ci_failed`. When
+  another branch becomes the default branch, the runtime begins anew within about 5 minutes, and a failure that is
+  still there is told once more;
+- a run that waits, is in progress, was skipped, or was cancelled without a failed job, as one that a newer push replaced. A run that passes without having run the
+  broken job is no recovery;
+- a workflow that does not run on pushes, such as a nightly one of its own, and runs of pull requests;
+- a failure that was over before the coordinator was told of it;
+- a job that failed more than 24 hours before the runtime first read the repository and that no run has run since,
+  unless the newest run with a result is that one;
+- a broken job that was renamed or removed: no later run proves that it passes, so its `main_ci_recovered` does
+  not come;
+- a repository that is not on GitHub, or CI outside GitHub Actions;
+- a repository that was renamed or moved on GitHub, until the project has its new address.
+
+When GitHub cannot be read, no event comes, what is known stays, and the reason is in the orchestrator's log; a failure
+that is still there afterwards is told then. The project's token must be allowed to read *Actions*
+([GitHub access and Git author](projects.md#github-access-and-git-author)).
 
 ### GitHub issues
 

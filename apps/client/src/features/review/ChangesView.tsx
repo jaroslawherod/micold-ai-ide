@@ -26,6 +26,7 @@ import { useMayChange } from "../../platform/api/useMayChange";
 import { WhenMayChange } from "../../ui/WhenMayChange";
 import { MarkToggle, ReviewBar, commentsOf, marksOf } from "./ReviewBar";
 import { ReviewDrawer } from "./ReviewDrawer";
+import { TaskFeedbackBar } from "./TaskFeedbackBar";
 import { useReview } from "./useReview";
 import { useReviewStatus, type ReviewState } from "./useReviewStatus";
 import { useChanges, type Listing } from "./useChanges";
@@ -105,6 +106,9 @@ function Header({ location, list, review, pr }: { location: Location; list?: Lis
 export interface ChangesViewProps {
   project: Project;
   location: Location;
+  /** The board task whose changes these are (#3178): the pull request is shown first, and the send
+   * is the task's feedback. */
+  task?: string;
   onClose: () => void;
   /** The pane's width; the window's when absent. The list and the diff sit side by side only in a
    * pane of `BREAKPOINT` or more, so beside the sidebar the diff keeps a usable width (Review A
@@ -144,7 +148,7 @@ const STICKY = { position: "sticky", top: 0, zIndex: 1 } as object;
 /** The file list's width beside the diff, in a pane of `BREAKPOINT` or more. */
 const LIST_WIDTH = 320;
 
-export function ChangesView({ project, location, onClose, width, file, onFile, panel = false }: ChangesViewProps) {
+export function ChangesView({ project, location, task, onClose, width, file, onFile, panel = false }: ChangesViewProps) {
   const t = useT();
   const theme = useTheme<AppTheme>();
   // A viewer reads the diffs and cannot review: no send, mark, drawer or line comment (#1736 FR-004).
@@ -167,7 +171,9 @@ export function ChangesView({ project, location, onClose, width, file, onFile, p
   // The pull request picked, by location and number: another location, or the row no longer having
   // that pull request, falls back to the working tree.
   const [picked, setPicked] = useState<{ location: string; number: number } | undefined>(undefined);
-  const pr = badge && picked?.location === location.id && picked.number === badge.number ? badge.number : undefined;
+  // A task's review opens on its pull request; the switch still offers the working tree (#3178).
+  const chosen = picked?.location === location.id ? picked.number : task ? badge?.number : undefined;
+  const pr = badge && chosen === badge.number ? badge.number : undefined;
   const changes = useChanges(project, location, pr);
   const review = useReview(project, location, pr);
   const { list, selected, diff } = changes;
@@ -215,7 +221,7 @@ export function ChangesView({ project, location, onClose, width, file, onFile, p
     (c: ReviewComment) => {
       setMissing(undefined);
       setWanted({ location: location.id, pr: c.pr, path: c.path, id: c.id });
-      if (c.pr !== pr) setPicked(c.pr === undefined ? undefined : { location: location.id, number: c.pr });
+      if (c.pr !== pr) setPicked({ location: location.id, number: c.pr ?? 0 });
     },
     [location.id, pr],
   );
@@ -289,11 +295,12 @@ export function ChangesView({ project, location, onClose, width, file, onFile, p
       </View>
       {badge ? <SourceSwitch number={badge.number} pr={pr !== undefined} onChange={(on) => {
             setWanted(undefined);
-            setPicked(on ? { location: location.id, number: badge.number } : undefined);
+            setPicked({ location: location.id, number: on ? badge.number : 0 });
           }} /> : null}
       <Header location={location} list={list.kind === "ready" ? list.list : undefined} review={status} pr={pr !== undefined && badge ? { badge, head } : undefined} />
       <WhenMayChange>
-        <ReviewBar review={review} files={list.kind === "ready" ? list.list.files : undefined} total={list.kind === "ready" ? list.list.total : undefined} />
+        <ReviewBar review={review} files={list.kind === "ready" ? list.list.files : undefined} total={list.kind === "ready" ? list.list.total : undefined} noSend={task !== undefined} />
+        {task ? <TaskFeedbackBar task={task} review={review} pr={badge?.number} /> : null}
       </WhenMayChange>
       {entry && mayChange ? (
         <View style={{ flexDirection: "row" }}>

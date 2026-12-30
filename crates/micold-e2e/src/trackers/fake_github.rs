@@ -38,7 +38,8 @@
 //! batched read (`pr<i>: repository(...) { pullRequest(number: N) ... }`) answers for that PR; a PR
 //! never scripted reads open, with no check, head `h0`, into `main` (`"base"` names another). `GET /__pr_reads` answers
 //! `{"requests": <batched reads>, "prs": <PRs read>}`, so a test asserts that reads depend on the
-//! number of PRs only (SC-011).
+//! number of PRs only (SC-011). With `"head":"pushed"` it is at the commit of the next push to a branch other than `main`, and of
+//! that branch (#3061).
 //!
 //! A scripted pull request can be merged and closed over REST, and a draft (`"draft": true`) made ready
 //! over GraphQL (#2814 M3): `PUT /repos/{repo}/pulls/{number}/merge` merges it at exactly its head
@@ -55,10 +56,12 @@
 //! repository's issue list and is found by a search for a text in its title or body. `GET /__issues`
 //! returns them all: `[{"repo":"octo/repo","number":100,"title":"...","body":"...","state":"open"}]`.
 //!
+//! Scripted workflow runs (#2905): `POST /__main_ci`, see [`super::fake_github_runs`].
+//!
 //! A repository's branch heads, trees and blobs are read over REST from the bare repository itself
 //! (#3060): `GET /repos/{repo}/git/ref/heads/{branch}`, `/git/trees/{sha}[?recursive=1]` and
 //! `/git/blobs/{sha}`. `POST /__fail` with `{"path":"/repos/octo/repo/issues/7","status":502}` makes every
-//! REST request whose path starts with `path` answer `status`, until it is sent with status 200.
+//! request whose path starts with `path` answer `status`, until it is sent with status 200; with status 0 it gets no answer (#3061).
 //!
 //! It is also the model of the sessions on kind whose `ANTHROPIC_BASE_URL` names it (#3060):
 //! `POST /__model` with the rules of [`crate::sessions::fake_model`] sets how `POST /v1/messages` is
@@ -174,9 +177,29 @@ pub fn seed(repos: &Path) {
 
 /// The bare repository `<owner>/<repo>` with a `main` branch and one commit, unless it has that branch.
 pub fn seed_repo(repos: &Path, name: &str) {
+    seed_with(repos, name, None);
+}
+
+/// A project flow whose review is skipped (#3061). A test in which nobody walks the flow reports its pull
+/// requests with it: without a passed review they are refused.
+pub const REVIEW_SKIPPED: (&str, &str) = (
+    ".micold/flow/flow.toml",
+    "framework = 1\npreset = \"light\"\n\n[actions.review]\nskip = \"nobody walks the flow in this test\"\n",
+);
+
+/// [`seed_repo`], and the project's flow is [`REVIEW_SKIPPED`].
+pub fn seed_review_skipped(repos: &Path, name: &str) {
+    seed_with(repos, name, Some(REVIEW_SKIPPED));
+}
+
+fn seed_with(repos: &Path, name: &str, more: Option<(&str, &str)>) {
     let (owner, repo) = name.split_once('/').expect("owner/repo");
     let bare = repos.join(format!("{owner}/{repo}.git"));
-    if git_read(&bare, &["rev-parse", "--verify", "refs/heads/main"]).is_some() {
+    let has = match more {
+        Some((file, _)) => format!("refs/heads/main:{file}"),
+        None => "refs/heads/main".to_owned(),
+    };
+    if git_read(&bare, &["rev-parse", "--verify", &has]).is_some() {
         return;
     }
     if bare.exists() {
@@ -187,7 +210,12 @@ pub fn seed_repo(repos: &Path, name: &str) {
     std::fs::create_dir_all(&work).expect("a seed directory");
     git(&work, &["init", "-q", "-b", "main"]);
     std::fs::write(work.join("README.md"), "# hello from the fake GitHub\n").expect("README");
-    git(&work, &["add", "README.md"]);
+    if let Some((file, text)) = more {
+        let path = work.join(file);
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("the file's folder");
+        std::fs::write(path, text).expect("the file");
+    }
+    git(&work, &["add", "-A"]);
     git(&work, &["commit", "-q", "-m", "first commit"]);
     let bare_arg = bare.to_str().expect("a UTF-8 path");
     git(&work, &["clone", "-q", "--bare", ".", bare_arg]);
@@ -238,6 +266,8 @@ fn serve(mut stream: TcpStream, repos: &Path, log: &Mutex<Vec<Seen>>, private_gi
         .to_owned();
     let reply = if request.path() == "/__pr" && request.method == "POST" {
         script_pr(&request.body)
+    } else if request.path() == "/__main_ci" && request.method == "POST" {
+        script_runs(&request.body)
     } else if request.path() == "/__issue" && request.method == "POST" {
         script_issue(&request.body)
     } else if request.path() == "/__fail" && request.method == "POST" {
@@ -352,13 +382,15 @@ fn serve(mut stream: TcpStream, repos: &Path, log: &Mutex<Vec<Seen>>, private_gi
                 "present"
             }
         );
-        let silent = stays_silent(&request, &authorization);
+        let silent = stays_silent(&request, &authorization)
+            || failure_of(repos, request.path()) == Some(NO_ANSWER);
         let reply = route(&request, &authorization, repos, private_git);
         let pushed = if is_receive_pack(&request) && reply.status == 200 {
             pushed_refs(&request.body)
         } else {
             Vec::new()
         };
+        opened_at(&request, &pushed);
         log.lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(Seen {
@@ -511,6 +543,9 @@ fn route(request: &Request, authorization: &str, repos: &Path, private_git: bool
         repository(path, token, repos).or_else(|| git_object(path, request.query(), repos))
     {
         return reply;
+    }
+    if let Some((status, body)) = lock(&RUNS).answer(&request.target) {
+        return Reply::json(status, &body);
     }
     match path {
         // What `gh auth status` reads: the token's scopes and whose it is.
@@ -781,16 +816,35 @@ fn token_of(authorization: &str) -> String {
         .unwrap_or_default()
 }
 
+/// The repository that a git request is for.
+fn repo_of(path: &str) -> &str {
+    path.trim_start_matches('/')
+        .trim_end_matches("/git-receive-pack")
+        .trim_end_matches(".git")
+}
+
+/// A pull request scripted with the head `pushed` gets the branch and the commit of this push.
+fn opened_at(request: &Request, pushed: &[(String, String)]) {
+    let of_worker = |(name, commit): &(String, String)| {
+        let branch = name.strip_prefix("refs/heads/").filter(|b| *b != "main")?;
+        Some((branch.to_owned(), commit.clone()))
+    };
+    let Some((branch, commit)) = pushed.iter().find_map(of_worker) else {
+        return;
+    };
+    for ((repo, _), script) in lock(&SCRIPTED).iter_mut() {
+        if repo == repo_of(request.path()) && script["head"] == "pushed" {
+            script["head"] = json!(commit);
+            script["branch"] = json!(branch);
+        }
+    }
+}
+
 /// The pushes in `seen` as `/__pushes` answers them.
 fn pushes(seen: &[Seen]) -> Vec<Value> {
     seen.iter()
         .flat_map(|s| {
-            let repo = s
-                .path
-                .trim_start_matches('/')
-                .trim_end_matches("/git-receive-pack")
-                .trim_end_matches(".git")
-                .to_owned();
+            let repo = repo_of(&s.path).to_owned();
             let token = token_of(&s.authorization);
             s.pushed.iter().map(move |(name, commit)| {
                 json!({"repo": repo, "ref": name, "commit": commit, "token": token})
@@ -894,6 +948,9 @@ fn script_issue(body: &[u8]) -> Reply {
     }
     Reply::json(200, &json!({"ok": true}))
 }
+
+/// The status that stands for no answer at all: the request hangs until its caller gives up.
+pub const NO_ANSWER: u16 = 0;
 
 /// The statuses that requests of a path answer instead of their own; see `POST /__fail`. Each fake has
 /// its own, by the folder of its repositories.
@@ -1157,6 +1214,19 @@ fn issue_request(request: &Request) -> Option<Reply> {
     })
 }
 
+/// The scripted workflow runs; see [`super::fake_github_runs`].
+static RUNS: Mutex<super::fake_github_runs::Runs> =
+    Mutex::new(super::fake_github_runs::Runs::new());
+
+fn script_runs(body: &[u8]) -> Reply {
+    let script: Value = serde_json::from_slice(body).unwrap_or_default();
+    if lock(&RUNS).script(&script) {
+        Reply::json(200, &json!({"ok": true}))
+    } else {
+        Reply::json(400, &json!({"message": "repo and runs are required"}))
+    }
+}
+
 /// The rules by which the model answers, and what it was asked since they were set.
 static MODEL: Mutex<(Vec<Rule>, Vec<Value>)> = Mutex::new((Vec::new(), Vec::new()));
 
@@ -1317,6 +1387,7 @@ fn scripted_pr(repo: &str, number: u64) -> Value {
         "state": state, "merged": state == "MERGED",
         "url": format!("https://github.com/{repo}/pull/{number}"),
         "headRefOid": script["head"].as_str().unwrap_or("h0"),
+        "headRefName": script["branch"],
         "baseRefName": script["base"].as_str().unwrap_or("main"),
         "reviewDecision": script["review"],
         "latestOpinionatedReviews": {"nodes": script["reviews"].as_array().cloned().unwrap_or_default()},
@@ -1627,6 +1698,23 @@ mod tests {
     }
 
     #[test]
+    fn scripted_runs_are_read_over_rest() {
+        let run = json!({"id": 1, "workflow_id": 7, "branch": "main", "status": "completed"});
+        let script = json!({"repo": "octo/runs", "runs": [run]});
+        assert_eq!(script_runs(script.to_string().as_bytes()).status, 200);
+        assert_eq!(script_runs(b"{}").status, 400);
+        let request = Request {
+            method: "GET".to_owned(),
+            target: "/repos/octo/runs/actions/runs?branch=main".to_owned(),
+            headers: Vec::new(),
+            body: Vec::new(),
+        };
+        let reply = route(&request, "Bearer fake-good", Path::new("/nowhere"), false);
+        let answer: Value = serde_json::from_slice(&reply.body).unwrap();
+        assert_eq!((reply.status, &answer["total_count"]), (200, &json!(1)));
+    }
+
+    #[test]
     fn the_model_answers_by_the_rules_that_were_set_and_keeps_what_it_was_asked() {
         let ask = |method: &str, path: &str, body: Value| {
             let reply = model(&Request {
@@ -1909,6 +1997,37 @@ mod tests {
                 "fake-good-push".to_owned()
             )]
         );
+    }
+
+    /// #3061: a pull request that is scripted before its branch is pushed is at what is pushed.
+    #[test]
+    fn a_pull_request_scripted_as_pushed_is_at_the_next_push_of_a_worker() {
+        let (_dir, forge, work) = stand();
+        forge.pull("octo/repo", 3061, json!({"head": "pushed"}));
+        let good = "http://x-access-token:fake-good-push@";
+        let url = format!("{}/octo/repo.git", forge.base.replace("http://", good));
+        for branch in ["main", "feature"] {
+            let to = format!("HEAD:refs/heads/{branch}");
+            assert!(run_git(&work, &["push", &url, &to]).status.success());
+        }
+        let head = String::from_utf8(run_git(&work, &["rev-parse", "HEAD"]).stdout).unwrap();
+        let read = scripted_pr("octo/repo", 3061);
+        let pr = &read["pullRequest"];
+        assert_eq!(pr["headRefOid"], head.trim());
+        assert_eq!(pr["headRefName"], "feature");
+    }
+
+    /// #3061: the flow without a review is there beside the first commit, also in a repository that had none.
+    #[test]
+    fn a_repository_is_seeded_with_the_flow_without_a_review() {
+        let dir = tempfile::tempdir().unwrap();
+        let bare = dir.path().join("octo/repo.git");
+        seed(dir.path());
+        seed_review_skipped(dir.path(), "octo/repo");
+        let (file, text) = REVIEW_SKIPPED;
+        let read = git_read(&bare, &["show", &format!("refs/heads/main:{file}")]);
+        assert_eq!(read, Some(text.into()));
+        assert!(git_read(&bare, &["show", "refs/heads/main:README.md"]).is_some());
     }
 
     #[test]

@@ -506,6 +506,7 @@ impl World {
             messages: &self.messages,
             units: &*self.units,
             now: self.now,
+            facts: &micold_orchestrator::coordination::operations::judge_report::NoFacts,
         }
     }
 
@@ -1614,6 +1615,26 @@ fn a_pull_request_that_is_only_monitored_moves_and_merges_nothing() {
         let m = w.report(&task, 13);
         w.read_at(&m, "h3", "", PrState::Open, Ci::Passing);
         assert_eq!(w.phase(&task), "review_ship", "its report counts");
+    });
+}
+
+/// #3178: changes may be asked for while the checks run, and then only changes.
+#[test]
+fn changes_asked_for_in_ci_send_the_item_back_to_implement() {
+    each(|w| {
+        let task = w.add("a", "one", None);
+        w.planned(&task);
+        let monitor = w.report(&task, 12);
+        w.read_at(&monitor, "h1", "", PrState::Open, Ci::Pending);
+        assert_eq!(w.phase(&task), "ci");
+        assert_eq!(
+            w.decide(&task, by(DecisionKind::Approve, "ann", "h1")),
+            Err(DecideRefusal::NotInReview)
+        );
+        w.decide(&task, by(DecisionKind::Changes, "ann", "h1"))
+            .unwrap();
+        assert_eq!(w.phase(&task), "implement");
+        assert!(w.decisions(&task)[0].finished_at.is_some());
     });
 }
 

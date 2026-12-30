@@ -21,6 +21,7 @@ mod ws_support;
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -57,7 +58,7 @@ fn github() -> SocketAddr {
         // Each test may be a process of its own, so each process seeds a repository of its own.
         let repos = Path::new(env!("CARGO_TARGET_TMPDIR"))
             .join(format!("hold_and_first-{}", std::process::id()));
-        fake_github::seed_repo(&repos, "octo/repo");
+        fake_github::seed_review_skipped(&repos, "octo/repo");
         let base = fake_github::start(&repos, true).base;
         std::env::set_var(API_URL_ENV, &base);
         std::env::set_var(POLL_ENV, "1");
@@ -70,6 +71,9 @@ struct Rig {
     api: Api,
     daemon: Daemon,
     home: tempfile::TempDir,
+    /// The number of this rig's pull request. The fake GitHub is one per process and knows a pull
+    /// request by repository and number, so tests that run side by side must not share one (#3257).
+    pull: u64,
 }
 
 /// A worker's process and the child of its turn, as they recorded themselves.
@@ -131,7 +135,14 @@ impl Rig {
             )
             .await;
         assert_eq!(saved["type"], "project_registry", "{saved}");
-        let rig = Self { api, daemon, home };
+        static PULL: AtomicU64 = AtomicU64::new(1);
+        let pull = PULL.fetch_add(1, Ordering::Relaxed);
+        let rig = Self {
+            api,
+            daemon,
+            home,
+            pull,
+        };
         rig.coordinator("api", SESSION).await;
         rig
     }
@@ -189,13 +200,23 @@ impl Rig {
 
     /// The orchestrator ends and another one starts on the same data; the daemon links to it.
     async fn restart(self) -> Self {
-        let Self { api, daemon, home } = self;
+        let Self {
+            api,
+            daemon,
+            home,
+            pull,
+        } = self;
         let state = Arc::clone(&daemon.state);
         drop(daemon);
         let dir = api.stop().await;
         let api = Api::start_tokens_in(dir, fast(), |_, _| {}).await;
         let daemon = link(&api, state).await;
-        Self { api, daemon, home }
+        Self {
+            api,
+            daemon,
+            home,
+            pull,
+        }
     }
 
     /// `read` over the running orchestrator's database, off the async runtime.
@@ -493,7 +514,7 @@ async fn a_first_task_starts_in_the_place_of_the_held_one_which_stays_on_hold() 
     assert!(rig.item(&b).await.unit.is_none(), "it waits for its turn");
     at_work(&rig.folder(&c).await).await;
 
-    rig.to_ci(&c, 72).await;
+    rig.to_ci(&c, rig.pull).await;
     let held = rig.item(&a).await;
     assert_eq!(held.hold.unwrap().for_task.as_deref(), Some(&*c));
     assert_eq!(structured::starts(&dir), 1);
@@ -622,18 +643,19 @@ async fn a_failure_during_a_hold_brings_the_task_back_once_after_the_resume() {
     let task = rig.enqueue("Fix the login").await;
     let dir = rig.start_worker(&task).await;
     let before = at_work(&dir).await;
-    rig.to_ci(&task, 71).await;
+    rig.to_ci(&task, rig.pull).await;
     rig.order("hold_task", &task).await;
     until("the held worker's processes are gone", 30, async || {
         !before.alive()
     })
     .await;
 
+    let url = format!("https://github.com/octo/repo/pull/{}#r1", rig.pull);
     let review = json!({"review": "CHANGES_REQUESTED", "reviews": [
-        {"id": "r1", "state": "CHANGES_REQUESTED", "url": "https://github.com/octo/repo/pull/71#r1",
+        {"id": "r1", "state": "CHANGES_REQUESTED", "url": url,
          "submittedAt": "2026-01-01T00:00:00Z", "commit": {"oid": "h1"},
          "author": {"login": "ada"}}]});
-    rig.checks(71, "h1", Some("FAILURE"), review).await;
+    rig.checks(rig.pull, "h1", Some("FAILURE"), review).await;
     until("the board shows what was read", 20, async || {
         let ItemState::Open(open) = rig.item(&task).await.place else {
             panic!("the task is over");
@@ -659,7 +681,6 @@ async fn a_failure_during_a_hold_brings_the_task_back_once_after_the_resume() {
     let told = rig.told_once(&task).await;
     assert_eq!(told["bounces"], 1);
     assert_eq!(told["prs"][0]["checks"][0]["name"], "build", "{told}");
-    let url = "https://github.com/octo/repo/pull/71#r1";
     assert_eq!(told["prs"][0]["review"], url, "{told}");
 }
 

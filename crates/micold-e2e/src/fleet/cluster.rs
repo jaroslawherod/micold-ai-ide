@@ -77,6 +77,18 @@ impl Cluster {
     /// Finds the container's host PID with `crictl inspect` inside the node ([`in_node`]) and `kill`s
     /// it there.
     pub fn signal_orchestrator(&self, signal: &str) -> std::io::Result<()> {
+        self.signal_orchestrator_process(signal, false)
+    }
+
+    /// [`Cluster::signal_orchestrator`], and `signal` again 0.1 s later to **that same process**
+    /// (it may be gone by then). Two calls would look the container up twice, and the second could
+    /// find the replacement: an idle drain takes milliseconds and kubelet restarts it at once
+    /// (#3209).
+    pub fn signal_orchestrator_twice(&self, signal: &str) -> std::io::Result<()> {
+        self.signal_orchestrator_process(signal, true)
+    }
+
+    fn signal_orchestrator_process(&self, signal: &str, twice: bool) -> std::io::Result<()> {
         let pod = self.orchestrator_pod()?;
         let jsonpath = format!(
             "jsonpath={{.spec.nodeName}} {{.status.containerStatuses[?(@.name==\"{ORCHESTRATOR_CONTAINER}\")].containerID}}"
@@ -89,10 +101,7 @@ impl Cluster {
         }
         let (node, id) = node_and_container_id(&String::from_utf8_lossy(&out.stdout))
             .ok_or_else(|| other(format!("no node or container id for pod {pod}")))?;
-        let script = format!(
-            "pid=$(crictl inspect -o go-template --template '{{{{.info.pid}}}}' {id}) && \
-             test -n \"$pid\" && test \"$pid\" != 0 && kill -{signal} \"$pid\""
-        );
+        let script = signal_script(signal, &id, twice);
         in_node(&node, &script).map_err(|e| {
             other(format!(
                 "could not signal {pod}/{ORCHESTRATOR_CONTAINER} (container {id}): {e}"
@@ -544,6 +553,20 @@ fn other(message: impl Into<String>) -> std::io::Error {
 
 fn stderr_of(out: &Output) -> String {
     String::from_utf8_lossy(&out.stderr).trim().to_string()
+}
+
+/// The `sh` script that `kill`s the main process of container `id` with `signal`, and with `twice`
+/// signals the same PID again shortly after; the second `kill` may find it gone.
+fn signal_script(signal: &str, id: &str, twice: bool) -> String {
+    let again = if twice {
+        format!(" && {{ sleep 0.1; kill -{signal} \"$pid\" 2>/dev/null || true; }}")
+    } else {
+        String::new()
+    };
+    format!(
+        "pid=$(crictl inspect -o go-template --template '{{{{.info.pid}}}}' {id}) && \
+         test -n \"$pid\" && test \"$pid\" != 0 && kill -{signal} \"$pid\"{again}"
+    )
 }
 
 /// Runs `script` with `sh` in the kind node `node`, which is a container of the runtime that runs kind: docker, then podman.
@@ -1024,6 +1047,53 @@ mod tests {
         assert_eq!(node_and_container_id("kind-control-plane "), None);
         assert_eq!(node_and_container_id("n containerd://"), None);
         assert_eq!(node_and_container_id(""), None);
+    }
+
+    /// Runs [`signal_script`] against `target` (a shell script that says `ready` once it traps),
+    /// with a `crictl` that names its PID, and returns what the target printed after that.
+    #[cfg(unix)]
+    fn signalled(target: &str, twice: bool) -> String {
+        let mut child = Command::new("sh")
+            .args(["-c", target])
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("sh");
+        let mut out = BufReader::new(child.stdout.take().expect("piped stdout"));
+        let mut ready = String::new();
+        out.read_line(&mut ready).expect("the target is ready");
+        let script = format!(
+            "crictl() {{ echo {}; }}; {}",
+            child.id(),
+            signal_script("TERM", "abc", twice)
+        );
+        let sent = Command::new("sh")
+            .args(["-c", &script])
+            .status()
+            .expect("sh");
+        assert!(sent.success(), "{script}: {sent}");
+        let mut got = String::new();
+        out.read_to_string(&mut got).expect("the target's output");
+        child.wait().expect("the target ends");
+        got
+    }
+
+    /// Counts its SIGTERMs, and ends at the second or after about two seconds.
+    #[cfg(unix)]
+    const COUNTS: &str = "n=0; trap 'n=$((n+1)); echo got' TERM; echo ready; i=0; \
+         while [ $n -lt 2 ] && [ $i -lt 100 ]; do sleep 0.02; i=$((i+1)); done";
+
+    #[cfg(unix)]
+    #[test]
+    fn a_signal_sent_twice_reaches_one_process_twice() {
+        assert_eq!(signalled(COUNTS, true), "got\ngot\n");
+        assert_eq!(signalled(COUNTS, false), "got\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_second_signal_that_finds_the_process_gone_is_no_error() {
+        let gone = "trap 'echo got; exit 0' TERM; echo ready; while :; do sleep 0.02; done";
+        assert_eq!(signalled(gone, true), "got\n");
     }
 
     #[test]

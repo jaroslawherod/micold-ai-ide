@@ -147,10 +147,20 @@ pub const CAP_TOKEN_USE_DRAIN: &str = "token-use-drain/1";
 /// not in [`ORCHESTRATOR_CAPABILITIES`].
 pub const CAP_TASK_FLOW: &str = "task-flow/1";
 
+/// The steps of a task's flow (#3061): a daemon sends `ClientMsg::TaskSteps` only on a link whose
+/// verdict listed it, and the orchestrator sends `ClientMsg::ReadTaskSteps` only to a daemon that
+/// announced it.
+pub const CAP_TASK_STEPS: &str = "task-steps/1";
+
 /// A daemon that hands waiting messages to a busy agent at its next pause (#3218): the orchestrator
 /// sends `SendNow` only to one that announced it. Daemon-announced only: not in
 /// [`ORCHESTRATOR_CAPABILITIES`].
 pub const CAP_SEND_NOW: &str = "send-now/1";
+
+/// A daemon that renders an entry's draft comments without sending them, and marks them sent
+/// afterwards (#3178): the orchestrator sends `ReviewRender` and `ReviewMarkSent` only to one that
+/// announced it. Daemon-announced only: not in [`ORCHESTRATOR_CAPABILITIES`].
+pub const CAP_REVIEW_RENDER: &str = "review-render/1";
 
 /// A daemon that interrupts a turn and sends a message now (#3218): the orchestrator sends
 /// `InterruptAndSend` only to one that announced it. Daemon-announced only: not in
@@ -167,6 +177,7 @@ pub const ORCHESTRATOR_CAPABILITIES: &[&str] = &[
     CAP_COORDINATOR_AREA_BACKUP,
     CAP_WORKER_HOLD,
     CAP_TOKEN_USE,
+    CAP_TASK_STEPS,
 ];
 
 /// Whether `capabilities` list [`CAP_COORDINATOR_AREA_BACKUP`] (#2460 M4).
@@ -1022,6 +1033,9 @@ mod tests {
         assert!(!ORCHESTRATOR_CAPABILITIES.contains(&CAP_UNSAVED_WORK));
         assert_eq!(CAP_WORKER_HOLD, "worker-hold/1");
         assert_eq!(CAP_TASK_FLOW, "task-flow/1");
+        assert_eq!(CAP_TASK_STEPS, "task-steps/1");
+        assert!(ORCHESTRATOR_CAPABILITIES.contains(&CAP_TASK_STEPS));
+        assert_eq!(CAP_REVIEW_RENDER, "review-render/1");
         assert!(!ORCHESTRATOR_CAPABILITIES.contains(&CAP_TASK_FLOW));
         assert!(ORCHESTRATOR_CAPABILITIES.contains(&CAP_WORKER_HOLD));
         assert!(ORCHESTRATOR_CAPABILITIES.contains(&CAP_COORDINATOR_CALL));

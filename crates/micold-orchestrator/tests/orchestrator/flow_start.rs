@@ -635,6 +635,13 @@ async fn a_later_start_reads_only_what_changed_on_the_default_branch() {
         let object = |p: &&String| p.contains("/git/trees/") || p.contains("/git/blobs/");
         paths.iter().filter(object).count()
     };
+    // The CI watcher (#2905) asks for the repository too, once in 5 minutes of this stand's clock:
+    // it has asked before the start's requests are counted.
+    stand.clock.advance(Duration::from_secs(40));
+    until("the CI watcher to read the repository", async || {
+        asked(0).iter().any(|p| p.ends_with("/actions/runs"))
+    })
+    .await;
 
     let before = github.requests().len();
     let (_, kept) = stand.refused(&office, &task).await;
