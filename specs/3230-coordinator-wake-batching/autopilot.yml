@@ -36,15 +36,21 @@ decisions:
   - id: D2
     phase: spec
     question: "Which class has each message a coordinator can get?"
-    answer: "The table in spec.md, Which message has which class; an unknown type is now; stuck is grouped"
+    answer: "The table in spec.md, Which message has which class; an unknown type is now; stuck is grouped; the go-ahead question and the coordinator's own worker-setting question never enter its inbox and have no class"
     by: agent-resolved
-    evidence: "issue #3230 scope list; the next hints in crates/micold-orchestrator/src/coordination"
+    evidence: "issue #3230 scope list; the next hints in crates/micold-orchestrator/src/coordination; go_ahead_store.rs settle_go_ahead and worker_proposals_store.rs propose store both questions acknowledged"
   - id: D3
     phase: spec
     question: "Does a quiet event that read_inbox returned and nobody acknowledged wake the coordinator after 30 minutes?"
     answer: "No: returned counts as delivered; it stays listed until acknowledged"
     by: agent-resolved
     evidence: "issue #3230 acceptance: a quiet event must not wait for ever; spec.md FR-008"
+  - id: D5
+    phase: spec
+    question: "Which unacknowledged messages can cause a line to be typed again?"
+    answer: "Every class until read_inbox returned it, when a line told of it; after that only now and grouped, also when no line told of it"
+    by: agent-resolved
+    evidence: "spec review round 1 F1 and F2; coordinator_wakes.rs unread(); spec.md FR-009"
   - id: D4
     phase: spec
     question: "When does a capacity_free offer nothing new?"
