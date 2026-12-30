@@ -17031,7 +17031,6 @@
           "type": "boolean"
         },
         "passed": {
-          "default": 0,
           "description": "How many passed.",
           "format": "uint32",
           "minimum": 0,
@@ -17049,7 +17048,6 @@
           "description": "The step in hand, or the one its flow stopped at; absent between two steps."
         },
         "total": {
-          "default": 0,
           "description": "Of how many, those that are left out not counted.",
           "format": "uint32",
           "minimum": 0,

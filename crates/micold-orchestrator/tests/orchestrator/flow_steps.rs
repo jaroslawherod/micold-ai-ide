@@ -322,6 +322,18 @@ impl Stand {
         until(&what, async || self.phase(office, row).await == phase).await;
     }
 
+    /// [`Self::comes_to`] by what GitHub says next. A busy machine can miss a read, and the clock stands still.
+    async fn comes_by_github(&self, office: &Office, row: &WorkerRecord, phase: &str) {
+        let what = format!("it is in {phase}");
+        for _ in 0..3 {
+            self.passes(45).await;
+            if self.phase(office, row).await == phase {
+                return;
+            }
+        }
+        until(&what, async || self.phase(office, row).await == phase).await;
+    }
+
     /// GitHub is read some times, and the task of `row` stays in IMPLEMENT.
     async fn stays(&self, office: &Office, row: &WorkerRecord) {
         self.passes(45).await;
@@ -462,8 +474,7 @@ async fn a_task_that_came_back_needs_its_steps_for_the_new_commit() {
     let red = json!({"repo": "acme/a", "number": PULL, "branch": head_of(&at).0, "head": head_of(&at).1,
         "checks": [{"name": "test", "conclusion": "FAILURE"}]});
     stand.listener.github.pull("acme/a", PULL, red);
-    stand.passes(45).await;
-    stand.comes_to(&office, &row, "implement").await;
+    stand.comes_by_github(&office, &row, "implement").await;
     let own = async || stand.task(&office, row.task.as_ref().unwrap()).await["prs"].clone();
     let before = own().await;
 

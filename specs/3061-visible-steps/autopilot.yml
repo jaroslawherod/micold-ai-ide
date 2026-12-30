@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-2xqk4c
 started: 2026-12-29
 phase: milestones
-next_step: "M1: phase 5 (T024 to T029), a fresh unit on this branch; then the orchestrator opens the one PR of M1 and runs reviews A and B"
+next_step: "M1: the orchestrator opens the one PR of M1 and runs reviews A and B on the whole diff (prompts in /tmp/scratch-3061)"
 prs: []
 milestones:
   - id: M1
@@ -127,6 +127,43 @@ tasks:
       - gate: reviews A and B
         status: excluded
         reason: "once, on the whole diff of M1 after phase 5"
+  - id: T024-T029
+    unit: Milestone M1 3061, phase 5
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "tests of the orchestrator after the merge of main, on SQLite and PostgreSQL 16"
+        status: run
+        result: "8 of the full run failed. 3 are known here and not of this change: store_slow, a_discard_whose_pod_is_given_back_under_it, a_kept_pod_whose_volume_goes_under_a_read. ws_board_contract was corrected (vectors). a_task_that_came_back timed out once under load, its cause is not proven, and lets more time pass now. 2 of the lib met the old number 50 of this migration in the shared local database. Those 5 pass in runs of their own; the full run was not repeated"
+      - gate: "core: the lib and main tests of the client API, the vectors and task_steps"
+        status: run
+        result: "217 passed"
+      - gate: "clippy of the workspace with all targets, fmt; tsc and eslint of the client"
+        status: run
+        result: clean
+      - gate: "jest of the client and the protocol package"
+        status: run
+        result: "300 suites, 3629 passed"
+      - gate: "Playwright in Chromium: task-steps, pseudo, geometry, coordinator-board, flow-refusal"
+        status: run
+        result: "passed, with the preinstalled Chromium 1243 (the lock file wants 1255)"
+      - gate: "client-e2e-real: two_windows_follow_the_steps_of_a_task_in_the_browser"
+        status: run
+        result: "passed, twice"
+      - gate: "Playwright in Firefox and WebKit"
+        status: excluded
+        reason: "not installed here; CI runs them"
+      - gate: "the full runs of core, daemon and e2e after the merge of main"
+        status: excluded
+        reason: "phase 5 changed only rows of the client API in core; CI runs them"
+      - gate: "the kind suites workers and coordinator"
+        status: excluded
+        reason: "no cluster here; CI runs them"
+      - gate: reviews A and B
+        status: excluded
+        reason: "the orchestrator runs them on the whole diff of M1"
 decisions:
   - id: D1
     phase: spec
@@ -254,6 +291,18 @@ decisions:
     answer: "In the fake GitHub of micold-e2e: seed_review_skipped; its program seeds octo/repo with it. F1 walks its own flow, and its pull request gets the commit that the worker pushes (head: pushed)"
     by: agent-resolved
     evidence: "crates/micold-e2e/tests/coordinator/board.rs and workers/rows.rs call report_pr at once; workers/flow/rules.json reports after review/2"
+  - id: D22
+    phase: milestones
+    question: "main has a migration 0050 too (#2904). Which number has that of this feature?"
+    answer: "0051; its fixture starts from version 50 of main"
+    by: agent-resolved
+    evidence: "crates/micold-orchestrator/migrations/sqlite/0050_dead_since.sql on origin/main"
+  - id: D23
+    phase: milestones
+    question: "Who holds the open dialog Steps?"
+    answer: "The board, not the card: a card is drawn anew when its task changes the column, and the dialog would close"
+    by: agent-resolved
+    evidence: "apps/client/src/features/coordination/BoardPane.tsx holds the decision dialog for the same reason; red in pseudo.spec.ts"
 reviews:
   - review: Spec review
     round: 1
@@ -299,16 +348,11 @@ reviews:
     verdict: "CLEAN: 1 MINOR, fixed (two files added to T022)"
 declined: []
 handover: |
-  Phases 1 to 4 are done and ticked, T001 to T023; no PR is open. Do not run branch-start.sh. Next: phase 5, T024 to T029.
-  - T026 goes into a_pull_request_without_its_review_is_refused_until_the_review_passed of orch-tests/flow_steps.rs. Helpers there:
-    at_its_steps, tries, missing, stays, comes_to; in flow_worker.rs Launched::walks and walks_to (which gives the step out, so it is
-    under way then).
-  - The clock of a Stand stands still: GitHub is read again only after stand.passes(45).
-  - The lookup for unreported pull requests asks no GitHub in a Stand (no_github), so there the coordinator gets worker_idle and the worker
-    no unreported_pr; monitor_unreported.rs has the test of that text.
-  - After phase 5 run only what it touches and the suites of the orchestrator that read TaskRow; the full runs were just done.
-  PostgreSQL for the tests: a cluster of its own with trust, as /tmp/micold-pg on port 5439
-  (MICOLD_TEST_POSTGRES_URL=postgres://postgres@127.0.0.1:5439/postgres); a wrong password makes psql wait for ever.
+  M1 is implemented, T001 to T029 ticked, and main merged; no PR is open. Next: open the one PR of M1 (title and body in /tmp/scratch-3061),
+  then reviews A and B with m1-review-A-prompt.txt and m1-review-B-prompt.txt; B has the rules of ui-review in it. Do not run branch-start.sh.
+  - Open point for the reviews: task-steps.spec.ts and the test of T027 have no red run before the code (tdd/cycle-log.md).
+  - StepKnown has the reason of a failed step only as the English text of the flow program, so the refused block is not wholly Polish then.
+  - The local PostgreSQL's database postgres still has the old number 50; lib tests need a fresh one (lib3061 on port 5439).
 escalation: None.
 followups: []
 phase_times:

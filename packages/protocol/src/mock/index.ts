@@ -2072,7 +2072,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         const kind = decision === "request_changes" ? "changes" : decision;
         const { waiting: _waiting, ...rest } = row;
         const decided: TaskRow = { ...rest, decision: { kind, by: "you", at: now, merging: false } };
-        const { unit: _unit, session: _session, ...fresh } = decided;
+        const { unit: _unit, session: _session, steps: _steps, refused_reports: _refused, ...fresh } = decided;
         // No rule here merges: a test pushes what the runtime does next.
         const next: TaskRow =
           decision === "approve" ? { ...decided, ...(prs.some((p) => reviewRequired.has(p.key)) ? { waiting: { cause: "github_review" as const } } : {}) }

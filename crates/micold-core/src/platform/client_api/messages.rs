@@ -3888,10 +3888,10 @@ pub struct TaskStepsRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub standing: Option<crate::coordination::task_steps::ShortStanding>,
     /// How many passed.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub passed: u32,
     /// Of how many, those that are left out not counted.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub total: u32,
 }
 

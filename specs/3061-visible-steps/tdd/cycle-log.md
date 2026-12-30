@@ -157,3 +157,11 @@ found four faults of the code all the same:
 ### T025
 
 `two_windows_follow_the_steps_of_a_task_in_the_browser` passed on its first run, after the code; it ran again after the dialog moved.
+
+### After the phase: the board's contract
+
+The suites of the orchestrator and the mock were red in `ws_board_contract` and `mockBoardContract` (`board-scenarios.json`): a started task
+has `steps: { known: false }` on the board now, and none once it is back in To do. The vectors say so, and the mock forgets the steps too.
+`a_task_that_came_back_needs_its_steps_for_the_new_commit` timed out once under the load of the full suite (*it is in implement: nothing within
+20s*) and passed in 4 runs alone. The cause was not found; the likely one is a read of GitHub that a busy machine missed, after which
+the clock of the test stands still. The test lets more time pass now.
