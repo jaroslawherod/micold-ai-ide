@@ -22,7 +22,7 @@ milestone unit does that.
 5. **Size it.** The fix adds behaviour the spec never intended, or the patch adds more than 10
    tasks: set the ledger's `phase` to `done` with the note `switched to feature`, commit the BUG
    record and ledger, and return `DONE` with `NEXT: feature`. The new spec cites `BUG-<issue>`.
-6. **Tier of the fix.** `light` (Sonnet ships it) when the BUG record names a confirmed root cause
+6. **Tier of the fix.** `light` (the milestone unit ships it at low effort) when the BUG record names a confirmed root cause
    and the exact code to change, the fix is a few tasks besides the regression test, and it meets
    `light` in [milestone-format.md](milestone-format.md). Otherwise, or when unsure, `full`. Write
    it in the ledger's milestone row.

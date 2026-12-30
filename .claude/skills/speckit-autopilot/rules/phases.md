@@ -6,16 +6,19 @@ Each flow file ([feature](../flows/feature.md), [bugfix](../flows/bugfix.md),
 - **Executes**: `unit` is a fresh subagent dispatched with its own `model` and effort and a
   self-contained prompt ([../tasks/dispatch.md](../tasks/dispatch.md), [delegate.md](delegate.md));
   `self` is the orchestrating agent on its own model (dispatch, merge, handoff).
-- **Model** and **Effort**: `omit` is the session model. Judgment phases (spec, plan, a `full`
-  milestone, debugging) take it; mechanical phases (tasks list, `light` and `docs` milestones,
-  re-review rounds, checks, log triage) take `"sonnet"` at a lower effort. **Haiku is never a
+- **Model** and **Effort**: every dispatch names its model, whatever the session runs on. Planning
+  phases (spec, clarify, plan, the BUG record and spec patch) and first-round artifact reviews take `"opus"` (the flow files and
+  [../tasks/review.md](../tasks/review.md) list the `"sonnet"` exceptions); implementation and
+  mechanical phases (tasks list, milestones of every **Tier**, bug, chore, close, re-review rounds,
+  checks, log triage) take `"sonnet"`, and the effort column tells them apart. **Haiku is never a
   session or unit model** ([../flows/cost.md](../flows/cost.md)); only `Explore` and workers inside a
   unit may use it. The effort row of cost.md still sets the session's; a unit's effort is the table's.
 
 ## Overrides
 
-The orchestrator may override a phase or task from the ledger: a task that proves hard moves to a
-stronger model, a trivial one moves down. It writes the change and why in the ledger's `decisions`
+The orchestrator may override a phase or task from the ledger: a planning task that proves hard moves
+to a stronger model, a trivial one moves down, and effort moves either way. An implementation unit
+never moves to Opus unless the user asks. It writes the change and why in the ledger's `decisions`
 (`phase: dispatch`) and in the task's `tasks` row (`model`, `effort`). A unit never overrides itself.
 
 ## Per task

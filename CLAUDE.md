@@ -74,8 +74,9 @@ for the new model, which costs more than it saves.
   `speckit-analyze`, `speckit-bugfix-verify`, `speckit-tdd-verify`, `ui-design`, `ui-review`. They see only
   their arguments, so pass paths and what to check. A spec-kit upgrade regenerates the `speckit-*`
   files; re-add those three lines afterwards.
-- **Stay on the session model** for writing specs and plans, debugging, architecture, and
-  non-trivial Rust.
+- **Opus is for planning** (specs, plans, architecture): autopilot passes `model: "opus"` for them.
+  **Implementation runs on Sonnet**, non-trivial Rust and debugging included: dispatch it with
+  `model: "sonnet"`.
 
 ## Use `mise` tasks, not raw `cargo` commands
 

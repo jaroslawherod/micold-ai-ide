@@ -7,6 +7,7 @@ import { AppTable, AppText, type AppTableColumn } from "../../../ui";
 import type { MessageId } from "../../../i18n/catalog";
 import { useTranslator } from "../../../i18n/IntlProvider";
 import { spacing } from "../../../theme/tokens.generated";
+import { evidenceRow } from "./evidence";
 import { Figure, TokensSentence } from "./Figure";
 import { EntryLine, Heading, Nothing, Section } from "./Section";
 import { kindName, sourceName, wireMessage } from "./format";
@@ -27,7 +28,7 @@ function Part({ part, title, empty, columns, rows, more, children }: { part: str
       <Heading>{t(title)}</Heading>
       {children}
       {/* Two entries can be alike in all their words: the place in the list tells them apart. */}
-      {rows.length === 0 ? <Nothing text={t(empty)} /> : <AppTable label={t(title)} columns={columns} rows={rows.map((cells, at) => ({ key: String(at), cells }))} />}
+      {rows.length === 0 ? <Nothing text={t(empty)} /> : <AppTable label={t(title)} columns={columns} rows={rows.map((cells, at) => ({ key: String(at), testID: evidenceRow(part, at), cells }))} />}
       {more ? (
         <AppText role="caption" tone="muted">
           {t(more)}
@@ -68,7 +69,7 @@ export function MeasuresCard({ measures: m, periodic, coordinator }: { measures:
         rows={m.compactions.map((c) => [when("when", c.at), figure("before", c.before), figure("after", c.after), text("trigger", TRIGGERS[c.trigger] ? t(TRIGGERS[c.trigger]!) : c.trigger)])}
         more={m.more_compactions ? "tokenUse.onlyLatest" : undefined}
       >
-        {m.peak ? <TokensSentence id="tokenUse.peak" tokens={m.peak.tokens} values={{ at: formatDateTime(new Date(m.peak.at)) }} /> : <Nothing text={t("tokenUse.noContext")} />}
+        {m.peak ? <TokensSentence id="tokenUse.peak" numbers={{ tokens: m.peak.tokens }} values={{ at: formatDateTime(new Date(m.peak.at)) }} /> : <Nothing text={t("tokenUse.noContext")} />}
       </Part>
       <Part
         part="rebuilds"
