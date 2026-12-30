@@ -1,0 +1,150 @@
+{
+ "format": 1,
+ "column": "implement",
+ "returned": null,
+ "flow": "default",
+ "current": null,
+ "running": null,
+ "marks": {
+  "build/1": {
+   "result": "passed"
+  }
+ },
+ "attempts": {
+  "check/1": 1
+ },
+ "corrected": true,
+ "stop": null,
+ "planning": false,
+ "visit": 2,
+ "log": [
+  {
+   "visit": 1,
+   "action": "ready",
+   "id": "ready/1",
+   "name": "ready",
+   "kind": "prompt",
+   "result": "passed",
+   "reason": null,
+   "commit": null
+  },
+  {
+   "visit": 1,
+   "action": "choose-flow",
+   "id": null,
+   "name": null,
+   "kind": null,
+   "result": "nothing to do",
+   "reason": "the project names no step",
+   "commit": null
+  },
+  {
+   "visit": 1,
+   "action": "prepare",
+   "id": null,
+   "name": null,
+   "kind": null,
+   "result": "nothing to do",
+   "reason": "the project names no step",
+   "commit": null
+  },
+  {
+   "visit": 1,
+   "action": "write-plan",
+   "id": "write-plan/1",
+   "name": "write-plan",
+   "kind": "prompt",
+   "result": "passed",
+   "reason": null,
+   "commit": null
+  },
+  {
+   "visit": 1,
+   "action": "review-plan",
+   "id": null,
+   "name": null,
+   "kind": null,
+   "result": "nothing to do",
+   "reason": "the project names no step",
+   "commit": null
+  },
+  {
+   "visit": 2,
+   "action": "build",
+   "id": "build/1",
+   "name": "build",
+   "kind": "prompt",
+   "result": "passed",
+   "reason": null,
+   "commit": null
+  },
+  {
+   "visit": 2,
+   "action": "check",
+   "id": "check/1",
+   "name": "echo printed by the command; exit $(cat ../../code)",
+   "kind": "command",
+   "result": "failed",
+   "reason": "it ended with 1",
+   "commit": null
+  }
+ ],
+ "branches": {
+  "shop": {
+   "base": "2c48023e630dff15c33978ae6c98a8b56db3e7ef",
+   "head": "2c48023e630dff15c33978ae6c98a8b56db3e7ef"
+  }
+ },
+ "began": 1800000000000,
+ "changes": 11,
+ "planned": false,
+ "results": {
+  "ready/1": {
+   "result": "passed",
+   "at": 1800000000000,
+   "code": null,
+   "value": null,
+   "reason": null,
+   "cut": false
+  },
+  "write-plan/1": {
+   "result": "passed",
+   "at": 1800000000000,
+   "code": null,
+   "value": null,
+   "reason": null,
+   "cut": false
+  },
+  "build/1": {
+   "result": "passed",
+   "at": 1800000000000,
+   "code": null,
+   "value": null,
+   "reason": null,
+   "cut": false
+  },
+  "check/1": {
+   "result": "failed",
+   "at": 1800000000000,
+   "code": "exit",
+   "value": "1",
+   "reason": "it ended with 1",
+   "cut": false,
+   "heads": {
+    "shop": "2c48023e630dff15c33978ae6c98a8b56db3e7ef"
+   },
+   "clean": true,
+   "found": [
+    {
+     "result": "failed",
+     "at": 1800000000000,
+     "reason": "it ended with 1",
+     "cut": false,
+     "heads": {
+      "shop": "2c48023e630dff15c33978ae6c98a8b56db3e7ef"
+     }
+    }
+   ]
+  }
+ }
+}

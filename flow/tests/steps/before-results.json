@@ -1,0 +1,260 @@
+{
+ "format": 1,
+ "column": "implement",
+ "returned": null,
+ "flow": "bug",
+ "current": {
+  "id": "review/2",
+  "launch": "two",
+  "since": 1800000000,
+  "begun": null,
+  "cut": false,
+  "heads": {
+   "shop": "435aa1c5da2c4df827fc853759865db6b8e1b72d"
+  },
+  "clean": true
+ },
+ "running": null,
+ "marks": {
+  "build/1": {
+   "result": "passed"
+  },
+  "check/1": {
+   "result": "passed",
+   "heads": {
+    "shop": "435aa1c5da2c4df827fc853759865db6b8e1b72d"
+   },
+   "clean": true
+  },
+  "review/1": {
+   "result": "passed",
+   "heads": {
+    "shop": "435aa1c5da2c4df827fc853759865db6b8e1b72d"
+   },
+   "clean": true
+  }
+ },
+ "attempts": {
+  "check/1": 1,
+  "review/2": 1
+ },
+ "corrected": false,
+ "stop": null,
+ "visit": 2,
+ "log": [
+  {
+   "visit": 1,
+   "action": "ready",
+   "id": "ready/1",
+   "name": "ready",
+   "kind": "prompt",
+   "result": "passed",
+   "reason": null,
+   "commit": null
+  },
+  {
+   "visit": 1,
+   "action": "choose-flow",
+   "id": "choose-flow/1",
+   "name": "choose",
+   "kind": "prompt",
+   "result": "passed",
+   "reason": null,
+   "commit": null
+  },
+  {
+   "visit": 1,
+   "action": "prepare",
+   "id": null,
+   "name": null,
+   "kind": null,
+   "result": "nothing to do",
+   "reason": "the project names no step",
+   "commit": null
+  },
+  {
+   "visit": 1,
+   "action": "write-plan",
+   "id": "write-plan/1",
+   "name": "write-plan",
+   "kind": "prompt",
+   "result": "passed",
+   "reason": null,
+   "commit": null
+  },
+  {
+   "visit": 1,
+   "action": "review-plan",
+   "id": null,
+   "name": null,
+   "kind": null,
+   "result": "skipped",
+   "reason": "plans are short here",
+   "commit": null
+  },
+  {
+   "visit": 2,
+   "action": "build",
+   "id": "build/1",
+   "name": "build",
+   "kind": "prompt",
+   "result": "passed",
+   "reason": null,
+   "commit": null
+  },
+  {
+   "visit": 2,
+   "action": "check",
+   "id": "check/1",
+   "name": "test",
+   "kind": "command",
+   "result": "failed",
+   "reason": "it ended with 1",
+   "commit": null
+  },
+  {
+   "visit": 2,
+   "action": "check",
+   "id": "check/1",
+   "name": "test",
+   "kind": "command",
+   "result": "passed",
+   "reason": null,
+   "commit": "2dfdaae165e7151cc61c66ecfa96dbcf47105c0e"
+  },
+  {
+   "visit": 2,
+   "action": "review",
+   "id": "review/1",
+   "name": "test -n \"$MICOLD_FLOW_ISSUE\"",
+   "kind": "command",
+   "result": "passed",
+   "reason": null,
+   "commit": "2dfdaae165e7151cc61c66ecfa96dbcf47105c0e"
+  },
+  {
+   "visit": 2,
+   "action": "review",
+   "id": "review/2",
+   "name": "review",
+   "kind": "review",
+   "result": "failed",
+   "reason": "the reviewer asks for changes",
+   "commit": null
+  },
+  {
+   "visit": 2,
+   "action": "check",
+   "id": "check/1",
+   "name": "test",
+   "kind": "command",
+   "result": "passed",
+   "reason": null,
+   "commit": "435aa1c5da2c4df827fc853759865db6b8e1b72d"
+  },
+  {
+   "visit": 2,
+   "action": "review",
+   "id": "review/1",
+   "name": "test -n \"$MICOLD_FLOW_ISSUE\"",
+   "kind": "command",
+   "result": "passed",
+   "reason": null,
+   "commit": "435aa1c5da2c4df827fc853759865db6b8e1b72d"
+  }
+ ],
+ "began": 1800000000000,
+ "changes": 1,
+ "planned": false,
+ "results": {
+  "ready/1": {
+   "result": "passed",
+   "at": null,
+   "code": null,
+   "value": null,
+   "reason": null,
+   "cut": false
+  },
+  "choose-flow/1": {
+   "result": "passed",
+   "at": null,
+   "code": null,
+   "value": null,
+   "reason": null,
+   "cut": false
+  },
+  "write-plan/1": {
+   "result": "passed",
+   "at": null,
+   "code": null,
+   "value": null,
+   "reason": null,
+   "cut": false
+  },
+  "build/1": {
+   "result": "passed",
+   "at": null,
+   "code": null,
+   "value": null,
+   "reason": null,
+   "cut": false
+  },
+  "check/1": {
+   "result": "passed",
+   "at": null,
+   "code": null,
+   "value": null,
+   "reason": null,
+   "cut": false,
+   "heads": {
+    "shop": "435aa1c5da2c4df827fc853759865db6b8e1b72d"
+   },
+   "clean": true,
+   "found": [
+    {
+     "result": "passed",
+     "at": null,
+     "reason": null,
+     "cut": false,
+     "heads": {
+      "shop": "435aa1c5da2c4df827fc853759865db6b8e1b72d"
+     }
+    }
+   ]
+  },
+  "review/1": {
+   "result": "passed",
+   "at": null,
+   "code": null,
+   "value": null,
+   "reason": null,
+   "cut": false,
+   "heads": {
+    "shop": "435aa1c5da2c4df827fc853759865db6b8e1b72d"
+   },
+   "clean": true,
+   "found": [
+    {
+     "result": "passed",
+     "at": null,
+     "reason": null,
+     "cut": false,
+     "heads": {
+      "shop": "435aa1c5da2c4df827fc853759865db6b8e1b72d"
+     }
+    }
+   ]
+  },
+  "review/2": {
+   "result": "failed",
+   "at": null,
+   "code": null,
+   "value": null,
+   "reason": "the reviewer asks for changes",
+   "cut": false,
+   "heads": null,
+   "clean": false,
+   "found": []
+  }
+ }
+}

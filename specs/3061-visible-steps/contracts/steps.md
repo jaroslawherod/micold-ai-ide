@@ -8,7 +8,7 @@ leaves them as they are.
 | Key | Meaning |
 |---|---|
 | `began` | when this journal was made, Unix milliseconds; for a journal from before this key, when it was added; 0 in the report of a daemon that has no journal |
-| `changes` | how often it was written |
+| `changes` | how often it changed; a call that changes nothing leaves it |
 | `planned` | whether a task of the fast path went back to Plan; stays true |
 | `results` | by step, the last result; a new visit keeps it |
 | `current.heads`, `current.clean` | for a step of `check` or `review`, as in a result |
@@ -18,11 +18,11 @@ A result:
 | Key | Meaning |
 |---|---|
 | `result` | `passed`, `failed`, `stopped` or `did not apply` |
-| `at` | Unix milliseconds |
-| `code`, `value` | the reason in a form to translate, or null |
+| `at` | Unix milliseconds; null for a result from before this key |
+| `code`, `value` | the reason in a form to translate, both text, or null |
 | `reason` | the reason as text, or null; at most 1,000 characters, then `cut` is true |
-| `heads`, `clean` | in `check` and `review`: commit by label, and whether no worktree had uncommitted files; `heads` is null when Git could not tell |
-| `found` | in `check` and `review`: the last clean result (`result`, `at`, `heads`, `reason`) for each set of commits, this one's included, the latest 8, the newest last. A result with uncommitted files, or without `heads`, changes nothing here |
+| `heads`, `clean` | in `check` and `review`: commit by label, and whether no worktree had uncommitted files; those the step began with for a command, a review that something changed under, and a step that was cut off. `heads` is null and `clean` false when Git could not tell |
+| `found` | in `check` and `review`: the last clean result (`result`, `at`, `heads`, `reason`, `cut`) for each set of commits, this one's included, the latest 8, the newest last. A result with uncommitted files, or without `heads`, changes nothing here |
 
 | `code` | `value` | When |
 |---|---|---|
@@ -39,6 +39,9 @@ A result:
 
 The third failed attempt gives `stopped` with the code of that failure. **No result has the output of a command.** `answered` leaves the
 result and clears the count.
+
+A journal from before these keys gets `results` at its first call: the result and the commits of each mark, else the result of the last entry
+of the log for the step without a commit; no `code`, no `at`. `flow/tests/steps/` has one journal for each kind of result.
 
 ## Link
 

@@ -1,0 +1,195 @@
+{
+ "format": 1,
+ "column": "implement",
+ "returned": "on-red",
+ "flow": "default",
+ "current": null,
+ "running": null,
+ "marks": {},
+ "attempts": {},
+ "corrected": false,
+ "stop": null,
+ "planning": false,
+ "visit": 3,
+ "log": [
+  {
+   "visit": 1,
+   "action": "ready",
+   "id": "ready/1",
+   "name": "ready",
+   "kind": "prompt",
+   "result": "passed",
+   "reason": null,
+   "commit": null
+  },
+  {
+   "visit": 1,
+   "action": "choose-flow",
+   "id": null,
+   "name": null,
+   "kind": null,
+   "result": "nothing to do",
+   "reason": "the project names no step",
+   "commit": null
+  },
+  {
+   "visit": 1,
+   "action": "prepare",
+   "id": null,
+   "name": null,
+   "kind": null,
+   "result": "nothing to do",
+   "reason": "the project names no step",
+   "commit": null
+  },
+  {
+   "visit": 1,
+   "action": "write-plan",
+   "id": "write-plan/1",
+   "name": "write-plan",
+   "kind": "prompt",
+   "result": "passed",
+   "reason": null,
+   "commit": null
+  },
+  {
+   "visit": 1,
+   "action": "review-plan",
+   "id": null,
+   "name": null,
+   "kind": null,
+   "result": "nothing to do",
+   "reason": "the project names no step",
+   "commit": null
+  },
+  {
+   "visit": 2,
+   "action": "build",
+   "id": "build/1",
+   "name": "build",
+   "kind": "prompt",
+   "result": "passed",
+   "reason": null,
+   "commit": null
+  },
+  {
+   "visit": 2,
+   "action": "check",
+   "id": "check/1",
+   "name": "echo printed by the command; exit $(cat ../../code)",
+   "kind": "command",
+   "result": "passed",
+   "reason": null,
+   "commit": "2c48023e630dff15c33978ae6c98a8b56db3e7ef"
+  },
+  {
+   "visit": 2,
+   "action": "review",
+   "id": "review/1",
+   "name": "review",
+   "kind": "review",
+   "result": "passed",
+   "reason": null,
+   "commit": "2c48023e630dff15c33978ae6c98a8b56db3e7ef"
+  },
+  {
+   "visit": 2,
+   "action": "open-pr",
+   "id": "open-pr/1",
+   "name": "open-pr",
+   "kind": "prompt",
+   "result": "passed",
+   "reason": null,
+   "commit": null
+  }
+ ],
+ "branches": {
+  "shop": {
+   "base": "2c48023e630dff15c33978ae6c98a8b56db3e7ef",
+   "head": "2c48023e630dff15c33978ae6c98a8b56db3e7ef"
+  }
+ },
+ "began": 1800000000000,
+ "changes": 17,
+ "planned": false,
+ "results": {
+  "ready/1": {
+   "result": "passed",
+   "at": 1800000000000,
+   "code": null,
+   "value": null,
+   "reason": null,
+   "cut": false
+  },
+  "write-plan/1": {
+   "result": "passed",
+   "at": 1800000000000,
+   "code": null,
+   "value": null,
+   "reason": null,
+   "cut": false
+  },
+  "build/1": {
+   "result": "passed",
+   "at": 1800000000000,
+   "code": null,
+   "value": null,
+   "reason": null,
+   "cut": false
+  },
+  "check/1": {
+   "result": "passed",
+   "at": 1800000000000,
+   "code": null,
+   "value": null,
+   "reason": null,
+   "cut": false,
+   "heads": {
+    "shop": "2c48023e630dff15c33978ae6c98a8b56db3e7ef"
+   },
+   "clean": true,
+   "found": [
+    {
+     "result": "passed",
+     "at": 1800000000000,
+     "reason": null,
+     "cut": false,
+     "heads": {
+      "shop": "2c48023e630dff15c33978ae6c98a8b56db3e7ef"
+     }
+    }
+   ]
+  },
+  "review/1": {
+   "result": "passed",
+   "at": 1800000000000,
+   "code": null,
+   "value": null,
+   "reason": null,
+   "cut": false,
+   "heads": {
+    "shop": "2c48023e630dff15c33978ae6c98a8b56db3e7ef"
+   },
+   "clean": true,
+   "found": [
+    {
+     "result": "passed",
+     "at": 1800000000000,
+     "reason": null,
+     "cut": false,
+     "heads": {
+      "shop": "2c48023e630dff15c33978ae6c98a8b56db3e7ef"
+     }
+    }
+   ]
+  },
+  "open-pr/1": {
+   "result": "passed",
+   "at": 1800000000000,
+   "code": null,
+   "value": null,
+   "reason": null,
+   "cut": false
+  }
+ }
+}
