@@ -9,6 +9,7 @@ import { openExternalLink } from "../../platform/openLink";
 import { spacing } from "../../theme/tokens.generated";
 import { AppText } from "../../ui";
 import { TextLink } from "../../ui/TextLink";
+import { ReviewTaskButton } from "../review/ReviewTaskButton";
 
 export type GoAhead = NonNullable<QuestionRow["go_ahead"]>;
 
@@ -34,6 +35,7 @@ export function GoAheadBody({ about, testID }: { about: GoAhead; testID: string 
           {p.conflict ? <AppText>{p.base ? t("question.goAhead.conflict", { base: p.base }) : t("question.goAhead.conflictUnnamed")}</AppText> : null}
         </View>
       ))}
+      <ReviewTaskButton task={about.task} />
     </View>
   );
 }

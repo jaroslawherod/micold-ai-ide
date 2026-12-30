@@ -21,6 +21,18 @@ export type ConfirmationOperation =
 /** The parent an adoption gives a worktree (BUG-2600): the project folder is no worktree's name. */
 export type ConfirmationParent = { kind: "project_root" } | { kind: "worktree"; name: string; dirName: string };
 
+/** What `send_task_feedback` carries (#3178). */
+export interface TaskFeedback {
+  note?: string;
+  /** Sends the item back to implementation, from CI or review. */
+  requestChanges?: boolean;
+  /** There are draft comments: refuse rather than send the note without them. */
+  withComments?: boolean;
+  /** The pull request whose drafts go along with the working tree's. */
+  pr?: number;
+  heads?: DecidedHead[];
+}
+
 /** An agent's request that waits for the user (#2284). */
 export interface PendingConfirmation {
   daemon: DaemonId;
@@ -334,6 +346,8 @@ export interface OrchestratorApi {
    * Refused `not_found`, `not_in_review`, `heads_changed`, `already_decided`, `note_required`, `too_large`.
    */
   decideTask(task: string, decision: TaskDecision, heads: DecidedHead[], note?: string): Promise<TaskRow>;
+  /** Feedback on a task's changes: the note and the draft comments reach its worker (#3178). */
+  sendTaskFeedback(task: string, feedback: TaskFeedback): Promise<TaskRow>;
   /**
    * Takes the approval of an item back while nothing of it was sent to GitHub (#3158); only an owner. Refused
    * `not_found`, `already_merged`, `merge_under_way`, `not_approved`, `merges_without_approval`.

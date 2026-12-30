@@ -132,6 +132,7 @@ mod ws_startup;
 mod ws_state_area;
 mod ws_stateless_restart;
 mod ws_structured;
+mod ws_task_feedback;
 mod ws_terminal;
 mod ws_token_use;
 mod ws_turn_queue;

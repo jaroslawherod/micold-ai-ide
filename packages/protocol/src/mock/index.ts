@@ -2214,13 +2214,25 @@ export function createMockApi(): { api: Api; control: MockControl } {
         pushBatch([{ kind: "upsert", entity: { type: "task", value: next } }]);
         return structuredClone(next);
       },
+      async sendTaskFeedback(task, { note, requestChanges, withComments, heads }) {
+        if (!isOwner) throw new ApiError("forbidden");
+        const row = (snap.tasks ?? []).find((t) => t.id === task);
+        if (!row) throw new ApiError("refused", "not_found");
+        if (row.hold) throw new ApiError("refused", "on_hold");
+        if (!row.session) throw new ApiError("refused", "no_worker");
+        if (!note?.trim() && !withComments) throw new ApiError("refused", "note_required");
+        if (new TextEncoder().encode(note ?? "").length > 16 * 1024) throw new ApiError("refused", "too_large");
+        if (!requestChanges) return structuredClone(row);
+        if (row.phase !== "ci" && row.phase !== "review_ship") throw new ApiError("refused", "not_in_review");
+        return this.decideTask(task, "request_changes", heads ?? [], note?.trim() || "see the comments");
+      },
       async decideTask(task, decision, heads, note) {
         if (!isOwner || (decision === "approve" && role !== "owner")) throw new ApiError("forbidden");
         if (decision !== "approve" && !note?.trim()) throw new ApiError("refused", "note_required");
         if (new TextEncoder().encode(note ?? "").length > 16 * 1024) throw new ApiError("refused", "too_large");
         const row = (snap.tasks ?? []).find((t) => t.id === task);
         if (!row) throw new ApiError("refused", "not_found");
-        if (row.phase !== "review_ship") throw new ApiError("refused", "not_in_review");
+        if (row.phase !== "review_ship" && !(row.phase === "ci" && decision === "request_changes")) throw new ApiError("refused", "not_in_review");
         if (row.hold && (decision === "approve" || decision === "request_changes")) throw new ApiError("refused", "on_hold");
         // Changes asked for in an earlier stay are shown still, and decide nothing.
         const held = row.decision;

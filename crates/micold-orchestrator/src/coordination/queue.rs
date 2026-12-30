@@ -1491,6 +1491,31 @@ impl crate::coordination::service::CoordinationService {
         self.changed_by_user(task, decided)
     }
 
+    /// Refuses feedback on a task that has no worker to take it (#3178). **Blocking.**
+    pub fn feedback_session(&self, task: &str) -> Result<String, CoordinatorCallError> {
+        super::board::feedback_worker(&self.queue_env(), task).map(|(_, _, session)| session)
+    }
+
+    /// The user's feedback on the changes of `task`, which keeps its phase (#3178). **Blocking.**
+    pub fn feedback_as_user(
+        &self,
+        by: (String, String),
+        task: &str,
+        text: &str,
+    ) -> Result<
+        (
+            micold_core::platform::client_api::messages::TaskRow,
+            Option<Pointer>,
+        ),
+        CoordinatorCallError,
+    > {
+        let told = super::board::tell_feedback(&self.queue_env(), task, &by.1, text);
+        if told.is_ok() {
+            self.audit(&by.0, "item.feedback", task, "");
+        }
+        self.changed_by_user(task, told.map(|p| p.into_iter().collect()))
+    }
+
     /// A user's `WithdrawApproval` of `task` (#3158); `user` is the user's id. The caller checked the
     /// role. **Blocking.**
     pub fn withdraw_as_user(

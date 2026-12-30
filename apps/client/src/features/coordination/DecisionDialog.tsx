@@ -17,6 +17,7 @@ import type { MessageId } from "../../i18n/catalog";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../../platform/api/useRequest";
+import { ReviewTaskIcon, useReviewTask } from "../review/ReviewTaskButton";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 import { approvalObstacle, headsOf, mayDecide, NOTE_MAX_BYTES, openPrs } from "./board";
 import { prLabel } from "./child";
@@ -39,13 +40,15 @@ const ENDS = [
 
 type End = (typeof ENDS)[number]["value"];
 
-export function DecisionDialog({ task: opened, ask, onDismiss }: { task: TaskRow; ask: DecisionAsk; onDismiss(): void }) {
+/** `noReview`: opened from the task's review itself, which needs no way to it. */
+export function DecisionDialog({ task: opened, ask, onDismiss, noReview = false }: { task: TaskRow; ask: DecisionAsk; onDismiss(): void; noReview?: boolean }) {
   const t = useT();
   const { orchestrator } = useApi();
   const owner = useCallerRole() === "owner";
   const { busy, failure, run } = useRequest();
   const snapshot = useSnapshot((s) => s.snapshot);
   const textOf = useItemText();
+  const review = useReviewTask({ task: opened.id, onOpen: onDismiss });
   const task = snapshot?.tasks?.find((x) => x.id === opened.id);
   const live = task ? openPrs(snapshot, task) : [];
   const [shown, setShown] = useState(live);
@@ -97,6 +100,7 @@ export function DecisionDialog({ task: opened, ask, onDismiss }: { task: TaskRow
           </AppText>
         );
       })}
+      {review && !noReview ? <ReviewTaskIcon {...review} /> : null}
       {stale ? (
         <View style={{ gap: spacing.xs, alignItems: "flex-start" }}>
           <AppText role="caption" tone="danger" accessibilityRole="alert" testID="decision-stale">

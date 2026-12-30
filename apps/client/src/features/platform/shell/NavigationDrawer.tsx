@@ -5,7 +5,7 @@
 // within 240–480 px; the drawer follows the drag and `onResize` gets the width on release (FR-026).
 // `maxWidth` caps what is shown and dragged, not the remembered `width` (#2989 R11).
 import React, { useState, type ReactNode } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { useTheme } from "react-native-paper";
 import { DRAWER_MAX_WIDTH, DRAWER_MIN_WIDTH } from "../../../platform/preferences";
 import type { AppTheme } from "../../../theme/buildTheme";
@@ -42,7 +42,7 @@ export function NavigationDrawer({ width, maxWidth = DRAWER_MAX_WIDTH, label, he
         width: shown,
         flexShrink: 0,
         backgroundColor: theme.extraColors.surfaceContainerLow,
-        borderEndWidth: StyleSheet.hairlineWidth,
+        borderEndWidth: 1,
         borderColor: theme.colors.outlineVariant,
       }}
     >

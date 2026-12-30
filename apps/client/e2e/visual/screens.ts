@@ -99,6 +99,7 @@ export const screens: Screen[] = [
   { name: "desk-menu", query: "", desk: true, before: (page) => plan(page, 420), steps: async (page, narrow) => { await openNav(page, narrow); await tid(page, "desk-status-line").waitFor(); } },
   { name: "desk-status-warning", query: "", desk: true, before: (page) => plan(page, 850), steps: async (page, narrow) => { await openNav(page, narrow); await tid(page, "desk-status-line").click(); await tid(page, "desk-status-panel").waitFor(); } },
   { name: "desk-rail", query: "", desk: true, before: (page) => plan(page, 420), steps: async (page, narrow) => { if (!narrow) { await tid(page, "nav-toggle").click(); await tid(page, "desk-status-mark").focus(); await tid(page, "tooltip").waitFor(); } } },
+  { name: "sessions-rail", query: "", steps: async (page, narrow) => { if (!narrow) { await tid(page, "nav-toggle").click(); await tid(page, "rail").waitFor(); } } },
   { name: "desk-edit", query: "", desk: true, steps: async (page) => { await tid(page, "desk-menu").click(); await tid(page, "coordinator-edit").click(); await tid(page, "new-coordinator-dialog").waitFor(); } },
   {
     name: "changes-worktree",
