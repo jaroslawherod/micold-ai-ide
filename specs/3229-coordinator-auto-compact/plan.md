@@ -65,8 +65,8 @@ crates/micold-core/
 crates/micold-daemon/
 ├── src/platform/state.rs                             # the choice by role, start and respawn
 ├── tests/mcp_binding_spawn.rs                        # launch environment by role, in a terminal
-    ├── tests/support/structured.rs                       # the stand-in records the compaction variables
-    └── tests/respawn_backoff_ladder.rs                   # a crashed coordinator in the structured view
+├── tests/support/structured.rs                       # the stand-in records the compaction variables
+└── tests/respawn_backoff_ladder.rs                   # a crashed coordinator in the structured view
 crates/micold-orchestrator/tests/orchestrator/ws_coordinator_runtime.rs  # end to end
 docs/user-guide/{daemon-configuration,coordinators}.md
 ```
