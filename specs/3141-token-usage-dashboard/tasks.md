@@ -145,7 +145,7 @@ Three milestones, one pull request each, as in plan.md; see [Milestones](#milest
 - [x] T088 [US7] `tokenUse/SuggestionsCard.tsx`. Verify: the cases of US7 green.
 - [x] T089 [US8] `tokenUse/{DoneDialog,DoneList}.tsx`. Verify: T087 green in three engines.
 - [x] T090 [P] [US7] User guide: suggestions, owners, bounds, marks, before and after, in `docs/user-guide/token-use.md`. Verify: as T059.
-- [ ] T091 [US7] The case of `token_use_in_the_browser` reads a suggestion and marks it done. Verify: green, output in the ledger; then quickstart §A in full.
+- [x] T091 [US7] The case of `token_use_in_the_browser` reads a suggestion and marks it done. Verify: green, output in the ledger; then quickstart §A in full.
 
 **Checkpoint M3**: the page names what to change and shows whether it helped.
 

@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-duu3a2
 started: 2026-12-28
 phase: milestones
-next_step: "M3: T079-T085 done; next T086-T091 (the page; the mock lists suggestions, done, not_useful as empty so far). Also M2 round-2 MINOR: TotalCard.tsx tokenUse.subagents and SourcesCard.tsx tokenUse.micoldOutputs lack whole-figure labels. T064 waits for the owner's real-sizes.json."
+next_step: "M3: T079-T091 done; next verify, review, gate and the PR. T064 waits for the owner's real-sizes.json."
 prs:
   - pr: 3148
     purpose: design
@@ -110,6 +110,34 @@ tasks:
       - gate: e2e-firefox-webkit
         status: excluded
         reason: "not installed here; the PR takes run-e2e"
+  - id: M3
+    unit: M3 3141
+    model: sonnet
+    effort: default
+    executes: unit
+    state: in-review
+    gates:
+      - gate: scoped-clippy
+        status: run
+        result: "T086-T091: cargo fmt --all --check and clippy -p micold-orchestrator --all-targets green (the only Rust change after T085 is token_use_e2e.rs)"
+      - gate: crate-tests
+        status: run
+        result: "quickstart A: micold-core token_use 170, micold-daemon token_use 22, micold-orchestrator token_use 45 and --lib token_ 21 passed; token_use_e2e with --include-ignored 10 passed, among them token_use_in_the_browser (T091; chromium by executablePath). Its first run: a_released_workers_task_keeps_its_figures timed out once beside the others, then 3 of 3 alone and 10 of 10"
+      - gate: client
+        status: run
+        result: "tsc, eslint, protocol tsc green; jest 3642 passed; playwright token-use chromium against the mock 16 passed, 1 skipped (the real one). T087's browser cases were not run red first"
+      - gate: docs
+        status: run
+        result: "check-doc-set-complete.sh complete"
+      - gate: ui-review
+        status: run
+        result: "inline: screenshots of the card at 360px light and 1440px dark, axe and overflow in en and pl; no findings"
+      - gate: token-use-smoke
+        status: excluded
+        reason: "no docker daemon here; CI runs it on the image"
+      - gate: e2e-firefox-webkit
+        status: excluded
+        reason: "not installed here (so T089's three engines are CI's); the PR takes run-e2e"
 decisions:
   - id: D1
     phase: spec
@@ -576,7 +604,7 @@ reviews:
     verdict: pending
 declined: []
 handover: |
-  M2 verified and gated; waiting for reviews A, B and ui (see next_step). After them: fix findings test-first, record verdicts, commit, push.
+  M3: T079-T091 ticked, pushed, no PR. Left for M3: verify.md, reviews (none of M3 run yet), gate.md, pr.md (PR text in /tmp/s/pr-title and pr-body.md). T064 still waits for real-sizes.json.
 escalation: None.
 followups:
   - "Possible coordination bug, seen in T065, not ours: after answer_question of a question the coordinator never acknowledged, later coordinator events type no pointer (messages.rs pointer_of / core needs_pointer: the answered question keeps pointer_pending with acked_at null, and read_inbox no longer lists it). The e2e reads and acknowledges before answering."
