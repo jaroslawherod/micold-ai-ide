@@ -255,13 +255,13 @@ fn a_document_without_a_version_number_keeps_every_value_it_holds() {
 // Feature 040 — the pull request status switch (FR-030)
 // ---------------------------------------------------------------------------------------
 
-/// U48. Nothing is read from GitHub until the user asks for it: the switch is off on a fresh
-/// install, and off for a user whose settings file was written before the switch existed.
+/// U48. Pull request status is on until the user turns it off (FR-030): on a fresh install, and for
+/// a settings file written before the switch existed.
 #[test]
-fn pull_request_status_is_off_by_default_and_in_a_file_written_before_the_switch() {
+fn pull_request_status_is_on_by_default_and_in_a_file_written_before_the_switch() {
     assert!(
-        !Settings::default().pr_status_enabled,
-        "FR-030: the switch is off until the user turns it on"
+        Settings::default().pr_status_enabled,
+        "FR-030: on by default"
     );
 
     let (_dir, store, _path) = store_with(
@@ -275,9 +275,42 @@ fn pull_request_status_is_off_by_default_and_in_a_file_written_before_the_switch
 
     assert_eq!(outcome.status, LoadStatus::Loaded);
     assert!(
-        !outcome.settings.pr_status_enabled,
-        "a file that predates the switch never said yes, so it reads as off"
+        outcome.settings.pr_status_enabled,
+        "a file that predates the switch never said no, so it reads as on"
     );
+}
+
+/// FR-030. `pr_status_enabled: false` was written by every save while off was the default, so it
+/// records no choice: it reads as on, and the next save drops it.
+#[test]
+fn a_false_stored_while_off_was_the_default_reads_as_on_and_is_dropped() {
+    let (_dir, store, path) =
+        store_with(r#"{ "settings_version": 4, "pr_status_enabled": false }"#);
+
+    assert!(store.load().settings.pr_status_enabled);
+
+    store.update(&mut |_| {}).unwrap();
+    let document: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    assert_eq!(document.get("pr_status_enabled"), None);
+    assert_eq!(document["pull_request_status"], true);
+}
+
+/// FR-030. Turning the switch off is the user's choice and outlives a restart and later saves.
+#[test]
+fn turning_pull_request_status_off_stays_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = JsonFileSettingsStore::at(dir.path().join("settings.json"));
+
+    store
+        .save(&Settings {
+            pr_status_enabled: false,
+            ..Settings::default()
+        })
+        .unwrap();
+    store.update(&mut |_| {}).unwrap();
+
+    assert!(!store.load().settings.pr_status_enabled);
 }
 
 /// U49. Turning the switch on is the user's choice and outlives a restart (FR-030). The field is

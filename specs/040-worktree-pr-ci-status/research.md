@@ -374,9 +374,9 @@ pull request has no newer work either, and FR-015 says it MUST be marked).
 
 ---
 
-## R12 — The switch: a service-owned setting, off by default
+## R12 — The switch: a service-owned setting, on by default
 
-**Decision.** `Settings.pr_status_enabled: bool`, `#[serde(default)]` (false), in
+**Decision.** `Settings.pr_status_enabled: bool`, true when not stored (stored as `pull_request_status`), in
 `micold_core::settings`; mirrored on `DaemonSettings` and settable through
 `ClientMsg::SettingsSet { pr_status_enabled: Option<bool> }`, exactly as `tool_server_enabled` is
 (034). The client keeps the live value in its `pr_status` state from `Welcome` and
@@ -395,7 +395,9 @@ mapping:
 read at once when it turns on. Windows are separate processes; the daemon's `SettingsChanged`
 broadcast is the mechanism that reaches all of them, and `settings.json`'s two-writer split is by
 field (`DaemonSettings` doc comment), so a field every window must follow belongs to the daemon's
-side. Off by default is FR-030 (Principle IV: the switch is the opt-in).
+side. On by default is FR-030 (Principle IV exempts the git host the user configured; reads need a
+token the user added). The old `pr_status_enabled` key was written by every save, so its `false`
+cannot be told from a chosen off and is not read (changed 2026-12-29).
 
 **Alternatives rejected.** A client-written field like `theme` (other windows would learn of a
 change only at their next start); a per-project switch (FR-029 says one switch for the application).

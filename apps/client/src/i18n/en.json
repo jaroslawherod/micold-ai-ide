@@ -436,6 +436,7 @@
   "settings.open": "Settings",
   "settings.title": "Settings",
   "settings.pullRequests": "Pull request status",
+  "settings.pullRequestsHint": "Reads each worktree's pull request from GitHub (state, checks, review and merge conflicts), about every 3 minutes while the project is shown, and its changed files when you open them. Sends the repository name, branch names and the project's GitHub token. A project without a token sends nothing.",
   "settings.githubIssues": "GitHub issues",
   "settings.jira": "Jira",
   "settings.template.help": "The first prompt of a new worktree's session starts from this text. Placeholders: '{issue}' '{issue_title}' '{issue_body}' '{branch}' '{type}' '{name}'. Write a literal brace as '{{' or '}}'. Leave empty for none.",

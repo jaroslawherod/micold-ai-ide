@@ -436,6 +436,7 @@
   "settings.open": "Ustawienia",
   "settings.title": "Ustawienia",
   "settings.pullRequests": "Stan pull requestów",
+  "settings.pullRequestsHint": "Odczytuje z GitHuba pull request każdego drzewa roboczego (stan, sprawdzenia, recenzję i konflikty scalania) mniej więcej co 3 minuty, gdy projekt jest widoczny, a zmienione pliki po ich otwarciu. Wysyła nazwę repozytorium, nazwy gałęzi i token GitHuba projektu. Projekt bez tokenu niczego nie wysyła.",
   "settings.githubIssues": "Zgłoszenia GitHub",
   "settings.jira": "Jira",
   "settings.template.help": "Pierwszy prompt sesji nowego worktree zaczyna się od tego tekstu. Symbole zastępcze: '{issue}' '{issue_title}' '{issue_body}' '{branch}' '{type}' '{name}'. Dosłowny nawias klamrowy zapisz jako '{{' lub '}}'. Zostaw puste, by go nie używać.",
