@@ -150,7 +150,8 @@ impl SqlTaskFlowsStore {
     }
 }
 
-/// Stores `flow` as that of the next start of `task`, in the caller's transaction.
+/// Stores `flow` as that of the next start of `task`, and forgets the steps of the last one, in the
+/// caller's transaction.
 pub(super) async fn write_in(
     conn: &mut AnyConnection,
     tenant: &str,
@@ -158,6 +159,7 @@ pub(super) async fn write_in(
     flow: FixedFlow,
     now: i64,
 ) -> Result<(), sqlx::Error> {
+    super::task_steps_store::forget_in(conn, tenant, task).await?;
     let last: Option<i64> =
         sqlx::query_scalar("SELECT start_no FROM task_flows WHERE tenant_id = $1 AND task_id = $2")
             .bind(tenant.to_owned())

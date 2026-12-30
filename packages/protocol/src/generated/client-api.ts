@@ -1396,6 +1396,13 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * The task's id.
+       */
+      task: string;
+      type: "get_task_steps";
+    }
+  | {
+      /**
        * The coordinator's id.
        */
       coordinator: string;
@@ -2759,6 +2766,17 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * The steps, as the worker's daemon told them last.
+       */
+      steps: StepsView;
+      type: "task_steps";
+      /**
+       * Another one once a step of the task changed.
+       */
+      version: string;
+    }
+  | {
+      /**
        * The monitors.
        */
       prs: PrRow[];
@@ -3735,6 +3753,67 @@ export type StartupRunOutcome = "ok" | "skipped" | "warned" | "failed";
  * See [`StartupRunReason::kind`].
  */
 export type StartupRunReasonKind = "exit" | "signal" | "timeout" | "spawn" | "file_missing";
+/**
+ * How an action stands.
+ */
+export type ActionState =
+  | {
+      kind: "runs";
+    }
+  | {
+      kind: "skipped";
+      /**
+       * The project's reason.
+       */
+      reason: string;
+    }
+  | {
+      kind: "left_out";
+      /**
+       * Why.
+       */
+      why: LeftOut;
+    }
+  | {
+      kind: "nothing_to_do";
+    };
+/**
+ * Why a step or an action is not gone through.
+ */
+export type LeftOut = "fast_path" | "red" | "changes" | "conflict" | "passed_by";
+/**
+ * Where a step stands in its action.
+ */
+export type StepPart = "before" | "default" | "replace" | "after";
+/**
+ * How a step stands.
+ */
+export type StepState =
+  | {
+      kind: "under_way";
+    }
+  | {
+      kind: "stopped";
+    }
+  | {
+      kind: "passed";
+    }
+  | {
+      kind: "failed";
+    }
+  | {
+      kind: "did_not_apply";
+    }
+  | {
+      kind: "left_out";
+      /**
+       * Why.
+       */
+      why: LeftOut;
+    }
+  | {
+      kind: "not_reached";
+    };
 /**
  * What came of a user's answer to a proposal (#2996 FR-016).
  */
@@ -7379,6 +7458,131 @@ export interface TaskName {
    * Its title.
    */
   title: string;
+}
+/**
+ * A task's own flow with how far it is.
+ */
+export interface StepsView {
+  /**
+   * Every action in the order of the flow.
+   */
+  actions: ActionView[];
+  /**
+   * The step in hand, or the one the flow stopped at.
+   */
+  standing?: Standing | null;
+}
+/**
+ * One action of the flow with its steps.
+ */
+export interface ActionView {
+  /**
+   * Its name.
+   */
+  action: string;
+  /**
+   * Its column on the board.
+   */
+  column: string;
+  /**
+   * How it stands.
+   */
+  state: ActionState;
+  /**
+   * Its steps in their order.
+   */
+  steps: StepView[];
+}
+/**
+ * One step of the flow with what is known of it.
+ */
+export interface StepView {
+  /**
+   * When it came to that, Unix milliseconds.
+   */
+  at?: number | null;
+  /**
+   * The failed attempts in this visit of its column.
+   */
+  attempts: number;
+  /**
+   * Whether no file was uncommitted then.
+   */
+  clean: boolean;
+  /**
+   * The reason in a form to translate.
+   */
+  code?: string | null;
+  /**
+   * In `check` and `review` the commits it is about.
+   */
+  commits: StepCommit[];
+  /**
+   * Whether `reason` or `value` was longer.
+   */
+  cut: boolean;
+  /**
+   * Its id in the flow.
+   */
+  id: string;
+  /**
+   * `prompt`, `skill`, `command` or `review`.
+   */
+  kind: string;
+  /**
+   * Its name.
+   */
+  name: string;
+  /**
+   * Where it stands in its action.
+   */
+  part: StepPart;
+  /**
+   * The reason as text.
+   */
+  reason?: string | null;
+  /**
+   * How it stands.
+   */
+  state: StepState;
+  /**
+   * What `code` is about.
+   */
+  value?: string | null;
+}
+/**
+ * The commit of one repository.
+ */
+export interface StepCommit {
+  /**
+   * The commit.
+   */
+  commit: string;
+  /**
+   * The repository's label in the project.
+   */
+  repository: string;
+}
+/**
+ * The step at which a flow stands.
+ */
+export interface Standing {
+  /**
+   * Its action.
+   */
+  action: string;
+  /**
+   * Its name.
+   */
+  name: string;
+  /**
+   * Its id.
+   */
+  step: string;
+  /**
+   * Whether the flow stopped there until the coordinator answers.
+   */
+  stopped: boolean;
 }
 /**
  * How the workers of a project run, and how that came about (#2996 FR-031).

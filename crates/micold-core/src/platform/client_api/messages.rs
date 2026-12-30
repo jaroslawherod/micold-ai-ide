@@ -1039,6 +1039,12 @@ pub enum RequestBody {
         /// The task's id.
         task: String,
     },
+    /// Every step of a task's flow with its state (#3061); answered `task_steps`. Refused `not_found`
+    /// for an unknown task and for one whose steps are not known.
+    GetTaskSteps {
+        /// The task's id.
+        task: String,
+    },
     /// A coordinator's PR monitors (#2778 M6, FR-071, FR-079); answered `prs`. Read only: the
     /// client never writes to GitHub. Refused `not_found` for an unknown coordinator.
     ListPrs {
@@ -2165,6 +2171,7 @@ impl RequestBody {
             | Self::WithdrawApproval { .. }
             | Self::RetryMerge { .. }
             | Self::GetTaskPlan { .. }
+            | Self::GetTaskSteps { .. }
             | Self::ListPrs { .. }
             | Self::AnswerQuestion { .. }
             | Self::AnswerWorkerProposal { .. }
@@ -2825,6 +2832,13 @@ pub enum ServerBody {
         body: String,
         /// When it was recorded, Unix seconds.
         recorded_at: i64,
+    },
+    /// The answer to `get_task_steps` (#3061).
+    TaskSteps {
+        /// Another one once a step of the task changed.
+        version: String,
+        /// The steps, as the worker's daemon told them last.
+        steps: crate::coordination::task_steps::StepsView,
     },
     /// The answer to `list_prs` (#2778 M6), in registration order.
     Prs {

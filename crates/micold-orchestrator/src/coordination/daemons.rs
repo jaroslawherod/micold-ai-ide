@@ -10,7 +10,7 @@ use futures_util::future::BoxFuture;
 use micold_core::platform::client_api::messages::{
     Branch, ContentEntry, DaemonDetail, NewSessionKind, Snapshot,
 };
-use micold_core::platform::protocol::messages::{HoldAnswer, OperationResult};
+use micold_core::platform::protocol::messages::{HoldAnswer, OperationResult, TaskFlowRef};
 use micold_core::trackers::github_url::RepoIdentity;
 use micold_core::workspaces::unsaved::UnsavedWork;
 
@@ -90,6 +90,23 @@ pub trait EndSession: Send + Sync {
 /// `daemon_too_old`, naming the release needed, for a daemon that did not announce `task-flow/1`.
 pub trait HandFlow: Send + Sync {
     fn put_task_flow<'a>(&'a self, daemon: &'a str, flow: &'a HandedFlow) -> Answer<'a, ()>;
+}
+
+/// What a daemon says when it is asked which steps of a flow ran (#3061).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StepsAnswer {
+    /// They: a `StepsReport`, JSON.
+    Steps(String),
+    /// It cannot tell them, now or ever.
+    CannotTell,
+    /// It did not announce `task-steps/1`, so it was not asked.
+    TooOld,
+}
+
+/// Ask the daemon of a worker which steps of its task's flow ran (#3061 FR-010). It answers within 3 s,
+/// or that is an error.
+pub trait ReadSteps: Send + Sync {
+    fn read_steps<'a>(&'a self, daemon: &'a str, flow: &'a TaskFlowRef) -> Answer<'a, StepsAnswer>;
 }
 
 /// Create and start a session. Its id.
@@ -222,5 +239,5 @@ joined!(
 );
 joined!(
     /// All of them: held by what serves every operation, never asked for by one.
-    Daemons: ToolHost, BoardHost, PodHost, StartHost, Provisioning
+    Daemons: ToolHost, BoardHost, PodHost, StartHost, Provisioning, ReadSteps
 );

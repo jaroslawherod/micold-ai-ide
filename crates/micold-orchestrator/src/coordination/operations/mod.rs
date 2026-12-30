@@ -35,6 +35,7 @@ pub mod read_inbox;
 pub mod read_session_output;
 pub mod record_parent_input;
 pub mod record_plan;
+pub mod record_steps;
 pub mod remove_dependency;
 pub mod reorder_task;
 pub mod report_done;

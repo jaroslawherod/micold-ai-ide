@@ -174,6 +174,22 @@ mod reading {
     }
 
     #[test]
+    fn a_report_over_the_limit_is_neither_written_nor_read() {
+        let mut told = journal("passed");
+        let one = told.results.values().next().unwrap().clone();
+        assert!(told.write().is_ok());
+        for step in 0..MOST_REPORT / 1000 {
+            let mut one = one.clone();
+            one.reason = Some("x".repeat(MOST_TEXT));
+            told.results.insert(format!("step/{step}"), one);
+        }
+        let why = told.write().unwrap_err().to_string();
+        assert!(why.contains("over 4 MiB"), "{why}");
+        let text = serde_json::to_string(&told).unwrap();
+        assert!(StepsReport::read(&text).is_err());
+    }
+
+    #[test]
     fn a_journal_that_tells_no_steps_is_refused() {
         let gone = |key: &'static str| {
             changed("passed", move |journal| {
@@ -580,6 +596,59 @@ mod states {
             &StepsReport::default(),
         );
         assert!(matches!(seen, Err(Unusable::Malformed(_))), "{seen:?}");
+    }
+
+    #[test]
+    fn a_card_reads_the_standing_step_and_how_many_passed() {
+        let mut told = report(
+            "implement",
+            vec![("build/1", result(StepOutcome::Passed, "a", true))],
+        );
+        told.planned = true;
+        told.current = in_hand("review/1", "a");
+        let short = |told: &StepsReport| {
+            let view = view(&light(), &context(false), told).unwrap();
+            serde_json::to_value(view.short()).unwrap()
+        };
+        let under_way = short(&told);
+        let review =
+            json!({"action": "review", "step": "review/1", "name": "default", "stopped": false});
+        assert_eq!(under_way["standing"], review);
+        assert_eq!(under_way["passed"], 1);
+        let all = view(&light(), &context(false), &told).unwrap();
+        let all = all.actions.iter().flat_map(|action| &action.steps);
+        let gone_through = all.filter(|step| !matches!(step.state, StepState::LeftOut { .. }));
+        assert_eq!(under_way["total"], gone_through.count());
+
+        let mut why = result(StepOutcome::Stopped, "a", true);
+        (why.code, why.value) = (Some("exit".into()), Some("1".into()));
+        (why.reason, why.cut) = (Some("it ended with 1".into()), true);
+        told.results.insert("review/1".into(), why);
+        (told.current, told.stopped) = (None, Some("review/1".into()));
+        let stopped = short(&told);
+        assert_eq!(
+            stopped["standing"],
+            json!({"action": "review", "step": "review/1", "name": "default", "stopped": true,
+                "code": "exit", "value": "1", "reason": "it ended with 1", "cut": true})
+        );
+        told.stopped = None;
+        assert_eq!(short(&told)["standing"], Value::Null);
+    }
+
+    #[test]
+    fn a_client_does_not_get_what_was_found_for_earlier_commits() {
+        let told = report(
+            "implement",
+            vec![("review/1", result(StepOutcome::Passed, "a", true))],
+        );
+        let view = view(&light(), &context(false), &told).unwrap();
+        assert!(!step(&view, "review/1").found.is_empty());
+        let sent = view.clone().for_client();
+        assert!(step(&sent, "review/1").found.is_empty());
+        assert_eq!(
+            step(&sent, "review/1").commits,
+            step(&view, "review/1").commits
+        );
     }
 
     #[test]

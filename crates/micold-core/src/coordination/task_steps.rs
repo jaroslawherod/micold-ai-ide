@@ -328,6 +328,71 @@ pub struct StepsView {
     pub actions: Vec<ActionView>,
 }
 
+/// The step at which a flow stands, as a card names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ShortStanding {
+    /// Which it is.
+    #[serde(flatten)]
+    pub at: Standing,
+    /// Why the flow stopped there, in a form to translate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    /// What `code` is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    /// Why the flow stopped there, as text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// Whether `reason` or `value` was longer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
+}
+
+/// A [`StepsView`] in one line, for the board.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ShortSteps {
+    /// The step in hand, or the one the flow stopped at.
+    pub standing: Option<ShortStanding>,
+    /// How many steps passed last.
+    pub passed: u32,
+    /// How many there are, without those that the task does not go through.
+    pub total: u32,
+}
+
+impl StepsView {
+    /// The view in one line.
+    #[must_use]
+    pub fn short(&self) -> ShortSteps {
+        let steps = || self.actions.iter().flat_map(|action| &action.steps);
+        let count = |of: fn(&StepState) -> bool| {
+            u32::try_from(steps().filter(|step| of(&step.state)).count()).unwrap_or(u32::MAX)
+        };
+        let standing = self.standing.as_ref().map(|at| {
+            let why = steps().find(|step| at.stopped && step.id == at.step);
+            ShortStanding {
+                at: at.clone(),
+                code: why.and_then(|step| step.code.clone()),
+                value: why.and_then(|step| step.value.clone()),
+                reason: why.and_then(|step| step.reason.clone()),
+                cut: why.is_some_and(|step| step.cut),
+            }
+        });
+        ShortSteps {
+            standing,
+            passed: count(|state| *state == StepState::Passed),
+            total: count(|state| !matches!(state, StepState::LeftOut { .. })),
+        }
+    }
+
+    /// The view as a client gets it: without what was found for earlier commits.
+    #[must_use]
+    pub fn for_client(mut self) -> Self {
+        let steps = self.actions.iter_mut().flat_map(|action| &mut action.steps);
+        steps.for_each(|step| step.found.clear());
+        self
+    }
+}
+
 /// What is known of a required step that did not pass for a commit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]

@@ -15,12 +15,13 @@ use micold_core::coordination::queue::{
     capacity_free_for, Candidate, StartRefusal, Task, CAPACITY_FREE_EVENT,
 };
 use micold_core::coordination::task_flow::ContextIssue;
+use micold_core::coordination::task_steps::StepsView;
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_pod::WorkerRecord;
 use micold_core::coordination::worker_pod::{Ended, WorkerState};
 use micold_core::fleet::store::UnitStore;
 use micold_core::platform::client_api::flow_refusal::FlowUnread;
-use micold_core::platform::protocol::messages::CoordinatorCallError;
+use micold_core::platform::protocol::messages::{CoordinatorCallError, TaskFlowRef};
 use micold_daemon::trackers::github_http::HttpGh;
 use serde_json::{json, Value};
 
@@ -30,6 +31,7 @@ use super::flow_source::{Repository, Unread};
 use super::holds::OrderedBy;
 use super::messages::{store_event, MessageEnv, Pointer};
 use super::operations::enqueue_task::{self, NewTask};
+use super::operations::record_steps;
 use super::operations::start_task::unclaim;
 use super::operations::{
     cancel_task, clear_task_first, hold_task, list_queue, remove_dependency, reorder_task,
@@ -1406,6 +1408,28 @@ impl crate::coordination::service::CoordinationService {
             .plan(task)
             .map_err(internal)?
             .ok_or_else(|| refusal("not_found", "no such task, or it has no plan"))
+    }
+
+    /// Which steps of `task` ran (`get_task_steps`, #3061), with what changes when they do.
+    /// **Blocking.**
+    pub fn task_steps(&self, task: &str) -> Result<(String, StepsView), CoordinatorCallError> {
+        let stored = self.steps.get(task).map_err(internal)?;
+        let stored = stored
+            .ok_or_else(|| refusal("not_found", "no such task, or its steps are not known"))?;
+        let (began, changes) = stored.told;
+        Ok((format!("{began}.{changes}"), stored.view.for_client()))
+    }
+
+    /// `daemon` tells which steps of a task ran (#3061); wakes the feed when that is news. **Blocking.**
+    pub fn steps_told(&self, daemon: &str, flow: &TaskFlowRef, steps: &str) {
+        match record_steps::run(&self.queue_env(), &self.steps, daemon, flow, steps) {
+            Ok(true) => self.messages_changed(),
+            Ok(false) => {}
+            Err(error) => {
+                let task = flow.task.as_str();
+                tracing::warn!(daemon, task, %error, "the steps of a task were not stored");
+            }
+        }
     }
 
     /// The user moves a task (`reorder_queue_task`, FR-065): starts nothing; wakes the feed.

@@ -70,6 +70,7 @@ mod store_slow;
 mod store_sql_errors;
 mod store_suite;
 mod task_book_persist;
+mod task_steps_store;
 mod task_tokens_git;
 mod token_use_store;
 mod upkeep;

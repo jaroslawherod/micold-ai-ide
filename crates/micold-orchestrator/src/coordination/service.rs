@@ -49,6 +49,8 @@ pub struct CoordinationService {
     pub(crate) queue: Arc<crate::coordination::queue_store::SqlQueueStore>,
     /// The flow each task got at its start (#3060, migration 0047).
     pub(crate) flows: crate::coordination::task_flows_store::SqlTaskFlowsStore,
+    /// Which steps of those flows ran (#3061, migration 0050).
+    pub(crate) steps: crate::coordination::task_steps_store::SqlTaskStepsStore,
     /// The hand-off of each finished task (#3060, migration 0047).
     pub(crate) hand_offs: crate::coordination::hand_offs_store::SqlHandOffsStore,
     /// What a board change still has to tell (#2814).
@@ -147,6 +149,10 @@ impl CoordinationService {
                 tenant.clone(),
             )),
             flows: crate::coordination::task_flows_store::SqlTaskFlowsStore::new(
+                Arc::clone(&db),
+                tenant.clone(),
+            ),
+            steps: crate::coordination::task_steps_store::SqlTaskStepsStore::new(
                 Arc::clone(&db),
                 tenant.clone(),
             ),

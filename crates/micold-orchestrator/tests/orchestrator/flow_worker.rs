@@ -341,7 +341,7 @@ impl Stand {
     }
 
     /// The pod of `row` dies, `then` is done, and the next pod's daemon goes on with its session.
-    async fn goes_on_in_a_new_pod(&self, row: &WorkerRecord, then: impl FnOnce()) {
+    pub(super) async fn goes_on_in_a_new_pod(&self, row: &WorkerRecord, then: impl FnOnce()) {
         let at = self.worktree(row);
         let before = starts(&at);
         self.goes_away(row).await;
@@ -351,7 +351,7 @@ impl Stand {
     }
 
     /// The data directory of the daemon of `row`.
-    fn data_of(&self, row: &WorkerRecord) -> PathBuf {
+    pub(super) fn data_of(&self, row: &WorkerRecord) -> PathBuf {
         let home = self.listener.home(row.instance.as_ref().unwrap());
         home.unwrap().join("data")
     }
