@@ -1616,6 +1616,25 @@ impl DaemonState {
             .unwrap_or_default()
     }
 
+    /// The auto-compact setting of the session `id` when it is a coordinator's (#3229):
+    /// `[session.coordinator_auto_compact]` as it is now, or its default without a configuration.
+    /// Takes the state lock ([`Self::role_of_launch`]).
+    fn coordinator_auto_compact_for(
+        &self,
+        id: SessionId,
+        cwd: &Path,
+    ) -> Option<micold_core::sessions::auto_compact::AutoCompact> {
+        use micold_core::workspaces::depth::Role;
+        if !matches!(self.role_of_launch(id, cwd), Some(Role::Coordinator)) {
+            return None;
+        }
+        let table = self
+            .config_current()
+            .map(|config| config.session.coordinator_auto_compact.clone())
+            .unwrap_or_default();
+        Some(table.setting().unwrap_or_default())
+    }
+
     fn configured_ai_cli(
         &self,
         which: AiCli,
@@ -9374,8 +9393,12 @@ impl DaemonState {
                 let effective_model = self.effective_model_for(plan.provider, plan.model.clone());
                 let mut ai_cli_env =
                     ai_cli_env.expect("the launch gate resolves every AI-CLI start's environment");
-                self.worker_auto_compact_for(&plan.cwd)
-                    .apply(plan.provider, &mut ai_cli_env);
+                match self.coordinator_auto_compact_for(id, &plan.cwd) {
+                    Some(setting) => setting.apply_unless_set(plan.provider, &mut ai_cli_env),
+                    None => self
+                        .worker_auto_compact_for(&plan.cwd)
+                        .apply(plan.provider, &mut ai_cli_env),
+                }
                 let mut spec = LaunchSpec {
                     cwd: plan.cwd.clone(),
                     session_id: id.0,
@@ -11260,8 +11283,12 @@ impl DaemonState {
                 // comment above the same two lines for why the order matters (#1532).
                 let effective_model = self.effective_model_for(provider, model);
                 let effort = self.launch_effort(id, &effective_model, &effort);
+                let mut env = self.ai_cli_env_for(&cwd, provider);
+                if let Some(setting) = self.coordinator_auto_compact_for(id, &cwd) {
+                    setting.apply_unless_set(provider, &mut env);
+                }
                 let mut spec = LaunchSpec {
-                    env: self.ai_cli_env_for(&cwd, provider),
+                    env,
                     cwd,
                     session_id: id.0,
                     resume_handle,

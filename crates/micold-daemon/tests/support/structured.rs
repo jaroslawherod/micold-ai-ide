@@ -13,13 +13,17 @@ pub mod stand_in_build;
 #[allow(unused_imports)]
 pub use stand_in_build::scratch_home;
 
+use micold_core::sessions::auto_compact::COMPACTION_VARS;
 use micold_core::sessions::session::AiCli;
 
 const STAND_IN: &str = "claude";
 
+/// The variables of Claude Code that say whether and when it compacts by itself (#3229).
+pub const COMPACTION: &[&str] = &COMPACTION_VARS;
+
 /// The stand-in `claude`. At start it writes, in its cwd, its arguments to `argv-record` (one per
-/// line), its cwd to `cwd-record` and `TERM`, `PATH`, the git author's and every `MICOLD_*` variable to
-/// `env-record` (`NAME=value`, sorted; `NAME` alone when unset), `CLAUDE_CODE_FORWARD_SUBAGENT_TEXT`
+/// line), its cwd to `cwd-record` and `TERM`, `PATH`, the four variables of auto-compact ([`COMPACTION`],
+/// #3229), the git author's and every `MICOLD_*` variable to `env-record` (`NAME=value`, sorted; `NAME` alone when unset), `CLAUDE_CODE_FORWARD_SUBAGENT_TEXT`
 /// to `forward-record` (the same form, feature 944), its pid to `pid-record`, appends
 /// one line to `starts-record` (one per start), and from then on appends every stdin line to
 /// `stdin-record`. Then it runs `.fake-stream`, one line at a time:
@@ -354,7 +358,7 @@ fn main() {
         .filter(|(k, _)| ["MICOLD_", "GIT_AUTHOR_", "GIT_COMMITTER_"].iter().any(|p| k.starts_with(p)))
         .map(|(k, v)| format!("{k}={v}"))
         .collect();
-    for name in ["TERM", "PATH"] {
+    for name in ["TERM", "PATH"].iter().chain(COMPACTION) {
         env.push(match std::env::var(name) {
             Ok(v) => format!("{name}={v}"),
             Err(_) => name.to_string(),
@@ -877,7 +881,8 @@ fn call_tool_server(args: &[String], file: &str) -> Option<String> {
 pub fn stand_in_dir() -> PathBuf {
     let answer = fixture("command-initialize.jsonl");
     let source_text = format!(
-        "const INITIALIZE_ANSWER: &str = {:?};\n{STAND_IN_SOURCE}",
+        "const INITIALIZE_ANSWER: &str = {:?};\nconst COMPACTION: &[&str] = &{COMPACTION:?};\n\
+         {STAND_IN_SOURCE}",
         answer.display().to_string()
     );
     stand_in_build::stand_in_dir(&source_text, STAND_IN)
@@ -897,6 +902,9 @@ pub fn fake_stream_cli() {
                 .flat_map(std::env::split_paths),
         );
         std::env::set_var("PATH", std::env::join_paths(path).unwrap());
+        for name in COMPACTION {
+            std::env::remove_var(name);
+        }
         #[cfg(unix)]
         std::env::set_var("SHELL", "/bin/sh");
         assert!(AiCli::ClaudeCode

@@ -305,6 +305,24 @@ fn the_coordinator_prompt_says_where_the_user_answers_a_user_only_question() {
     }
 }
 
+/// #3229 FR-014: a compaction takes the notes out of the context, so they are read again after it.
+#[test]
+fn the_coordinator_prompt_says_to_read_the_notes_again_after_a_compaction() {
+    let text = include_str!("../prompts/coordinator.md");
+    let said = text
+        .lines()
+        .find(|line| line.contains("`memory.md`") && line.contains("Read all three"))
+        .expect("the prompt says when to read the notes");
+    for part in [
+        "`decisions.md`",
+        "`notes/`",
+        "when you start or resume",
+        "again after your context was compacted",
+    ] {
+        assert!(said.contains(part), "`{part}` is missing: {said}");
+    }
+}
+
 /// #2901 FR-014: what a coordinator does about a question a worker wrote instead of asking it.
 #[test]
 fn the_coordinator_prompt_says_how_to_answer_a_worker_question() {
