@@ -296,6 +296,7 @@ fn failing(head: &str) -> PrRead {
         failing_checks: vec!["build".into()],
         review: Review::None,
         head: Some(head.into()),
+        branch: None,
         url: Some("https://github.com/o/p/pull/12".into()),
         details: Default::default(),
     }
@@ -451,6 +452,7 @@ fn merge_ends_the_monitor_and_readiness_counts_the_latest_pr_per_repository() {
             failing_checks: vec![],
             review: Review::None,
             head: None,
+            branch: None,
             url: None,
             details: Default::default(),
         },
@@ -485,6 +487,7 @@ fn merge_ends_the_monitor_and_readiness_counts_the_latest_pr_per_repository() {
             failing_checks: vec![],
             review: Review::Approved,
             head: None,
+            branch: None,
             url: None,
             details: Default::default(),
         },
@@ -520,6 +523,7 @@ fn a_merge_whose_save_was_lost_is_read_again() {
         failing_checks: vec![],
         review: Review::None,
         head: Some("h2".to_owned()),
+        branch: None,
         url: None,
         details: Default::default(),
     };
@@ -542,6 +546,7 @@ fn a_pr_registered_again_after_its_monitor_ended_is_not_reported_merged_twice() 
         failing_checks: vec![],
         review: Review::Approved,
         head: Some("h1".into()),
+        branch: None,
         url: None,
         details: Default::default(),
     };
@@ -615,6 +620,7 @@ fn the_client_row_and_the_child_carry_the_pr_and_ready_to_close() {
             failing_checks: vec![],
             review: Review::Approved,
             head: Some("0123456789abcdef".into()),
+            branch: None,
             url: Some("https://github.com/octo/one/pull/12".into()),
             details: Default::default(),
         },

@@ -873,10 +873,15 @@ mod rule {
     fn a_flow_without_required_steps_misses_none() {
         let hand_off = flow(json!([action("hand-off", "done", &["default"])]));
         assert!(ids(&hand_off, &StepsReport::default()).is_empty());
+        assert!(!requires_steps(&hand_off));
         let empty = flow(json!([
             action("check", "implement", &[]),
             action("review", "implement", &[])
         ]));
         assert!(ids(&empty, &StepsReport::default()).is_empty());
+        assert!(!requires_steps(&empty) && requires_steps(&light()));
+        // A step of the project's own around a skipped review.
+        let around = flow(json!([action("review", "implement", &["before"])]));
+        assert!(requires_steps(&around));
     }
 }

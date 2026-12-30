@@ -217,6 +217,7 @@ impl World {
             failing_checks: checks.iter().map(|c| c.name.clone()).collect(),
             review: Review::None,
             head: Some(head.to_owned()),
+            branch: None,
             url: None,
             details: Box::new(PrDetails {
                 checks,
@@ -1739,6 +1740,7 @@ impl World {
             failing_checks: vec![],
             review: Review::None,
             head: Some(head.to_owned()),
+            branch: None,
             url: None,
             details: Box::new(details),
         };

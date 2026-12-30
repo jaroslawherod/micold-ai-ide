@@ -482,6 +482,7 @@ impl World {
             failing_checks: vec![],
             review: Review::None,
             head: Some(head.to_owned()),
+            branch: None,
             url: None,
             details: Box::new(PrDetails {
                 checks_key: "t1".to_owned(),
@@ -2282,6 +2283,7 @@ fn a_conflict_during_a_hold_is_named_by_the_resume_alone() {
             failing_checks: vec![],
             review: Review::None,
             head: Some("h1".to_owned()),
+            branch: None,
             url: None,
             details: Box::new(PrDetails {
                 mergeable: Mergeable::Conflicting,

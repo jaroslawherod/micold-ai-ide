@@ -121,6 +121,7 @@ fn read(board: &Board, number: u64, state: PrState, ci: Ci) {
         failing_checks: checks.iter().map(|c| c.name.clone()).collect(),
         review: Review::None,
         head: Some("h1".to_owned()),
+        branch: None,
         url: None,
         details: Box::new(PrDetails {
             checks,

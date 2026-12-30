@@ -619,6 +619,13 @@ fn commits(heads: Option<&Heads>) -> Vec<StepCommit> {
         .collect()
 }
 
+/// Whether a report of a task that follows `flow` can miss a step at all: it has one in `check` or `review`.
+pub fn requires_steps(flow: &TaskFlow) -> bool {
+    flow.actions
+        .iter()
+        .any(|action| CHECKED.contains(&action.action.as_str()) && !action.steps.is_empty())
+}
+
 /// The required steps that did not pass for `commit` of `repository` (contracts/steps.md, *The rule*).
 #[must_use]
 pub fn missing(view: &StepsView, repository: &str, commit: &str) -> Vec<MissingStep> {
@@ -699,6 +706,9 @@ fn known(step: &StepView, repository: &str, commit: &str) -> StepKnown {
         _ => StepKnown::OtherCommit { result, commit: of },
     }
 }
+
+mod words;
+pub use words::{lines, HoldsNothing, Reader, RefusedReport};
 
 #[cfg(test)]
 mod tests;
