@@ -206,3 +206,24 @@ async fn a_worker_may_not_ask_about_a_project() {
     assert_eq!(error["code"], "worker_queue", "{error}");
     assert!(orchestrator.asked.lock().unwrap().is_empty());
 }
+
+/// #3243: while an orchestrated daemon has no link, a coordinator's call that only the orchestrator
+/// takes says that the link is missing, and does not ask to fix its arguments.
+#[tokio::test]
+async fn an_unlinked_coordinator_is_told_about_the_link_not_about_its_arguments() {
+    let f = Fixture::with_a_coordinator().await;
+    set_session_config(
+        &f.state,
+        "[orchestrator_link]\nenabled = true\nsocket = '/nonexistent/orchestrator.sock'\n",
+    );
+    let args = json!({"ref":"app / worker"});
+
+    let error = f.err(DEFAULT, "delete_worktree", args.clone()).await;
+    assert_eq!(error["code"], "service_error", "{error}");
+    let message = error["message"].as_str().unwrap_or_default();
+    assert!(message.contains("linked to an orchestrator"), "{error}");
+
+    // A worker's session has no such call: its arguments are what is wrong.
+    let error = f.err(IN_A, "delete_worktree", args).await;
+    assert_eq!(error["code"], "invalid_input", "{error}");
+}
