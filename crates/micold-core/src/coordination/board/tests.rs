@@ -132,7 +132,7 @@ pub(super) fn reported(prs: Vec<PrFacts>) -> Facts {
     }
 }
 
-fn see(phase: Phase, facts: &Facts) -> Observation {
+pub(super) fn see(phase: Phase, facts: &Facts) -> Observation {
     let board = tight(vec![item("t", phase)], 8);
     observe(&board, &board.items[0], facts).unwrap()
 }

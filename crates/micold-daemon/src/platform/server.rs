@@ -2699,6 +2699,7 @@ where
             | ClientMsg::WorkerResume { req, .. }
             | ClientMsg::WorkerHold { req }
             | ClientMsg::PutTaskFlow { req, .. }
+            | ClientMsg::ReadTaskSteps { req, .. }
             | ClientMsg::WorkspaceProvision { req, .. }
             | ClientMsg::WorkspaceHold { req, .. }
             | ClientMsg::CoordinatorSessionStart { req, .. }
@@ -2785,6 +2786,30 @@ where
                         },
                     ),
                 }
+            }
+            // #3061: which steps of a task's flow ran.
+            ClientMsg::ReadTaskSteps { req, task, digest } => {
+                let flow = TaskFlowRef { task, digest };
+                let (reading, named) = (Arc::clone(state), flow.clone());
+                let read = tokio::task::spawn_blocking(move || reading.task_steps(&named)).await;
+                let answer = match read.unwrap_or_else(|e| Err(e.to_string())) {
+                    Ok(steps) => {
+                        let TaskFlowRef { task, digest } = flow;
+                        let result = OperationResult::TaskSteps {
+                            task,
+                            digest,
+                            steps,
+                        };
+                        DaemonMsg::OperationOk { req, result }
+                    }
+                    Err(message) => DaemonMsg::OperationError {
+                        req,
+                        kind: ErrorKind::IoFailed,
+                        message,
+                        detail: None,
+                    },
+                };
+                state.send(id, answer);
             }
             // #2816: the access of a workspace session, again: held before the session resumes.
             ClientMsg::WorkspaceHold {
@@ -3197,6 +3222,16 @@ where
                     req: 0,
                     kind: ErrorKind::Refused,
                     message: "a daemon keeps no token use".into(),
+                    detail: None,
+                },
+            ),
+            // The steps of a task, likewise (#3061).
+            ClientMsg::TaskSteps { .. } => state.send(
+                id,
+                DaemonMsg::OperationError {
+                    req: 0,
+                    kind: ErrorKind::Refused,
+                    message: "a daemon keeps no steps of another's tasks".into(),
                     detail: None,
                 },
             ),

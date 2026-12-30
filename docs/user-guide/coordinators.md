@@ -43,6 +43,9 @@ asks you.
 A worker plans, changes the code, opens a pull request and fixes what the checks find, in the steps of the
 project's [flow](project-flows.md). Watch it under **Workers**, or follow the [board](board.md).
 
+A pull request is accepted only after the flow's check and review passed for its commit. Until then the card says
+**Not accepted** and names the missing steps; the worker runs them and reports again. **⋮ → Steps** lists them all.
+
 ## Answer it
 
 **Needs you** lists what waits for you. **Allow notifications** tells you when something new arrives.

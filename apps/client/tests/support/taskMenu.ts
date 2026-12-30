@@ -1,7 +1,7 @@
 // A board card's actions are in its one menu (3069 FR-205): a test opens it before it looks for one.
 import { act, fireEvent, screen } from "@testing-library/react-native";
 
-const ACTION = /^task-(?:up|down|cancel|dependency|approve|changes|reject|retry|hold|resume|first|unfirst|plan|open|restart)-(.+)$/;
+const ACTION = /^task-(?:up|down|cancel|dependency|approve|changes|reject|retry|hold|resume|first|unfirst|plan|open|restart|steps)-(.+)$/;
 
 /** Opens the menu of the card of task `id`; a card that offers nothing has none. */
 export async function openTaskMenu(id: string): Promise<void> {

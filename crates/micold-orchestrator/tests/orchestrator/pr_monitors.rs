@@ -14,6 +14,7 @@ use micold_core::platform::process::RunOutcome;
 use micold_core::trackers::github::GhRunner;
 use micold_orchestrator::coordination::messages::Caller;
 use micold_orchestrator::coordination::messages_store::SqlMessageStore;
+use micold_orchestrator::coordination::operations::judge_report::Judgement;
 use micold_orchestrator::coordination::pr_monitors_store::{Registered, SqlPrStore};
 use micold_orchestrator::coordination::pr_watch::{
     apply_read, end_done, link_done, mark_children, poll_once, pr_row, readiness, serve, PrEnv,
@@ -207,6 +208,7 @@ fn env(w: &World) -> PrEnv<'_> {
         messages: &w.messages,
         units: &w.units,
         now: 100,
+        facts: &micold_orchestrator::coordination::operations::judge_report::NoFacts,
     }
 }
 
@@ -296,6 +298,7 @@ fn failing(head: &str) -> PrRead {
         failing_checks: vec!["build".into()],
         review: Review::None,
         head: Some(head.into()),
+        branch: None,
         url: Some("https://github.com/o/p/pull/12".into()),
         details: Default::default(),
     }
@@ -388,7 +391,10 @@ fn the_tools_refuse_by_role_and_repository() {
         repository: "p".into(),
         number: 40,
     };
-    assert_eq!(link_done(&env(&w), &u, &[pr])[0]["pr_link"], "not_linked");
+    assert_eq!(
+        link_done(&env(&w), &u, &[pr], &Judgement::default())[0]["pr_link"],
+        "not_linked"
+    );
 }
 
 #[test]
@@ -451,6 +457,7 @@ fn merge_ends_the_monitor_and_readiness_counts_the_latest_pr_per_repository() {
             failing_checks: vec![],
             review: Review::None,
             head: None,
+            branch: None,
             url: None,
             details: Default::default(),
         },
@@ -485,6 +492,7 @@ fn merge_ends_the_monitor_and_readiness_counts_the_latest_pr_per_repository() {
             failing_checks: vec![],
             review: Review::Approved,
             head: None,
+            branch: None,
             url: None,
             details: Default::default(),
         },
@@ -520,6 +528,7 @@ fn a_merge_whose_save_was_lost_is_read_again() {
         failing_checks: vec![],
         review: Review::None,
         head: Some("h2".to_owned()),
+        branch: None,
         url: None,
         details: Default::default(),
     };
@@ -542,6 +551,7 @@ fn a_pr_registered_again_after_its_monitor_ended_is_not_reported_merged_twice() 
         failing_checks: vec![],
         review: Review::Approved,
         head: Some("h1".into()),
+        branch: None,
         url: None,
         details: Default::default(),
     };
@@ -615,6 +625,7 @@ fn the_client_row_and_the_child_carry_the_pr_and_ready_to_close() {
             failing_checks: vec![],
             review: Review::Approved,
             head: Some("0123456789abcdef".into()),
+            branch: None,
             url: Some("https://github.com/octo/one/pull/12".into()),
             details: Default::default(),
         },
@@ -701,7 +712,7 @@ fn one_cycle_reads_every_pr_of_a_token_in_one_request_and_a_missing_token_is_one
         })
     };
     let open = w.prs.open().unwrap();
-    poll_once(&env(&w), &open, &source_of, &runner_of).unwrap();
+    poll_once(&env(&w), &open, &source_of, &runner_of, None).unwrap();
     let after = w.prs.list(None).unwrap();
     let q = after.iter().find(|m| m.project == "q").unwrap();
     assert_eq!(
@@ -714,7 +725,7 @@ fn one_cycle_reads_every_pr_of_a_token_in_one_request_and_a_missing_token_is_one
     );
     // The same reason again: no second notice (FR-078).
     let open = w.prs.open().unwrap();
-    poll_once(&env(&w), &open, &source_of, &runner_of).unwrap();
+    poll_once(&env(&w), &open, &source_of, &runner_of, None).unwrap();
     let notices = events(&w)
         .into_iter()
         .filter(|(k, _, _)| k.starts_with("pr_unreadable:"))
@@ -820,7 +831,7 @@ fn the_kind_prs_flow_names_the_unit_by_its_create_worktree_ref_and_a_merge_is_re
     let cycle = |state: &str, conclusion: &str, head: &str| {
         *answer.lock().unwrap() = scripted(state, conclusion, head);
         let open = w.prs.open().unwrap();
-        poll_once(&env(&w), &open, &source_of, &runner_of).unwrap();
+        poll_once(&env(&w), &open, &source_of, &runner_of, None).unwrap();
     };
     cycle("OPEN", "SUCCESS", "h1");
     assert_eq!(get_pr()["ci"], "passing", "{}", get_pr());

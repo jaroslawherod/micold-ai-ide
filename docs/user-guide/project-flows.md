@@ -53,6 +53,13 @@ without them uses the preset. The task keeps the flow it got; later commits affe
 refused, and the task stays in **To do**, when the files have a mistake, or when GitHub could not be read
 (try again later). The coordinator reads the reason.
 
+## Required steps
+
+The steps of `check` and `review` must pass for the pull request's commit, or not apply to it. Otherwise the report is
+refused and the task stays in **Implement**. Nobody can waive a step for a running task: correct the flow, close the
+worker and queue the work again. The results are what the worker reports, not proof; CI and your approval still
+decide the merge.
+
 ## Check your files
 
 Each release ships `micold-flow.pyz` (Python 3.11 or later). Run it in a checkout of the harness

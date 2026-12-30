@@ -418,7 +418,9 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// `OperationResult::CoordinatorAreaFiles`).
 /// 143 → 144 for #3178's feedback on a task's changes (`ClientMsg::{ReviewRender, ReviewMarkSent}`,
 /// `OperationResult::ReviewRendered`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 144;
+/// 144 → 145 for #3061's steps of a task (`ClientMsg::{TaskSteps, ReadTaskSteps}`,
+/// `OperationResult::TaskSteps`).
+const FEATURE_026_PROTOCOL_VERSION: u32 = 145;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {
