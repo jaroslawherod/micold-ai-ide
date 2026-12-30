@@ -4,10 +4,14 @@
 //! applied where a record is made ([`super::outputs`]); here stand the bounds on counts, the 1%,
 //! the owners and the marks.
 
-use super::owner::Rule;
-use super::view::SubjectUse;
-use crate::platform::client_api::token_use::{DoneRow, SuggestionRow};
-use std::collections::BTreeMap;
+use super::day::{DayUse, OTHER};
+use super::kinds::Kinds;
+use super::owner::{Owner, Part, PartKind, Rule, Source, Thing};
+use super::view::{plus, thing_name, whole, SessionUse, SubjectUse};
+use crate::platform::client_api::token_use::{
+    DoneRow, Evidence, SubjectKind, SuggestionOwner, SuggestionRow, TokenRule,
+};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What someone said of a suggestion.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,24 +32,353 @@ pub struct Suggested {
     pub not_useful: Vec<SuggestionRow>,
 }
 
+/// A part never used: what it needs of its average start and of the sessions or days that had it.
+const NEVER_TOKENS: u64 = 1_000;
+const NEVER_SEEN: usize = 5;
+/// The rebuilds of one cause in one session, and the CI rounds of one task.
+const REBUILDS: u64 = 2;
+const ROUNDS: usize = 2;
+const CI_KEY: &str = "ci_fixes";
+
+type Key = (Rule, String);
+
+/// What is found under one rule and key.
+#[derive(Default)]
+struct Finding<'a> {
+    cases: u64,
+    tokens: u64,
+    /// Thousandths, as `micold`.
+    weighted: u64,
+    /// The part of `weighted` that is Micold's.
+    micold: u64,
+    tasks: BTreeSet<&'a str>,
+    sessions: BTreeSet<&'a str>,
+    /// The size and weighted saving of the largest case, and where it is.
+    largest: Option<((u64, u64), Place<'a>)>,
+}
+
+#[derive(Clone, Copy)]
+enum Place<'a> {
+    /// An entry of a session's lists.
+    Entry(&'a SessionUse, &'a str),
+    Task(&'a SessionUse, &'a str),
+}
+
+impl<'a> Finding<'a> {
+    fn add(&mut self, session: &'a SessionUse, source: Source, tokens: u64, weighted: u64) {
+        self.tokens += tokens;
+        self.weighted += weighted;
+        if source == Source::Micold {
+            self.micold += weighted;
+        }
+        self.sessions.insert(&session.id);
+        self.tasks.extend(session.task.as_deref());
+    }
+
+    fn case(&mut self, size: (u64, u64), place: Place<'a>) {
+        if self.largest.is_none_or(|(held, _)| size > held) {
+            self.largest = Some((size, place));
+        }
+    }
+}
+
+type Findings<'a> = BTreeMap<Key, Finding<'a>>;
+
+/// The days of `session` from `first` on.
+fn days(session: &SessionUse, first: i64) -> impl Iterator<Item = &(i64, DayUse)> {
+    session.days.iter().filter(move |(on, _)| *on >= first)
+}
+
+/// The savings the records hold.
+fn recorded<'a>(subject: &'a SubjectUse, first: i64, found: &mut Findings<'a>) {
+    for session in &subject.sessions {
+        let mut rebuilds: BTreeMap<&str, u64> = BTreeMap::new();
+        for (_, day) in days(session, first) {
+            for (key, saving) in &day.savings {
+                if key.rule == Rule::CacheRebuilt {
+                    *rebuilds.entry(&key.key).or_default() += saving.cases;
+                }
+            }
+        }
+        for (_, day) in days(session, first) {
+            for (key, saving) in &day.savings {
+                let few = key.rule == Rule::CacheRebuilt
+                    && rebuilds.get(key.key.as_str()).copied().unwrap_or_default() < REBUILDS;
+                if few || key.key == OTHER {
+                    continue;
+                }
+                let finding = found.entry((key.rule, key.key.clone())).or_default();
+                finding.add(session, key.owner.source, saving.tokens, saving.weighted);
+                finding.cases += saving.cases;
+                let size = (saving.largest, saving.weighted);
+                finding.case(size, Place::Entry(session, &saving.id));
+            }
+        }
+    }
+}
+
+/// A task's CI fixes in the days that count.
+#[derive(Default)]
+struct Fixes<'a> {
+    rounds: BTreeSet<u32>,
+    /// The first day of one of its sessions.
+    began: Option<i64>,
+    sessions: Vec<(&'a SessionUse, Kinds)>,
+}
+
+/// The tasks whose CI was fixed in two rounds or more.
+fn repeated_fixes(subject: &SubjectUse, first: i64) -> BTreeMap<&str, Fixes<'_>> {
+    let mut tasks: BTreeMap<&str, Fixes> = BTreeMap::new();
+    if !matches!(
+        subject.subject.kind,
+        SubjectKind::Task | SubjectKind::Project
+    ) {
+        return tasks;
+    }
+    for session in &subject.sessions {
+        let Some(task) = session.task.as_deref() else {
+            continue;
+        };
+        let fixes = tasks.entry(task).or_default();
+        let began = session.days.iter().map(|(on, _)| *on).min();
+        fixes.began = fixes.began.into_iter().chain(began).min();
+        let mut sum = Kinds::default();
+        for (_, day) in days(session, first) {
+            for (cell, used) in &day.parts {
+                if let Part::CiFixes(round) = cell.part {
+                    fixes.rounds.insert(round);
+                    plus(&mut sum, &used.kinds);
+                }
+            }
+        }
+        if sum != Kinds::default() {
+            fixes.sessions.push((session, sum));
+        }
+    }
+    tasks.retain(|_, fixes| fixes.rounds.len() >= ROUNDS);
+    tasks
+}
+
+fn ci_fixes<'a>(subject: &'a SubjectUse, first: i64, found: &mut Findings<'a>) {
+    for (task, fixes) in repeated_fixes(subject, first) {
+        let finding = found.entry((Rule::CiFixes, CI_KEY.to_owned())).or_default();
+        finding.cases += 1;
+        let mut size = (0, 0);
+        for (session, kinds) in &fixes.sessions {
+            finding.add(session, Source::Harness, kinds.total(), kinds.weighted());
+            size = (size.0 + kinds.total(), size.1 + kinds.weighted());
+        }
+        if let Some((session, _)) = fixes.sessions.first() {
+            finding.case(size, Place::Task(session, task));
+        }
+    }
+}
+
+/// Whether *never used* can be said of it: a part that is seen to be used and can be removed.
+fn removable(owner: &Owner) -> bool {
+    matches!(
+        owner.thing,
+        Thing::Tool | Thing::Server | Thing::Skill | Thing::Agent
+    ) && !matches!(owner.part, PartKind::UserConfiguration)
+        && owner.source != Source::Conversation
+        && !owner.name.is_empty()
+        && owner.name != OTHER
+}
+
+fn part_key(owner: &Owner) -> String {
+    format!("{}:{}", thing_name(owner.thing), owner.name)
+}
+
+/// The startup parts of a project or coordinator that nothing used.
+fn never_used<'a>(subject: &'a SubjectUse, first: i64, found: &mut Findings<'a>) {
+    let coordinator = match subject.subject.kind {
+        SubjectKind::Project => false,
+        SubjectKind::Coordinator => true,
+        SubjectKind::Task | SubjectKind::Session => return,
+    };
+    #[derive(Default)]
+    struct Seen<'a> {
+        startup: u64,
+        contexts: u64,
+        uses: u64,
+        days: BTreeSet<i64>,
+        by: Vec<(&'a SessionUse, Kinds)>,
+    }
+    let mut parts: BTreeMap<&Owner, Seen> = BTreeMap::new();
+    for session in &subject.sessions {
+        let mut own: BTreeMap<&Owner, Kinds> = BTreeMap::new();
+        for (on, day) in days(session, first) {
+            for (owner, used) in day.sources.iter().filter(|(owner, _)| removable(owner)) {
+                let seen = parts.entry(owner).or_default();
+                seen.startup += used.startup;
+                seen.contexts += used.contexts;
+                seen.uses += used.uses;
+                if used.contexts > 0 || used.kinds != Kinds::default() {
+                    seen.days.insert(*on);
+                    plus(own.entry(owner).or_default(), &used.kinds);
+                }
+            }
+        }
+        for (owner, kinds) in own {
+            parts.entry(owner).or_default().by.push((session, kinds));
+        }
+    }
+    for (owner, seen) in parts {
+        let often = if coordinator {
+            seen.days.len()
+        } else {
+            seen.by.len()
+        };
+        let large = seen.contexts > 0 && seen.startup >= NEVER_TOKENS * seen.contexts;
+        if seen.uses > 0 || often < NEVER_SEEN || !large {
+            continue;
+        }
+        let finding = found.entry((Rule::NeverUsed, part_key(owner))).or_default();
+        for (session, kinds) in seen.by {
+            finding.add(session, owner.source, kinds.total(), kinds.weighted());
+        }
+        finding.cases = finding.sessions.len() as u64;
+    }
+}
+
+/// What the entry `id` of `session` says of itself, where a list keeps it.
+fn evidence(subject: &SubjectUse, place: Place) -> Evidence {
+    match place {
+        Place::Task(session, task) => Evidence {
+            session: session.id.clone(),
+            task: Some(task.to_owned()),
+            label: subject.tasks.get(task).cloned().unwrap_or_default(),
+            at: None,
+        },
+        Place::Entry(session, id) => {
+            let entry = session.days.iter().find_map(|(_, day)| {
+                [&day.outputs, &day.reads, &day.rebuilds, &day.agents]
+                    .into_iter()
+                    .flatten()
+                    .find(|e| e.id == id)
+            });
+            Evidence {
+                session: session.id.clone(),
+                task: None,
+                label: entry.map(|e| e.label.clone()).unwrap_or_default(),
+                at: entry.map(|e| e.began_at),
+            }
+        }
+    }
+}
+
+fn rule_name(rule: Rule) -> TokenRule {
+    match rule {
+        Rule::OversizedOutput => TokenRule::OversizedOutput,
+        Rule::ReadAgain => TokenRule::ReadAgain,
+        Rule::NeverUsed => TokenRule::NeverUsed,
+        Rule::CacheRebuilt => TokenRule::CacheRebuilt,
+        Rule::SubagentReturn => TokenRule::SubagentReturn,
+        Rule::CiFixes => TokenRule::CiFixes,
+    }
+}
+
+/// The row of a finding; of a key that is found no more, with `None`.
+fn suggestion(subject: &SubjectUse, (rule, key): &Key, finding: Option<&Finding>) -> SuggestionRow {
+    let own = match subject.subject.kind {
+        SubjectKind::Coordinator => SuggestionOwner::Coordinator,
+        _ => SuggestionOwner::Project,
+    };
+    let by_source = matches!(
+        rule,
+        Rule::OversizedOutput | Rule::NeverUsed | Rule::CacheRebuilt
+    );
+    let empty = Finding::default();
+    let found = finding.unwrap_or(&empty);
+    let micold = by_source && found.micold > found.weighted - found.micold;
+    SuggestionRow {
+        rule: rule_name(*rule),
+        key: key.clone(),
+        owner: if micold { SuggestionOwner::Micold } else { own },
+        cases: found.cases,
+        tasks: found.tasks.len() as u32,
+        sessions: found.sessions.len() as u32,
+        tokens: found.tokens,
+        weighted: whole(found.weighted),
+        evidence: found.largest.map(|(_, place)| evidence(subject, place)),
+    }
+}
+
+/// Whether the finding `key` began again after `day`.
+fn occurs_after(subject: &SubjectUse, (rule, key): &Key, day: i64, found: bool) -> bool {
+    let after = day.saturating_add(1);
+    let mut later = subject.sessions.iter().flat_map(|s| days(s, after));
+    match rule {
+        Rule::CiFixes => repeated_fixes(subject, i64::MIN)
+            .values()
+            .any(|fixes| fixes.began.is_some_and(|began| began > day)),
+        Rule::NeverUsed => {
+            found
+                && later.any(|(_, d)| {
+                    d.sources
+                        .keys()
+                        .any(|owner| removable(owner) && part_key(owner) == *key)
+                })
+        }
+        rule => later.any(|(_, d)| {
+            d.savings
+                .iter()
+                .any(|(k, u)| k.rule == *rule && k.key == *key && u.cases > 0)
+        }),
+    }
+}
+
 /// The suggestions of `subject` over its days from `first` on; `total` is the view's weighted
 /// total in thousandths.
 pub fn suggest(subject: &SubjectUse, first: i64, total: u64) -> Suggested {
-    let _ = (subject, first, total);
-    todo!()
+    let mut found = Findings::new();
+    recorded(subject, first, &mut found);
+    ci_fixes(subject, first, &mut found);
+    never_used(subject, first, &mut found);
+
+    let marked = matches!(
+        subject.subject.kind,
+        SubjectKind::Project | SubjectKind::Coordinator
+    );
+    let none = Marks::new();
+    let marks = if marked { &subject.marks } else { &none };
+
+    let mut open: Vec<_> = found
+        .iter()
+        .filter(|(key, finding)| {
+            !marks.contains_key(*key) && u128::from(finding.weighted) * 100 >= u128::from(total)
+        })
+        .collect();
+    open.sort_by(|(a, x), (b, y)| y.weighted.cmp(&x.weighted).then_with(|| a.cmp(b)));
+    let mut lists = Suggested {
+        suggestions: open
+            .into_iter()
+            .map(|(key, finding)| suggestion(subject, key, Some(finding)))
+            .collect(),
+        ..Suggested::default()
+    };
+    for (key, mark) in marks {
+        let finding = found.get(key);
+        match mark {
+            Mark::NotUseful => lists.not_useful.push(suggestion(subject, key, finding)),
+            Mark::Done(on) => lists.done.push(DoneRow {
+                rule: rule_name(key.0),
+                key: key.1.clone(),
+                done_on: *on,
+                still_occurs: occurs_after(subject, key, *on, finding.is_some()),
+                suggestion: finding.map(|f| suggestion(subject, key, Some(f))),
+            }),
+        }
+    }
+    lists
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::platform::client_api::token_use::{
-        Nothing, Period, Subject, SubjectKind, SuggestionOwner, TokenRule,
-    };
-    use crate::sessions::token_use::day::{Cell, CellUse, DayUse, SourceUse, OTHER};
-    use crate::sessions::token_use::view::SessionUse;
-    use crate::sessions::token_use::{
-        Entry, Extra, Kinds, Owner, Part, PartKind, Saving, Source, Thing,
-    };
+    use crate::platform::client_api::token_use::{Nothing, Period, Subject};
+    use crate::sessions::token_use::day::{Cell, CellUse, SourceUse};
+    use crate::sessions::token_use::{Entry, Extra, Saving};
 
     const DAY: i64 = 20_000;
 

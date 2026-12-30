@@ -476,7 +476,7 @@ struct Sum {
     tools: BTreeMap<String, ToolUse>,
 }
 
-fn plus(sum: &mut Kinds, k: &Kinds) {
+pub(super) fn plus(sum: &mut Kinds, k: &Kinds) {
     sum.input += k.input;
     sum.write_5m += k.write_5m;
     sum.write_1h += k.write_1h;
@@ -485,7 +485,7 @@ fn plus(sum: &mut Kinds, k: &Kinds) {
 }
 
 /// Thousandths to whole tokens, half up.
-fn whole(thousandths: u64) -> u64 {
+pub(super) fn whole(thousandths: u64) -> u64 {
     (thousandths + 500) / 1_000
 }
 
@@ -711,7 +711,7 @@ fn kind_name(kind: PartKind) -> &'static str {
     }
 }
 
-fn thing_name(thing: Thing) -> &'static str {
+pub(super) fn thing_name(thing: Thing) -> &'static str {
     match thing {
         Thing::Tool => "tool",
         Thing::Server => "server",
