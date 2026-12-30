@@ -577,37 +577,44 @@ pub fn admit(
         let access = refused.and_then(|r| r.access.as_ref());
         env.queue.set_start_refusal(task, access).map_err(internal)
     };
-    if project.is_some() {
-        // The coordinator acts on its task: auto-start may try it again (#2910).
-        env.queue.set_held(task, false).map_err(internal)?;
+    let mut flow_refused = false;
+    let mut start = || {
+        if project.is_some() && refused {
+            access(None)?;
+        }
         if refused {
-            access(None)?;
+            // The rules refuse it as the board stands: `take` says why, and blocks what is to be blocked.
+            // When it does not, the board moved in between, and the task is judged as any other (#3060, R5).
+            take(env, coordinator, selection, task, fast_path, None)?;
         }
-    }
-    if refused {
-        // The rules refuse it as the board stands: `take` says why, and blocks what is to be blocked.
-        // When it does not, the board moved in between, and the task is judged as any other (#3060, R5).
-        take(env, coordinator, selection, task, fast_path, None)?;
-    }
-    let project = project.ok_or_else(|| start_refusal(&StartRefusal::UnknownTask))?;
-    match judge(project) {
-        Ok(flow) => {
-            access(None)?;
-            env.queue.set_flow_refusal(task, None).map_err(internal)?;
-            claim(env, coordinator, selection, task, fast_path, flow)
-        }
-        Err(Refused { error, flow }) => {
-            access(Some(&error))?;
-            if let Some(flow) = flow {
-                // Its files do not change by trying again: auto-start and a mark that it runs first
-                // leave it until its coordinator acts (FR-013's rule, FR-022).
-                let kept = env.queue.set_flow_refusal(task, Some(&flow));
-                kept.map_err(internal)?;
-                env.queue.set_held(task, true).map_err(internal)?;
+        let project = project.ok_or_else(|| start_refusal(&StartRefusal::UnknownTask))?;
+        match judge(project) {
+            Ok(flow) => {
+                access(None)?;
+                env.queue.set_flow_refusal(task, None).map_err(internal)?;
+                claim(env, coordinator, selection, task, fast_path, flow)
             }
-            Err(error)
+            Err(Refused { error, flow }) => {
+                access(Some(&error))?;
+                if let Some(flow) = flow {
+                    flow_refused = true;
+                    // Its files do not change by trying again: auto-start and a mark that it runs first
+                    // leave it until its coordinator acts (FR-013's rule, FR-022).
+                    let kept = env.queue.set_flow_refusal(task, Some(&flow));
+                    kept.map_err(internal)?;
+                    env.queue.set_held(task, true).map_err(internal)?;
+                }
+                Err(error)
+            }
         }
+    };
+    let started = start();
+    // The coordinator acted on its task: auto-start may try it again (#2910). Only now, or it could take
+    // a held task while this start is still judged, and this one would be refused as already started.
+    if project.is_some() && !flow_refused {
+        env.queue.set_held(task, false).map_err(internal)?;
     }
+    started
 }
 
 /// Puts a started task without a unit back into TODO: its start failed.
@@ -691,7 +698,9 @@ fn first_prompt(task: &StoredTask, plan: Option<String>, by_flow: bool) -> Strin
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::coordination::operations::fixtures::Board;
+    use crate::coordination::operations::auto_start::first_start_next;
+    use crate::coordination::operations::fixtures::{askers, Board};
+    use crate::coordination::operations::run_task_first;
     use crate::coordination::queue::refusal;
 
     fn selected() -> [String; 1] {
@@ -779,6 +788,22 @@ mod tests {
         assert_eq!(kept(), (Some(unread), false));
         start(&mut |_| Ok(FixedFlow::of_a_test())).unwrap();
         assert_eq!(kept(), (None, false));
+    }
+
+    #[test]
+    fn a_held_task_is_not_auto_started_while_its_coordinator_starts_it() {
+        let board = Board::new();
+        let task = board.task("c1", "one");
+        let env = board.coordination.queue_env();
+        run_task_first::run(&env, &askers()[0], &task, &[]).unwrap();
+        let next = || first_start_next(&env, &["c1".to_owned()]).unwrap();
+        env.queue.set_held(&task, true).unwrap();
+        let refused = admit(&env, "c1", &selected(), &task, false, &mut |_| {
+            assert_eq!(next(), None);
+            Err(refusal("project_access", "no token").into())
+        });
+        assert_eq!(refused.unwrap_err().code, "project_access");
+        assert!(next().is_some(), "it may be tried again");
     }
 
     /// A start in a pod keeps time for the check and for its place, however long GitHub takes.
