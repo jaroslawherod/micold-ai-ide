@@ -1443,6 +1443,7 @@
   "settings.project.flow.read": "To uruchomi następne zadanie tego projektu. Odczytano z {repository}, commit {commit}.",
   "settings.project.flow.readAgain": "Odczytaj ponownie",
   "settings.project.flow.noFiles": "Ten projekt nie ma plików przepływu: obowiązuje lekki przepływ Micold.",
+  "settings.project.flow.noFilesReplaced": "Ten projekt nie ma plików przepływu.",
   "settings.project.flow.addition": "{file} uzupełnia instrukcje workera.",
   "settings.project.flow.replacement": "{file} zastępuje instrukcje workera, więc z przepływu działa tylko przekazanie.",
   "settings.project.flow.mistakes": "Pliki przepływu zawierają błędy, więc żadne zadanie nie może wystartować. Odczytano commit {commit}.",

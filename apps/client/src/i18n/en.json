@@ -1443,6 +1443,7 @@
   "settings.project.flow.read": "What the next task of this project runs. Read from {repository} at {commit}.",
   "settings.project.flow.readAgain": "Read again",
   "settings.project.flow.noFiles": "This project has no flow files: Micold's light flow is in force.",
+  "settings.project.flow.noFilesReplaced": "This project has no flow files.",
   "settings.project.flow.addition": "{file} adds to the worker's instructions.",
   "settings.project.flow.replacement": "{file} replaces the worker's instructions, so only the hand-off of the flow runs.",
   "settings.project.flow.mistakes": "The flow files have mistakes, so no task can start. Read at commit {commit}.",

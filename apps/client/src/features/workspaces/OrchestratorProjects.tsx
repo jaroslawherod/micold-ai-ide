@@ -185,7 +185,7 @@ export function ViewerProjectRepositories() {
             <ProjectTokenUseLink project={p} />
           </SettingsCard>
           <SettingsCard testID={`project-group-flow-${p.identity}`} title={t("settings.project.flow.title")} label={t("settings.card.inSection", { title: t("settings.project.flow.title"), section: p.name })} subtitle={p.name}>
-            <ProjectFlowGroup project={p.identity} />
+            <ProjectFlowGroup project={p.identity} headingLevel={4} />
           </SettingsCard>
           <SettingsCard testID={`project-group-workers-${p.identity}`} title={t("workerSettings.title")} label={t("settings.card.inSection", { title: t("workerSettings.title"), section: p.name })} subtitle={p.name} description={t("workerSettings.hint")}>
             <WorkerSettingsGroup project={p.identity} />

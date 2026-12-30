@@ -16,7 +16,7 @@ import { AppPill } from "../../ui/AppPill";
 import { DocsLink } from "../../ui/DocsLink";
 import { FLOW_UNREAD_KEY, PHASE_KEY } from "../coordination/board";
 import { FlowMistakes } from "../coordination/FlowMistakes";
-import { STEP_STATE, WithCommit } from "../coordination/stepTexts";
+import { STEP_STATE, WithCode, WithCommit } from "../coordination/stepTexts";
 
 const WORKER_PROMPT = ".micold/prompts/worker.md";
 const PROMPT_KEY: Record<Exclude<PromptForm, "none">, MessageId> = {
@@ -37,9 +37,10 @@ const KIND_KEY: Record<string, MessageId> = {
 };
 
 type Combined = Extract<ProjectFlow, { kind: "combined" }>;
-type Again = { label: string; onPress(): void; disabled: boolean; testID: string };
+type Again = { label: string; onPress(): void; loading: boolean; testID: string };
 
-export function ProjectFlowGroup({ project }: { project: string }) {
+/** `headingLevel` is that of an action's heading: one below the heading of the group's card. */
+export function ProjectFlowGroup({ project, headingLevel = 5 }: { project: string; headingLevel?: number }) {
   const t = useT();
   const { orchestrator } = useApi();
   const read = useRead(useCallback(() => orchestrator.getProjectFlow(project), [orchestrator, project]));
@@ -47,11 +48,11 @@ export function ProjectFlowGroup({ project }: { project: string }) {
   const flow = read.value;
   // Once, and not beside the retry of a request that failed.
   const again: Again | undefined =
-    flow && !read.failure ? { label: t("settings.project.flow.readAgain"), onPress: read.reload, disabled: read.loading, testID: `${testID}-again` } : undefined;
+    flow && !read.failure ? { label: t("settings.project.flow.readAgain"), onPress: read.reload, loading: read.loading, testID: `${testID}-again` } : undefined;
   return (
     <View style={{ gap: spacing.md }}>
       <ReadNote read={read} name={t("settings.project.flow.title")} testID={testID} onRetry={read.reload} />
-      {flow?.kind === "combined" ? <CombinedFlow flow={flow} again={again} testID={testID} /> : null}
+      {flow?.kind === "combined" ? <CombinedFlow flow={flow} again={again} testID={testID} headingLevel={headingLevel} /> : null}
       {flow?.kind === "mistakes" ? (
         <View style={{ gap: spacing.xs }}>
           <AppBanner tone="error" testID={`${testID}-mistakes`} text={t("settings.project.flow.mistakes", { commit: flow.commit.slice(0, 7) })} action={again} />
@@ -71,7 +72,7 @@ export function ProjectFlowGroup({ project }: { project: string }) {
   );
 }
 
-function CombinedFlow({ flow, again, testID }: { flow: Combined; again: Again | undefined; testID: string }) {
+function CombinedFlow({ flow, again, testID, headingLevel }: { flow: Combined; again: Again | undefined; testID: string; headingLevel: number }) {
   const t = useT();
   const form = flow.worker_prompt;
   // Under a replacement the worker goes through nothing but what still has a step.
@@ -89,9 +90,10 @@ function CombinedFlow({ flow, again, testID }: { flow: Combined; again: Again | 
         </View>
         {form === "none" && again ? <AppButton {...again} /> : null}
       </View>
-      {flow.has_files ? null : <AppText>{t("settings.project.flow.noFiles")}</AppText>}
+      {/* Under a replacement no flow is gone through, so none is said to be in force. */}
+      {flow.has_files ? null : <AppText>{t(form === "replacement" ? "settings.project.flow.noFilesReplaced" : "settings.project.flow.noFiles")}</AppText>}
       {actions.map((action) => (
-        <Action key={action.action} action={action} />
+        <Action key={action.action} action={action} headingLevel={headingLevel} />
       ))}
       {flow.warnings.map((warning, at) => (
         <AppText key={at} role="caption" tone="muted">
@@ -102,14 +104,14 @@ function CombinedFlow({ flow, again, testID }: { flow: Combined; again: Again | 
   );
 }
 
-function Action({ action }: { action: ProjectFlowAction }) {
+function Action({ action, headingLevel }: { action: ProjectFlowAction; headingLevel: number }) {
   const t = useT();
   const column = PHASE_KEY[action.column as TaskPhase];
   const skipped = action.skipped != null;
   return (
     <View testID={`project-flow-action-${action.action}`} style={{ gap: spacing.xs }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm }}>
-        <AppText role="bodyStrong" accessibilityRole="header" level={5}>
+        <AppText role="bodyStrong" accessibilityRole="header" level={headingLevel}>
           {`${action.action} · ${column ? t(column) : action.column}`}
         </AppText>
         {skipped ? <AppPill label={t("board.steps.state.skipped")} icon={STEP_STATE.left_out.icon} /> : null}
@@ -137,7 +139,7 @@ function Step({ step, number }: { step: ProjectFlowStep; number: number }) {
   const what = [
     kind ? t(kind) : step.kind,
     t(LAYER_KEY[step.layer]),
-    step.paths.length ? t("settings.project.flow.when.paths", { paths: step.paths.join(", ") }) : null,
+    step.paths.length ? <WithCode t={t} id="settings.project.flow.when.paths" name="paths" code={step.paths.join(", ")} /> : null,
     step.labels.length ? t("settings.project.flow.when.labels", { labels: step.labels.join(", ") }) : null,
     step.flow ? t("settings.project.flow.when.flow", { flow: step.flow }) : null,
   ];
@@ -145,7 +147,12 @@ function Step({ step, number }: { step: ProjectFlowStep; number: number }) {
     <View testID={`project-flow-step-${step.id}`} style={{ paddingStart: spacing.sm }}>
       <AppText>{`${number}. ${step.name}`}</AppText>
       <AppText role="caption" tone="muted">
-        {what.filter(Boolean).join(" · ")}
+        {what.filter(Boolean).map((part, at) => (
+          <React.Fragment key={at}>
+            {at ? " · " : null}
+            {part}
+          </React.Fragment>
+        ))}
       </AppText>
     </View>
   );
