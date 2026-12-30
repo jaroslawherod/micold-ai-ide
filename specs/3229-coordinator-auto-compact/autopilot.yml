@@ -107,7 +107,7 @@ tasks:
         result: "run by hand (pod memory and disk): fmt clean, micold-core auto_compact 14 passed, micold-daemon mcp_binding_spawn 39 passed. clippy and the rest of both crates left to CI"
       - gate: check-doc-set-complete
         status: run
-        result: "PENDING"
+        result: "complete"
       - gate: client-e2e
         status: excluded
         reason: nothing visible changes
@@ -262,7 +262,7 @@ declined:
 handover: None.
 escalation: None.
 followups:
-  - "Filed #3250: the workers' threshold_pct on models with a 1M window compacts later than the CLI's default (observed in the close unit)"
+  - "Filed #3250: the workers' threshold_pct on models with a 1M window compacts later than the CLI's default (observed in the close unit against a stand-in API with a dummy key, not signed in)"
   - "Filed #3251: a worker respawned after a crash loses [session.worker_auto_compact]; respawn_primary does not apply it"
   - "Filed #3252: [session.env] and [session.secret_env] are documented for every session but no launch reads them"
   - "Filed #3253: after a compaction the coordinator reads its notes but not ledger.md or list_queue, so facts of its first message can be missing"
