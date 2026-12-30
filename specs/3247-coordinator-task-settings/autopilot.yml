@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: task-4388f0b7
 started: 2026-12-30
 phase: plan
-next_step: "plan unit"
+next_step: "plan unit: review round 1, then the UI question (see handover)"
 prs: []
 milestones: []
 tasks:
@@ -124,7 +124,15 @@ reviews:
     head: cf52154fff12716d784a6228e7b877fb8e676caa
     verdict: "ACCEPTED: the fix of round 4 held; three additions given with the verdict are applied (D9)"
 declined: []
-handover: None.
+handover: |
+  Done: plan.md, research.md, data-model.md, contracts/, quickstart.md written and committed (ui-design ran, its rules are in plan.md, Design 6).
+  Next: review round 1 of the plan (tasks/review.md, rubrics/plan.md, model opus), fix, record the verdict. No round has run yet.
+  Then escalate the open UI question (category 1; plan.md, "Question for the user"; not asked yet): how the settings of a task are opened.
+  Options: A (Recommended) a Settings button on the card, 3 presses wide and 4 on a phone, deviates from R-CARD-1 and relaxes SC-004 on a phone;
+  B an item in the card's menu, no deviation from R-CARD-1, 4 presses wide and 5 on a phone, relaxes SC-004 everywhere;
+  C all controls on the card, meets SC-004, up to six controls per card, against R-PRIN-1 and R-CARD-1.
+  After the answer: adjust plan.md, R13 and SC-004, set next_step to "tasks unit", return DONE with PR none.
+  Not verified in code: that a changed source hash makes the operator ask again for a pod that waits for room (R11, reconcile.rs near line 483); that worker_pods.rs can patch a DaemonInstance spec as R11 says.
 escalation: None.
 followups: []
 phase_times:

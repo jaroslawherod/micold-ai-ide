@@ -1,0 +1,81 @@
+# Research: 3247
+
+Each entry: decision, why, what was rejected.
+
+## R1 One resolver for all settings
+
+**Decision**: a pure function in `micold-core`, `resolve(task, coordinator, project, default) -> InForce { value, source }`, used for every setting of the table, `auto_fix` included. `AutoFix::in_force` (#3072) goes away.
+**Why**: FR-002 asks for one rule. Today the rule is spread: `AutoFix::in_force`, `KanbanOverride::resolve`, `approval_off`, `daemon_instance::worker_settings::choice`.
+**Rejected**: a rule per setting (a second mechanism); a generic registry with dynamic values (loses the types of ranges and choices).
+
+## R2 Storage: two tables of rows, existing columns stay
+
+**Decision**: `coordinator_settings` and `task_settings`, one row per value (data-model.md). An absent row is "no value". `coordinators.auto_fix`, `queue_tasks.auto_fix`, `coordinators.worker_model` and `worker_effort` keep their columns and are read into the same types.
+**Why**: no data migration (FR-004); milestones 2 and 3 add a setting without another migration of the values.
+**Rejected**: a column per setting and level (nine more columns, three migrations); JSON in one column (two writers of different settings overwrite each other); moving the columns of #3072 into the tables (a data migration).
+
+## R3 Approval of linked tasks
+
+**Decision**: two facts per task instead of one three-way value. `required`: when the owner set it here. `waived`: "not required" for this task, stored with the pull requests that the task had at that moment. "Required" of a group is computed: any linked task, ended or not, has `required`. A lift deletes `required` of all linked tasks in one transaction. Groups are computed at each load from the issue and from `task_prs`.
+**Why**: FR-038 lets the task where "required" was set be waived without lifting it for the others; one value cannot hold both. The stored list of pull requests answers "reported after the owner set it" without comparing clocks. A computed group cannot be stale when a task joins or two groups meet.
+**Rejected**: a stored group id (has to be merged when a report joins two groups); copying "required" to each new task (a later lift misses copies, and D8 says it is a property of all together); comparing `reported_at` with the time of the waiver (equal timestamps, and `reported_at` is the time of the last report only).
+
+## R4 The links outlive a rejection
+
+**Decision**: a new table `task_prs`, only ever added to, written in the transaction of `PrMonitorStore::register` that links a pull request to a unit of a task. Until a task has rows there, `Follow::reported` counts too.
+**Why**: `Follow` is reset when a task goes back to TODO (`board_store.rs`), and `pr_monitor_units` loses rows when a coordinator is removed; "a link never ends". Written with `register`, there is no moment in which the board can merge a pull request whose link is not known yet.
+**Effect**: a pull request that the runtime found for a worker that did not report it links too. That is the strict side.
+**Limit**: a report from before the upgrade by a task that was rejected before the upgrade is not known. No task had an override of the approval then.
+
+## R5 A stale "not required"
+
+**Decision**: a waiver does not count while the task has a pull request that is not in the waiver's list and that a task which needs the approval has too. "Needs" is the least fixed point: start with the tasks that need it without this rule, add waived tasks that meet the condition, repeat until nothing is added.
+**Why**: two waived tasks that share a late pull request must not make each other need the approval, but a chain that starts at a task that needs it must reach both.
+**Rejected**: one pass (the result would depend on the order of the tasks).
+
+## R6 Confirmation
+
+**Decision**: a read `preview_approval` for four kinds of change (task, coordinator, projects of a coordinator, project) returns what the change reaches. The setter carries it back as `confirm`. Inside its transaction the setter computes the preview again and refuses with `confirmation_outdated` when a change that needs a confirmation has none or names other projects (for a lift: other tasks).
+**Why**: FR-014 and FR-012; the list depends on links and other coordinators, which the client cannot compute.
+**Rejected**: the client's own list, as `ProjectKanbanGroup.tsx` does today (it lists all tasks in REVIEW/SHIP of the project, also those with a value of their own); a token of a stored preview (state to expire).
+**Exception**: `UpdateProject` with `require_approval` has no `confirm`, so older clients work as before. It reaches exactly the project it names.
+
+## R7 Adding a project
+
+**Decision**: the approval of the coordinator is read and the project list written in one transaction, which locks the coordinator's row first; the setter of the approval locks the same row. In PostgreSQL with `SELECT … FOR UPDATE`; SQLite has one writer.
+**Why**: the edge case "an operator adds a project while the owner switches".
+
+## R8 When a merge counts as sent
+
+**Decision**: the claim in `merge_gate.rs#claim` reads the value in force inside the board transaction. `send` reads it once more directly before the request, beside its check of the claim's age, and drops the claim when the approval is required now.
+**Why**: FR-015: the claim and the request are at most 20 s apart. After the second read only the request itself is left.
+**Rejected**: holding the transaction open during the GitHub request (blocks the board).
+
+## R9 Pace per coordinator and project
+
+**Decision**: `Limits` stays the project's and keeps the phase limits. The four values leave the rules that read `Limits`: `apply_to` gets the task's limit of failed attempts, `ReviewClock::is_due` the hours, `auto_start_target` reads `auto_start` and `max_waiting_in_plan` from the `Candidate`. `waiting_in_plan` does not change.
+**Why**: these are the only production readers. Removing the arguments makes a forgotten reader a compile error.
+**Rejected**: a copy of `Limits` per coordinator (would make the phase limits look like a coordinator's).
+
+## R10 Model and effort
+
+**Decision**: `choice` takes the task's, the coordinator's and the project's values and the default of Settings apart, resolves each with R1 and refuses a named one only when the task or the project has a value and it differs from the one in force. `create_worktree` and `create_session` pass the coordinator's values, which `keeps_project_value` leaves out today.
+**Why**: FR-027, FR-028. Model and effort are not part of a pod's hash, so no pod changes.
+
+## R11 Memory and processor
+
+**Decision**: the task's sizes are an optional field `taskSizes` of the `DaemonInstance` resource. One pure function lays them over the project's `WorkerSettingsSpec`; `pod_values` and `source_hash` run on the result. The step of `worker_pods.rs` compares the stored value with the resource and patches it, and a changed value wakes that step.
+**Why**: everything #2996 does for a project's value follows by itself: the next pod gets it, a running one stays, a waiting one is asked for again, a killed one restarts after its turn, an old cluster component is found by the hash it reports. Comparing at each step survives a crash between the store and the patch.
+**Rejected**: a `WorkerSettings` object per task (a second object to clean up and to keep in step with the project's); writing the pod directly (the operator would replace it).
+
+## R12 Source of the project's approval
+
+**Decision**: a registered project's `require_approval` always counts as the project's value; the installation default "required" holds for a project that is not registered.
+**Why**: the column is `NOT NULL DEFAULT 1`, so "never set" cannot be told from "required", and changing that would be a data migration. The values are the same.
+
+## R13 Where the controls are
+
+**Decision**: a desk view `settings`, opened from the coordinator's overflow menu in every layout, for the coordinator; a dialog opened from the card for a task. Both use one component per setting with `ChoiceGroup`, which shows all choices at once.
+**Why**: "What has no column or tab in a layout is a view from the overflow menu" (`docs/development/ui-design-rules.md`, *Coordinator desk*), so no new tab is needed. `ChoiceGroup` takes one press less than `SelectField` (SC-004).
+**Rejected**: a fourth desk tab (changes the approved layout); all controls on the card (up to six per card, against R-PRIN-1 and R-CARD-1).
+**Open**: how the dialog is opened, see plan.md, *Question for the user*.
