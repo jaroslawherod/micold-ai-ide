@@ -71,6 +71,72 @@ if command -v jq >/dev/null 2>&1; then
     e2e_client_call '{"id": 7, "type": "list_provisioned_daemons"}')"
   [ "$reply" = '{"id":7,"rows":[]}' ] && ok "e2e_client_call prints the reply with its id" || fail "e2e_client_call reply ($reply)"
   [ "$(head -n1 "$work/sent")" = '{"type":"auth","token":"tok"}' ] && ok "e2e_client_call signs in first" || fail "e2e_client_call signs in first"
+
+  # #3279: e2e_wait_state over a daemon that is `stopping` for the first FAKE_LEFT looks.
+  cat >"$work/bin/websocat" <<'EOF'
+#!/usr/bin/env bash
+cat >/dev/null
+n="$(cat "$FAKE_STATE" 2>/dev/null || echo 0)"
+echo $((n + 1)) >"$FAKE_STATE"
+st=stopped
+[ "$n" -ge "${FAKE_LEFT:-0}" ] || st=stopping
+printf '{"id": 3, "rows": [{"id": "other", "state": "running"}, {"id": "d1", "state": "%s"}]}\n' "$st"
+EOF
+  wait_state() {
+    PATH="$work/bin:$PATH" FAKE_STATE="$work/$1" FAKE_LEFT="$2" E2E_POLL=0 PROV_CALL_WAIT=0 \
+      MICOLD_E2E_OWNER_TOKEN=tok MICOLD_E2E_CLIENT_URL=ws://x e2e_wait_state d1 stopped 3 2>&1
+  }
+  if wait_state s3 2 >/dev/null && [ "$(cat "$work/s3")" = 3 ]; then
+    ok "e2e_wait_state returns once the daemon is in the state"
+  else
+    fail "e2e_wait_state returns once the daemon is in the state"
+  fi
+  if got="$(wait_state s4 9)"; then
+    fail "e2e_wait_state fails while the daemon stays in another state"
+  elif grep -q "d1 is stopping, not stopped" <<<"$got"; then
+    ok "e2e_wait_state fails while the daemon stays in another state"
+  else
+    fail "e2e_wait_state message: $got"
+  fi
+
+  # #3279, the fault and the fix: the pod is gone but the row stays `stopping` for FAKE_LEFT more looks, and a
+  # remove is refused until then.
+  cat >"$work/bin/websocat" <<'EOF'
+#!/usr/bin/env bash
+req="$(tail -n1)"
+n="$(cat "$FAKE_STATE" 2>/dev/null || echo 0)"
+st=stopped
+[ "$n" -ge "${FAKE_LEFT:-0}" ] || st=stopping
+case "$req" in
+  *remove_provisioned_daemon*)
+    if [ "$st" = stopped ]; then
+      printf '{"id": 11, "type": "removed", "leftovers": []}\n'
+    else
+      printf '{"id": 11, "type": "error", "code": "not_allowed"}\n'
+    fi
+    ;;
+  *)
+    echo $((n + 1)) >"$FAKE_STATE"
+    printf '{"id": 3, "rows": [{"id": "d1", "state": "%s"}]}\n' "$st"
+    ;;
+esac
+EOF
+  stopping() {
+    PATH="$work/bin:$PATH" FAKE_STATE="$work/$1" FAKE_LEFT=2 E2E_POLL=0 PROV_CALL_WAIT=0 \
+      MICOLD_E2E_OWNER_TOKEN=tok MICOLD_E2E_CLIENT_URL=ws://x "${@:2}" 2>&1
+  }
+  if got="$(stopping s5 e2e_remove_daemon d1)"; then
+    fail "e2e_remove_daemon fails on a refused remove"
+  elif grep -q "not_allowed" <<<"$got"; then
+    ok "e2e_remove_daemon fails on a refused remove, printing the reply"
+  else
+    fail "e2e_remove_daemon message: $got"
+  fi
+  if stopping s6 e2e_wait_state d1 stopped >/dev/null && stopping s6 e2e_remove_daemon d1 >/dev/null; then
+    ok "a remove after e2e_wait_state is done"
+  else
+    fail "a remove after e2e_wait_state is done"
+  fi
 fi
 
 # check printing and the registry comparison (#2657 T013a, P8): a shard's printed `check:` lines must cover its rows.

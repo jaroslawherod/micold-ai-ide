@@ -456,6 +456,7 @@ pub async fn run() -> io::Result<()> {
     tokio::spawn(crate::sessions::claude_state::run(Arc::clone(&state)));
     spawn_mode_reports(Arc::clone(&state));
     spawn_model_answers(Arc::clone(&state));
+    spawn_acp_permissions(Arc::clone(&state));
     spawn_effort_answers(Arc::clone(&state));
     spawn_conversation_reports(Arc::clone(&state));
     spawn_model_reports(Arc::clone(&state));
@@ -761,6 +762,18 @@ pub fn spawn_model_answers(state: Arc<DaemonState>) {
         tokio::spawn(async move {
             while let Some((session, answer)) = answers.recv().await {
                 state.follow_model_answer(session, answer);
+            }
+        });
+    }
+}
+
+/// Spawn the task that runs the permission requests of ACP agents (#2740 FR-007): each on its own
+/// task, since it waits for the user. Once per service: a second call finds the feed taken.
+pub fn spawn_acp_permissions(state: Arc<DaemonState>) {
+    if let Some(mut tasks) = state.acp_permissions().take_receiver() {
+        tokio::spawn(async move {
+            while let Some(task) = tasks.recv().await {
+                tokio::spawn(task(Arc::clone(&state)));
             }
         });
     }
@@ -1562,6 +1575,7 @@ where
                             req,
                             available,
                             env,
+                            capabilities: task_state.ai_cli_capabilities(),
                         },
                     );
                 });

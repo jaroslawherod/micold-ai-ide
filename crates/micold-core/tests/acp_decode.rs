@@ -167,7 +167,8 @@ fn a_stop_reason_ends_the_turn_and_only_an_unusual_one_adds_a_notice() {
     assert_eq!(end.subtype, "success");
     assert_eq!(end.notice, None);
     let cancelled = stop_outcome("cancelled");
-    assert!(!cancelled.is_error);
+    // An error result, as Claude's interrupted turn is, so the transcript shows it interrupted.
+    assert!(cancelled.is_error);
     assert_eq!(cancelled.subtype, "cancelled");
     for reason in ["refusal", "max_tokens", "max_turn_requests"] {
         let outcome = stop_outcome(reason);

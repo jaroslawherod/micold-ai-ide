@@ -1652,6 +1652,28 @@ pub enum CloneReasonWire {
     Other,
 }
 
+/// What a structured session of one AI CLI can do beyond a turn, as the client may rely on it (#2740
+/// FR-006): the controls it shows are the ones these flags allow, never a guess from the CLI's name.
+/// Static per provider; what a particular ACP agent advertises at `initialize` can only narrow it
+/// (the daemon refuses a setter the agent did not advertise).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StructuredCapabilities {
+    /// Stop ends the turn and keeps the process (Claude's `interrupt`, ACP's `session/cancel`).
+    pub interrupt: bool,
+    /// A message sent during a turn steers it (Claude's queue, ACP's concurrent `session/prompt`).
+    pub steer: bool,
+    /// The model can be changed during a session.
+    pub model_switch: bool,
+    /// The effort level can be changed during a session.
+    pub effort_switch: bool,
+    /// The permission mode can be changed during a session.
+    pub mode_switch: bool,
+    /// Tool permission requests reach the prompt (Allow, Always allow, Deny).
+    pub permission_prompts: bool,
+    /// A message can carry pictures.
+    pub images: bool,
+}
+
 /// A message from the daemon to a client.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DaemonMsg {
@@ -1887,6 +1909,11 @@ pub enum DaemonMsg {
         /// CLI that is not in the set would not be found. `None` when the service could not
         /// resolve a directory at all, so it has no attempt to report.
         env: Option<SpawnEnv>,
+        /// What each CLI's structured session can do, in `AiCli::ALL`'s order, offered or not
+        /// (#2740 FR-006): the client hides a control its flag says the CLI cannot honour.
+        /// Empty from a daemon below protocol 143, which sends none: read it as "unknown".
+        #[serde(default)]
+        capabilities: Vec<(AiCli, StructuredCapabilities)>,
     },
 
     // --- Agent confirmations (feature 034, FR-014) ---
