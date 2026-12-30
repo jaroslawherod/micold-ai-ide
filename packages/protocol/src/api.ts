@@ -101,6 +101,8 @@ export interface OrchestratorApi {
   takeQueued(ref: TerminalRef, entry: number): Promise<TakenMessage>;
   /** Sends the messages of a queue on hold; resolves too when nothing was held (#3001). */
   releaseQueue(ref: TerminalRef): Promise<void>;
+  /** Hands waiting messages to the agent at its next pause, in the queue's order (#3218); refused `queue_gone`, `needs_turn_end`, `send_now_outdated`, or as `sendPrompt` is. */
+  sendNow(ref: TerminalRef, entries: number[]): Promise<void>;
   /** A pending permission prompt's whole input, whose preview may be cut; refused `prompt_closed` once it is answered or withdrawn (#3001). */
   readPermissionInput(ref: TerminalRef, prompt: number): Promise<string>;
   /** The agent requests waiting for the user's answer (#2284): the whole list now and whenever it changes; empty when the connection drops. */
