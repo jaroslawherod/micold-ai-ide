@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-62c77695
 started: 2026-12-30
 phase: plan
-next_step: "Plan unit, continued: plan review round 1"
+next_step: "Plan unit, continued: plan review round 2"
 prs: []
 milestones: []
 tasks:
@@ -75,6 +75,12 @@ decisions:
     answer: "Only for now; grouped adds its window and at most 10 seconds, quiet has no such bound"
     by: agent-resolved
     evidence: "spec.md FR-004 to FR-006, the decided window (D1)"
+  - id: D9
+    phase: plan
+    question: "May a line be typed once more when the orchestrator stops between typing it and recording it, and by what is an offer judged as startable at its acknowledgement?"
+    answer: "Yes, that one line; by the last look, at most 10 seconds old, and an offer whose room was unknown then covers nothing. Spec FR-011, FR-015, FR-017 and SC-005 say so"
+    by: agent-resolved
+    evidence: "plan review round 1 F3, F5, F6; research.md R5 and R10"
 reviews:
   - review: Spec review
     round: 1
@@ -100,13 +106,14 @@ reviews:
     snapshot: "fa6ba2a38e626104e32e6a20e3f74747886f39fb:7a291250e2ca84c70111f4bbdc695ff1c6220eff"
     head: 19e2faebfbdb1fc77e7ae39728c96d3c4bbb5630
     verdict: "MINOR-ONLY: 1 MINOR, fixed"
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "b5b4a819b62ba28dea467ac76419a1a72e3969ec:c1b99b471830a7a734fa3edaf1ad72bb26858573"
+    head: f614d7ecf5e01038a0339fb2102b576270fa33b2
+    verdict: "CHANGES: 4 MAJOR, 3 MINOR, all fixed"
 declined: []
-handover: |
-  Done: plan.md, research.md, data-model.md, contracts/inbox-wake.md and quickstart.md are written and committed. No review round has run yet.
-  Next step: tasks/plan.md step 2, plan review round 1 (rubrics/plan.md, model opus, description "Plan review 3230"), then its fixes, the verdict, next_step "tasks unit". No PR: the plan ships in the design PR.
-  Not verified yet: that crates/micold-orchestrator/tests/orchestrator/coordinator_wake.rs runs as "--test main coordinator_wake" (quickstart A; see how tests/orchestrator/messages.rs is wired and tests/every_test_file_is_wired.rs), and that orchestrator.replicas of deploy/helm/micold is 1 by default (research R5 relies on one process).
-  Weigh in the review: research R10 judges "acknowledged while it could be started" (FR-015) by the last look, at most 10 s old; research R5 types a line once more when the process stops between typing and marking (FR-011).
-  The LSP tool was not available in this unit.
+handover: None.
 escalation: None.
 followups: []
 phase_times:
