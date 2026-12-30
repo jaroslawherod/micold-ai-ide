@@ -1,6 +1,7 @@
 //! From a CLI's transcript to use records (specs/3141-token-usage-dashboard,
 //! contracts/analysis.md). Pure: no clock, no file access.
 
+pub mod compare;
 pub mod context;
 pub mod day;
 pub mod estimate;

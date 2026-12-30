@@ -154,6 +154,7 @@ impl TokenUse {
             beside: used(found.beside),
             coordinators: found.coordinators,
             marks: Default::default(),
+            ended: Default::default(),
         })))
     }
 }

@@ -417,6 +417,35 @@ pub struct SuggestionRow {
     pub evidence: Option<Evidence>,
 }
 
+/// The medians of one side of a comparison, per task or per turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SideRow {
+    /// The tasks or days.
+    pub n: u32,
+    /// The finding's expected saving, price-weighted.
+    pub saving: u64,
+    /// The total tokens.
+    pub total: u64,
+    /// The total, price-weighted.
+    pub weighted: u64,
+}
+
+/// Before and after the day a suggestion was done. `before` and `after` are both there, or
+/// neither while a side has fewer than 3.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Comparison {
+    /// Before that day.
+    pub before: Option<SideRow>,
+    /// From that day on; a coordinator: after it.
+    pub after: Option<SideRow>,
+    /// How many tasks or days the first side lacks.
+    pub missing_before: u32,
+    /// The same of the second.
+    pub missing_after: u32,
+    /// Tasks or days whose record has the finding only within *other names*.
+    pub left_out: u32,
+}
+
 /// A suggestion marked done.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct DoneRow {
@@ -428,6 +457,8 @@ pub struct DoneRow {
     pub done_on: i64,
     /// It was found again in work that began after that day.
     pub still_occurs: bool,
+    /// Before and after.
+    pub compare: Comparison,
     /// What is found of it in the period.
     pub suggestion: Option<SuggestionRow>,
 }

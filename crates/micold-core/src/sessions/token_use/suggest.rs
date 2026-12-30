@@ -4,6 +4,7 @@
 //! applied where a record is made ([`super::outputs`]); here stand the bounds on counts, the 1%,
 //! the owners and the marks.
 
+use super::compare::compare;
 use super::day::{DayUse, OTHER};
 use super::kinds::Kinds;
 use super::owner::{Owner, Part, PartKind, Rule, Source, Thing};
@@ -362,6 +363,7 @@ pub fn suggest(subject: &SubjectUse, first: i64, total: u64) -> Suggested {
         match mark {
             Mark::NotUseful => lists.not_useful.push(suggestion(subject, key, finding)),
             Mark::Done(on) => lists.done.push(DoneRow {
+                compare: compare(subject, key.0, &key.1, *on),
                 rule: rule_name(key.0),
                 key: key.1.clone(),
                 done_on: *on,
@@ -434,6 +436,7 @@ mod tests {
             beside: vec![],
             coordinators: vec![],
             marks: Marks::new(),
+            ended: BTreeMap::new(),
         }
     }
 

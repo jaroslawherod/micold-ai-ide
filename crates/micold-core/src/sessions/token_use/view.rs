@@ -59,6 +59,8 @@ pub struct SubjectUse {
     pub coordinators: Vec<CoordinatorLink>,
     /// The marks of a project or coordinator.
     pub marks: Marks,
+    /// The ended tasks of a project, with when each started, in Unix seconds.
+    pub ended: BTreeMap<String, i64>,
 }
 
 /// The reason of `incomplete` as a client reads it.
@@ -807,6 +809,7 @@ mod tests {
             beside: Vec::new(),
             coordinators: Vec::new(),
             marks: Marks::new(),
+            ended: BTreeMap::new(),
         }
     }
 
