@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-2xqk4c
 started: 2026-12-29
 phase: milestones
-next_step: "M1: phase 2 of tasks.md (T001-T004)"
+next_step: "M1: phase 3 of tasks.md (T005-T012), a fresh unit on this branch"
 prs: []
 milestones:
   - id: M1
@@ -49,6 +49,28 @@ tasks:
       - gate: scoped-gate
         status: excluded
         reason: "specs only, no code"
+  - id: T001-T004
+    unit: Milestone M1 3061, phases 1-2
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scripts/tests/flow.test.sh
+        status: run
+        result: "210 tests and the checks of the single file passed; reds in tdd/cycle-log.md"
+      - gate: "core: the whole lib and the target task_flow of main"
+        status: run
+        result: "2427 and 6 passed"
+      - gate: "clippy of core with all targets, fmt"
+        status: run
+        result: clean
+      - gate: "clippy of the workspace, the crates that build on core"
+        status: excluded
+        reason: "core got one new module and nothing uses it yet; phase 3 builds them"
+      - gate: reviews A and B
+        status: excluded
+        reason: "once, on the whole diff of M1 after phase 5"
 decisions:
   - id: D1
     phase: spec
@@ -146,6 +168,18 @@ decisions:
     answer: "No: a newer accepted one is a fact that each look reads, so the order of the reports does not matter"
     by: agent-resolved
     evidence: "specs/3061-visible-steps/spec.md FR-016; plan review round 2, F2"
+  - id: D17
+    phase: milestones
+    question: "What has a result that a journal from before the results tells?"
+    answer: "The outcome and commits of the mark, else the outcome of the last log entry without a commit; no code and no time (at is null)"
+    by: agent-resolved
+    evidence: "flow/micold_flow/runner.py _begin_results; the log has neither time nor a commit for a failure"
+  - id: D18
+    phase: milestones
+    question: "Does a call that changes nothing count in changes?"
+    answer: "No: it leaves the journal as it is, so nothing is pushed for it and the test of #3060 for such calls holds"
+    by: agent-resolved
+    evidence: "flow/tests/runner/test_long_commands.py test_a_call_that_makes_no_sense_leaves_the_command_alone"
 reviews:
   - review: Spec review
     round: 1
@@ -183,6 +217,12 @@ reviews:
     snapshot: "ed3c5db3df96ede2c4d726941d5b0f0cb90dd7ef:5a828a39e4f5e5bfe94aac1084ed9dcc5fc7c596"
     head: a70699bf6e7b8798a1a9ff4425fd928544821b0b
     verdict: "CHANGES: 4 MAJOR, 3 MINOR, all fixed"
+  - review: Tasks review
+    round: 2
+    scope: design
+    snapshot: "780eb8f92aba3f629b0f205ed4e4756784699a77:a70699bf6e7b8798a1a9ff4425fd928544821b0b"
+    head: 07c7f246bba5186babf1484b96fba83f5b69cb01
+    verdict: "CLEAN: 1 MINOR, fixed (two files added to T022)"
 declined: []
 handover: None.
 escalation: None.
