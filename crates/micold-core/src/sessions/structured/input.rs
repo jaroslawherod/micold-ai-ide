@@ -10,6 +10,7 @@
 use std::collections::VecDeque;
 use std::fmt;
 
+use crate::platform::client_api::session_input::{pictures, QueuedView};
 use crate::platform::protocol::messages::{HandOverTime, HandedSummary};
 pub use crate::platform::protocol::messages::{QueueEntryId, QueuedSummary};
 use uuid::Uuid;
@@ -42,6 +43,19 @@ impl Message {
         StructuredEvent::UserSent {
             text: self.text.clone(),
             attachments: self.images.iter().map(|i| i.name().to_owned()).collect(),
+        }
+    }
+}
+
+/// What the web client shows of a waiting message.
+impl From<&QueuedSummary> for QueuedView {
+    fn from(queued: &QueuedSummary) -> Self {
+        Self {
+            id: queued.id.0,
+            text: queued.text.clone(),
+            pictures: pictures(&queued.attachments),
+            unsure: queued.unsure,
+            between_turns: is_slash_command(&queued.text),
         }
     }
 }

@@ -9,12 +9,12 @@
 
 pub mod backend;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::{self, BufRead, Write};
 use std::process::{ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -36,6 +36,7 @@ use micold_core::sessions::structured::{HandOverEnd, ReceiptSeen};
 use micold_core::sessions::terminal::{launch_args, LaunchSpec};
 use tokio::sync::{broadcast, oneshot};
 
+use crate::platform::write_order::{WriteOrder, WritePlace};
 use crate::sessions::stream_activity::StreamActivity;
 use crate::sessions::supervision::ExitOutcome;
 use crate::sessions::supervisor::{
@@ -510,45 +511,6 @@ pub enum InputReport {
     HandOver(HandOverReport),
 }
 
-/// The user messages the daemon decided to write to one process and did not write yet, by turn: they
-/// are written in the order they were decided in, also from several threads (#3218 R5).
-#[derive(Default)]
-struct Unwritten {
-    turns: Mutex<BTreeSet<TurnId>>,
-    changed: Condvar,
-}
-
-impl Unwritten {
-    /// Whether the message of `turn`, or one before it, is still to be written.
-    fn up_to(&self, turn: TurnId) -> bool {
-        lock(&self.turns)
-            .first()
-            .is_some_and(|first| *first <= turn)
-    }
-
-    /// Wait until every message before `turn`'s was written or failed.
-    fn wait_before(&self, turn: TurnId) {
-        let mut turns = lock(&self.turns);
-        while turns.first().is_some_and(|first| *first < turn) {
-            turns = self.changed.wait(turns).unwrap_or_else(|e| e.into_inner());
-        }
-    }
-}
-
-/// The place of one decided message in the order of the writes ([`StructuredSession::will_write`]):
-/// given up when dropped, written or not.
-pub struct WritePlace {
-    unwritten: Arc<Unwritten>,
-    turn: TurnId,
-}
-
-impl Drop for WritePlace {
-    fn drop(&mut self) {
-        lock(&self.unwritten.turns).remove(&self.turn);
-        self.unwritten.changed.notify_all();
-    }
-}
-
 /// The serial of the next structured process this daemon run spawns.
 static NEXT_SERIAL: AtomicU64 = AtomicU64::new(1);
 
@@ -593,7 +555,7 @@ pub struct StructuredSession {
     stdin: Arc<Mutex<Option<ChildStdin>>>,
     /// The user messages still to be written: an interrupt waits for its turn's own (#941 R4), and
     /// a message for those before it (#3218 R5).
-    unwritten: Arc<Unwritten>,
+    unwritten: WriteOrder<TurnId>,
     /// Control requests waiting for the CLI's answer, shared with the stdout reader.
     control: Arc<ControlWaiters>,
     /// The `set_model` requests not answered yet, shared with the stdout reader, which turns each
@@ -930,7 +892,7 @@ impl StructuredSession {
             activity,
             last_stderr,
             stdin,
-            unwritten: Arc::default(),
+            unwritten: WriteOrder::default(),
             control,
             model_asks,
             effort_asks,
@@ -1038,12 +1000,8 @@ impl StructuredSession {
 
     /// The place of `turn`'s message in the order of the writes. Taken in the lock section that
     /// decided the message, and dropped once it was written or its failure was handled.
-    pub fn will_write(&self, turn: TurnId) -> WritePlace {
-        lock(&self.unwritten.turns).insert(turn);
-        WritePlace {
-            unwritten: Arc::clone(&self.unwritten),
-            turn,
-        }
+    pub fn will_write(&self, turn: TurnId) -> WritePlace<TurnId> {
+        self.unwritten.place(turn)
     }
 
     /// Write `message`, for which the daemon opened `turn`, to the CLI as one stream-json user

@@ -2,7 +2,7 @@
 //! output ends structured sessions' stdout readers report and, for each in order, delivers the
 //! next queued message when the session is idle and tells every window
 //! ([`DaemonState::turn_closed`]). It also takes what became of each message sent now (#3218,
-//! [`DaemonState::hand_over_reported`]). A reader never takes the state's lock; this task does.
+//! [`hand_over_reported`]). A reader never takes the state's lock; this task does.
 //!
 //! It also writes the interrupts windows ask for and runs one overdue timer per ask (research R4,
 //! FR-015): the 10 s are the daemon's, so every window, early or late, sees the same notice.
@@ -13,7 +13,7 @@ use micold_core::sessions::closing_question::closing_question;
 use tokio::sync::mpsc;
 
 use crate::platform::state::{DaemonState, PendingInterrupt};
-use crate::sessions::structured::InputReport;
+use crate::sessions::structured::{HandOverReport, Handed, InputReport};
 
 /// Handle every report on `feed`, one at a time and in order, until the service stops. Each step
 /// may write to a CLI's stdin, so it runs on a blocking thread.
@@ -23,7 +23,7 @@ pub async fn drive(state: Arc<DaemonState>, mut feed: mpsc::UnboundedReceiver<In
         let _ = tokio::task::spawn_blocking(move || {
             let mut closed = match report {
                 InputReport::TurnClosed(closed) => closed,
-                InputReport::HandOver(report) => return state.hand_over_reported(report),
+                InputReport::HandOver(report) => return hand_over_reported(&state, report),
             };
             // Masked before it is cut, so that no part of a secret is left (#2901).
             let text = closed.closing_text.take();
@@ -33,6 +33,28 @@ pub async fn drive(state: Arc<DaemonState>, mut feed: mpsc::UnboundedReceiver<In
         })
         .await;
     }
+}
+
+/// What a stdout reader reported of the messages sent now (#3218): a received one leaves the input,
+/// one that may not have been received waits again, on hold and marked, and the first report of a
+/// process lets the others be written during the turn. **Blocking**: it may write to the CLI.
+fn hand_over_reported(state: &DaemonState, report: HandOverReport) {
+    let HandOverReport {
+        session,
+        process,
+        ended,
+        turn_changed,
+    } = report;
+    state.input_reported(session, process, turn_changed, |input, current| {
+        match ended {
+            // Also from an earlier process, whose end returned it before this was read.
+            Some(Handed::Received(entry)) => {
+                input.received(entry);
+            }
+            Some(Handed::Returned(entry)) if current => input.returned(entry),
+            Some(Handed::Returned(_)) | None => {}
+        }
+    });
 }
 
 /// Write `pending`, an interrupt a window asked for ([`DaemonState::ask_interrupt`]), off the async

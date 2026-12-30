@@ -12,7 +12,6 @@ use super::messages::PromptImage;
 use crate::platform::protocol::messages::{
     AttachmentMeta, HandOverTime, HandedSummary, InterruptAsk, QueuedSummary, TurnPhase,
 };
-use crate::sessions::structured::is_slash_command;
 
 /// What a structured session's windows show of its input.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -242,18 +241,6 @@ impl From<TurnPhase> for TurnView {
     }
 }
 
-impl From<&QueuedSummary> for QueuedView {
-    fn from(queued: &QueuedSummary) -> Self {
-        Self {
-            id: queued.id.0,
-            text: queued.text.clone(),
-            pictures: pictures(&queued.attachments),
-            unsure: queued.unsure,
-            between_turns: is_slash_command(&queued.text),
-        }
-    }
-}
-
 impl From<&HandedSummary> for HandedView {
     fn from(handed: &HandedSummary) -> Self {
         Self {
@@ -269,7 +256,8 @@ impl From<&HandedSummary> for HandedView {
     }
 }
 
-fn pictures(attachments: &[AttachmentMeta]) -> Vec<QueuedPicture> {
+/// The pictures of a message, as the view shows them.
+pub(crate) fn pictures(attachments: &[AttachmentMeta]) -> Vec<QueuedPicture> {
     attachments
         .iter()
         .map(|picture| QueuedPicture {

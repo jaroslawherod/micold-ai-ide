@@ -299,7 +299,7 @@ pub struct DaemonState {
     prompt_endings: Arc<crate::sessions::permission::Endings>,
     /// The turns structured sessions' stdout readers ended, and the ends of their output, on
     /// their way to the input driver (#941 research R2): a reader never takes the state's lock.
-    input_feed: crate::sessions::plan_usage::Feed<crate::sessions::structured::InputReport>,
+    input_feed: super::runtime::InputFeed,
     /// Held across keeping a reading and telling the windows, so two sources offering at once
     /// push in the order they were kept (feature 944).
     plan_usage_offer: RankedMutex<()>,
@@ -615,7 +615,7 @@ pub struct Delivery {
 struct Write {
     turn: micold_core::sessions::structured::TurnId,
     message: Written,
-    place: crate::sessions::structured::WritePlace,
+    place: super::write_order::WritePlace<micold_core::sessions::structured::TurnId>,
 }
 
 /// What a [`Write`] writes, and so what a failure does with it.
@@ -4908,9 +4908,7 @@ impl DaemonState {
     }
 
     /// The structured sessions' turn ends, for [`crate::platform::server::spawn_input_driver`] (#941).
-    pub fn input_feed(
-        &self,
-    ) -> &crate::sessions::plan_usage::Feed<crate::sessions::structured::InputReport> {
+    pub fn input_feed(&self) -> &super::runtime::InputFeed {
         &self.input_feed
     }
 
@@ -11809,33 +11807,29 @@ impl DaemonState {
         next
     }
 
-    /// The input driver's step for what a stdout reader reported of the messages sent now (#3218):
-    /// a received one leaves the input, one that may not have been received waits again, on hold and
-    /// marked, and the first report of a process lets the others be written during the turn.
-    /// **Blocking**: it writes the delivery.
-    pub fn hand_over_reported(&self, report: crate::sessions::structured::HandOverReport) {
-        use crate::sessions::structured::Handed;
-        let session = report.session;
+    /// Change `session`'s input by what its process `process` reported, then go on with what it gives
+    /// the CLI now. `change` is told whether `process` is the one that runs. `turn_changed`: another
+    /// turn of it is open than before the report, or none. **Blocking**: it writes the delivery.
+    pub fn input_reported(
+        &self,
+        session: SessionId,
+        process: u64,
+        turn_changed: bool,
+        change: impl FnOnce(&mut SessionInput, bool),
+    ) {
         let delivery = {
             let mut guard = self.lock();
             let inner = &mut *guard;
             let current = Self::structured_child(inner, session)
-                .is_some_and(|child| child.serial() == report.process);
+                .is_some_and(|child| child.serial() == process);
             if let Some(input) = inner.queues.lock().get_mut(session) {
-                match report.ended {
-                    // Also from an earlier process, whose end returned it before this was read.
-                    Some(Handed::Received(entry)) => {
-                        input.received(entry);
-                    }
-                    Some(Handed::Returned(entry)) if current => input.returned(entry),
-                    Some(Handed::Returned(_)) | None => {}
-                }
+                change(input, current);
             }
             let delivery = Self::step_locked(inner, session);
             let opened = delivery.as_ref().is_some_and(Delivery::opens);
             // One that returned may have closed the turn that was open for it, and one started
             // after its turn was given up opens it again.
-            let changed = current && report.turn_changed;
+            let changed = current && turn_changed;
             let activity = Self::follow_turn(inner, session, opened, changed);
             Self::save_queue_locked(inner, session);
             Self::broadcast_input(inner, session);
