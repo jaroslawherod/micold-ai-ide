@@ -249,6 +249,57 @@ files. When there is a new commit before the pull request is opened, they run ag
 a failure of `check` or `review` is not: the failure was counted already. So a check should
 not leave files behind that Git does not ignore, and a step that changes files belongs before `check`.
 
+**Without them the pull request is refused.** When the worker reports its pull request, Micold compares the commit that GitHub has with the
+steps of `check` and `review`, those around them included. Each of them has to have passed for that commit, or not to apply to it. If one
+did not, the report is refused, the answer names each missing step and what is known of it, and the task stays in Implement, also when
+the checks on GitHub are green:
+
+| The answer says | What happened |
+|---|---|
+| *never ran* | the worker did not come to it |
+| *is under way* | it began and has no result yet |
+| *failed*, *stopped* | its last result, with the reason |
+| *passed for another commit*, *did not apply for another commit* | there is a newer commit since |
+| *passed with uncommitted files*, *did not apply with uncommitted files* | the commit is not what was checked |
+
+The worker then runs these steps, pushes the commit they passed for and reports again. When a step cannot pass, it asks its coordinator
+and tries again after the answer. Nobody can waive a step for a task that runs, neither the coordinator nor you: when the step itself is wrong,
+correct it in the flow files, or skip its action there with a reason, close the worker and queue the work again. A running task keeps the
+flow it started with. A task with pull requests in several repositories goes to CI once none of them is refused. A refusal also ends when its pull
+request is merged or closed, or when a newer one of the same repository is accepted.
+
+An action that your files skip is not required, but your own steps before and after it are. A task whose workers follow a
+`worker.md` that replaces Micold's instructions, or that runs on a daemon of an older release, has no required steps.
+
+### What the card shows of the steps
+
+The card of a task that runs has one line for its flow:
+
+| The card says | What it means |
+|---|---|
+| *Step: review, review — under way* | the action and the step that the worker has in hand |
+| *Steps: 5 of 11 passed* | no step is in hand; steps that are left out do not count |
+| *Stopped at review, review: the coordinator is asked* | the step cannot go on by itself; the reason stands below |
+| *Steps not known* | the worker follows a text of its own, runs on a daemon of an older release, or its host has not told yet |
+
+**⋮** › **Steps** on the card lists every step in the order of the flow, for a viewer too, and follows the worker while it is open. A
+finished task keeps its steps. Each one has its result:
+
+| Result | What it means |
+|---|---|
+| *passed*, *failed*, *stopped* | how it ended last; *2 of 3 attempts used* counts the attempts used since the task came into this column: failures, and runs again because a commit or a file changed after it had passed |
+| *did not apply* | its condition did not match, or another step took its place |
+| *left out* | the task does not come by it: it is on the fast path, the action is only for one that comes back, or the worker went on without it |
+| *skipped* | the project's files skip the action, with the reason they give |
+| *under way*, *not reached* | the worker is at it, or was not there yet |
+
+A step of `check` and `review` names the commit it ran for. *For an older commit* says that the pull request has a newer one since;
+*with uncommitted files* says that the commit is not what was checked. While a report is refused, the card itself says so, with the pull
+request, its commit and the missing steps.
+
+**These results are what the worker says, and no proof.** The flow program writes down what the worker tells it, so a worker that
+reports wrongly is not found out by it. The checks on GitHub and your approval stay what decides about a merge.
+
 **Long commands.** A command may take up to 120 minutes, when `minutes` says so. A worker with a flow gets its longest shell call from there, at
 least 10 minutes: `BASH_MAX_TIMEOUT_MS` in the project's `.claude/settings.json` does not hold for it, neither a lower nor a higher one. At its limit it is ended with everything it started, and
 the worker asks its coordinator. What it leaves running when it exits is ended too. When a restart of the worker cuts it off, it runs

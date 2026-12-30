@@ -182,6 +182,35 @@ impl Launched {
             .collect()
     }
 
+    /// The step `id` passes; what a command printed.
+    fn does(&self, id: &str, kind: &str) -> String {
+        match kind {
+            "command" => return self.asks(&["run", id]).1,
+            "review" => {
+                self.asks(&["begin", id]);
+                self.asks(&["verdict", id, "clean"]);
+            }
+            _ => {
+                self.asks(&["done", id]);
+            }
+        }
+        String::new()
+    }
+
+    /// The worker does what the flow gives it until the step `stop` is next, which it leaves.
+    pub(super) fn walks_to(&self, stop: &str) {
+        for _ in 0..20 {
+            let (first, _) = self.asks(&["next"]);
+            let step = first.strip_prefix("step ").and_then(|s| s.split_once(" ("));
+            let (id, rest) = step.unwrap_or_else(|| panic!("before {stop}: {first}"));
+            if id == stop {
+                return;
+            }
+            self.does(id, rest.split_once("): ").unwrap().0);
+        }
+        panic!("{stop} does not come");
+    }
+
     /// The worker does what the flow gives it from `from` on, until it has to wait: the name of each step
     /// and what a command printed.
     pub(super) fn walks(&self, from: &[&str]) -> Vec<(String, String)> {
@@ -201,18 +230,7 @@ impl Launched {
                 return did;
             };
             let (kind, name) = rest.split_once("): ").unwrap();
-            let mut printed = String::new();
-            match kind {
-                "command" => printed = self.asks(&["run", id]).1,
-                "review" => {
-                    self.asks(&["begin", id]);
-                    self.asks(&["verdict", id, "clean"]);
-                }
-                _ => {
-                    self.asks(&["done", id]);
-                }
-            }
-            did.push((name.to_owned(), printed));
+            did.push((name.to_owned(), self.does(id, kind)));
             assert!(did.len() < 20, "{did:?}");
         }
     }
@@ -341,7 +359,7 @@ impl Stand {
     }
 
     /// The pod of `row` dies, `then` is done, and the next pod's daemon goes on with its session.
-    async fn goes_on_in_a_new_pod(&self, row: &WorkerRecord, then: impl FnOnce()) {
+    pub(super) async fn goes_on_in_a_new_pod(&self, row: &WorkerRecord, then: impl FnOnce()) {
         let at = self.worktree(row);
         let before = starts(&at);
         self.goes_away(row).await;
@@ -351,7 +369,7 @@ impl Stand {
     }
 
     /// The data directory of the daemon of `row`.
-    fn data_of(&self, row: &WorkerRecord) -> PathBuf {
+    pub(super) fn data_of(&self, row: &WorkerRecord) -> PathBuf {
         let home = self.listener.home(row.instance.as_ref().unwrap());
         home.unwrap().join("data")
     }
@@ -694,9 +712,10 @@ async fn a_task_that_is_not_ready_waits_in_to_do_for_its_coordinator() {
     let late = stand.worker_says(&ready, "report_not_ready", report.clone());
     assert_eq!(late.await.unwrap_err().code, "wrong_phase");
 
-    // One place in Plan, so the next task waits for it.
+    // One place in Plan, so the next task waits for it. Auto-start comes on after this task's start
+    // by hand, which a look of the runtime would else be first to make.
     let mut ws = stand.api.client().await;
-    let kanban = json!({"limits": {"plan": 1}, "rules": {"auto_start": true}});
+    let kanban = json!({"limits": {"plan": 1}});
     let saved = ws
         .ask(json!({"id":1,"type":"update_project","project":A,"patch":{"kanban":kanban}}))
         .await;
@@ -705,6 +724,11 @@ async fn a_task_that_is_not_ready_waits_in_to_do_for_its_coordinator() {
     let (row, before) = stand.by_flow(&office, &files, Some(41)).await;
     let task = row.task.clone().unwrap();
     let next = stand.enqueue(&office, "next").await;
+    let kanban = json!({"limits": {"plan": 1}, "rules": {"auto_start": true}});
+    let saved = ws
+        .ask(json!({"id":3,"type":"update_project","project":A,"patch":{"kanban":kanban}}))
+        .await;
+    assert_eq!(saved["type"], "project_registry", "{saved}");
     stand.passes(10).await;
     assert_eq!(stand.task(&office, &next).await["phase"], "todo");
     let first = json!({"task": task, "hold": []});
@@ -755,9 +779,10 @@ async fn a_task_that_is_not_ready_waits_in_to_do_for_its_coordinator() {
     is_not_ready(&stored(stand.dir(), &task).await);
     assert_eq!(told().await.len(), 1);
 
-    // Its coordinator starts it: another start, which begins at the first action.
-    let kanban = json!({"limits": {"plan": 3}, "rules": {"auto_start": true}});
-    ws.ask(json!({"id":3,"type":"update_project","project":A,"patch":{"kanban":kanban}}))
+    // Its coordinator starts it: another start, which begins at the first action. Auto-start goes off
+    // first: a start lifts the hold before it claims the task, and a look in between would claim it.
+    let kanban = json!({"limits": {"plan": 3}, "rules": {"auto_start": false}});
+    ws.ask(json!({"id":4,"type":"update_project","project":A,"patch":{"kanban":kanban}}))
         .await;
     let (again, flow) = stand.works_on(&office, &task).await;
     assert_ne!((&again.unit, &flow.digest), (&row.unit, &before.digest));

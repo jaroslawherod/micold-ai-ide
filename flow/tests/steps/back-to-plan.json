@@ -1,0 +1,113 @@
+{
+ "format": 1,
+ "column": "implement",
+ "returned": null,
+ "flow": "default",
+ "current": {
+  "id": "build/1",
+  "launch": "one",
+  "since": 1800000000,
+  "begun": null,
+  "cut": false
+ },
+ "running": null,
+ "marks": {},
+ "attempts": {},
+ "corrected": false,
+ "stop": null,
+ "planning": false,
+ "visit": 3,
+ "log": [
+  {
+   "visit": 1,
+   "action": "ready",
+   "id": "ready/1",
+   "name": "ready",
+   "kind": "prompt",
+   "result": "passed",
+   "reason": null,
+   "commit": null
+  },
+  {
+   "visit": 1,
+   "action": "choose-flow",
+   "id": null,
+   "name": null,
+   "kind": null,
+   "result": "nothing to do",
+   "reason": "the project names no step",
+   "commit": null
+  },
+  {
+   "visit": 1,
+   "action": "prepare",
+   "id": null,
+   "name": null,
+   "kind": null,
+   "result": "nothing to do",
+   "reason": "the project names no step",
+   "commit": null
+  },
+  {
+   "visit": 1,
+   "action": "write-plan",
+   "id": null,
+   "name": null,
+   "kind": null,
+   "result": "left out",
+   "reason": "the task is on the fast path",
+   "commit": null
+  },
+  {
+   "visit": 1,
+   "action": "review-plan",
+   "id": null,
+   "name": null,
+   "kind": null,
+   "result": "left out",
+   "reason": "the task is on the fast path",
+   "commit": null
+  },
+  {
+   "visit": 2,
+   "action": "write-plan",
+   "id": "write-plan/1",
+   "name": "write-plan",
+   "kind": "prompt",
+   "result": "passed",
+   "reason": null,
+   "commit": null
+  },
+  {
+   "visit": 2,
+   "action": "review-plan",
+   "id": null,
+   "name": null,
+   "kind": null,
+   "result": "nothing to do",
+   "reason": "the project names no step",
+   "commit": null
+  }
+ ],
+ "began": 1800000000000,
+ "changes": 9,
+ "planned": true,
+ "results": {
+  "ready/1": {
+   "result": "passed",
+   "at": 1800000000000,
+   "code": null,
+   "value": null,
+   "reason": null,
+   "cut": false
+  },
+  "write-plan/1": {
+   "result": "passed",
+   "at": 1800000000000,
+   "code": null,
+   "value": null,
+   "reason": null,
+   "cut": false
+  }
+ }
+}

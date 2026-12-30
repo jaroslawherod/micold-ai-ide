@@ -10,6 +10,7 @@ use micold_core::fleet::store::UnitStore as _;
 use serde_json::{json, Value};
 
 use super::fixtures::{askers, repos, Board};
+use super::judge_report::Judgement;
 use super::{hold_task, record_plan, report_done, report_pr, resume_task};
 use crate::coordination::board::{advance, reported, tell_resumed, wall_ms, Projects};
 use crate::coordination::board_store::{Loaded, Reads};
@@ -121,6 +122,7 @@ fn read(board: &Board, number: u64, state: PrState, ci: Ci) {
         failing_checks: checks.iter().map(|c| c.name.clone()).collect(),
         review: Review::None,
         head: Some("h1".to_owned()),
+        branch: None,
         url: None,
         details: Box::new(PrDetails {
             checks,
@@ -207,7 +209,12 @@ fn a_done_that_names_the_next_pull_request_first_waits_for_its_links() {
     let named = done(&board, &w, &[8]);
     look(&board, 1_000);
     assert_eq!(phase(&board, &w), "implement", "#8 is not linked yet");
-    link_done(&board.coordination.pr_env(1_000), &board.unit("s1"), &named);
+    link_done(
+        &board.coordination.pr_env(1_000),
+        &board.unit("s1"),
+        &named,
+        &Judgement::default(),
+    );
     look(&board, 1_000);
     assert_ne!(phase(&board, &w), "done", "#8 is open");
 }
@@ -260,7 +267,12 @@ fn the_first_report_of_a_worker_counts_after_another_linked_the_pull_request() {
         repository: "p".to_owned(),
         number: 8,
     }];
-    link_done(&board.coordination.pr_env(1_000), &board.unit("s1"), &named);
+    link_done(
+        &board.coordination.pr_env(1_000),
+        &board.unit("s1"),
+        &named,
+        &Judgement::default(),
+    );
     report(&board, &w, 8, None).unwrap();
     assert!(!stored(&board, &w).follow.more);
 }

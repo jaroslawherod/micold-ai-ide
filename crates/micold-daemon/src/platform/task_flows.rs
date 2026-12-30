@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use micold_core::platform::protocol::messages::TaskFlowRef;
 use micold_core::platform::token_use::{Owner, Source};
@@ -65,6 +66,14 @@ pub trait TaskFlows: Send + Sync {
 
     /// Lay the flow out for a launch, as it was stored. An error when it is not here.
     fn launch(&self, flow: &TaskFlowRef, launch: &FlowLaunch<'_>) -> Result<LaunchParts, String>;
+
+    /// Which steps of the flow ran (#3061), as `ClientMsg::TaskSteps` carries them; `None` when that cannot
+    /// be told. Only an error of the disk is an error.
+    fn steps(&self, flow: &TaskFlowRef) -> Result<Option<String>, String>;
+
+    /// What changes whenever [`Self::steps`] may: the time and the size of the file they are read from;
+    /// `None` without one.
+    fn steps_stamp(&self, flow: &TaskFlowRef) -> Option<(SystemTime, u64)>;
 
     /// `workspace` is gone: forget what ran in it, or on it as one of several, except the flows `in_use`,
     /// those of the sessions that are left.
