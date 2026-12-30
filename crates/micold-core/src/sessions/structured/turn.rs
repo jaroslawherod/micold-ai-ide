@@ -66,7 +66,7 @@ pub struct HandOver {
 #[derive(Debug, Clone, PartialEq)]
 pub enum HandOverEnd {
     /// The agent has it: its note belongs in the history now.
-    Received(QueueEntryId, StructuredEvent),
+    Received(QueueEntryId, Box<StructuredEvent>),
     /// It cannot be told that the agent has it.
     Returned(QueueEntryId),
 }
@@ -187,7 +187,7 @@ impl TurnState {
         let first = !std::mem::replace(&mut self.receipts, true);
         let before = self.open_turn();
         let named = self.written.iter().position(|w| w.uuid == receipt.uuid);
-        let received = |h: HandOver| HandOverEnd::Received(h.entry, h.note);
+        let received = |h: HandOver| HandOverEnd::Received(h.entry, Box::new(h.note));
         let ended = match (receipt.state, named) {
             (ReceiptState::Started, Some(at)) => self.written.remove(at).map(received),
             (ReceiptState::Started, None) => self.start_overtaken(receipt.uuid).map(received),
@@ -257,7 +257,7 @@ impl TurnState {
             self.overtaken.push(opener);
             HandOverEnd::Returned(entry)
         } else {
-            HandOverEnd::Received(opener.entry, opener.note)
+            HandOverEnd::Received(opener.entry, Box::new(opener.note))
         })
     }
 

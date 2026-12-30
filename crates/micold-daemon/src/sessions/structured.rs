@@ -1505,7 +1505,7 @@ enum Read {
 fn note_hand_over(emit: &mut Emit, ended: HandOverEnd) -> Handed {
     match ended {
         HandOverEnd::Received(entry, note) => {
-            emit.emit(note);
+            emit.emit(*note);
             Handed::Received(entry)
         }
         HandOverEnd::Returned(entry) => Handed::Returned(entry),
@@ -1533,7 +1533,7 @@ fn read_events(
 ) -> Option<StructuredEvent> {
     read_lines(stdout, backend, reply, |line| {
         let event = match line {
-            FromCli::Event(event) => event,
+            FromCli::Event(event) => *event,
             FromCli::Receipt(receipt) => {
                 let mut emit = lock(emit);
                 // The turn's lock is released before the note goes on, which takes the history's.
@@ -1620,7 +1620,7 @@ fn read_events(
 
 /// What one line of the CLI's stdout is to the daemon.
 enum FromCli {
-    Event(StructuredEvent),
+    Event(Box<StructuredEvent>),
     Receipt(Receipt),
 }
 
@@ -1640,7 +1640,7 @@ fn read_lines(
             on_line(FromCli::Receipt(receipt));
         }
         for event in outcome.events {
-            on_line(FromCli::Event(event));
+            on_line(FromCli::Event(Box::new(event)));
         }
     };
     let mut splitter = LineSplitter::default();
@@ -1830,7 +1830,7 @@ mod tests {
             &backend::ClaudeBackend,
             |_| {},
             |line| match line {
-                FromCli::Event(event) => got.push(event),
+                FromCli::Event(event) => got.push(*event),
                 FromCli::Receipt(receipt) => panic!("no receipt expected: {receipt:?}"),
             },
         );

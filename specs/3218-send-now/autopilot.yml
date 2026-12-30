@@ -190,11 +190,19 @@ reviews:
     snapshot: "dcd4add1b0e4e0dfcd5c9a47b13070d496f605e1:e74f42eaf904b893f9892543bcf10bd3076d66b5"
     head: 3ec89cb13467141757c4d58f05a62f11fe94ad9f
     verdict: "MINOR-ONLY: 2 MINOR, fixed, prose only; scoped round approved with the escalation's answer (option A)"
-declined: []
+declined:
+  - milestone: M1
+    review: A
+    finding: "round 1 F2: a late started of a returned message while another turn is open does not take that turn over"
+    why: "When both wait in the CLI it answers them in one turn with one result (research S-5, S-8), so ending the open turn there is right; taking it over would leave a turn open with no result to come. Only a message written in the instant between the CLI's result and its started differs, and then the session reads as in any turn that the CLI began itself (#2995)"
 handover: |
   Part 5. No PR yet; skip branch-start.sh. origin/main (bc27a3096) is merged in. T001 to T020 are done and ticked, and
   tdd/cycle-log.md tells which test fails on each broken rule.
   Next: 1. tasks/verify.md: checks by crate (never cargo test --workspace) and review A (high), then review B.
+  Review A round 1 (high, snapshot 747720e07d1fec8d0d5846461a29f718bdfaee4e:afdea20f623fd2f89a241c618bcf7503548034a9)
+  found 4 MAJOR: F2 declined (above), F1 (a stop's mark after a kill), F3 (a return's hold stays) and F4 (a late turn end
+  hides a permission request) fixed with a test each. A scoped re-review (sonnet) of that fix diff is still to do; record both
+  rounds with record-verdict.sh. Then review B (sonnet, rubrics/conformance.md).
   2. tasks/pr.md; label docs-not-needed, title ends (#3218), body Refs #3218, mark it ready.
   Send now is protocol 142, and M3 is 143.
   Test runs here: set TMPDIR to a directory in /dev/shm (64 MB): a synced write to the disk took 400 ms, which fails

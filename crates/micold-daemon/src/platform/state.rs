@@ -11552,7 +11552,9 @@ impl DaemonState {
         let idle = Self::structured_child(inner, session)
             .filter(|child| child.is_running())
             .map(|child| child.turn().is_idle());
-        if opened || ended && idle == Some(false) {
+        // An open turn that asks the user something already waits for the answer.
+        let asks = || inner.prompts.lock().has_pending(session);
+        if opened || ended && idle == Some(false) && !asks() {
             Self::apply_activity(inner, session, ActivityEvent::TurnBegan)
         } else if ended && idle == Some(true) {
             Self::apply_activity(inner, session, ActivityEvent::TurnEnded)

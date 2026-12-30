@@ -177,6 +177,9 @@ pub struct SessionInput {
     received: VecDeque<QueueEntryId>,
     next_hand_over: u64,
     hold: bool,
+    /// The hold is there only because a message returned: it ends when the last of those turns out to
+    /// be received.
+    hold_by_return: bool,
     next_turn: u64,
     next_entry: u64,
     /// Counts the changes of the messages kept (not of the hold): what the daemon compares to
@@ -194,6 +197,7 @@ impl SessionInput {
             received: VecDeque::new(),
             next_hand_over: 0,
             hold: false,
+            hold_by_return: false,
             next_turn: first,
             next_entry: first,
             revision: 0,
@@ -407,6 +411,10 @@ impl SessionInput {
             self.revision += 1;
         } else if self.queue.iter().any(|q| q.id == id && q.unsure) {
             let _ = self.pull(id);
+            if self.hold_by_return && !self.queue.iter().any(|q| q.unsure) {
+                self.hold = false;
+                self.hold_by_return = false;
+            }
         } else {
             return false;
         }
@@ -436,6 +444,7 @@ impl SessionInput {
                 returned: Some(handed.number),
             },
         );
+        self.hold_by_return |= !self.hold;
         self.hold = true;
         self.revision += 1;
     }
@@ -450,11 +459,13 @@ impl SessionInput {
     /// Hold a non-empty queue.
     fn hold_if_queued(&mut self) {
         self.hold = !self.queue.is_empty();
+        self.hold_by_return = false;
     }
 
     /// The user interrupted the turn: a non-empty queue goes on hold (Q2).
     pub fn on_interrupt(&mut self) {
         self.hold |= !self.queue.is_empty();
+        self.hold_by_return = false;
     }
 
     /// Append `message` to the queue under a fresh entry id.
@@ -486,6 +497,7 @@ impl SessionInput {
 
     /// **Send queued** (FR-022): clear the hold once; two releases release once.
     pub fn release(&mut self) -> Release {
+        self.hold_by_return = false;
         if std::mem::take(&mut self.hold) {
             Release::Released
         } else {
@@ -564,6 +576,7 @@ impl SessionInput {
     pub fn put_back(&mut self, queued: QueuedMessage) {
         self.queue.push_front(queued);
         self.hold = true;
+        self.hold_by_return = false;
         self.revision += 1;
     }
 
@@ -705,7 +718,7 @@ mod tests {
             match ended? {
                 HandOverEnd::Received(entry, note) => {
                     self.input.received(entry);
-                    Some(note)
+                    Some(*note)
                 }
                 HandOverEnd::Returned(entry) => {
                     self.input.returned(entry);
@@ -1018,6 +1031,27 @@ mod tests {
         assert_eq!(session.step(), [], "b is on hold");
         session.result();
         assert!(session.turn.is_idle());
+    }
+
+    /// Nobody stopped the session, and nothing is uncertain any more.
+    #[test]
+    fn a_hold_made_by_a_return_ends_when_the_message_was_received_after_all() {
+        for stopped in [false, true] {
+            let mut session = Session::idle(&["a"]).with_receipts();
+            session.send_now(&["a"]).expect("sent now");
+            session.step();
+            session.send("b");
+            session.result();
+            assert!(session.input.is_held());
+            if stopped {
+                session.input.on_interrupt();
+            }
+            session.receipt(ReceiptState::Started);
+            assert_eq!(session.input.is_held(), stopped, "a stop keeps its hold");
+            session.result();
+            let next = if stopped { vec![] } else { opens("b") };
+            assert_eq!(session.step(), next);
+        }
     }
 
     #[test]

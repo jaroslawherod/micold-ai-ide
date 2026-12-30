@@ -2260,3 +2260,45 @@ async fn a_failed_write_of_a_message_sent_now_returns_it() {
     assert!(seen.busy(), "the turn is another message's");
     state.stop_session(id);
 }
+
+/// A turn end that is handled late, when the turn after it already asks for a permission, leaves the
+/// session waiting for the answer (#3218).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_end_handled_late_leaves_the_next_turns_request_waiting() {
+    use micold_daemon::sessions::structured::{ClosedBy, TurnClosed};
+    let project = tempfile::tempdir().unwrap();
+    let dir = project.path();
+    let input = serde_json::json!({"command": "make"});
+    let call = prompt_call_file(dir, "p1", "Bash", input, "toolu_p1");
+    let call = call.display();
+    let script = format!("await-stdin\nprompt-async {call}\n{}", honouring());
+    fake_stream_cli();
+    let session = structured_session(SessionLocation::Default);
+    let id = session.id;
+    let state = service(dir, vec![session]);
+    let bindings = tempfile::tempdir().unwrap();
+    mcp::serve_tool_server(&state, bindings.path().to_path_buf()).await;
+    stream_script(dir, &script);
+    state.start_session(id, LaunchMode::Fresh).expect("starts");
+    let mut window = Window::viewing(&state, dir, id).await;
+    window.sees(id, "idle", idle).await;
+    assert_ack(&window.request(message(1, id, "go", vec![]), 1).await, "go");
+    window
+        .until("the request shown", |w| !w.requested.is_empty())
+        .await;
+    activity_is(&state, id, ActivitySignal::AwaitingInput, "it asks").await;
+    let closed = TurnClosed {
+        session: id,
+        process: 0,
+        turn: None,
+        by: ClosedBy::Result,
+        interrupted: false,
+        closing_text: None,
+    };
+    let late = Arc::clone(&state);
+    tokio::task::spawn_blocking(move || late.turn_closed(closed, None))
+        .await
+        .unwrap();
+    assert_eq!(activity(&state, id), ActivitySignal::AwaitingInput);
+    state.stop_session(id);
+}

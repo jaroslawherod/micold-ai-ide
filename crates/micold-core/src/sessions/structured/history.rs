@@ -29,7 +29,17 @@ fn ends_mid_turn(events: &[StructuredEvent]) -> bool {
                 | StructuredEvent::TurnEndedWithoutResult
         )
     });
+    // A stop after which the turn did not end: its mark would pass to the next turn (#3218).
+    let ended = |e: &&StructuredEvent| {
+        matches!(
+            e,
+            StructuredEvent::Result { .. } | StructuredEvent::TurnEndedWithoutResult
+        )
+    };
+    let mut open = events.iter().rev().take_while(|e| !ended(e));
+    let stopped = open.any(|e| matches!(e, StructuredEvent::InterruptAsked));
     match last {
+        Some(StructuredEvent::Assistant { .. }) if stopped => true,
         Some(StructuredEvent::User { .. } | StructuredEvent::UserSent { .. }) => true,
         Some(StructuredEvent::Assistant { blocks, .. }) => {
             matches!(blocks.last(), Some(ContentBlock::ToolUse { .. }))
@@ -315,6 +325,27 @@ mod tests {
 
     /// 2487: a restored history ends with the turn its process died in: an unanswered call shows
     /// as running forever, with no prompt to answer, unless the history says the turn ended.
+    /// The mark of a stop ends with its turn, also when the agent's text came last (#3218).
+    #[test]
+    fn a_restored_history_cut_off_after_a_stop_ends_its_turn() {
+        let text = super::super::parse_line(
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"hi"}]}}"#,
+        );
+        let last = |events: Vec<StructuredEvent>| {
+            let history = EventHistory::restored(0, events);
+            history.events.back().expect("not empty").event.clone()
+        };
+        let asked = StructuredEvent::InterruptAsked;
+        for events in [
+            vec![text.clone(), asked.clone()],
+            vec![asked.clone(), text.clone()],
+        ] {
+            assert_eq!(last(events), StructuredEvent::TurnEndedWithoutResult);
+        }
+        let ended = StructuredEvent::TurnEndedWithoutResult;
+        assert_eq!(last(vec![asked, ended, text.clone()]), text);
+    }
+
     #[test]
     fn a_restored_history_cut_off_at_a_call_ends_its_turn() {
         let history = EventHistory::restored(0, vec![user_sent(), ask_call()]);

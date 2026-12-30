@@ -34,6 +34,8 @@ All of it is per session. Types are in `crates/micold-core/src/sessions/structur
 
 **Returns** means: waiting, `unsure`, `returned = number`, queue on hold, placed before the first entry whose `returned` is greater or
 absent. So entries that come back one by one keep their order and stay ahead of those never sent now.
+A hold that only a return made ends when the last returned entry turns out to be received; a stop, a process end or a failed
+delivery keeps its own hold.
 
 A slash command is a text whose first character after white space is `/` (R6), with pictures or not.
 
