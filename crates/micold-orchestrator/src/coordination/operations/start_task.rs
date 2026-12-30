@@ -141,14 +141,15 @@ pub(crate) async fn run(
                 variables = Some(variables_of(row, of_template, settings.as_ref()));
             } else {
                 let (base, asked) = (store.github_api(), Instant::now());
-                checked = project_access::repositories(&base, store.tokens(), &named, row)?;
+                let answered = project_access::repositories(&base, store.tokens(), &named, row);
+                spent.done("access");
+                checked = answered?;
                 let candidates = candidates_for(&judging, &named, project);
                 let placed = placed_of(row);
                 let access = project_access::project(row, checked.clone(), &candidates, &placed);
                 project_access::admit(&access)?;
                 // That look has a bound of its own.
                 bounds.github += asked.elapsed();
-                spent.done("access");
             }
             let of = (&named[..], row);
             Ok(fixed_flow(

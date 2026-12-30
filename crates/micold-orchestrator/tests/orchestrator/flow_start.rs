@@ -610,7 +610,7 @@ async fn a_slow_github_lets_a_start_through_by_the_second_try() {
     stand.has_flow(RICH);
     stand.listener.github.label("acme/a", 41, &["docs"]);
     let task = stand.for_issue(&office, "one", 41).await;
-    stand.listener.github.slow(Duration::from_millis(600));
+    stand.listener.github.slow(Duration::from_millis(500));
     if let Err(first) = stand.begins(&office, &task).await {
         assert_eq!(first.code, "flow_unreadable", "{first:?}");
         stand.begins(&office, &task).await.unwrap();
