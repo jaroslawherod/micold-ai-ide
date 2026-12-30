@@ -1,7 +1,7 @@
 # Token use
 
-The page **Token use** shows how many tokens a task or a session used, on what and because of whose
-text. The orchestrator records it for every Claude Code session that Micold runs, with its
+The page **Token use** shows how many tokens a task, a session, a project or a coordinator used, on
+what and because of whose text. The orchestrator records it for every Claude Code session that Micold runs, with its
 subagents, and keeps it after the worker, its pod and its files are gone. Other AI CLIs are not
 recorded.
 
@@ -14,11 +14,51 @@ Every user may read it, a viewer too.
 | A board card | **Token use** in the card's menu |
 | A worker's row on the desk | **Token use** in the row's menu |
 | A session, a worker's too | **Token use** in the session's menu |
+| A coordinator's desk | **Token use** in the desk's menu |
+| A project | **Token use of …** on its card in **Settings** › **Projects** |
+| A task's page | The coordinator named under *Handed out by*, also one that was removed |
 
 A task's page covers all sessions that worked on it and lists them; a row opens that session's page.
 The page has its own address, so a reload keeps it and the browser's **Back** leaves it. The figures
 follow the work while the page is open, at most every 5 seconds, and reach it within 30 seconds of
 a turn's end.
+
+## A project's and a coordinator's page
+
+Both have a **period** beside the title: the last 7, 30 or 90 days, or all; 30 days at first. A period
+is today and the days before it, in UTC. Every figure on the page counts only the requests made in it.
+An entry in the lists of single outputs, reads, rebuilds, compactions and subagents belongs to the day
+it began, and its figures are whole, also where they go on after the period. The period and the sorting
+are part of the address, so **Back** from a row returns to the same list.
+
+A **project's** total holds its tasks and its sessions without a task, which the list marks as such and
+which count under no part. The tokens of its coordinators are not in the total: they stand beside it,
+with a link to each.
+
+A **coordinator's** total holds its own sessions, however often one replaced another. Its parts are not
+the parts of a task but what started each turn: *The user*, *Worker questions*, *Worker reports*,
+*Returned work*, *Other events*, *Start* and *Unknown*, each with the number of its turns. Among its
+sources, the project harness is called **Harness**: it is the coordinator's own. The tasks it handed
+out are listed apart from its sessions, and their total stands beside its own, not part of it.
+
+In **Tasks and sessions** (a coordinator's: **Sessions**) every row shows when it started, its total
+and its tokens by part. Choose a column's head to sort by it, or **Sort by** on a narrow screen; the
+largest or latest stands first. A row opens its page.
+
+## Measurements
+
+The card **Measurements** shows why a session costs what it does:
+
+- **At the start**: what a context began with, by named part and source. A tool, MCP server, skill or
+  agent that no session of the page used is marked *not used*. Instructions are never marked so.
+- **Context**: the largest context, and each compaction with its size before and after.
+- **Cache rebuilds**: each time the cache was written again, with the tokens and the cause: a pause
+  longer than the cache lives, a changed model or effort, a compaction or *clear*, or unknown.
+- **Subagents**: each run with its type, model, own tokens and the size of what it returned.
+- **Failed calls**: by tool, with what their outputs added and cost to carry.
+- **CI fix rounds** (not for a coordinator): the tokens of each round.
+
+The sizes of named parts, of what a subagent returned and of failed calls' outputs are estimates.
 
 ## What the figures mean
 
@@ -32,7 +72,7 @@ a turn's end.
 says what subagents used of the total. A number of a million or more is shortened; hover it, or read
 it with a screen reader, for the whole number.
 
-**By part** shares the total among the parts of the task's work: *Plan*, *Implementation*, *CI*,
+**By part** shares a task's or project's total among the parts of the work: *Plan*, *Implementation*, *CI*,
 *CI fixes* (with a row for each round), *Review changes*, *Conflict fixes*, *Review and ship* and
 *Other*. A request counts in the column the task was in when it was made. Each part also shows the
 models and efforts used. The parts add up to the total.
@@ -84,7 +124,7 @@ only the largest are listed.
   reported them. The figures are what was counted.
 - **Incomplete**: some records of a session could not be read or were lost, or it ran another AI
   CLI. The note names the session.
-- **Removed**: the task or session is gone; only its record is left.
+- **Removed**: the task, session or coordinator is gone; only its record is left.
 
 A page with nothing to show says why: no turn has ended yet, the worker was gone before recording
 began, the session is not Claude Code, or its daemon is older than the orchestrator.

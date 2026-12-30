@@ -45,6 +45,8 @@ pub struct CoordinationService {
         std::sync::OnceLock<Arc<crate::coordination::worker_pods::WorkerPods>>,
     /// Where a start reads the project on GitHub, when that is not the one of the environment.
     github_api: std::sync::OnceLock<String>,
+    /// The trees and files of flows that starts have read (#3228).
+    pub(crate) flow_objects: crate::coordination::flow_source::KeptObjects,
     /// The coordinators' task queues (#2778 M5, migration 0024).
     pub(crate) queue: Arc<crate::coordination::queue_store::SqlQueueStore>,
     /// The flow each task got at its start (#3060, migration 0047).
@@ -145,6 +147,7 @@ impl CoordinationService {
             settings_seen: Default::default(),
             worker_service: std::sync::OnceLock::new(),
             github_api: std::sync::OnceLock::new(),
+            flow_objects: Default::default(),
             queue: Arc::new(crate::coordination::queue_store::SqlQueueStore::new(
                 Arc::clone(&db),
                 tenant.clone(),

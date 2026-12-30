@@ -36,6 +36,7 @@ use micold_core::sessions::structured::{HandOverEnd, ReceiptSeen};
 use micold_core::sessions::terminal::{launch_args, LaunchSpec};
 use tokio::sync::{broadcast, oneshot};
 
+use crate::sessions::stream_activity::StreamActivity;
 use crate::sessions::supervision::ExitOutcome;
 use crate::sessions::supervisor::{
     apply_session_base, ensure_cwd_exists, Supervised, SupervisedChild,
@@ -582,6 +583,8 @@ pub struct StructuredSession {
     /// The wire protocol of this session's CLI (#2740): what goes to stdin and what a line means.
     backend: Arc<dyn StructuredBackend>,
     process: SupervisedChild,
+    /// When it last wrote, and the tool calls it waits for (#3157).
+    activity: Arc<StreamActivity>,
     /// The last line the CLI wrote to stderr: why it exited, when it says (#2205).
     last_stderr: Arc<Mutex<Option<String>>>,
     /// The CLI's stdin, which user messages and control requests are written to (FR-008, #942
@@ -781,9 +784,12 @@ impl StructuredSession {
         let reader_effort_sent = Arc::clone(&effort_sent);
         let cli_model = Arc::new(Mutex::new(spec.model.clone()));
         let reader_cli_model = Arc::clone(&cli_model);
+        let activity: Arc<StreamActivity> = Arc::default();
+        let reader_activity = Arc::clone(&activity);
         let mut on_event = on_event;
         let emit = Arc::new(Mutex::new(Emit {
             on_event: Box::new(move |event| {
+                reader_activity.note(&event);
                 if let StructuredEvent::ControlResponse {
                     request_id,
                     outcome,
@@ -921,6 +927,7 @@ impl StructuredSession {
             id,
             backend,
             process,
+            activity,
             last_stderr,
             stdin,
             unwritten: Arc::default(),
@@ -996,6 +1003,11 @@ impl StructuredSession {
     /// This process's serial in the daemon run: a later process of the session has a higher one.
     pub fn serial(&self) -> u64 {
         self.serial
+    }
+
+    /// When the process last wrote, and whether a tool call of it is still open (#3157).
+    pub fn stream_activity(&self) -> (Option<micold_core::platform::clock::Uptime>, bool) {
+        self.activity.of()
     }
 
     /// Whether the CLI can be sent a message: the child runs and its output has not ended.

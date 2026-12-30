@@ -2,7 +2,7 @@
 //! (#3060, `specs/3060-project-flows/research.md` R4): read over GitHub's REST API with the project's
 //! token, all from one commit. What they say is for the check (`flow_program.rs`); here they are bytes.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Mutex;
 
 use base64::Engine as _;
@@ -17,6 +17,9 @@ use crate::trackers::github_writes::words;
 const AT_ONCE: usize = 8;
 /// A file above this is a mistake of the project's, so its content is not loaded.
 const FILE_LIMIT: u64 = 256 * 1024;
+
+/// How many bytes of trees and files are kept between starts.
+const KEPT_LIMIT: usize = 8 * 1024 * 1024;
 
 /// The files beside the flow's own folder that a start reads.
 const WORKER_PROMPT: &str = ".micold/prompts/worker.md";
@@ -64,6 +67,80 @@ pub struct Repository<'a> {
     pub repo: &'a GithubRepo,
     /// GitHub.
     pub gh: &'a (dyn GhRest + Sync),
+}
+
+/// Trees and blobs that GitHub has answered, by their path, which names the repository and the
+/// object's id: what stands under an id never changes, so a later start does not ask for it again
+/// (#3228). Held up to a limit, the oldest dropped first.
+#[derive(Debug, Default)]
+pub struct KeptObjects(Mutex<Kept>);
+
+#[derive(Debug, Default)]
+struct Kept {
+    answers: BTreeMap<String, (Value, usize)>,
+    order: VecDeque<String>,
+    bytes: usize,
+}
+
+impl KeptObjects {
+    fn held(&self) -> std::sync::MutexGuard<'_, Kept> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn keep(&self, path: &str, answer: &Value) {
+        let size = answer.to_string().len();
+        let mut kept = self.held();
+        if size > KEPT_LIMIT || kept.answers.contains_key(path) {
+            return;
+        }
+        while kept.bytes + size > KEPT_LIMIT {
+            let Some(oldest) = kept.order.pop_front() else {
+                break;
+            };
+            let dropped = kept.answers.remove(&oldest).map_or(0, |(_, size)| size);
+            kept.bytes -= dropped;
+        }
+        kept.bytes += size;
+        kept.order.push_back(path.to_owned());
+        kept.answers.insert(path.to_owned(), (answer.clone(), size));
+    }
+}
+
+/// `gh`, which is not asked for a tree or a blob that `kept` has. A [`Repository`] reads the branch
+/// first, with the token of `gh`, so only who may read the repository comes to its objects.
+pub struct Keeping<'a> {
+    /// GitHub.
+    pub gh: &'a (dyn GhRest + Sync),
+    /// What it has answered.
+    pub kept: &'a KeptObjects,
+}
+
+impl GhRest for Keeping<'_> {
+    fn send(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<(u16, Value), NoAnswer> {
+        let tree = path.contains("/git/trees/");
+        if method != "GET" || !(tree || path.contains("/git/blobs/")) {
+            return self.gh.send(method, path, body);
+        }
+        if let Some((answer, _)) = self.kept.held().answers.get(path) {
+            return Ok((200, answer.clone()));
+        }
+        let (status, answer) = self.gh.send(method, path, body)?;
+        // Only a whole answer: any other is asked for again.
+        let whole = if tree {
+            answer["tree"].is_array() && answer["truncated"].as_bool() != Some(true)
+        } else {
+            answer["content"].is_string()
+        };
+        if status == 200 && whole {
+            self.kept.keep(path, &answer);
+        }
+        Ok((status, answer))
+    }
 }
 
 /// A file or folder of a tree of the commit.
@@ -367,5 +444,22 @@ fn texts_of_value(value: &toml_edit::Value, names: &mut BTreeSet<String>) {
             table.iter().for_each(|(_, one)| texts_of_value(one, names));
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_kept_stays_under_the_limit_and_the_oldest_goes_first() {
+        let kept = KeptObjects::default();
+        let third = Value::from("x".repeat(KEPT_LIMIT / 3));
+        for path in ["a", "b", "c"] {
+            kept.keep(path, &third);
+        }
+        let held = kept.held();
+        assert!(held.bytes <= KEPT_LIMIT);
+        assert_eq!(held.answers.keys().collect::<Vec<_>>(), ["b", "c"]);
     }
 }
