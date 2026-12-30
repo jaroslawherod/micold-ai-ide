@@ -6,6 +6,11 @@ import { Text } from "react-native-paper";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { NavigationRail } from "../../../../src/features/platform/shell/NavigationRail";
 import { renderWithApi } from "../../../support/renderWithApi";
+import { buildTheme } from "../../../../src/theme/buildTheme";
+import { shape } from "../../../../src/theme/tokens.generated";
+
+const colors = buildTheme("light").colors;
+const flat = (testID: string) => StyleSheet.flatten(screen.getByTestId(testID).props.style as never) as Record<string, unknown>;
 
 async function show() {
   const onExpand = jest.fn();
@@ -92,5 +97,21 @@ describe("NavigationRail", () => {
     expect(within(screen.getByTestId("rail-body")).queryByTestId("foot")).toBeNull();
     const order = screen.getAllByTestId(/^(foot|rail-expand)$/).map((n) => n.props.testID);
     expect(order).toEqual(["foot", "rail-expand"]);
+  });
+
+  it("fills the selected destination's tile, icon and label together, at shape.medium (#3127)", async () => {
+    await show();
+    expect(flat("rail-destination-overview")).toMatchObject({ backgroundColor: colors.primaryContainer, borderRadius: shape.medium });
+  });
+
+  // Hover is the web's: e2e/geometry.spec.ts.
+  it("leaves an unselected tile clear (#3127)", async () => {
+    await renderWithApi(<NavigationRail label="Navigation" expandLabel="Show navigation" fab={null} destinations={[{ id: "a", icon: "account-tie-outline", label: "Payments", onPress: () => {} }]} onExpand={() => {}} />).view;
+    expect(flat("rail-destination-a").backgroundColor).toBe("transparent");
+  });
+
+  it("draws a 1 px end edge (#3127)", async () => {
+    await show();
+    expect(flat("rail").borderEndWidth).toBe(1);
   });
 });

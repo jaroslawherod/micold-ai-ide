@@ -443,6 +443,7 @@ Two jobs, both needing `classify` only, so both start with the run (#2845):
   under `cargo llvm-cov nextest`, writes `lcov.info` and, on a pull request, checks the
   [coverage of the changed lines](diff-guardrails.md#diff-coverage) as its last step. The build has no
   debuginfo (#2462): a failing test still prints its message and location.
+  Its limit is 60 minutes (#3236): a slow full selection has taken about 45.
 - **`test-extras`** (#2633) runs what is not the coverage run, uninstrumented: the build of the selected
   crates, the timed history tests (`NEXTEST_TIMED`), the doctests, the release budgets and the `micold`
   command in the real Claude Code and Copilot (#3180, versions from `packaging/sandbox/Containerfile`,

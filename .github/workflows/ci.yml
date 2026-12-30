@@ -545,7 +545,7 @@ jobs:
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
       && needs.classify.outputs.plan_rust == 'true' }}
-    timeout-minutes: 40 # ~19 min with main's dependency cache, more without
+    timeout-minutes: 60 # #3236: before the tests ~13 min, the tests ~27, the job ~45 at the worst seen
     outputs:
       # #1931: the diff coverage step's own result, for `ci complete` (empty when the job did not reach it).
       diff_coverage: ${{ steps.diffcov.outcome }}
