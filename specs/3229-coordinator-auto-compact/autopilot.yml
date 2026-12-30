@@ -13,7 +13,10 @@ worktree_branch: task-3cb0808e
 started: 2026-12-30
 phase: tasks
 next_step: "design PR: the user approves the merge; then milestone M1 (T001-T017); T018 is for the close unit"
-prs: []
+prs:
+  - pr: 3238
+    purpose: Design
+    state: open
 milestones:
   - id: M1
     tasks: T001-T017
