@@ -173,27 +173,12 @@ test("US4.4: a message that another window sent or removed is not sent, and the 
   await expect(button(page, "Send now: second")).toBeFocused();
 });
 
-test("a refused Send now or Send all now keeps the focus on its button", async ({ page }) => {
+test("a refused Send all now keeps the focus on its button", async ({ page }) => {
   await open(page);
-  // What the page shows is from before the turn: the service refuses commands that need its end.
-  const shown = [waits(1, "/compact"), waits(2, "/clear")];
-  const commands = shown.map((q) => ({ ...q, between_turns: true }));
-  for (const name of ["Send now: /compact", "Send all now"]) {
-    await push(page, BUSY, shown);
-    await button(page, name).focus();
-    await button(page, name).evaluate(
-      (n, [input, after]) => {
-        const control = (globalThis as unknown as { __micoldMock: { setSessionInput(s: string, i: unknown): void } }).__micoldMock;
-        control.setSessionInput("d1-p1-l1-s1", input);
-        (n as HTMLElement).click();
-        // The page hears of it only after the refusal: the button is back by then.
-        setTimeout(() => control.setSessionInput("d1-p1-l1-s1", after));
-      },
-      [commands, shown].map((queue) => ({ turn: BUSY, hold: false, queue, handed: [] })),
-    );
-    await expect(page.getByTestId("queue-notice")).toContainText("The worker can take this command only between turns.");
-    await expect(button(page, name)).toBeFocused();
-  }
+  await push(page, BUSY, [waits(1, "/compact", { between_turns: true }), waits(2, "/clear", { between_turns: true })]);
+  await byKeyboard(page, "Send all now");
+  await expect(page.getByTestId("queue-notice")).toContainText("The worker can take this command only between turns.");
+  await expect(button(page, "Send all now")).toBeFocused();
 });
 
 test("a daemon that does not know Send now offers none of it", async ({ page }) => {

@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-9fd9bc69
 started: 2026-12-29
 phase: milestones
-next_step: "milestone M2: run T030, then the scoped gate, the reviews and the PR"
+next_step: "milestone M2: the reviews and the PR"
 prs:
   - pr: 3222
     purpose: design
@@ -100,10 +100,10 @@ tasks:
         result: "running per task"
       - gate: scoped-gate
         status: run
-        result: "to run: input_reported in micold-daemon, send_now_e2e in micold-orchestrator"
+        result: "send_now_e2e passes; clippy and the targeted tests of micold-daemon and micold-orchestrator run"
       - gate: "client-e2e, chromium"
         status: run
-        result: "send-now and turn-queue 30 of 30, the queue cases of geometry, desk and desk-bottom 44 of 44; the rest is left to CI"
+        result: "send-now and turn-queue 33 of 33, the queue cases of geometry, desk and desk-bottom 44 of 44; the rest is left to CI"
       - gate: mise run gate
         status: excluded
         reason: "CI runs it"
@@ -271,36 +271,25 @@ reviews:
     snapshot: "ca5f2ae3523ad6f42c760c51d8cbc8874de783ab:143ed8b94e6eab3014ae46f0a72e9da2d67ce227"
     head: 143ed8b94e6eab3014ae46f0a72e9da2d67ce227
     verdict: "CLEAN: scoped to the red CI fix and the merge of main; 1 MINOR on the PR body, declined (the note stays as the coordinator asked); not counted"
+  - review: Review A
+    round: 1
+    scope: M2
+    snapshot: "153e72f4d71edc7ebb487d386d020e9d8a8dffe5:b5ed5d6aeeb08638d692253784c2270376de7b97"
+    head: 960fa5ec4764e049b45860837ce7b5d939b651e9
+    verdict: "CHANGES: 3 MAJOR, 3 MINOR, all fixed"
 declined:
   - milestone: M1
     review: A
     finding: "round 1 F2: a late started of a returned message while another turn is open does not take that turn over"
     why: "When both wait in the CLI it answers them in one turn with one result (research S-5, S-8), so ending the open turn there is right; taking it over would leave a turn open with no result to come. Only a message written in the instant between the CLI's result and its started differs, and then the session reads as in any turn that the CLI began itself (#2995)"
 handover: |
-  M2, part 3. T021 to T029 and T031 are done and ticked. No PR yet; all is pushed.
-  T029: e2e/send-now.spec.ts (stories by keyboard at 1280 and 390 px, with the focus), geometry, desk, and the screens
-  send-now, queue-more and queue-edit of e2e/visual/screens.ts. The narrow card's menu is opened by `queueControl` in
-  e2e/helpers.ts; turn-queue and desk-bottom use it. Green in Chromium here: send-now and turn-queue (30 of 30), and of
-  geometry, desk and desk-bottom the 44 cases that `-g "waiting|handed-over|sent now|3001"` picks. Not run: the rest of
-  e2e, Firefox, WebKit. tsc and eslint of the changed specs are clean.
-  T030 is WRITTEN BUT NEVER COMPILED OR RUN, so it is not ticked: send_now_e2e.rs, the last case of send-now.spec.ts
-  ("against a real orchestrator"), and Api::browser in ws_support.rs, now shared by worker_pods.rs and auto_fix_e2e.rs
-  (look for unused imports there: Path in worker_pods.rs is still used, in auto_fix_e2e.rs it was not checked).
-  Next:
-  1. `pnpm --filter @micold/client web:export:e2e` (the mock export is there and Chromium is installed), then
-     `cargo test -p micold-orchestrator --test orchestrator -- --ignored send_now_e2e`; tick T030 when it passes. The
-     case assumes that /sessions lists the session with a row that says "Structured", and that no sign-in page shows.
-  2. The scoped gate, reviews A, B and ui-review, and the PR (label run-e2e, visual-update).
-  - Disk: 12 GB free, under the 20 GB of tasks/gate.md: `mise run sweep` before the build; it refuses while cargo runs.
-  - /dev/shm has only 64 MB: put logs and TMPDIR in /tmp/u3218. Screenshots of this head are in /tmp/u3218/after
-    (VISUAL_OUT=<dir> with playwright.visual.config.ts and --update-snapshots).
-  - A hook blocks a Bash command that has a path with two parent steps in its text, as the harness's path to the
-    client: change such a line with Edit.
-  - Review: a refused send shows only the reason, since after a lost answer the messages may be handed over.
-  Runs: export PATH="$HOME/.cargo/bin:$HOME/.local/share/mise/shims:$PATH"; Jest with
-  `pnpm --filter @micold/client exec jest <file>` (all of tests/features takes over 4 minutes: detach it; not run yet).
-  Rust: `env -u CLAUDE_CODE_FORWARD_SUBAGENT_TEXT`, cargo only through `mise exec -- scripts/dev/build-lock.sh cargo`,
-  detached.
+  M2, part 4. T021 to T031 are done and ticked (send_now_e2e passes). Review A round 1 found 3 MAJOR and 3 MINOR: all
+  fixed in 960fa5ec4 and the commit after it. No PR yet; all is pushed.
+  Next: review A round 2 (scoped, sonnet; snapshot of round 1 in `reviews`), review B, ui-review; then the PR with the
+  labels run-e2e and visual-update, body `Refs #3218`, ready for review.
+  - The Rust checks: /tmp/u3218/gate.sh, its log /tmp/u3218/gate.log ends with GATE_EXIT.
+  - Disk: 11 GB free and `mise run sweep` finds nothing. /dev/shm has only 64 MB: logs and TMPDIR go to /tmp/u3218.
+  Runs: export PATH="$HOME/.cargo/bin:$HOME/.local/share/mise/shims:$PATH"; the mock export dist-mock is of this head.
 escalation: None.
 followups: []
 phase_times:
