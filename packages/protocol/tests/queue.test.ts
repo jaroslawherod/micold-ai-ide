@@ -1,6 +1,7 @@
 // #2778 M5 (T064): a coordinator's queue in the feed, keyed by task `id`; the user reorders and
 // cancels; nothing starts (contracts/client-api.md).
-import { applyChanges, changeFromWire, snapshotFromWire, type Snapshot } from "../src";
+// And a session's waiting messages sent now (#3218), as the mock answers for a daemon.
+import { applyChanges, changeFromWire, daemonId, projectId, sessionId, snapshotFromWire, type SessionInputView, type Snapshot } from "../src";
 import { createMockApi } from "../src/mock";
 import type { ProjectBoard, TaskRow } from "../src/generated/client-api";
 
@@ -106,5 +107,78 @@ describe("the mock's queue (#2778 M5, T064)", () => {
     const two = (await api.orchestrator.listQueue(id)).find((t) => t.id === "t2")!;
     expect([two.phase, two.blocks]).toEqual(["todo", [{ cause: "dependency" }]]);
     await expect(api.orchestrator.cancelQueueTask("t1")).rejects.toMatchObject({ reason: "task_finished" });
+  });
+});
+
+describe("a session's messages sent now (#3218)", () => {
+  const ref = { daemon: daemonId("d1"), session: sessionId("d1-p1-l1-s1") };
+  const waits = (id: number, more: object = {}) => ({ id, text: `m${id}`, pictures: [], ...more });
+  const handed = (id: number) => ({ ...waits(id), when: "next_pause" as const });
+  const busy = { phase: "busy", turn: 7, stop: "none" } as const;
+  const start = (input: SessionInputView) => {
+    const { api, control } = createMockApi();
+    const seen: SessionInputView[] = [];
+    const said: string[] = [];
+    api.orchestrator.openTranscript({ ...ref, project: projectId("p1") }).onEvent((e) => {
+      if (e.type === "input") seen.push(e.input);
+      if (e.type === "entries") said.push(...e.entries.filter((x) => x.role === "user").map((x) => x.text));
+    });
+    control.setSessionInput(ref.session, input);
+    return { api: api.orchestrator, said, now: () => seen.at(-1)! };
+  };
+
+  it("hands the named messages over in the queue's order, and the others keep waiting", async () => {
+    const s = start({ turn: busy, hold: true, queue: [waits(1), waits(2), waits(3)], handed: [] });
+    await s.api.sendNow(ref, [3, 1]);
+    expect(s.now()).toEqual({ turn: busy, hold: true, queue: [waits(2)], handed: [handed(1), handed(3)] });
+    await s.api.sendNow(ref, [2]);
+    expect(s.now()).toEqual({ turn: busy, hold: false, queue: [], handed: [handed(1), handed(3), handed(2)] });
+  });
+
+  it("starts a turn with no turn open: the message is in the transcript and the others stay on hold", async () => {
+    const s = start({ turn: { phase: "idle" }, hold: true, queue: [waits(1), waits(2)], handed: [] });
+    await s.api.sendNow(ref, [2]);
+    expect(s.said).toEqual(["m2"]);
+    expect(s.now()).toMatchObject({ hold: true, queue: [waits(1)], handed: [] });
+  });
+
+  it("refuses one that is gone and takes one already handed over as done", async () => {
+    const s = start({ turn: busy, hold: false, queue: [waits(2)], handed: [handed(1)] });
+    await expect(s.api.sendNow(ref, [9])).rejects.toMatchObject({ code: "refused", reason: "queue_gone" });
+    await expect(s.api.sendNow(ref, [8, 9])).rejects.toMatchObject({ reason: "queue_gone" });
+    await expect(s.api.sendNow(ref, [1])).resolves.toBeUndefined();
+    await s.api.sendNow(ref, [9, 2]);
+    expect(s.now().handed).toEqual([handed(1), handed(2)]);
+  });
+
+  it("refuses one slash command during a turn, and skips it among several", async () => {
+    const s = start({ turn: busy, hold: false, queue: [waits(1, { between_turns: true }), waits(2)], handed: [] });
+    await expect(s.api.sendNow(ref, [1])).rejects.toMatchObject({ reason: "needs_turn_end" });
+    await s.api.sendNow(ref, [1, 2]);
+    expect(s.now()).toMatchObject({ queue: [waits(1, { between_turns: true })], handed: [handed(2)] });
+  });
+
+  it("refuses with a daemon that has no `handed`, and with an agent that does not run", async () => {
+    const old = start({ turn: busy, hold: false, queue: [waits(1)] });
+    await expect(old.api.sendNow(ref, [1])).rejects.toMatchObject({ reason: "send_now_outdated" });
+    const stopped = start({ turn: { phase: "not_running" }, hold: true, queue: [waits(1)], handed: [] });
+    await expect(stopped.api.sendNow(ref, [1])).rejects.toMatchObject({ reason: "session_not_running" });
+  });
+
+  it("returns a message handed over to an agent that is stopped, marked and on hold, ahead of the others", async () => {
+    const s = start({ turn: busy, hold: false, queue: [waits(2)], handed: [handed(1)] });
+    await s.api.stopSession(ref);
+    expect(s.now()).toEqual({ turn: { phase: "not_running" }, hold: true, queue: [waits(1, { unsure: true }), waits(2)], handed: [] });
+    // An edited message is a new one: the mark goes.
+    await s.api.editQueued(ref, 1, { text: "better", keep: [], pictures: 0 });
+    expect(s.now().queue[0]).toEqual({ id: 1, text: "better", pictures: [] });
+  });
+
+  it("gives a message handed over to the agent once after a stop", async () => {
+    const s = start({ turn: busy, hold: false, queue: [waits(2)], handed: [handed(1)] });
+    await s.api.stopTurn(ref, 7);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(s.said).toEqual(["m1"]);
+    expect(s.now()).toEqual({ turn: { phase: "idle" }, hold: true, queue: [waits(2)], handed: [] });
   });
 });

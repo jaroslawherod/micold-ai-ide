@@ -87,3 +87,11 @@ above catch both; over the wire the first is a state of milliseconds, and N6's r
 | `a_turn_end_handled_late_leaves_the_next_turns_request_waiting` | a pending request is not looked at | `Working` for `AwaitingInput` |
 | the same | the question of a turn that is not the last is kept | "Which way?" shown |
 | the same | a withdrawn request does not let the open turn go on | `AwaitingInput` for `Working` |
+
+## M2: each test seen red before its code
+
+The red tests are committed before their code; the commit is named `test(3218): … (red)`.
+
+| Task | Command | Red |
+|---|---|---|
+| T022 | `pnpm --filter @micold/client exec jest --selectProjects protocol -t "sent now\|send_now"` | 8 of 8 failed: `sendNow is not a function`; a stop drops `handed` |
