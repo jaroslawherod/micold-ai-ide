@@ -3,7 +3,6 @@
 
 use micold_core::coordination::last_size::{view, Stage};
 use micold_core::coordination::worker_place::PodAt;
-use micold_core::platform::client_api::messages::LastSizeStage;
 use micold_core::coordination::worker_pod::{
     step, Accepted, Bounds, Change, Effect, Ended, InstanceSeen, Seen, SessionSeen, StartStep,
     Stepped, WorkerCause, WorkerRecord, WorkerState,
@@ -15,6 +14,7 @@ use micold_core::coordination::worker_resize::{
 use micold_core::fleet::daemon_instance::{
     AppliedSettings, DaemonInstanceStatus, EndReason, Phase, Reason, Termination,
 };
+use micold_core::platform::client_api::messages::LastSizeStage;
 
 const T0: i64 = 1_000;
 const SMALL: Size = size(4096, 2000);
@@ -1238,7 +1238,10 @@ fn a_kept_worker_still_has_its_flag_taken_back() {
         pod: PodAt::Away,
         ..chosen()
     };
-    let first = run(&kept, &with(killed(T0 + 510), |s| s.keeps_last = Some(true)));
+    let first = run(
+        &kept,
+        &with(killed(T0 + 510), |s| s.keeps_last = Some(true)),
+    );
     assert_eq!(stage(&first.record), Stage::Over);
     assert!(first.effects.contains(&Effect::DropLastSize));
     // Refused: asked again on the next look, until the flag is seen gone.

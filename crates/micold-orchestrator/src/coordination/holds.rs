@@ -883,6 +883,7 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::StartCoordinator { .. }
         | RequestBody::RemoveCoordinator { .. }
         | RequestBody::DiscardWorkerPod { .. }
+        | RequestBody::ContinueAtLastSize { .. }
         | RequestBody::GetCoordinatorRuntime { .. }
         | RequestBody::DismissTrackerNotice { .. }
         | RequestBody::GetLabelMapping { .. }

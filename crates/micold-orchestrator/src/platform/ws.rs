@@ -2202,6 +2202,11 @@ impl Connection {
                 .discard(self.actor(), unit, seen)
                 .await
                 .map_err(|e| Box::new(e.to_message(id)))?,
+            // #3079 T014: the use case is not here yet; nothing in the app sends this before it.
+            RequestBody::ContinueAtLastSize { .. } => {
+                let refused = ApiError::refused("cluster_unavailable", "not available yet");
+                return Err(Box::new(refused.to_message(id)));
+            }
             RequestBody::StartWorkerSession { unit } => self
                 .coordinating(id)?
                 .start_worker(unit)

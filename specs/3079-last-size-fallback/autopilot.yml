@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: task-1f5e7c99
 started: 2026-12-30
 phase: milestones
-next_step: "M1: finish T006-T007, then T008-T016, T017-T024"
+next_step: "M1: T013-T014, then T016, T012, T015, T017-T024"
 prs:
   - pr: 3265
     purpose: design
@@ -225,16 +225,30 @@ reviews:
     verdict: CLEAN
 declined: []
 handover: |
-  M1 in progress. Done and committed: T001-T005; T006/T007 core (coordination/last_size.rs, hooks in
-  worker_resize.rs/worker_pod.rs, step tests at the end of tests/worker_resize.rs).
-  Core is green (worker_ 112, lib coordination 457). Orchestrator has placeholders: no-op driver arm
-  for Effect::{Keep,Drop}LastSize (T016) and `last_size: None` in the store row reader (T009).
-  BLOCKER (infra): disk /var/lib/micold-daemon is 100% full (87M free); `mise run sweep` freed
-  nothing. `cargo check -p micold-orchestrator --all-targets` has not run since the placeholders.
-  Next: free disk, run that check, T006 leftovers (flag drop for a kept worker; SizesSeen.keeps_last
-  is set by the driver in T016; tick T006/T007), then T008-T024.
-  Notes: tests are filtered by module (`--test main <module>`); detach builds and use hold.sh.
-  `spares` (T020) not done, so a finished choice still sees the old kill.
+  M1 in progress. Done, ticked, committed: T001-T011 (core step, row column 0052, client API request and
+  view, protocol). Orchestrator check --all-targets green. Disk fine now (20G).
+  Placeholders: ws.rs ContinueAtLastSize answers refused `cluster_unavailable` (T014);
+  worker_pods.rs perform() no-op for Keep/DropLastSize (T016).
+  Next: T013/T014, new coordination/last_size.rs (orchestrator):
+   - row_of (worker_loss.rs), row.choosing() -> Ok; waits_for_room && pod Present; read instance
+     (pods.hands.template.instances.get(instance_name(id))), SizesSeen::of: bound -> has_room, applied
+     None -> last_size_unknown; Cluster::read(..).in_force() (worker_diagnostics.rs), not asks_more_than
+     (applied, sizes.counted) -> not_waiting_for_room; put applied into row.last_size.size, row.chosen().
+   - store as worker_loss::end_rows does: Beside{pods: PodWrite::put(old,new), audits} + change_beside,
+     then env.outbox.park, messages_changed, pods.drive(unit). Then instances.set_keep_last_size:
+     KeepLastSizeError::Refused -> row.not_stored() + audit worker.last_size_not_stored, refuse not_stored.
+     Refusals are ApiError::refused(code, words).
+  T016 (driver, worker_resize.rs size_up): pass its gate also for row.flag_may_be_set() (kept worker);
+   is_due also then; read in_force while choosing; sizes.keeps_last = Some(view.spec.keep_last_size);
+   look() must not rest while flag_may_be_set; in core last_size::waits set waits_for from
+   sizes.wanted first (in_force is not read for a row that already waits), else keep the previous one.
+   worker_back text: worker_pods.rs store_change, Change::Back arm (old.resize Starting);
+   "starting" + last_size: true in worker_state.rs/worker_calls.rs.
+  Then T012, T015, T017-T024. `spares` (T020) not done, so a finished choice still sees the old kill.
+  Notes: /tmp/m1-run.sh may be gone: run cargo detached with scripts/dev/build-lock.sh from the repo
+  root, CARGO_INCREMENTAL=0, wait with scripts/autopilot/hold.sh; tests by module (`--test main <mod>`,
+  `--test orchestrator <mod>`). No tdd/cycle-log.md in this feature. data-model.md lacks the added
+  `LastSize.waits_for` field. View tests are in micold-core tests/worker_resize.rs.
 escalation: None.
 followups: []
 phase_times:

@@ -7,12 +7,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use micold_core::access::worker_access::{ProjectAccess, RepositoryAccess};
-use micold_core::coordination::last_size;
 use micold_core::coordination::board::Pool;
 use micold_core::coordination::board::{Ending, MoveCause, Phase, StartRefusal};
 use micold_core::coordination::child_state::ChildState;
 use micold_core::coordination::coordinator::WorkerSession;
 use micold_core::coordination::coordinator_pod::TemplateSeen;
+use micold_core::coordination::last_size;
 use micold_core::coordination::placement::Candidate;
 use micold_core::coordination::places::{Asks, Book, Refused};
 use micold_core::coordination::unit::{StoredUnit, UnitState};

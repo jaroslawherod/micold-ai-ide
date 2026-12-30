@@ -667,9 +667,7 @@ pub fn sample(kind: &str) -> ClientRequest {
         "set_default_model" => r#","role":"worker","model":"haiku""#,
         "set_coordinator_projects" => r#","coordinator":"c","projects":["a"]"#,
         "start_coordinator_session" => r#","coordinator":"c","daemon":"d""#,
-        "discard_worker_pod" | "start_worker_session" | "continue_at_last_size" => {
-            r#","unit":"u""#
-        }
+        "discard_worker_pod" | "start_worker_session" | "continue_at_last_size" => r#","unit":"u""#,
         "remove_coordinator" | "get_coordinator_runtime" | "start_coordinator" => {
             r#","coordinator":"c""#
         }
