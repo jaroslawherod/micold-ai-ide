@@ -95,6 +95,16 @@ pub struct PrRef {
     pub number: u64,
 }
 
+/// `text` cut to at most `max` bytes on a character boundary: the record keeps the start of a
+/// longer input.
+pub fn clipped(text: &str, max: usize) -> &str {
+    let mut end = text.len().min(max);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
 /// Who answered a question first.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum AnsweredBy {

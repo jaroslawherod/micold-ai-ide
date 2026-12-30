@@ -2,13 +2,13 @@
 //! (`send_parent_input`, FR-031).
 
 use micold_core::coordination::message::{
-    validate, Insert, MessageKind, NewMessage, StatePatch, StoredMessage,
+    clipped, validate, Insert, MessageKind, NewMessage, StatePatch, StoredMessage,
 };
 use micold_core::coordination::unit::StoredUnit;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 
 use crate::coordination::messages::{
-    clipped, internal, message_error, new_id, refusal, MessageEnv, PARENT_INPUT_EVENT,
+    internal, message_error, new_id, refusal, MessageEnv, PARENT_INPUT_EVENT,
 };
 
 /// Record a worker's `send_parent_input` of `text` (FR-031): one `event` to its coordinator,
