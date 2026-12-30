@@ -174,6 +174,9 @@ for (const [width, locale, scheme] of [
       await expect(signIn.or(page.getByTestId("token-use-measures"))).toBeVisible();
       if (await signIn.isVisible()) await signIn.click();
       await expect(page.getByTestId("token-use-measures")).toBeVisible();
+      await page.getByTestId("token-use-suggestions-all").click();
+      const folded = page.getByTestId("token-use-suggestions").locator('[aria-expanded="false"]').filter({ hasText: /\(\d+\)$/ });
+      while ((await folded.count()) > 0) await folded.first().click();
       if (width < 600) await expect(page.getByTestId("token-use-sort")).toBeVisible();
       // The bar's title is read whole, beside the period.
       expect(await page.getByTestId("token-use-title").evaluate((n) => n.scrollWidth <= n.clientWidth && n.scrollHeight <= n.clientHeight + 1)).toBe(true);
@@ -186,6 +189,39 @@ for (const [width, locale, scheme] of [
     }
   });
 }
+
+test("a suggestion is marked not useful and done, stays so after a reload, and is taken back", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await signInToDesk(page);
+  await projectPage(page);
+  const row = page.getByTestId("token-use-suggestion-oversized_output-cargo test");
+  await page.getByTestId("token-use-suggestion-menu-oversized_output-cargo test").click();
+  await page.getByTestId("suggestion-not-useful").click();
+  await expect(row).toHaveCount(0);
+  // The mock forgets on a reload; leaving the page and coming back asks it again.
+  await page.getByTestId("token-use-back").click();
+  await page.getByTestId(`project-token-use-${APP}`).click();
+  await expect(row).toHaveCount(0);
+  await page.getByRole("button", { name: "Not useful (2)" }).click();
+  await page.getByTestId("token-use-mark-menu-oversized_output-cargo test").click();
+  await page.getByTestId("suggestion-open").click();
+  await expect(row).toBeVisible();
+  await page.getByTestId("token-use-suggestion-menu-oversized_output-cargo test").click();
+  await page.getByTestId("suggestion-done").click();
+  await expect(page.getByTestId("token-use-done-date")).toHaveValue(new Date().toISOString().slice(0, 10));
+  await page.getByTestId("token-use-done-confirm").click();
+  await expect(row).toHaveCount(0);
+  await page.getByRole("button", { name: "Done (3)" }).click();
+  await expect(page.getByTestId("token-use-done-oversized_output-cargo test")).toContainText("Needs 3 more tasks");
+});
+
+test("the evidence link shows the row below", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await signInToDesk(page);
+  await projectPage(page);
+  await page.getByTestId("token-use-suggestion-ci_fixes-ci_fixes").getByRole("link", { name: "Show the evidence" }).click();
+  await expect(page.getByTestId("token-use-task-use-task-1")).toBeInViewport();
+});
 
 // T060: (a) to (c) of plan.md M1 over the real protocol. `crates/micold-orchestrator/tests/orchestrator/token_use_e2e.rs`
 // plays the task to its merge, releases the worker, restarts the orchestrator and runs this with its own view in hand.
