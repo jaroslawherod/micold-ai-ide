@@ -1,7 +1,7 @@
 // The mock's token use (#3141, contracts/client-api.md §1): one view with every part, two CI fix
 // rounds, subagents and long names, and one view for each `nothing`. Its sums add up, as the
 // orchestrator's do.
-import type { CoordinatorLink, Figures, Measures, Nothing, Period, TokenSubject as Subject, TokenUseView } from "../api";
+import type { CoordinatorLink, DoneRow, Figures, MarkState, Measures, Nothing, Period, SuggestionRow, TokenRule, TokenSubject as Subject, TokenUseView } from "../api";
 
 export const MOCK_NOTHING: readonly Nothing[] = ["not_yet", "before_recording", "other_cli", "old_daemon", "none_in_period"];
 
@@ -192,6 +192,91 @@ function full(subject: Subject, name: string | null, parts: typeof PARTS, scale:
 
 const at = (hour: number) => Date.UTC(2026, 11, 28, hour, 0);
 
+const day = (date: number) => Math.floor(date / 86_400_000);
+
+export const MOCK_RULES: readonly TokenRule[] = ["oversized_output", "read_again", "never_used", "cache_rebuilt", "subagent_return", "ci_fixes"];
+
+const suggested = (rule: TokenRule, key: string, owner: SuggestionRow["owner"], tokens: number, weighted: number, cases: number, tasks: number, session: string | null, label = "", task: string | null = null): SuggestionRow => ({
+  rule,
+  key,
+  owner,
+  cases,
+  tasks,
+  sessions: Math.max(tasks, 1),
+  tokens,
+  weighted,
+  evidence: session === null ? null : { session, task, label, at: at(10) },
+});
+
+/** A project's open suggestions, every rule, the largest first; a task and a session have the first two. */
+const projectSuggestions = (session: string): SuggestionRow[] => [
+  suggested("oversized_output", "cargo test", "project", 2_100_000, 310_000, 9, 7, session, "cargo test -p micold-core token_use -- --nocapture"),
+  suggested("read_again", LONG_PATH, "project", 480_000, 71_000, 12, 4, session, LONG_PATH),
+  suggested("ci_fixes", "ci_fixes", "project", 460_000, 66_000, 3, 2, "use-worker-2", MOCK_ROWS["use-task-1"]!, "use-task-1"),
+  suggested("never_used", "server:claude-docs", "project", 168_000, 26_000, 40, 8, null),
+  suggested("cache_rebuilt", "pause", "micold", 0, 21_000, 5, 3, session, ""),
+  suggested("subagent_return", "Explore", "project", 120_000, 18_000, 6, 3, session, "Explore"),
+  suggested("never_used", "tool:mcp__micold__report_pr_with_a_very_long_tool_name_for_wrapping", "micold", 90_000, 14_000, 38, 8, null),
+];
+
+const coordinatorSuggestions = (session: string): SuggestionRow[] => [
+  suggested("oversized_output", "mcp__micold__list_queue", "micold", 900_000, 130_000, 14, 0, session, "list_queue"),
+  suggested("read_again", "notes/plan.md", "coordinator", 300_000, 45_000, 9, 0, session, "notes/plan.md"),
+  suggested("cache_rebuilt", "pause", "micold", 0, 30_000, 4, 0, session),
+  suggested("never_used", "agent:autopilot-reviewer", "coordinator", 80_000, 12_000, 30, 0, null),
+  suggested("subagent_return", "general-purpose", "coordinator", 60_000, 9_000, 3, 0, session, "general-purpose"),
+];
+
+const side = (n: number, saving: number, total: number, weighted: number) => ({ n, saving, total, weighted });
+
+/** A project's done and not useful: one compared per task, one short of tasks, one set aside. */
+function projectMarks(session: string): Pick<TokenUseView, "done" | "not_useful"> {
+  const grep = suggested("oversized_output", "grep", "project", 90_000, 13_000, 2, 1, session, "grep -rn token apps packages");
+  return {
+    done: [
+      {
+        rule: "oversized_output",
+        key: "grep",
+        done_on: day(Date.UTC(2026, 11, 20)),
+        still_occurs: true,
+        compare: { before: side(12, 40_000, 1_200_000, 300_000), after: side(5, 0, 900_000, 220_000), missing_before: 0, missing_after: 0, left_out: 1 },
+        suggestion: grep,
+      },
+      { rule: "read_again", key: "README.md", done_on: day(Date.UTC(2026, 11, 27)), still_occurs: false, compare: { before: null, after: null, missing_before: 0, missing_after: 2, left_out: 0 }, suggestion: null },
+    ],
+    not_useful: [suggested("never_used", "server:old-server", "project", 0, 0, 0, 0, null)],
+  };
+}
+
+/** A coordinator's done one, compared per turn. */
+const coordinatorMarks = (): Pick<TokenUseView, "done" | "not_useful"> => ({
+  done: [{ rule: "oversized_output", key: "cat", done_on: day(Date.UTC(2026, 11, 22)), still_occurs: false, compare: { before: side(6, 9_000, 210_000, 52_000), after: side(4, 0, 160_000, 41_000), missing_before: 0, missing_after: 0, left_out: 0 }, suggestion: null }],
+  not_useful: [],
+});
+
+/** What the user marked, by rule and key. */
+export type MockMarks = Map<string, { rule: TokenRule; key: string; state: MarkState }>;
+
+export const markKey = (rule: string, key: string) => `${rule} ${key}`;
+
+/** `view` with the marks set since: each takes its suggestion out of every list and into the one of its state. */
+export function applyMarks(view: TokenUseView, marks: MockMarks | undefined): TokenUseView {
+  if (!marks) return view;
+  let { suggestions, done, not_useful } = view;
+  for (const [id, { rule, key, state }] of marks) {
+    const other = (r: { rule: string; key: string }) => markKey(r.rule, r.key) !== id;
+    const row = suggestions.find((r) => !other(r)) ?? not_useful.find((r) => !other(r)) ?? done.find((r) => !other(r))?.suggestion ?? null;
+    const zero = suggested(rule, key, "project", 0, 0, 0, 0, null);
+    suggestions = suggestions.filter(other);
+    done = done.filter(other);
+    not_useful = not_useful.filter(other);
+    if (state === "not_useful") not_useful = [...not_useful, row ?? zero];
+    else if (state === "open") suggestions = row && row.cases > 0 ? [...suggestions, row].sort((a, b) => b.weighted - a.weighted) : suggestions;
+    else done = [...done, { rule, key, done_on: state.done, still_occurs: false, compare: { before: null, after: null, missing_before: 0, missing_after: 3, left_out: 0 }, suggestion: row } satisfies DoneRow];
+  }
+  return { ...view, suggestions, done, not_useful };
+}
+
 /** `total` in shares, the last one taking what is left, so that the rows add up to it. */
 function split(total: number, shares: number[]): number[] {
   const all = sumOf(shares);
@@ -221,7 +306,7 @@ export function mockTokenUse(subject: Subject, name: string | null, coordinators
           { kind: "session", id: "use-worker-2", name: null, started: at(14), figures: figures(450_000), parts: [{ part: "ci_fixes", round: 2, figures: figures(450_000) }] },
         ]
       : [];
-  return { ...view, subagents: figures(420_000), rows, coordinators: subject.kind === "task" ? coordinators : [] };
+  return { ...view, subagents: figures(420_000), rows, suggestions: projectSuggestions(session).slice(0, 2), coordinators: subject.kind === "task" ? coordinators : [] };
 }
 
 /** What the rows of the mock's project and coordinator name, so that a row opens a page. */
@@ -248,6 +333,8 @@ export function mockProjectTokenUse(subject: Subject, name: string, period: Peri
     ],
     beside: figures(Math.floor(view.total.total / 4)),
     coordinators,
+    suggestions: projectSuggestions("use-worker-1"),
+    ...projectMarks("use-worker-1"),
   };
 }
 
@@ -267,5 +354,7 @@ export function mockCoordinatorTokenUse(subject: Subject, name: string | null, p
       rowOf("task", "use-task-2", MOCK_ROWS["use-task-2"]!, 11, dashboard, [["implementation", 1]]),
     ],
     beside: figures(beside),
+    suggestions: coordinatorSuggestions("use-coordinator-1"),
+    ...coordinatorMarks(),
   };
 }

@@ -2,7 +2,7 @@
 // an `Api` only from its `ApiProvider`; the mock and the real client (#1732, #1733) both implement it.
 import type { ChecksState, ClaudeMethod, ClaudeSignIn, ClaudeStateReport, ClaudeUnknownReason, ContentEntry, ErrorCode, PermissionChoice, ProjectTracker, PermissionPrompt, MemorySnapshot, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, QueuedView, ReviewDecision, SessionInputView, TakenMessage, TurnUsage, TurnView } from "./generated/client-api";
 import type { FailureRecord, FieldError, KindSettings, ProvisionedSummary, ProvisionerKind, Step } from "./generated/client-api";
-import type { Period, Subject as TokenSubject, TokenUseView, AutoFix, DefaultModelRole, CoordinatorChoicesWire, ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskRow, BlockCause, BoardLimits, BoardRules, KanbanOverride, Phase, ProjectBoard, TaskBlock, TaskDecision, TaskDecisionRow, TaskHold, TaskFirst, FirstLacks, FirstRoom, FullRoom, RoomKind, Outside, Taker, TaskName, OrderedBy, DecidedHead, TaskPhase, AccessRefusal, FlowRefusal, FlowUnread, MissingItem, TokenReason, WaitCause, PrRow, PrState, CiState, CiReason, PrReview, RepositoryUnsaved, StartEnd, UnsavedWork, WorkerLoss, WorkerPodState, WorkerPodView, WithoutPod, ComingBack, Cited, EvidenceKind, ProposalAnswer, ProposalOutcome, ProposalState, RevertOutcome, WorkerChangeRow, WorkerProposal, WorkerSettingRow, WorkerSettingsView } from "./generated/client-api";
+import type { MarkState, TokenRule, Period, Subject as TokenSubject, TokenUseView, AutoFix, DefaultModelRole, CoordinatorChoicesWire, ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskRow, BlockCause, BoardLimits, BoardRules, KanbanOverride, Phase, ProjectBoard, TaskBlock, TaskDecision, TaskDecisionRow, TaskHold, TaskFirst, FirstLacks, FirstRoom, FullRoom, RoomKind, Outside, Taker, TaskName, OrderedBy, DecidedHead, TaskPhase, AccessRefusal, FlowRefusal, FlowUnread, MissingItem, TokenReason, WaitCause, PrRow, PrState, CiState, CiReason, PrReview, RepositoryUnsaved, StartEnd, UnsavedWork, WorkerLoss, WorkerPodState, WorkerPodView, WithoutPod, ComingBack, Cited, EvidenceKind, ProposalAnswer, ProposalOutcome, ProposalState, RevertOutcome, WorkerChangeRow, WorkerProposal, WorkerSettingRow, WorkerSettingsView } from "./generated/client-api";
 import type { AuthProvider, Change, ConnectionState, DaemonId, DefaultModels, DaemonStatus, LocationId, PermissionMode, ProjectId, SessionId, Snapshot } from "./types";
 
 export type Unsubscribe = () => void;
@@ -301,6 +301,8 @@ export interface OrchestratorApi {
   listQueue(coordinator: string): Promise<TaskRow[]>;
   /** The token use of a task or a session (#3141, contracts/client-api.md §1), for any role. Refused `not_found` when nothing is known of it. */
   getTokenUse(subject: TokenSubject, period: Period): Promise<TokenUseView>;
+  /** Marks a suggestion of a project or coordinator done or not useful, or opens it again (#3141, contracts/client-api.md §2), for who may change. Refused `invalid`. */
+  markSuggestion(subject: TokenSubject, rule: TokenRule, key: string, state: MarkState): Promise<void>;
   /** A task's recorded plan (#2814 FR-021), for any role. Refused `not_found` for a task without one. */
   getTaskPlan(task: string): Promise<TaskPlan>;
   /** Moves a task in TODO to `position` (0 first; past the end means last); starts nothing (#2778 FR-065). Refused `not_found`, `task_running`, `task_finished`. */
@@ -1192,10 +1194,14 @@ export type {
   CiRoundRow,
   CompactionRow,
   CoordinatorLink,
+  Comparison,
+  DoneRow,
   EntryRow,
+  Evidence,
   FailedRow,
   Figures,
   IncompleteNote,
+  MarkState,
   Measures,
   ModelRow,
   Nothing,
@@ -1206,9 +1212,13 @@ export type {
   RowPart,
   StartupRow,
   SourceItem,
+  SideRow,
   SourceRow,
   Subject as TokenSubject,
   SubjectKind,
+  SuggestionOwner,
+  SuggestionRow,
+  TokenRule,
   TokenUseView,
   ToolRow,
   UseRow,
