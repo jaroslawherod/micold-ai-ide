@@ -182,6 +182,24 @@ reviews:
     snapshot: "032e9ed9bb6019c5048ea65e84258cfc2f4ada39:dcae7b2f392803f4e8afabe57114db3d765eca4b"
     head: dcae7b2f392803f4e8afabe57114db3d765eca4b
     verdict: CLEAN
+  - review: Spec review
+    round: 3
+    scope: design
+    snapshot: "f4ff94c4781410b4738f6b36fb283ab7ab6d78b3:992ddc9a0e184c681534179751f3f3bb65e091c6"
+    head: 992ddc9a0e184c681534179751f3f3bb65e091c6
+    verdict: CLEAN
+  - review: Plan review
+    round: 3
+    scope: design
+    snapshot: "f4ff94c4781410b4738f6b36fb283ab7ab6d78b3:992ddc9a0e184c681534179751f3f3bb65e091c6"
+    head: 992ddc9a0e184c681534179751f3f3bb65e091c6
+    verdict: CLEAN
+  - review: Tasks review
+    round: 4
+    scope: design
+    snapshot: "f4ff94c4781410b4738f6b36fb283ab7ab6d78b3:992ddc9a0e184c681534179751f3f3bb65e091c6"
+    head: 992ddc9a0e184c681534179751f3f3bb65e091c6
+    verdict: CLEAN
 declined: []
 handover: None.
 escalation: None.
