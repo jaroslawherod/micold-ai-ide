@@ -481,6 +481,12 @@ reviews:
     snapshot: "184396f72d2ad69befd6db2244b144b4f8b9575f:62b68f17a3d3a91e80d6f3d41ec0aae03abc212c"
     head: 62b68f17a3d3a91e80d6f3d41ec0aae03abc212c
     verdict: "MINOR-ONLY: CLEAN with 1 MINOR, the plan sentence corrected"
+  - review: Review A M1
+    round: 3
+    scope: M1
+    snapshot: "d1351b655ca728b522e866e90da63832d07d32d4:b3035f91ec6b73d737adf003d8c2ef4b80cd195f"
+    head: b3035f91ec6b73d737adf003d8c2ef4b80cd195f
+    verdict: "CLEAN: the red-CI fix of d1351b655 alone, no finding"
 declined: []
 handover: None.
 escalation: None.
