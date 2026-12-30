@@ -271,6 +271,32 @@ request is merged or closed, or when a newer one of the same repository is accep
 An action that your files skip is not required, but your own steps before and after it are. A task whose workers follow a
 `worker.md` that replaces Micold's instructions, or that runs on a daemon of an older release, has no required steps.
 
+### What the card shows of the steps
+
+The card of a task that runs has one line for its flow:
+
+| The card says | What it means |
+|---|---|
+| *Step: review, review — under way* | the action and the step that the worker has in hand |
+| *Steps: 5 of 11 passed* | no step is in hand; steps that are left out do not count |
+| *Stopped at review, review: the coordinator is asked* | the step cannot go on by itself; the reason stands below |
+| *Steps not known* | the worker follows a text of its own, runs on a daemon of an older release, or its host has not told yet |
+
+**⋮** › **Steps** on the card lists every step in the order of the flow, for a viewer too, and follows the worker while it is open. A
+finished task keeps its steps. Each one has its result:
+
+| Result | What it means |
+|---|---|
+| *passed*, *failed*, *stopped* | how it ended last; *2 of 3 attempts used* counts the failures since the task came into this column |
+| *did not apply* | its condition did not match, or another step took its place |
+| *left out* | the task does not come by it: it is on the fast path, the action is only for one that comes back, or the worker went on without it |
+| *skipped* | the project's files skip the action, with the reason they give |
+| *under way*, *not reached* | the worker is at it, or was not there yet |
+
+A step of `check` and `review` names the commit it ran for. *For an older commit* says that the pull request has a newer one since;
+*with uncommitted files* says that the commit is not what was checked. While a report is refused, the card itself says so, with the pull
+request, its commit and the missing steps.
+
 **These results are what the worker says, and no proof.** The flow program writes down what the worker tells it, so a worker that
 reports wrongly is not found out by it. The checks on GitHub and your approval stay what decides about a merge.
 

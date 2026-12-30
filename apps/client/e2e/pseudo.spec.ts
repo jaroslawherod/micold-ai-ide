@@ -2,7 +2,7 @@
 // bracketed by the pseudo-locale), the text grows by about 40 percent, and no state indicator is
 // clipped by the growth.
 import { expect, test, type Page } from "@playwright/test";
-import { createCoordinator, openSettings, seedChildren, openDecision, seedBoard, pickLocale, signIn, signInToDesk, startInLocale } from "./helpers";
+import { boardTask, createCoordinator, openSettings, pushChange, seedChildren, openDecision, seedBoard, pickLocale, signIn, signInToDesk, startInLocale, taskAction } from "./helpers";
 
 /** The texts under `testId` that look like an untransformed English sentence. */
 function plainTextIn(page: Page, testId: string): Promise<string[]> {
@@ -329,4 +329,34 @@ test("the pseudo-locale transforms the coordinator list, its dialog and the desk
   // #2814 US4: the decision dialog.
   await openDecision(page);
   expect(await plainTextIn(page, "decision-dialog")).toEqual([]);
+});
+
+// #3061: the steps of a task and a refused report on its card, and the dialog with a step in each state.
+test("the pseudo-locale transforms the steps of a task and a refused report", async ({ page }) => {
+  await startInLocale(page, "pseudo");
+  await signInToDesk(page);
+  await createCoordinator(page, "pseudo-s");
+  await seedBoard(page);
+  const kinds = ["passed", "failed", "stopped", "under_way", "not_reached", "did_not_apply", "left_out"];
+  const codes = ["exit", "could_not_run", "time_limit", "cut_off", "changes", "review_changed", "commit_changed", "labels", "paths", "flow", "replaced"];
+  const why = { left_out: { why: "fast_path" } } as Record<string, object>;
+  const base = { kind: "command", part: "default", at: null, attempts: 1, value: "7", reason: null, cut: false, commits: [{ repository: "app", commit: "1a2b3c4d5e6f" }], clean: false };
+  const steps = [...kinds.map((kind) => ({ ...base, id: kind, name: "x", code: null, state: { kind, ...why[kind] } })), ...codes.map((code) => ({ ...base, id: code, name: "x", code, state: { kind: "failed" } }))];
+  const reasons = ["fast_path", "red", "changes", "conflict", "passed_by"].map((left) => ({ action: `a-${left}`, column: "plan", state: { kind: "left_out", why: left }, steps: [] }));
+  const actions = [...reasons, { action: "a-none", column: "implement", state: { kind: "nothing_to_do" }, steps: [] }, { action: "a-skip", column: "implement", state: { kind: "skipped", reason: "x" }, steps: [] }, { action: "a-runs", column: "done", state: { kind: "runs" }, steps }];
+  await page.evaluate((answer) => (globalThis as unknown as { __micoldMock: { setTaskSteps(t: string, s: unknown): void } }).__micoldMock.setTaskSteps("p", answer), { version: "1.1", steps: { standing: null, actions } });
+  const known = [{ kind: "never_ran" }, { kind: "under_way" }, { kind: "failed", cut: false }, { kind: "stopped", cut: false }, ...["passed", "did_not_apply"].flatMap((result) => [{ kind: "other_commit", result }, { kind: "other_commit", result, commit: "1a2b3c4d5e6f" }, { kind: "uncommitted", result }])];
+  const refused_reports = [{ repository: "app", number: 5, commit: "1a2b3c4d5e6f", missing: known.map((one, at) => ({ action: "x", id: `${at}`, name: "x", known: one })) }];
+  const standing = { action: "x", step: "x/1", name: "x", stopped: false };
+  for (const more of [{ standing }, { standing: { ...standing, stopped: true, code: "changes" } }, {}]) {
+    await pushChange(page, boardTask("p", "implement", 9, { steps: { known: true, version: "1.1", passed: 1, total: 2, ...more }, refused_reports }));
+    expect(await plainTextIn(page, "task-p")).toEqual([]);
+  }
+  await (await taskAction(page, "p", "steps")).click();
+  await expect(page.getByTestId("task-step-replaced")).toBeAttached();
+  expect(await plainTextIn(page, "task-steps-dialog")).toEqual([]);
+  await pushChange(page, boardTask("p", "ci", 9, { steps: { known: false }, refused_reports }));
+  await expect(page.getByTestId("task-steps-unknown")).toBeVisible();
+  expect(await plainTextIn(page, "task-steps-dialog")).toEqual([]);
+  expect(await plainTextIn(page, "task-p")).toEqual([]);
 });

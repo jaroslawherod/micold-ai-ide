@@ -5332,6 +5332,8 @@ pub enum ChangeKind {
 /// A row of one of the snapshot's lists.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
+// As with `ChangeKind`: a row goes from here into its list, so boxing the largest one, a task's, saves nothing.
+#[allow(clippy::large_enum_variant)]
 pub enum Entity {
     /// A daemon.
     Daemon(Daemon),

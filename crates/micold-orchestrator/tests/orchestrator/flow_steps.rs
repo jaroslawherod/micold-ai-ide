@@ -164,7 +164,7 @@ fn head_of(at: &Path) -> (String, String) {
 impl Stand {
     /// The worker of `row` pushes its commit and reports pull request `number` of the repository `a`, which is of
     /// its branch and reads as `state` says beside that. The answer, and the commit.
-    async fn tries(
+    pub(super) async fn tries(
         &self,
         row: &WorkerRecord,
         number: u64,
@@ -184,7 +184,11 @@ impl Stand {
     }
 
     /// A worker in IMPLEMENT by a flow with `own` after the light preset, before its first step there.
-    async fn at_its_steps(&self, office: &Office, own: &str) -> (WorkerRecord, Launched) {
+    pub(super) async fn at_its_steps(
+        &self,
+        office: &Office,
+        own: &str,
+    ) -> (WorkerRecord, Launched) {
         let flow = format!("{LIGHT}{own}");
         let (row, _) = self.by_flow(office, &[(FLOW, flow)], None).await;
         let launched = Launched::last_in(&self.worktree(&row));
@@ -201,7 +205,7 @@ impl Stand {
 }
 
 /// The refusal of a report for a missing step.
-fn missing(said: Result<Value, CoordinatorCallError>) -> String {
+pub(super) fn missing(said: Result<Value, CoordinatorCallError>) -> String {
     let refused = said.unwrap_err();
     assert_eq!(refused.code, "steps_missing", "{}", refused.message);
     refused.message
@@ -292,10 +296,10 @@ async fn a_pull_request_without_its_review_is_refused_until_the_review_passed() 
 }
 
 /// A check of the project's own that passes.
-const CHECK: &str = "[actions.check]\nreplace = { run = \"echo it is fine\" }\n";
+pub(super) const CHECK: &str = "[actions.check]\nreplace = { run = \"echo it is fine\" }\n";
 
 /// A pull request whose checks run.
-fn pending() -> Value {
+pub(super) fn pending() -> Value {
     json!({"checks": [{"name": "test", "status": "IN_PROGRESS"}]})
 }
 

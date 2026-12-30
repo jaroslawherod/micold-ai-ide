@@ -77,6 +77,8 @@ mod flow_refusal_e2e;
 pub(crate) mod flow_start;
 #[path = "flow_steps.rs"]
 mod flow_steps;
+#[path = "flow_steps_e2e.rs"]
+mod flow_steps_e2e;
 #[path = "flow_worker.rs"]
 mod flow_worker;
 mod hold;

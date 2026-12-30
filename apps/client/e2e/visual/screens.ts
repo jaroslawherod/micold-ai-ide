@@ -5,10 +5,10 @@
 // session and composer menus, changes of a worktree, the new-session, add-project and new-worktree
 // dialogs (both steps of new-session), project setup, the forget and end-session confirmations, a select field's
 // menu, Settings (each tab but Users); the
-// coordinator desk with its menu, a plan near its limit, its rail and its Edit dialog (#3030). M5 adds a screen here
+// coordinator desk with its menu, a plan near its limit, its rail and its Edit dialog (#3030), a task with its steps (#3061). M5 adds a screen here
 // when an area adds one.
 import type { Page } from "@playwright/test";
-import { openSettingsPage } from "../helpers";
+import { boardPr, boardTask, openDeskPart, openSettingsPage, pushChange } from "../helpers";
 
 export interface Screen {
   name: string;
@@ -46,6 +46,43 @@ const openQueue = async (page: Page, narrow: boolean, turn: object, hold: boolea
   await openFirstSession(page, narrow);
   await mock(page, "setSessionInput", SESSION, { turn, hold, queue: WAITING });
   await tid(page, "queue-card").waitFor();
+};
+
+const NEW_COMMIT = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d";
+const OLD_COMMIT = "9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c";
+/** A task on the board whose flow is under way and whose pull request was refused (#3061). */
+const openStepsCard = async (page: Page, narrow: boolean) => {
+  await openDeskPart(page, "kanban");
+  const step = (id: string, name: string, kind: string, more: object = {}) => ({ id, name, kind: "command", part: "default", state: { kind }, at: null, attempts: 0, code: null, value: null, reason: null, cut: false, commits: [], clean: true, ...more });
+  const of = (commit: string) => [{ repository: "app", commit }];
+  const left = { kind: "left_out", why: "fast_path" };
+  const actions = [
+    { action: "write-plan", column: "plan", state: left, steps: [step("write-plan/1", "write-plan", "left_out", { state: left })] },
+    { action: "build", column: "implement", state: { kind: "runs" }, steps: [step("build/1", "build", "passed")] },
+    {
+      action: "check",
+      column: "implement",
+      state: { kind: "runs" },
+      steps: [
+        step("check/1", "test", "passed", { commits: of(NEW_COMMIT), attempts: 1 }),
+        step("check/2", "licences", "did_not_apply", { code: "paths", value: "docs/**", commits: of(NEW_COMMIT) }),
+        step("check/3", "lint", "failed", { code: "exit", value: "3", commits: of(NEW_COMMIT), clean: false, attempts: 2 }),
+      ],
+    },
+    { action: "review", column: "implement", state: { kind: "runs" }, steps: [step("review/1", "review", "passed", { commits: of(OLD_COMMIT) }), step("review/2", "second look", "under_way")] },
+    { action: "announce", column: "implement", state: { kind: "skipped", reason: "Reviews happen on GitHub." }, steps: [] },
+    { action: "hand-off", column: "done", state: { kind: "runs" }, steps: [step("hand-off/1", "hand-off", "not_reached")] },
+  ];
+  await mock(page, "setTaskSteps", "steps", { version: "1.1", steps: { standing: null, actions } });
+  await pushChange(page, boardPr(5, "u-steps", NEW_COMMIT));
+  const missing = [
+    { action: "check", id: "check/1", name: "test", known: { kind: "other_commit", result: "passed", commit: OLD_COMMIT } },
+    { action: "review", id: "review/1", name: "review", known: { kind: "never_ran" } },
+  ];
+  const standing = { action: "review", step: "review/2", name: "second look", stopped: false };
+  await pushChange(page, boardTask("steps", "implement", 0, { title: "Add the export", unit: "u-steps", steps: { known: true, version: "1.1", standing, passed: 3, total: 7 }, refused_reports: [{ repository: "app", number: 5, commit: NEW_COMMIT, missing }] }));
+  if (narrow) await page.getByRole("radio", { name: /^Implement/ }).click();
+  await tid(page, "task-steps").waitFor();
 };
 
 const openDetails = async (page: Page) => {
@@ -88,6 +125,18 @@ export const screens: Screen[] = [
   { name: "desk-status-warning", query: "", desk: true, before: (page) => plan(page, 850), steps: async (page, narrow) => { await openNav(page, narrow); await tid(page, "desk-status-line").click(); await tid(page, "desk-status-panel").waitFor(); } },
   { name: "desk-rail", query: "", desk: true, before: (page) => plan(page, 420), steps: async (page, narrow) => { if (!narrow) { await tid(page, "nav-toggle").click(); await tid(page, "desk-status-mark").focus(); await tid(page, "tooltip").waitFor(); } } },
   { name: "desk-edit", query: "", desk: true, steps: async (page) => { await tid(page, "desk-menu").click(); await tid(page, "coordinator-edit").click(); await tid(page, "new-coordinator-dialog").waitFor(); } },
+  { name: "board-steps", query: "", desk: true, steps: openStepsCard },
+  {
+    name: "board-steps-dialog",
+    query: "",
+    desk: true,
+    steps: async (page, narrow) => {
+      await openStepsCard(page, narrow);
+      await tid(page, "task-menu-steps").click();
+      await tid(page, "task-steps-steps").click();
+      await tid(page, "task-step-check/1").waitFor();
+    },
+  },
   {
     name: "changes-worktree",
     query: "",

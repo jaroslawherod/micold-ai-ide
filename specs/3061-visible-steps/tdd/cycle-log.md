@@ -135,3 +135,25 @@ link's own messages, which have no route, so the steps arrived although they wer
 read again only when the clock of the test goes on, which the test of T013 now waits for too. `report_done` while GitHub hangs and the
 requests of a client during a refusal are in `a_report_that_github_does_not_answer_stores_nothing_and_can_be_repeated` and
 `nobody_waives_a_missing_step_and_ci_and_the_approval_stay`.
+
+## Phase 5, the card (T024 to T029)
+
+### T026, T027
+
+The acceptance test of T013 asked the board for `steps` before the row had them. Its poll got no row with a step under way until the session
+limit of requests ended it (`rate_limited`, 20 a second), so the red run names the limit and not the field; the poll waits 100 ms now. With
+`TaskRow.steps` and `refused_reports` it is green. `the_board_shows_how_far_each_task_is` (T027) was written with its code, without a red run.
+
+### T024, T028: no red run before the code
+
+`task-steps.spec.ts` was written after `TaskSteps.tsx` and `RefusedReports.tsx`; the constitution's order was not kept here. Its first runs
+found four faults of the code all the same:
+
+- the dialog did not open at all: its parts asked for the translator, which a portal does not have;
+- the list was cut and could not be scrolled, as the dialog gave it no height of its own (`toBeInViewport` after **End**);
+- the headings of the dialog skipped a level (axe, `heading-order`);
+- the dialog closed when the task moved to another column (the pseudo locale's case); it is held by the board now.
+
+### T025
+
+`two_windows_follow_the_steps_of_a_task_in_the_browser` passed on its first run, after the code; it ran again after the dialog moved.
