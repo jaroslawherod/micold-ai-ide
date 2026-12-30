@@ -6,7 +6,7 @@ import { AppTable, AppText, type AppTableColumn } from "../../../ui";
 import type { MessageId } from "../../../i18n/catalog";
 import { useTranslator } from "../../../i18n/IntlProvider";
 import { Figure } from "./Figure";
-import { Nothing, Section } from "./Section";
+import { EntryLine, Heading, Nothing, Section } from "./Section";
 
 const column = (id: string, label: string, flex: number, named = true): AppTableColumn => ({ id, label, flex, named });
 const numbers = (id: string, label: string, flex: number): AppTableColumn => ({ ...column(id, label, flex), numeric: true });
@@ -21,15 +21,12 @@ export interface ToolsCardProps {
   reads: readonly EntryRow[];
   moreOutputs: boolean;
   moreReads: boolean;
+  /** The page has a period. */
+  periodic: boolean;
 }
 
-export function ToolsCard({ tools, outputs, reads, moreOutputs, moreReads }: ToolsCardProps) {
+export function ToolsCard({ tools, outputs, reads, moreOutputs, moreReads, periodic }: ToolsCardProps) {
   const { t, formatDateTime } = useTranslator();
-  const Heading = ({ children }: { children: string }) => (
-    <AppText role="heading" level={3} heading>
-      {children}
-    </AppText>
-  );
   const more = (
     <AppText role="caption" tone="muted">
       {t("tokenUse.onlyLargest")}
@@ -58,6 +55,7 @@ export function ToolsCard({ tools, outputs, reads, moreOutputs, moreReads }: Too
           rows={tools.map((r) => ({ key: r.tool, cells: [text("tool", r.tool), figure("calls", r.calls), figure("failed", r.failed), figure("added", r.added), figure("carried", r.carried), figure("sum", r.sum)] }))}
         />
       )}
+      {periodic ? <EntryLine /> : null}
       <Heading>{t("tokenUse.outputs")}</Heading>
       {outputs.length === 0 ? (
         <Nothing text={t("tokenUse.noOutputs")} />

@@ -239,7 +239,7 @@ decisions:
   - id: D19
     phase: milestones
     question: "No code deletes a task. What takes its stored steps with it?"
-    answer: "A foreign key to queue_tasks with ON DELETE CASCADE, on both tables of migration 0050"
+    answer: "A foreign key to queue_tasks with ON DELETE CASCADE, on both tables of migration 0051"
     by: agent-resolved
     evidence: "specs/3061-visible-steps/data-model.md: deleted with the task; crates/micold-orchestrator/src has no DELETE of queue_tasks"
   - id: D20

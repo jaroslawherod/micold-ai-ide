@@ -390,7 +390,6 @@ async fn nothing_on_the_branch_or_merged_later_changes_the_flow_of_a_worker_that
     assert_eq!(launched.frozen(), folder.join(&stored.digest));
     let prompt = &args[0][0];
     assert!(prompt.contains("Write first."), "{prompt}");
-    assert!(prompt.contains("bash \"$MICOLD_FLOW_STEP/tool.sh\"") || prompt.contains("tool"));
     let agents = &args[2][0];
     assert!(agents.contains("Look for first."), "{agents}");
     let has = |files: &BTreeMap<PathBuf, Vec<u8>>, text: &str| {

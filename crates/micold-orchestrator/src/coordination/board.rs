@@ -24,7 +24,7 @@ use super::messages::{ask_bounces, clipped, pointers_of, store_event, store_even
 use super::queue::{internal, refusal, task_value, waiting, QueueEnv};
 use super::worker_pods::cause_text;
 use crate::coordination::board_store::{
-    bounce_request, bounce_requests, AcceptedPr, Advanced, Loaded, PrReport, Reads,
+    bounce_request, bounce_requests, AcceptedPr, Advanced, DaemonLooks, Loaded, PrReport, Reads,
 };
 use crate::coordination::queue_store::StoredTask;
 use crate::coordination::task_steps_store::{pr_text, PrKey, StandingRefusal};
@@ -86,6 +86,10 @@ pub struct Projects {
     pub registry: Option<BTreeSet<String>>,
     /// The units whose workspace is gone, when the daemons were looked at.
     pub lost: Option<BTreeSet<String>>,
+    /// The units whose worker was dead and runs again (#2904).
+    pub back: Option<BTreeSet<String>>,
+    /// The daemons as last looked at (#2904).
+    pub daemons: Option<DaemonLooks>,
     /// The room of the daemons was looked at just now, for this run alone.
     pub fresh: bool,
 }
@@ -121,8 +125,8 @@ impl Projects {
                 })
                 .collect(),
             registry: Some(rows.iter().map(|r| r.identity.clone()).collect()),
-            lost: None,
-            fresh: false,
+            daemons: coordination.daemon_looks(),
+            ..Self::default()
         }
     }
 }
@@ -142,6 +146,8 @@ pub(crate) fn change<R>(
         registry: projects.registry.as_ref(),
         removed,
         lost: projects.lost.as_ref(),
+        back: projects.back.as_ref(),
+        daemons: projects.daemons.as_ref(),
         fresh: projects.fresh,
         now: env.now,
     };
@@ -174,6 +180,8 @@ pub(super) fn change_beside<R>(
         registry: projects.registry.as_ref(),
         removed,
         lost: projects.lost.as_ref(),
+        back: projects.back.as_ref(),
+        daemons: projects.daemons.as_ref(),
         fresh: projects.fresh,
         now: env.now,
     };
@@ -224,6 +232,8 @@ pub(crate) fn advance_seen(
         registry: projects.registry.as_ref(),
         removed: None,
         lost: projects.lost.as_ref(),
+        back: projects.back.as_ref(),
+        daemons: projects.daemons.as_ref(),
         fresh: projects.fresh,
         now: env.now,
     };
@@ -908,9 +918,12 @@ pub(super) fn tell_unblocked(
     let Some(task) = board.task(&mark.task) else {
         return Ok(None);
     };
+    let left = task.blocks();
+    let still_blocked: Vec<&str> = left.iter().map(|cause| cause.as_str()).collect();
     let body = json!({
         "task": task_value(task, board),
         "cause": mark.cause.as_str(),
+        "still_blocked": still_blocked,
         "next": "its worker runs again: there is nothing to do, and do not close its unit",
     });
     store_event(

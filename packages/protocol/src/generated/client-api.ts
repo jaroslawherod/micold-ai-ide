@@ -1915,9 +1915,9 @@ export type ReviewOutcome = "applied" | "answered";
  */
 export type Period = "d7" | "d30" | "d90" | "all";
 /**
- * Whose token use is asked for. A project's and a coordinator's come with M2.
+ * Whose token use is asked for.
  */
-export type SubjectKind = "task" | "session";
+export type SubjectKind = "task" | "session" | "project" | "coordinator";
 /**
  * See [`StartupScriptForm::on_failure`].
  */
@@ -6154,6 +6154,10 @@ export interface TaskRow {
    */
   session?: string | null;
   /**
+   * It gave its place up because its worker is dead, and holds none until that runs again (#2904).
+   */
+  slot_released?: boolean;
+  /**
    * How its last start ended, while it waits in TODO after one without a worker (#2915).
    */
   start_cause?: StartEnd | null;
@@ -6996,7 +7000,7 @@ export interface PlanWindow {
   used_tenths: number;
 }
 /**
- * The token use of a task or a session.
+ * The token use of a task, a session, a project or a coordinator.
  */
 export interface TokenUseView {
   /**
@@ -7004,9 +7008,21 @@ export interface TokenUseView {
    */
   at_least: boolean;
   /**
+   * Not part of `total`: a project's coordinators', or the tasks a coordinator handed out.
+   */
+  beside?: Figures | null;
+  /**
+   * The coordinators of a project, or the one that handed out a task.
+   */
+  coordinators: CoordinatorLink[];
+  /**
    * Sessions that lack something.
    */
   incomplete: IncompleteNote[];
+  /**
+   * The measurements.
+   */
+  measures: Measures;
   /**
    * Micold's tools' outputs, counted as conversation and named beside Micold.
    */
@@ -7044,11 +7060,12 @@ export interface TokenUseView {
    */
   removed: boolean;
   /**
-   * A task's sessions.
+   * A task's sessions; a project's tasks and sessions without one; a coordinator's sessions
+   * and the tasks it handed out. The 500 newest.
    */
   rows: UseRow[];
   /**
-   * Sessions that are not in `rows`.
+   * Rows that are not in `rows`.
    */
   rows_left: number;
   /**
@@ -7073,6 +7090,52 @@ export interface TokenUseView {
   total: Figures;
 }
 /**
+ * Tokens of requests, by kind.
+ */
+export interface Figures {
+  /**
+   * Input tokens neither written to nor read from the cache.
+   */
+  input: number;
+  /**
+   * Output tokens.
+   */
+  output: number;
+  /**
+   * Read from the cache.
+   */
+  read: number;
+  /**
+   * The part of `total` whose kinds and models are estimated.
+   */
+  split_estimated: number;
+  /**
+   * The sum of the four.
+   */
+  total: number;
+  /**
+   * The price-weighted figure.
+   */
+  weighted: number;
+  /**
+   * Written to the cache.
+   */
+  written: number;
+}
+/**
+ * A coordinator a project's or a task's page leads to.
+ */
+export interface CoordinatorLink {
+  /**
+   * Its id.
+   */
+  id: string;
+  /**
+   * Its name; `None` once it was removed.
+   */
+  name?: string | null;
+}
+/**
  * A session whose figures lack something.
  */
 export interface IncompleteNote {
@@ -7088,6 +7151,227 @@ export interface IncompleteNote {
    * The session.
    */
   session: string;
+}
+/**
+ * What helps to see why a session is expensive.
+ */
+export interface Measures {
+  /**
+   * The 20 largest subagent runs.
+   */
+  agents: AgentRow2[];
+  /**
+   * A day's list of rebuilds was cut: the figures of `rebuild_causes` are lower bounds.
+   */
+  causes_at_least: boolean;
+  /**
+   * A task's or project's CI fix rounds.
+   */
+  ci_rounds: CiRoundRow[];
+  /**
+   * The 20 latest compactions.
+   */
+  compactions: CompactionRow[];
+  /**
+   * The tools with failed calls, the most tokens first.
+   */
+  failed: FailedRow[];
+  /**
+   * `agents` is not all.
+   */
+  more_agents: boolean;
+  /**
+   * `compactions` is not all.
+   */
+  more_compactions: boolean;
+  /**
+   * `rebuilds` is not all.
+   */
+  more_rebuilds: boolean;
+  /**
+   * The largest context; `None` without a request.
+   */
+  peak?: PeakRow | null;
+  /**
+   * All kept rebuilds by cause, the largest first.
+   */
+  rebuild_causes: CauseRow[];
+  /**
+   * The 20 largest rebuilds.
+   */
+  rebuilds: RebuildRow[];
+  /**
+   * The startup parts, largest first.
+   */
+  startup: StartupRow[];
+}
+/**
+ * A subagent's run.
+ */
+export interface AgentRow2 {
+  /**
+   * Its type.
+   */
+  agent_type: string;
+  /**
+   * When it began, in Unix milliseconds.
+   */
+  at: number;
+  /**
+   * Its model.
+   */
+  model: string;
+  /**
+   * The size of what it returned.
+   */
+  returned: number;
+  /**
+   * The session.
+   */
+  session: string;
+  /**
+   * The tokens of its own requests.
+   */
+  total: number;
+}
+/**
+ * The tokens of one round of CI fixes.
+ */
+export interface CiRoundRow {
+  /**
+   * Its tokens.
+   */
+  figures: Figures;
+  /**
+   * From 1.
+   */
+  round: number;
+}
+/**
+ * A compaction of a context.
+ */
+export interface CompactionRow {
+  /**
+   * The context's tokens after it.
+   */
+  after: number;
+  /**
+   * When, in Unix milliseconds.
+   */
+  at: number;
+  /**
+   * The context's tokens before it.
+   */
+  before: number;
+  /**
+   * The session.
+   */
+  session: string;
+  /**
+   * What started it.
+   */
+  trigger: string;
+}
+/**
+ * The failed calls of one tool.
+ */
+export interface FailedRow {
+  /**
+   * Its failed calls.
+   */
+  failed: number;
+  /**
+   * The tokens their outputs added and cost to carry.
+   */
+  tokens: number;
+  /**
+   * The tool.
+   */
+  tool: string;
+}
+/**
+ * The largest context of the subject's sessions.
+ */
+export interface PeakRow {
+  /**
+   * When, in Unix milliseconds.
+   */
+  at: number;
+  /**
+   * Its tokens.
+   */
+  tokens: number;
+}
+/**
+ * The rebuilds of one cause among those listed and kept.
+ */
+export interface CauseRow {
+  /**
+   * As in [`RebuildRow`].
+   */
+  cause: string;
+  /**
+   * How many.
+   */
+  count: number;
+  /**
+   * Their tokens.
+   */
+  tokens: number;
+}
+/**
+ * A cache that was written again.
+ */
+export interface RebuildRow {
+  /**
+   * When, in Unix milliseconds.
+   */
+  at: number;
+  /**
+   * `compaction`, `changed`, `pause` or `unknown`.
+   */
+  cause: string;
+  /**
+   * `micold` or `harness`.
+   */
+  owner: string;
+  /**
+   * The session.
+   */
+  session: string;
+  /**
+   * The tokens written again.
+   */
+  tokens: number;
+}
+/**
+ * One named part of what a context started with.
+ */
+export interface StartupRow {
+  /**
+   * As in [`SourceItem`].
+   */
+  name: string;
+  /**
+   * A tool, server, skill or agent that no session of the view used.
+   */
+  not_used: boolean;
+  /**
+   * As in [`SourceItem`].
+   */
+  part: string;
+  /**
+   * As in [`SourceRow`].
+   */
+  source: string;
+  /**
+   * As in [`SourceItem`].
+   */
+  thing: string;
+  /**
+   * Its tokens at the start, of all contexts.
+   */
+  tokens: number;
 }
 /**
  * One large output, or one file read again.
@@ -7157,39 +7441,6 @@ export interface PartRow {
   turns: number;
 }
 /**
- * Tokens of requests, by kind.
- */
-export interface Figures {
-  /**
-   * Input tokens neither written to nor read from the cache.
-   */
-  input: number;
-  /**
-   * Output tokens.
-   */
-  output: number;
-  /**
-   * Read from the cache.
-   */
-  read: number;
-  /**
-   * The part of `total` whose kinds and models are estimated.
-   */
-  split_estimated: number;
-  /**
-   * The sum of the four.
-   */
-  total: number;
-  /**
-   * The price-weighted figure.
-   */
-  weighted: number;
-  /**
-   * Written to the cache.
-   */
-  written: number;
-}
-/**
  * The tokens of one model and effort.
  */
 export interface ModelRow {
@@ -7207,7 +7458,7 @@ export interface ModelRow {
   model: string;
 }
 /**
- * One session of a task.
+ * One task or session in a list.
  */
 export interface UseRow {
   /**
@@ -7215,9 +7466,13 @@ export interface UseRow {
    */
   figures: Figures;
   /**
-   * The session.
+   * The task or session.
    */
   id: string;
+  /**
+   * `task` or `session`: what `id` names and which page it opens.
+   */
+  kind: SubjectKind;
   /**
    * Its name, where it is known.
    */

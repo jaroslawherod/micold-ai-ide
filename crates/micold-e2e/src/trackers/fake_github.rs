@@ -398,6 +398,9 @@ fn serve(mut stream: TcpStream, repos: &Path, log: &Mutex<Vec<Seen>>, private_gi
                 rpc_id: Value::Null,
                 pushed,
             });
+        if let Some(by) = slowness(repos, request.path()) {
+            std::thread::sleep(by);
+        }
         if silent {
             // Held open until the caller gives up, as a GitHub that hangs: the whole limit counts.
             let _ = stream.set_read_timeout(None);
@@ -1521,6 +1524,17 @@ fn base64_decode(text: &str) -> Vec<u8> {
     out
 }
 
+/// How late each fake answers a REST request, by its repositories; the last entry counts.
+static SLOW: Mutex<Vec<(PathBuf, std::time::Duration)>> = Mutex::new(Vec::new());
+
+fn slowness(repos: &Path, path: &str) -> Option<std::time::Duration> {
+    let slow = lock(&SLOW);
+    let of_repos = slow.iter().rev().find(|(of, _)| of == repos);
+    of_repos
+        .map(|(_, by)| *by)
+        .filter(|_| path.starts_with("/repos/"))
+}
+
 /// A running fake GitHub (tests): where it listens and what it saw.
 pub struct Running {
     /// `http://127.0.0.1:<port>`, the base a daemon clones from.
@@ -1552,6 +1566,11 @@ impl Running {
     /// Every REST request whose path starts with `path` answers `status` from now on; 200 ends that.
     pub fn fail(&self, path: &str, status: u16) {
         fail(&self.repos, path, status);
+    }
+
+    /// Every REST request answers `by` late from now on, as over a slow connection; zero ends that.
+    pub fn slow(&self, by: std::time::Duration) {
+        lock(&SLOW).push((self.repos.clone(), by));
     }
 
     /// `repo` was renamed: a request by this name is sent on to the repository's number.

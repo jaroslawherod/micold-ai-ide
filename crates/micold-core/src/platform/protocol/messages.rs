@@ -2620,8 +2620,9 @@ pub struct SessionSummary {
     /// an older frame means `None`.
     #[serde(default)]
     pub context_tokens: Option<u64>,
-    /// Unix seconds of the session's last output or tool event (#2286 M9): the input of the
-    /// orchestrator's stuck rule. Live only; `None` for a session this daemon is not hosting.
+    /// Unix seconds of the session's last activity (#2286 M9): the input of the orchestrator's stuck
+    /// rule. It is the time of the summary while a turn waits for a tool call or an agent run
+    /// (#3157), else that of the last state change, input, stream event or tool hook. Live only; `None` for a session this daemon is not hosting.
     /// Absent on an older frame means `None`.
     #[serde(default)]
     pub last_activity_at: Option<i64>,

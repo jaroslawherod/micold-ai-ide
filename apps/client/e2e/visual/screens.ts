@@ -106,6 +106,17 @@ export const screens: Screen[] = [
   { name: "new-session-details", query: "", steps: async (page) => { await openDetails(page); } },
   { name: "select-menu", query: "", steps: async (page) => { await openDetails(page); await tid(page, "new-session-mode-select").click(); } },
   { name: "end-session-dialog", query: "", steps: async (page, narrow) => { await openFirstSession(page, narrow); await tid(page, "session-menu").click(); await tid(page, "end-session-action").click(); await tid(page, "end-session-dialog").waitFor(); } },
+  {
+    name: "token-use-project",
+    query: "",
+    steps: async (page) => {
+      await openSettingsPage(page);
+      await tid(page, "settings-section-projects").click();
+      await tid(page, "project-token-use-remote:github.com/acme-org/app").click();
+      await tid(page, "token-use-measures").waitFor();
+    },
+  },
+  { name: "token-use-coordinator", query: "", desk: true, steps: async (page) => { await tid(page, "desk-menu").click(); await tid(page, "coordinator-token-use").click(); await tid(page, "token-use-measures").waitFor(); } },
   ...["account", "appearance", "projects", "coordinators", "integrations", "tokens"].map((s) => ({
     name: `settings-${s}`,
     query: "",

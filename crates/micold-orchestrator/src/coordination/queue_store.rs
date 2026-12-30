@@ -40,7 +40,7 @@ pub(crate) const COLUMNS: &str =
      machine_wait, attempt, reject_note, review_reminded_at, review_since, review_waited, \
      merged_without_approval, start_refusal, auto_start_held, last_start, start_cause, told_at, \
      on_hold_at, on_hold_by, on_hold_for, resumed_at, hold_note, first_order, first_by, first_at, \
-     orders, trouble, auto_fix, flow_refusal, follow";
+     orders, trouble, auto_fix, flow_refusal, follow, dead_since, slot_released";
 
 /// One pull request whose failed checks brought its item back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,6 +98,8 @@ pub struct StoredTask {
     pub plan_invalid: Option<String>,
     /// Its worker waits for room on its machine to go on.
     pub machine_wait: bool,
+    /// Since when its worker is dead, Unix seconds (#2904).
+    pub dead_since: Option<i64>,
     /// Which start of it this is: one more after each rejection to TODO.
     pub attempt: u32,
     /// What the user wrote when it was sent back to TODO.
@@ -167,7 +169,17 @@ impl StoredTask {
         matches!(&self.place, ItemState::Open(o) if o.on_hold())
     }
 
-    /// Since when it waits for room after a hold, Unix seconds.
+    /// Whether it is counted in its phase (FR-010).
+    pub fn holds_slot(&self) -> bool {
+        matches!(&self.place, ItemState::Open(o) if o.holds_slot())
+    }
+
+    /// Whether it gave its slot up because its worker is dead (#2904).
+    pub fn released(&self) -> bool {
+        matches!(&self.place, ItemState::Open(o) if o.slot == Slot::Released)
+    }
+
+    /// Since when it waits for room after a hold, or after its worker was dead, Unix seconds.
     pub fn waits_since(&self) -> Option<i64> {
         match &self.place {
             ItemState::Open(o) => match o.slot {
@@ -407,6 +419,7 @@ impl SqlQueueStore {
             auto_fix: AutoFix::parse(row.try_get("auto_fix")?),
             plan_invalid: row.try_get("plan_invalid")?,
             machine_wait: row.try_get::<i64, _>("machine_wait")? != 0,
+            dead_since: row.try_get("dead_since")?,
             attempt: u32::try_from(row.try_get::<i64, _>("attempt")?).unwrap_or(1),
             reject_note: row.try_get("reject_note")?,
             review: ReviewClock {

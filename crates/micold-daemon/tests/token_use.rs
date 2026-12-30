@@ -219,6 +219,30 @@ mod collector {
     const CONVERSATION: &str = "11111111-1111-1111-1111-111111111111";
     const OTHER: &str = "22222222-2222-2222-2222-222222222222";
 
+    /// A second start of token use starts no second collector (#3141).
+    #[tokio::test]
+    async fn token_use_starts_once() {
+        use micold_core::platform::settings::JsonFileSettingsStore;
+        use micold_core::workspaces::store::JsonFileStore;
+        use micold_daemon::platform::catalog::Catalog;
+        use micold_daemon::platform::state::DaemonState;
+
+        let dir = tempfile::tempdir().unwrap();
+        let state = DaemonState::new(Catalog::load(
+            Box::new(JsonFileStore::at(dir.path().join("projects.json"))),
+            Box::new(JsonFileSettingsStore::at(dir.path().join("settings.json"))),
+        ));
+        let tasks = || {
+            tokio::runtime::Handle::current()
+                .metrics()
+                .num_alive_tasks()
+        };
+        state.start_token_use(dir.path(), Duration::from_secs(60));
+        let after_one = tasks();
+        state.start_token_use(dir.path(), Duration::from_secs(60));
+        assert_eq!(tasks(), after_one);
+    }
+
     fn time(at: u32) -> String {
         format!("2026-12-29T10:00:{at:02}.000Z")
     }

@@ -270,6 +270,27 @@ async fn blocking<T: Send + 'static>(
         .map_err(io::Error::other)
 }
 
+/// Notes for the failed workers of `daemon` that it is another process; the boot id is stored by then,
+/// so nothing else would note it after a failure.
+async fn note_restarted(services: Arc<crate::platform::runtime::Services>, daemon: String) {
+    for wait in [1, 5, 30, 0] {
+        let (services, id) = (Arc::clone(&services), daemon.clone());
+        let noted = tokio::task::spawn_blocking(move || {
+            services.coordination.queue.note_daemon_restarted(&id)
+        });
+        match noted.await {
+            Ok(Ok(())) => return,
+            Ok(Err(error)) => {
+                tracing::warn!(daemon, %error, "the restart of a daemon was not noted for its workers");
+            }
+            Err(error) => {
+                tracing::warn!(daemon, %error, "the restart of a daemon was not noted for its workers");
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+    }
+}
+
 /// With a CA, a daemon announcing `cert-renew` is challenged and its certificate decides the
 /// link's id: an announced id that differs is ignored, logged and audited (FR-016). A daemon
 /// without a certificate keeps socket trust (R12), unless its id is an enrolled one, which must
@@ -699,6 +720,13 @@ where
     let (_, _, restarted) = shared
         .tasks()
         .observe_restart(daemon.as_str(), announcement.boot_id.as_deref());
+    if let Some(services) = shared.services().filter(|_| restarted) {
+        // No session outlives its daemon: a failed worker that is live now was started again (#2904).
+        tokio::spawn(note_restarted(
+            Arc::clone(services),
+            daemon.as_str().to_owned(),
+        ));
+    }
     {
         // A stateless daemon back with an empty catalog lists its placed projects again, then the
         // registry follows what it lists (#2277, research R2): in one task, so the two never

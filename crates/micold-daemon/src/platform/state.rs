@@ -354,6 +354,8 @@ struct Inner {
     context_tokens: Arc<Mutex<HashMap<SessionId, u64>>>,
     /// Compactions the CLI reported per session (#2891), from its `compact_boundary` events.
     compactions: Arc<Mutex<HashMap<SessionId, u32>>>,
+    /// Since when a session has been working with its activity not pushed (#3157).
+    activity_pushed: Option<micold_core::platform::clock::Uptime>,
     /// The model each session's CLI last reported (#2811).
     reported_models: HashMap<SessionId, String>,
     /// How many `set_permission_mode` requests per session are sent to the CLI and not yet answered
@@ -768,6 +770,9 @@ struct LiveSession {
     /// of its activity (feature 482, research R5). A review send goes to the entry's running
     /// session with the latest reading.
     last_active: micold_core::platform::clock::Uptime,
+    /// When a tool hook last came (#3157). Apart from `last_active`, which orders the sessions by
+    /// what the user does with them.
+    tool_hook_at: Option<micold_core::platform::clock::Uptime>,
     /// Since when `activity` and the pause on the user are what they are, in Unix seconds
     /// (BUG-2995): what tells one spell of a session from the next. Input and output do not move
     /// it, nor does a shell tab or a respawn between two turns.
@@ -1444,6 +1449,7 @@ impl DaemonState {
                     task_flows: None,
                     context_tokens: Arc::default(),
                     compactions: Arc::default(),
+                    activity_pushed: None,
                     reported_models: HashMap::new(),
                     mode_switching: HashMap::new(),
                     resumed: std::collections::HashSet::new(),
@@ -4955,6 +4961,26 @@ impl DaemonState {
         snapshot
     }
 
+    /// Whether the catalog is to be pushed for the activity times alone (#3157): once in `every`
+    /// while a session works. No change announces that a tool call or an agent run goes on, and the
+    /// orchestrator reads the summary it holds against its own clock.
+    pub fn activity_refresh_due(&self, every: std::time::Duration) -> bool {
+        let mut inner = self.lock();
+        let working = inner
+            .live
+            .lock()
+            .values()
+            .any(|live| *live.activity.signal() == ActivitySignal::Working);
+        let now = micold_core::platform::clock::now();
+        let since = inner.activity_pushed.filter(|_| working);
+        let due = since.is_some_and(|at| now.saturating_sub(at) >= every);
+        inner.activity_pushed = match since {
+            Some(at) if !due => Some(at),
+            _ => working.then_some(now),
+        };
+        due
+    }
+
     fn overlay_live_summaries(inner: &Inner, summaries: &mut [SessionSummary]) {
         for summary in summaries {
             summary.binding_notice = inner.binding_notices.get(&summary.id).cloned();
@@ -4979,9 +5005,24 @@ impl DaemonState {
                 .filter(|_| summary.kind == SessionKind::Structured)
                 .cloned();
             if let Some(live) = inner.live.lock().get(&summary.id) {
-                // Unix seconds of the last activity change or input (#2286 M9): what the stuck
-                // rule reads. Output frames alone do not move it.
-                let idle = micold_core::platform::clock::now().saturating_sub(live.last_active);
+                // Unix seconds of the last activity (#2286 M9): what the stuck rule reads, a change
+                // of the signal, input, a stream event or a tool hook. Terminal output alone does
+                // not move it. A turn that waits for a tool call or an agent run is active now
+                // (#3157).
+                let now = micold_core::platform::clock::now();
+                let (streamed, calls) = match live.procs.get(&SessionProcess::Primary) {
+                    Some(Proc::Structured(child)) => child.stream_activity(),
+                    _ => (None, false),
+                };
+                let streamed = streamed.max(live.tool_hook_at);
+                let waits = *live.activity.signal() == ActivitySignal::Working
+                    && (calls || summary.agents.iter().any(|run| run.is_running()));
+                let idle = now.saturating_sub(live.last_active);
+                let idle = match streamed {
+                    _ if waits => std::time::Duration::ZERO,
+                    Some(at) => idle.min(now.saturating_sub(at)),
+                    None => idle,
+                };
                 summary.last_activity_at = Some(
                     unix_secs().saturating_sub(i64::try_from(idle.as_secs()).unwrap_or(i64::MAX)),
                 );
@@ -9899,6 +9940,7 @@ impl DaemonState {
                 ready: tokio::sync::watch::Sender::new(false),
                 last_active: micold_core::platform::clock::now(),
                 state_since: unix_secs(),
+                tool_hook_at: None,
                 closing_question: None,
             },
         );
@@ -10518,6 +10560,14 @@ impl DaemonState {
             == Some(SessionKind::Structured);
         if structured_turn_hook {
             return false;
+        }
+        if matches!(
+            event,
+            ActivityEvent::Hook(HookKind::PreToolUse | HookKind::PostToolUse)
+        ) {
+            if let Some(live) = guard.live.lock().get_mut(&session) {
+                live.tool_hook_at = Some(micold_core::platform::clock::now());
+            }
         }
         Self::apply_activity(&mut guard, session, event)
     }
@@ -12141,6 +12191,7 @@ impl DaemonState {
                         ready: tokio::sync::watch::Sender::new(false),
                         last_active: micold_core::platform::clock::now(),
                         state_since: unix_secs(),
+                        tool_hook_at: None,
                         closing_question: None,
                     },
                 );

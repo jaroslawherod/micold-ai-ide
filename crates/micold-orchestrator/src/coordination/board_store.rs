@@ -8,10 +8,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use micold_core::access::audit::NewAuditEntry;
 use micold_core::coordination::board::{
-    absorb, answer_resumes, asks_for_pod, lacks_pod_only, merged_without_approval, observe, settle,
-    wants_session, AutoFix, BlockCause, Board, Change, Checks, Ending, Evidence, Facts, FirstMark,
-    Follow, Given, HoldEnd, Item, ItemState, Judged, MoveCause, Open, Phase, PrFacts, PrTrouble,
-    ReviewClock, Slot, StartState, Trouble, TroubleRecord, Want, Worker,
+    absorb, answer_resumes, asks_for_pod, lacks_pod_only, merged_without_approval, needs_worker,
+    observe, settle, wants_session, AutoFix, BlockCause, Board, Change, Checks, Ending, Evidence,
+    Facts, FirstMark, Follow, Given, HoldEnd, Item, ItemState, Judged, Machine, MoveCause, Open,
+    Phase, PrFacts, PrTrouble, ReviewClock, Slot, StartState, Trouble, TroubleRecord, Want, Worker,
 };
 use micold_core::coordination::kanban::{KanbanDefaults, KanbanOverride, NO_CHECKS_AFTER_SECS};
 use micold_core::coordination::message::{NewMessage, Outcome, StoredMessage, RUNTIME_SENDER};
@@ -66,10 +66,24 @@ pub struct Reads<'a> {
     pub removed: Option<&'a str>,
     /// The units whose workspace is gone, when the daemons were looked at. Without it a mark stays.
     pub lost: Option<&'a BTreeSet<String>>,
+    /// The units whose worker was dead and runs again (#2904), as [`super::board_sessions::run`] saw.
+    pub back: Option<&'a BTreeSet<String>>,
+    /// The daemons as last looked at. Without it a mark of one without a pod stays.
+    pub daemons: Option<&'a DaemonLooks>,
     /// The daemons were looked at just now, for this very run: only then it gives room on them.
     pub fresh: bool,
     /// Unix seconds.
     pub now: i64,
+}
+
+/// The daemons as the exit watch last saw them (#2904 FR-018). One that is in neither set is away for
+/// a short time, waits for an update, or was not seen yet.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DaemonLooks {
+    /// Those that answer.
+    pub online: BTreeSet<String>,
+    /// Those that do not answer for longer than a worker's own pod may.
+    pub away: BTreeSet<String>,
 }
 
 /// The recorded plan of an item and the state of its comment, without its text.
@@ -318,16 +332,21 @@ impl Loaded {
             })
     }
 
+    /// [`Self::wants_session`] as if its worker was not dead, also once the item gave its slot up
+    /// (#2904). One that waits for room needs none until it has it.
+    pub fn needs_worker(&self, id: &str) -> bool {
+        self.board.item(id).is_some_and(|item| {
+            let waits = |o: &Open| matches!(o.slot, Slot::AfterHold { .. });
+            !item.open().is_some_and(waits) && needs_worker(item, self.judged(id))
+        })
+    }
+
     /// [`Self::wants_session`] once its worker, which failed or was stopped, runs again: then its
     /// workspace is there too, and every mark of the worker goes.
     pub fn wants_session_again(&self, id: &str) -> bool {
-        self.board.item(id).cloned().is_some_and(|mut item| {
-            if let ItemState::Open(open) = &mut item.state {
-                open.blocks.remove(&BlockCause::WorkerFailed);
-                open.blocks.remove(&BlockCause::WorkerStopped);
-                open.blocks.remove(&BlockCause::WorkspaceLost);
-            }
-            wants_session(&item, self.judged(id))
+        self.board.item(id).is_some_and(|item| {
+            let holds = item.open().is_some_and(Open::holds_slot);
+            holds && needs_worker(item, self.judged(id))
         })
     }
 
@@ -342,6 +361,10 @@ impl Loaded {
             open.blocks.remove(&BlockCause::WorkerFailed);
             if !open.blocks.is_empty() {
                 return false;
+            }
+            // It waits for its slot again once its worker is no longer dead (#2904).
+            if open.slot == Slot::Released {
+                open.slot = Slot::AfterHold { since: open.since };
             }
         }
         if let Some(rooms) = &mut board.rooms {
@@ -752,6 +775,7 @@ impl Loaded {
                     t.place = item.state.clone();
                 }
                 t.bounces = item.bounces;
+                t.dead_since = item.dead_since.filter(|_| t.is_open());
                 if !t.on_hold() {
                     t.hold = None;
                 }
@@ -893,12 +917,19 @@ pub(crate) fn place(row: &AnyRow, blocks: BTreeSet<BlockCause>) -> Result<ItemSt
     };
     let holds = row.try_get::<i64, _>("holds_slot")? != 0;
     let on_hold: Option<i64> = row.try_get("on_hold_at")?;
-    let slot = match (holds, on_hold, row.try_get::<Option<i64>, _>("resumed_at")?) {
-        (true, None, None) => Slot::Taken,
-        (false, None, None) => Slot::Paused,
-        (false, Some(_), None) => Slot::OnHold,
-        (false, None, Some(since)) => Slot::AfterHold { since },
-        _ => return Err(bad("a task on hold with a slot, or resumed".into())),
+    let resumed: Option<i64> = row.try_get("resumed_at")?;
+    let released = row.try_get::<i64, _>("slot_released")? != 0;
+    let slot = match (holds, on_hold, resumed, released) {
+        (true, None, None, false) => Slot::Taken,
+        (false, None, None, false) => Slot::Paused,
+        (false, Some(_), None, false) => Slot::OnHold,
+        (false, None, Some(since), false) => Slot::AfterHold { since },
+        (false, None, None, true) => Slot::Released,
+        _ => {
+            return Err(bad(
+                "a task on hold, resumed or released with a slot, or two of them".into(),
+            ))
+        }
     };
     Ok(ItemState::Open(Open {
         phase: known(Phase::parse(&phase), "phase")?,
@@ -927,6 +958,7 @@ fn item_of(t: &StoredTask, quiet_until: Option<i64>) -> Item {
         first: t.first.as_ref().map(|f| FirstMark { order: f.order }),
         start,
         machine_wait: t.machine_wait,
+        dead_since: t.dead_since,
         ..Item::new(
             &t.task.id,
             &t.task.coordinator,
@@ -962,6 +994,27 @@ fn starts_anew(t: &mut StoredTask) {
 /// Whether `t`, which was `old`, goes on after a hold; one that ended leaves its worker alone.
 fn goes_on(t: &StoredTask, old: &StoredTask) -> bool {
     old.on_hold() && !t.on_hold() && t.is_open()
+}
+
+/// Whether the worker of `t` is to be told to go on, when this change says so (#2904): it runs again
+/// after its item gave its slot up. A move tells the worker itself.
+fn go_on_note(t: &StoredTask, old: &StoredTask) -> Option<bool> {
+    if t.phase_text() != old.phase_text() {
+        return Some(false);
+    }
+    let back = old.released() && !t.released() && !t.on_hold() && t.is_open();
+    back.then_some(true)
+}
+
+/// The machine of `unit`, which has no pod of its own.
+fn machine_of(unit: &StoredUnit, daemons: Option<&DaemonLooks>) -> Machine {
+    match daemons {
+        Some(looks) if looks.away.contains(&unit.daemon) => Machine::Away {
+            parked: unit.is_parked(),
+        },
+        Some(looks) if looks.online.contains(&unit.daemon) => Machine::Answers,
+        _ => Machine::Unknown,
+    }
 }
 
 impl SqlQueueStore {
@@ -1294,6 +1347,20 @@ impl SqlQueueStore {
         Ok(loaded)
     }
 
+    /// Stores whether the worker of `unit` is to be told to go on (#2904).
+    async fn note_go_on(
+        &self,
+        conn: &mut AnyConnection,
+        unit: &str,
+        due: bool,
+    ) -> Result<(), sqlx::Error> {
+        let sql =
+            "UPDATE units SET go_on_due = $3 WHERE tenant_id = $1 AND id = $2 AND go_on_due <> $3";
+        let query = sqlx::query(sql).bind(self.tenant()).bind(unit.to_owned());
+        query.bind(i64::from(due)).execute(conn).await?;
+        Ok(())
+    }
+
     /// The worker `unit` of a task that goes on after a hold ([`goes_on`]) runs again, parked, whether
     /// it failed or was stopped before (#2956 research R6): the look at the sessions brings it back as any other.
     /// One that was lost with its pod, or whose provisioned daemon is gone, has nothing to go on in and stays stopped
@@ -1306,7 +1373,7 @@ impl SqlQueueStore {
     ) -> Result<(), sqlx::Error> {
         sqlx::query(
             "UPDATE units SET state = 'running', parked_at = $3, resume_started_at = NULL, \
-             resume_failures = 0, replace_known = NULL \
+             resume_failures = 0, replace_known = NULL, seen_down = 0 \
              WHERE tenant_id = $1 AND id = $2 AND state IN ('failed', 'stopped') \
              AND NOT EXISTS (SELECT 1 FROM units o WHERE o.tenant_id = units.tenant_id \
              AND o.project = units.project AND o.worktree = units.worktree AND o.state = 'running') \
@@ -1526,12 +1593,8 @@ impl SqlQueueStore {
                     .get(unit)
                     .map(|p| p.values().cloned().collect())
                     .unwrap_or_default();
-                f.worker = match reads
-                    .units
-                    .iter()
-                    .find(|u| u.record.id.as_str() == unit)
-                    .map(|u| u.record.state)
-                {
+                let stored = reads.units.iter().find(|u| u.record.id.as_str() == unit);
+                f.worker = match stored.map(|u| u.record.state) {
                     None | Some(UnitState::Running) => Worker::Running,
                     Some(UnitState::Done) => Worker::Closed,
                     Some(UnitState::Stopped) => Worker::Stopped,
@@ -1541,8 +1604,21 @@ impl SqlQueueStore {
                 f.waits_for_room = pod
                     .filter(|row| row.waits_for_room())
                     .map(|row| row.cause_detail.clone().unwrap_or_default());
-                f.unreachable = f.waits_for_room.is_none()
-                    && pod.is_some_and(|row| row.state == WorkerState::Unreachable);
+                f.machine = match pod {
+                    Some(row) if row.state == WorkerState::Unreachable => {
+                        if f.waits_for_room.is_none() {
+                            Machine::Unreachable
+                        } else {
+                            Machine::Answers
+                        }
+                    }
+                    Some(_) => Machine::Answers,
+                    None => stored.map_or(Machine::Unknown, |u| machine_of(u, reads.daemons)),
+                };
+                // A pod that was given back returns once its task asks for it (#2968): without a mark
+                // its worker is not dead.
+                f.back = reads.back.is_some_and(|back| back.contains(unit))
+                    || pod.is_some_and(WorkerRecord::is_without_pod);
                 let lost = pod.is_some_and(|row| row.is_lost());
                 let lost = lost
                     || reads.lost.map_or_else(
@@ -1588,6 +1664,8 @@ impl SqlQueueStore {
             registry: None,
             removed: None,
             lost: None,
+            back: None,
+            daemons: None,
             fresh: false,
             now: 0,
         };
@@ -1711,6 +1789,9 @@ impl SqlQueueStore {
                 if let Some(unit) = t.unit.as_deref().filter(|_| goes_on(t, old)) {
                     self.revive(&mut tx, unit, reads.now).await?;
                 }
+                if let (Some(unit), Some(due)) = (old.unit.as_deref(), go_on_note(t, old)) {
+                    self.note_go_on(&mut tx, unit, due).await?;
+                }
                 for cause in t.blocks().difference(&old.blocks()) {
                     let mark = (t.task.id.clone(), *cause);
                     loaded.block_since.insert(mark, reads.now);
@@ -1727,6 +1808,7 @@ impl SqlQueueStore {
                     }
                 }
                 freed |= t.on_hold() && old.is_open() && !old.on_hold() && !t.place_in(Phase::Todo);
+                freed |= t.released() && old.holds_slot();
                 let limited = |t: &StoredTask| t.blocks().contains(&BlockCause::BounceLimit);
                 if limited(old) && !limited(t) {
                     let closed = self
@@ -1880,6 +1962,8 @@ impl SqlQueueStore {
             registry: None,
             removed: None,
             lost: None,
+            back: None,
+            daemons: None,
             fresh: false,
             now: 0,
         };
@@ -1997,7 +2081,8 @@ impl SqlQueueStore {
              hold_note = $36, first_order = $37, first_by = $38, first_at = $39, orders = $40, \
              auto_start_held = COALESCE($41, auto_start_held), \
              trouble = $42, auto_fix = $43, follow = $45, \
-             flow_refusal = CASE WHEN $30 = 1 THEN COALESCE($44, flow_refusal) ELSE NULL END \
+             flow_refusal = CASE WHEN $30 = 1 THEN COALESCE($44, flow_refusal) ELSE NULL END, \
+             dead_since = $46, slot_released = $47 \
              WHERE tenant_id = $1 AND id = $2",
         )
         .bind(self.tenant())
@@ -2061,6 +2146,8 @@ impl SqlQueueStore {
                 .filter(|_| t.flow_refusal != old.flow_refusal),
         )?)
         .bind(json_text(&t.follow, t.follow == Follow::default())?)
+        .bind(t.dead_since)
+        .bind(i64::from(t.released()))
         .execute(&mut *conn)
         .await?;
         for gone in old.blocks().difference(&t.blocks()) {

@@ -230,7 +230,8 @@ The app opens on the **coordinator desk**: one coordinator, the chat with it and
   each coordinator keeps the view you chose. Its **details** control (ⓘ) shows the projects,
   [the models](#choosing-the-model-and-effort) it and its new workers use, the switch for
   [fixing failed checks and conflicts](#failed-checks-and-conflicts), and the conversation's usage. The
-  **⋮** menu holds **Start** (never started) or **Start again** (after a failure), **Edit projects and models**,
+  **⋮** menu holds [**Token use**](token-use.md#a-projects-and-a-coordinators-page): what the coordinator and
+  the tasks it handed out cost; then **Start** (never started) or **Start again** (after a failure), **Edit projects and models**,
   **Remove** and the session's rename, restart and end.
 - **The chat** is the coordinator's own session: give it a goal there. After a recovery it notes that the earlier
   conversation is not restored, until you write in the new one. In a very low window the chat has no row of
@@ -346,7 +347,9 @@ are in the **⋮** menu of its card; what it waits for, a block, a refusal and a
 `2/3` in a column's header means two of its three places are taken. The limits belong to the project
 and count the tasks of all its coordinators; a task of another coordinator says so. A column with no
 free place is marked **Full**, and **Over the limit** when you lowered the limit under what it holds:
-nothing stops then, but nothing enters until there is room.
+nothing stops then, but nothing enters until there is room. A task that gave up its place because its
+worker stayed [dead](#when-a-worker-is-dead) is not in `2/3`; the header counts it apart, for example
+*1 without a place*.
 
 The coordinator starts the tasks in **To do**; from there on a task moves by itself, and only when
 the next column has a free place. Until then it is **paused**: it stays where it is, says what it
@@ -378,8 +381,9 @@ later phase, or one marked to [run first](#put-a-task-on-hold-or-run-one-first),
   to other work; its worktree and its conversation stay. When the task needs it again the same
   session resumes, and when that fails three times a new one starts in the same worktree. When its
   machine has no room, the task says that it waits for it.
-- **Blocked** says that someone has to act. The task keeps its place, and the coordinator is told
-  once. The mark goes away by itself when its cause does:
+- **Blocked** says that someone has to act. The task keeps its place, unless its worker is
+  [dead](#when-a-worker-is-dead), and the coordinator is told once. The mark goes away by itself when its
+  cause does:
 
   | Cause | What to do |
   |---|---|
@@ -387,8 +391,8 @@ later phase, or one marked to [run first](#put-a-task-on-hold-or-run-one-first),
   | it waits for your go-ahead | Its checks failed or it conflicts, and **Fix automatically** is off for it: answer under **Needs you**, or turn it on. |
   | the task it waits for did not succeed | **Remove dependency** on the task lets it go on alone. |
   | its checks failed too often | Answer the question under **Needs you**. Green checks of a new report clear it too. |
-  | its worker failed, or stopped | Choose **Open worker** to see why, then restart its session: once it runs the mark goes, and the worker is told to go on if the task needs it now. Or ask the coordinator to close the unit. |
-  | its worker cannot be reached for now | Nothing at first: its work is on its volume, and the worker goes on when its pod is back. See [A pod for each worker](#a-pod-for-each-worker) for one that stays away. |
+  | its worker failed, or stopped | Choose **Restart worker** on the card, or **Open worker** to see why first. Once the worker runs the mark goes, and it is told to go on if the task needs it now. Or ask the coordinator to close the unit. |
+  | its worker cannot be reached for now | Nothing at first: the worker goes on when its pod or its machine is back. A machine that several workers share gets this mark when it is offline for longer than 180 seconds and the task needs its worker; one that waits for an update does not count as offline. See [A pod for each worker](#a-pod-for-each-worker) for a pod that stays away. |
   | its workspace is gone | The worktree or its machine is lost: ask the coordinator to close the unit and queue the task again. |
   | its pull request was closed without a merge | Reopen it: the runtime sees that within a minute. Or open another one in the same repository and ask the coordinator to watch it for the task, or to close the unit. |
   | its project is not selected, or was removed | Select the project again. |
@@ -406,6 +410,29 @@ later phase, or one marked to [run first](#put-a-task-on-hold-or-run-one-first),
 - **Show plan** in a task's menu opens the recorded plan. For a task with an issue, the plan is also one comment
   on that issue; a new plan edits the comment.
 - **Open worker** opens the transcript of the task's worker.
+- **Restart worker**, under **Open worker**, is there as soon as a task is **Blocked** because its worker
+  failed or stopped, unless the task is on hold. It starts the same session again in the same worktree,
+  with its conversation, and asks nothing. Owners and operators have it, also for a task of another
+  coordinator. The card says *Restarting the worker…* meanwhile. When the restart does not work, the card
+  says why, the task stays **Blocked** and you can try again.
+
+#### When a worker is dead
+
+A worker is dead while its task is **Blocked** because it failed or stopped, cannot be reached, or its
+workspace is gone. A worker that is parked, on hold or waits for your answer is not dead.
+
+**Its place is freed.** After 15 minutes the task gives up its place, and waiting tasks can use it. The
+card stays in its column with its cause and says *Holds no place*. It does not move or merge, but you can
+still cancel or reject it, or send it back to **To do**. Nothing of the worker is removed: its session,
+worktree, branch, pull request, conversation and pod stay. The 15 minutes count from the first of these
+causes, also when the cause changes, and start again once the worker has run.
+
+**When the worker runs again,** by **Restart worker**, from its session, or because its machine or
+workspace is back, the mark goes within a minute. Other causes of **Blocked** stay. A task that gave up
+its place takes one as soon as there is room, before new tasks. Until then it says *Resumed: waits for a
+free place*, does not move, and its worker is parked once its turn ends. With the place the same
+session is resumed and told to go on, if the task needs it. A task in **Review and ship** keeps its
+approval, and the wait does not count towards the reminder.
 
 The order in **To do** is a priority hint: **Move up** and **Move down** move a task, and **Cancel task**
 cancels it. Moving a task starts nothing. A task that comes after one you cancel is blocked, and the
@@ -491,7 +518,10 @@ lost. The column's header counts such tasks beside the others, for example *1 on
   A worker whose worktree the coordinator deleted meanwhile does not go on when you resume its task.
 
 **Resume** lets the task go on as soon as there is room, before new tasks. Until then it says *Waits for a
-free place*. Its worker goes on in the same conversation, and is told that it was stopped.
+free place*. Its worker goes on in the same conversation, and is told that it was stopped. When the worker had
+failed or stopped, **Resume** takes that mark away and the worker is started once the task has its place.
+If it stops or fails while the task still waits, the card says *Holds no place* at once, and you can
+[restart it](#when-a-worker-is-dead).
 
 **Run first** opens a list of what is full and which tasks have that room. Tick those to put on hold for
 it; the dialog says when it is enough. You need not tick any: the task then gets the next place that is free. A task

@@ -80,7 +80,11 @@ export function AppTextField({ label, accessibilityLabel = label, value, onChang
         keyboardType={keyboardType}
         {...(selection ? { selection } : {})}
         onSelectionChange={onSelectionChange}
-        onFocus={onFocus}
+        // A browser scrolls only the caret of a focused textarea into view, which can leave the rest below the window.
+        onFocus={(e) => {
+          if (multiline) (e?.target as unknown as { scrollIntoView?(o: object): void } | undefined)?.scrollIntoView?.({ block: "nearest" });
+          onFocus?.(e);
+        }}
         onBlur={onBlur}
         autoFocus={autoFocus}
         onKeyPress={onKeyPress}

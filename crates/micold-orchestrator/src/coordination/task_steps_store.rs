@@ -1,5 +1,5 @@
 //! Which steps of each task's flow ran, and what became of the reports of its pull requests (#3061,
-//! migration 0050). A row counts only for the flow that the task has now.
+//! migration 0051). A row counts only for the flow that the task has now.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

@@ -2,7 +2,8 @@
 //! facts [`micold_core::access::worker_access::decide`] judges, read from the project's row, GitHub
 //! and the daemons. Names of tokens only; a value goes nowhere but into the request to GitHub.
 
-use std::sync::mpsc;
+use std::collections::BTreeMap;
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use micold_core::access::worker_access::{
@@ -22,7 +23,8 @@ use crate::coordination::service::CoordinationService;
 use crate::trackers::github_writes::repository;
 use crate::trackers::tokens::{ChosenToken, TokenService};
 use crate::workspaces::projects_store::ProjectRow;
-use micold_daemon::trackers::github_http::{GhRest, TIMEOUT};
+use micold_daemon::trackers::github_http::{GhRest, NoAnswer, TIMEOUT};
+use serde_json::Value;
 
 /// One question to GitHub: may `token` push to `repo`?
 pub struct Ask {
@@ -154,7 +156,34 @@ pub fn repositories(
     rows: &[ProjectRow],
     row: &ProjectRow,
 ) -> Result<Vec<RepositoryAccess>, CoordinatorCallError> {
-    repositories_within(base, tokens, rows, row, TIMEOUT)
+    repositories_within(base, tokens, rows, row, TIMEOUT, &Branches::default())
+}
+
+/// The default branch of each repository, by its label, as GitHub's answers for the access named it
+/// (#3228): a start does not ask for it a second time.
+pub type Branches = Arc<Mutex<BTreeMap<String, String>>>;
+
+/// GitHub, noting the default branch that its answer about the repository `label` names.
+struct Noting {
+    gh: micold_daemon::trackers::github_http::HttpGh,
+    label: String,
+    into: Branches,
+}
+
+impl GhRest for Noting {
+    fn send(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<(u16, Value), NoAnswer> {
+        let answer = self.gh.send(method, path, body)?;
+        if let (200, Some(branch)) = (answer.0, answer.1["default_branch"].as_str()) {
+            let mut into = self.into.lock().unwrap_or_else(|e| e.into_inner());
+            into.insert(self.label.clone(), branch.to_owned());
+        }
+        Ok(answer)
+    }
 }
 
 /// [`repositories`] with `limit` for GitHub (#2915): one not answered by then is not verified.
@@ -165,6 +194,7 @@ pub fn repositories_within(
     rows: &[ProjectRow],
     row: &ProjectRow,
     limit: Duration,
+    branches: &Branches,
 ) -> Result<Vec<RepositoryAccess>, CoordinatorCallError> {
     let (mut known, mut asks) = (Vec::new(), Vec::new());
     for one in &row.repositories {
@@ -181,9 +211,11 @@ pub fn repositories_within(
                 label: one.label.clone(),
                 repo,
                 token,
-                gh: Box::new(micold_daemon::trackers::github_http::HttpGh::new(
-                    base, value,
-                )),
+                gh: Box::new(Noting {
+                    gh: micold_daemon::trackers::github_http::HttpGh::new(base, value),
+                    label: one.label.clone(),
+                    into: Arc::clone(branches),
+                }),
             }),
             Err(missing) => known.push(missing),
         }

@@ -71,6 +71,9 @@ impl Handle {
 impl DaemonState {
     /// Starts collecting token use in `<data_dir>/token-use` (#3141). Once per daemon.
     pub fn start_token_use(&self, data_dir: &Path, interval: Duration) {
+        if self.token_use().is_some() {
+            return;
+        }
         let secrets = self.secrets_handle();
         let home = directories::UserDirs::new()
             .map(|dirs| dirs.home_dir().to_string_lossy().into_owned())

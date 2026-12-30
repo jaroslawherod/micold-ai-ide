@@ -3,7 +3,7 @@
 // and schemes under axe.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { boardTask, createCoordinator, dialRealOrchestrator, menuHasFocus, openAllSessions, openDeskPart, openFromOverview, pushChange, REAL, seedChildren, signInToDesk, startInLocale } from "./helpers";
+import { boardTask, createCoordinator, dialRealOrchestrator, menuHasFocus, openAllSessions, openDeskPart, openFromOverview, openSettings, pushChange, REAL, seedChildren, signInToDesk, startInLocale } from "./helpers";
 
 async function board(page: Page, width = 1280): Promise<void> {
   await page.setViewportSize({ width, height: 900 });
@@ -110,6 +110,80 @@ for (const [width, locale, scheme] of [
     expect(overflow).toBe(false);
     const found = (await new AxeBuilder({ page }).include('[data-testid="token-use-page"]').analyze()).violations;
     expect(found.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
+  });
+}
+
+const APP = "remote:github.com/acme-org/app";
+
+async function coordinatorPage(page: Page): Promise<void> {
+  await createCoordinator(page, "use-c");
+  await page.getByTestId("desk-menu").click();
+  await page.getByTestId("coordinator-token-use").click();
+  await expect(page).toHaveURL(/of=coordinator/);
+}
+
+async function projectPage(page: Page): Promise<void> {
+  await openSettings(page, "projects");
+  await page.getByTestId(`project-token-use-${APP}`).click();
+  await expect(page).toHaveURL(/of=project/);
+}
+
+test("from the desk to the coordinator's most expensive part in two steps", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await signInToDesk(page);
+  await coordinatorPage(page);
+  await expect(page.getByTestId("token-use-title")).toHaveText("Token use: use-c");
+  await expect(page.getByTestId("token-use-parts").locator('[data-testid^="token-use-part-"]').first()).toHaveAttribute("data-testid", "token-use-part-user");
+  await expect(page.getByTestId("token-use-measures")).toBeVisible();
+});
+
+test("from the project card: a period and sorting, a row, and Back to the same list", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await signInToDesk(page);
+  await projectPage(page);
+  await expect(page.getByTestId("token-use-title")).toHaveText("Token use: app");
+  await page.getByTestId("token-use-period").click();
+  await page.getByTestId("token-use-period-d7").click();
+  await expect(page).toHaveURL(/period=d7/);
+  await page.getByRole("button", { name: "Sort by Plan" }).click();
+  await expect(page).toHaveURL(/sort=plan/);
+  await page.getByRole("link", { name: "Token use dashboard" }).click();
+  await expect(page).toHaveURL(/of=task&id=use-task-2/);
+  await page.goBack();
+  await expect(page).toHaveURL(/of=project/);
+  await expect(page).toHaveURL(/period=d7/);
+  await expect(page).toHaveURL(/sort=plan/);
+  await expect(page.locator('[data-testid^="token-use-task-"]').first()).toHaveAttribute("data-testid", "token-use-task-use-task-2");
+});
+
+for (const [width, locale, scheme] of [
+  [360, "en", "light"],
+  [360, "pl", "dark"],
+  [1440, "pl", "light"],
+  [1440, "en", "dark"],
+] as const) {
+  test(`a project and a coordinator at ${width}px in ${locale}, ${scheme}: nothing overflows and axe finds nothing`, async ({ page }) => {
+    await startInLocale(page, locale);
+    await page.emulateMedia({ reducedMotion: "reduce", colorScheme: scheme });
+    await page.setViewportSize({ width, height: 900 });
+    await signInToDesk(page);
+    await createCoordinator(page, "use-c");
+    for (const address of [`/token-use?of=project&id=${encodeURIComponent(APP)}`, "/token-use?of=coordinator&id=use-removed"]) {
+      await page.goto(address);
+      const signIn = page.getByRole("button", { name: /GitHub/ });
+      await expect(signIn.or(page.getByTestId("token-use-measures"))).toBeVisible();
+      if (await signIn.isVisible()) await signIn.click();
+      await expect(page.getByTestId("token-use-measures")).toBeVisible();
+      if (width < 600) await expect(page.getByTestId("token-use-sort")).toBeVisible();
+      // The bar's title is read whole, beside the period.
+      expect(await page.getByTestId("token-use-title").evaluate((n) => n.scrollWidth <= n.clientWidth && n.scrollHeight <= n.clientHeight + 1)).toBe(true);
+      const overflow = await page.getByTestId("token-use-page").evaluate((n) => [n, ...Array.from(n.querySelectorAll("*"))].some((e) => e.getBoundingClientRect().right > window.innerWidth + 1));
+      expect(overflow).toBe(false);
+      // As rtl.spec.ts: that one rule is left out, which reads a SelectField's "Label: value" as other words
+      // than its label and value on two lines.
+      const found = (await new AxeBuilder({ page }).include('[data-testid="token-use-page"]').disableRules(["label-content-name-mismatch"]).analyze()).violations;
+      expect(found.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
+    }
   });
 }
 

@@ -161,6 +161,49 @@
       ],
       "type": "object"
     },
+    "AgentRow2": {
+      "description": "A subagent's run.",
+      "properties": {
+        "agent_type": {
+          "description": "Its type.",
+          "type": "string"
+        },
+        "at": {
+          "description": "When it began, in Unix milliseconds.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "model": {
+          "description": "Its model.",
+          "type": "string"
+        },
+        "returned": {
+          "description": "The size of what it returned.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "session": {
+          "description": "The session.",
+          "type": "string"
+        },
+        "total": {
+          "description": "The tokens of its own requests.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "session",
+        "at",
+        "agent_type",
+        "model",
+        "total",
+        "returned"
+      ],
+      "type": "object"
+    },
     "AllowedSecret": {
       "description": "A credential a Kubernetes daemon may receive.",
       "oneOf": [
@@ -446,6 +489,33 @@
           "type": "object"
         }
       ]
+    },
+    "CauseRow": {
+      "description": "The rebuilds of one cause among those listed and kept.",
+      "properties": {
+        "cause": {
+          "description": "As in [`RebuildRow`].",
+          "type": "string"
+        },
+        "count": {
+          "description": "How many.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tokens": {
+          "description": "Their tokens.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cause",
+        "count",
+        "tokens"
+      ],
+      "type": "object"
     },
     "Change": {
       "description": "One change of the feed.",
@@ -991,6 +1061,30 @@
           "type": "string"
         }
       ]
+    },
+    "CiRoundRow": {
+      "description": "The tokens of one round of CI fixes.",
+      "properties": {
+        "figures": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Figures"
+            }
+          ],
+          "description": "Its tokens."
+        },
+        "round": {
+          "description": "From 1.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "round",
+        "figures"
+      ],
+      "type": "object"
     },
     "CiState": {
       "description": "A pull request's CI (FR-071, FR-078).",
@@ -5349,6 +5443,44 @@
         }
       ]
     },
+    "CompactionRow": {
+      "description": "A compaction of a context.",
+      "properties": {
+        "after": {
+          "description": "The context's tokens after it.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "at": {
+          "description": "When, in Unix milliseconds.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "before": {
+          "description": "The context's tokens before it.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "session": {
+          "description": "The session.",
+          "type": "string"
+        },
+        "trigger": {
+          "description": "What started it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session",
+        "at",
+        "before",
+        "after",
+        "trigger"
+      ],
+      "type": "object"
+    },
     "ConfirmationOperation": {
       "description": "The destructive operation an agent asked the user to confirm (#2284).",
       "oneOf": [
@@ -5670,6 +5802,26 @@
           ]
         }
       },
+      "type": "object"
+    },
+    "CoordinatorLink": {
+      "description": "A coordinator a project's or a task's page leads to.",
+      "properties": {
+        "id": {
+          "description": "Its id.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Its name; `None` once it was removed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id"
+      ],
       "type": "object"
     },
     "CoordinatorRow": {
@@ -7054,6 +7206,33 @@
           "type": "string"
         }
       ]
+    },
+    "FailedRow": {
+      "description": "The failed calls of one tool.",
+      "properties": {
+        "failed": {
+          "description": "Its failed calls.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tokens": {
+          "description": "The tokens their outputs added and cost to carry.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tool": {
+          "description": "The tool.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool",
+        "failed",
+        "tokens"
+      ],
+      "type": "object"
     },
     "FailingCheck": {
       "description": "A failing check of a pull request (#2814).",
@@ -8535,6 +8714,101 @@
         }
       ]
     },
+    "Measures": {
+      "description": "What helps to see why a session is expensive.",
+      "properties": {
+        "agents": {
+          "description": "The 20 largest subagent runs.",
+          "items": {
+            "$ref": "#/definitions/AgentRow2"
+          },
+          "type": "array"
+        },
+        "causes_at_least": {
+          "description": "A day's list of rebuilds was cut: the figures of `rebuild_causes` are lower bounds.",
+          "type": "boolean"
+        },
+        "ci_rounds": {
+          "description": "A task's or project's CI fix rounds.",
+          "items": {
+            "$ref": "#/definitions/CiRoundRow"
+          },
+          "type": "array"
+        },
+        "compactions": {
+          "description": "The 20 latest compactions.",
+          "items": {
+            "$ref": "#/definitions/CompactionRow"
+          },
+          "type": "array"
+        },
+        "failed": {
+          "description": "The tools with failed calls, the most tokens first.",
+          "items": {
+            "$ref": "#/definitions/FailedRow"
+          },
+          "type": "array"
+        },
+        "more_agents": {
+          "description": "`agents` is not all.",
+          "type": "boolean"
+        },
+        "more_compactions": {
+          "description": "`compactions` is not all.",
+          "type": "boolean"
+        },
+        "more_rebuilds": {
+          "description": "`rebuilds` is not all.",
+          "type": "boolean"
+        },
+        "peak": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/PeakRow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The largest context; `None` without a request."
+        },
+        "rebuild_causes": {
+          "description": "All kept rebuilds by cause, the largest first.",
+          "items": {
+            "$ref": "#/definitions/CauseRow"
+          },
+          "type": "array"
+        },
+        "rebuilds": {
+          "description": "The 20 largest rebuilds.",
+          "items": {
+            "$ref": "#/definitions/RebuildRow"
+          },
+          "type": "array"
+        },
+        "startup": {
+          "description": "The startup parts, largest first.",
+          "items": {
+            "$ref": "#/definitions/StartupRow"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "startup",
+        "rebuilds",
+        "rebuild_causes",
+        "causes_at_least",
+        "compactions",
+        "agents",
+        "failed",
+        "ci_rounds",
+        "more_rebuilds",
+        "more_compactions",
+        "more_agents"
+      ],
+      "type": "object"
+    },
     "MemoryEvents": {
       "description": "The cumulative `memory.events` counters of a cgroup.",
       "properties": {
@@ -8874,6 +9148,27 @@
         "turns",
         "figures",
         "models"
+      ],
+      "type": "object"
+    },
+    "PeakRow": {
+      "description": "The largest context of the subject's sessions.",
+      "properties": {
+        "at": {
+          "description": "When, in Unix milliseconds.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "tokens": {
+          "description": "Its tokens.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "tokens",
+        "at"
       ],
       "type": "object"
     },
@@ -10825,6 +11120,42 @@
           "type": "string"
         }
       ]
+    },
+    "RebuildRow": {
+      "description": "A cache that was written again.",
+      "properties": {
+        "at": {
+          "description": "When, in Unix milliseconds.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "cause": {
+          "description": "`compaction`, `changed`, `pause` or `unknown`.",
+          "type": "string"
+        },
+        "owner": {
+          "description": "`micold` or `harness`.",
+          "type": "string"
+        },
+        "session": {
+          "description": "The session.",
+          "type": "string"
+        },
+        "tokens": {
+          "description": "The tokens written again.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "session",
+        "at",
+        "tokens",
+        "cause",
+        "owner"
+      ],
+      "type": "object"
     },
     "RegistryProject": {
       "description": "One project of the orchestrator's registry as a client sees it (#2126 M4, FR-023).",
@@ -15038,6 +15369,46 @@
         }
       ]
     },
+    "StartupRow": {
+      "description": "One named part of what a context started with.",
+      "properties": {
+        "name": {
+          "description": "As in [`SourceItem`].",
+          "type": "string"
+        },
+        "not_used": {
+          "description": "A tool, server, skill or agent that no session of the view used.",
+          "type": "boolean"
+        },
+        "part": {
+          "description": "As in [`SourceItem`].",
+          "type": "string"
+        },
+        "source": {
+          "description": "As in [`SourceRow`].",
+          "type": "string"
+        },
+        "thing": {
+          "description": "As in [`SourceItem`].",
+          "type": "string"
+        },
+        "tokens": {
+          "description": "Its tokens at the start, of all contexts.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "source",
+        "part",
+        "thing",
+        "name",
+        "tokens",
+        "not_used"
+      ],
+      "type": "object"
+    },
     "StartupRun": {
       "description": "How a run of a daemon's start script ended (#2061 M6a3).",
       "properties": {
@@ -15648,7 +16019,7 @@
       "type": "object"
     },
     "SubjectKind": {
-      "description": "Whose token use is asked for. A project's and a coordinator's come with M2.",
+      "description": "Whose token use is asked for.",
       "oneOf": [
         {
           "const": "task",
@@ -15658,6 +16029,16 @@
         {
           "const": "session",
           "description": "One session.",
+          "type": "string"
+        },
+        {
+          "const": "project",
+          "description": "A project, by its registry identity: its tasks and its sessions without a task.",
+          "type": "string"
+        },
+        {
+          "const": "coordinator",
+          "description": "A coordinator: its own sessions, with the tasks it handed out beside them.",
           "type": "string"
         }
       ]
@@ -16266,6 +16647,10 @@
             "null"
           ]
         },
+        "slot_released": {
+          "description": "It gave its place up because its worker is dead, and holds none until that runs again (#2904).",
+          "type": "boolean"
+        },
         "start_cause": {
           "anyOf": [
             {
@@ -16419,11 +16804,29 @@
       ]
     },
     "TokenUseView": {
-      "description": "The token use of a task or a session.",
+      "description": "The token use of a task, a session, a project or a coordinator.",
       "properties": {
         "at_least": {
           "description": "A session's figures are lower bounds.",
           "type": "boolean"
+        },
+        "beside": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Figures"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Not part of `total`: a project's coordinators', or the tasks a coordinator handed out."
+        },
+        "coordinators": {
+          "description": "The coordinators of a project, or the one that handed out a task.",
+          "items": {
+            "$ref": "#/definitions/CoordinatorLink"
+          },
+          "type": "array"
         },
         "incomplete": {
           "description": "Sessions that lack something.",
@@ -16431,6 +16834,14 @@
             "$ref": "#/definitions/IncompleteNote"
           },
           "type": "array"
+        },
+        "measures": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Measures"
+            }
+          ],
+          "description": "The measurements."
         },
         "micold_tool_outputs": {
           "description": "Micold's tools' outputs, counted as conversation and named beside Micold.",
@@ -16490,14 +16901,14 @@
           "type": "boolean"
         },
         "rows": {
-          "description": "A task's sessions.",
+          "description": "A task's sessions; a project's tasks and sessions without one; a coordinator's sessions\nand the tasks it handed out. The 500 newest.",
           "items": {
             "$ref": "#/definitions/UseRow"
           },
           "type": "array"
         },
         "rows_left": {
-          "description": "Sessions that are not in `rows`.",
+          "description": "Rows that are not in `rows`.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -16556,8 +16967,10 @@
         "reads",
         "more_outputs",
         "more_reads",
+        "measures",
         "rows",
-        "rows_left"
+        "rows_left",
+        "coordinators"
       ],
       "type": "object"
     },
@@ -16870,7 +17283,7 @@
       "type": "object"
     },
     "UseRow": {
-      "description": "One session of a task.",
+      "description": "One task or session in a list.",
       "properties": {
         "figures": {
           "allOf": [
@@ -16881,8 +17294,16 @@
           "description": "Its tokens."
         },
         "id": {
-          "description": "The session.",
+          "description": "The task or session.",
           "type": "string"
+        },
+        "kind": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/SubjectKind"
+            }
+          ],
+          "description": "`task` or `session`: what `id` names and which page it opens."
         },
         "name": {
           "description": "Its name, where it is known.",
@@ -16905,6 +17326,7 @@
         }
       },
       "required": [
+        "kind",
         "id",
         "started",
         "figures",
