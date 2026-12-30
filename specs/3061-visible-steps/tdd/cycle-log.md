@@ -126,3 +126,12 @@ expectation changed. `a_worker_is_told_each_action_once_and_the_projects_text_be
 `a_pull_request_watched_for_a_task_needs_its_steps_too`, `a_returned_task_keeps_its_report_and_its_refusal_when_nothing_was_fixed`,
 `each_of_several_pull_requests_needs_the_steps_for_its_commit` and `a_refused_one_is_told_once_with_its_missing_steps` were written after
 the code of T019 and T021. Their red runs were faults of the tests alone.
+
+### T014, and the end of T016
+
+Written after the code of T018 to T021; no test found a fault in it. The red runs were faults of the tests: the relay did not read the
+link's own messages, which have no route, so the steps arrived although they were to be held back
+(`a_report_asks_for_the_steps_that_nobody_told_yet`: *it was told*); a daemon without `task-steps/1` told its steps all the same; and GitHub is
+read again only when the clock of the test goes on, which the test of T013 now waits for too. `report_done` while GitHub hangs and the
+requests of a client during a refusal are in `a_report_that_github_does_not_answer_stores_nothing_and_can_be_repeated` and
+`nobody_waives_a_missing_step_and_ci_and_the_approval_stay`.

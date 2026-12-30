@@ -420,6 +420,14 @@ and **Implement** of all projects together (8 at first): it stops new starts onl
 You change a project's limits in Settings › Projects
 ([The limits of a project's board](projects.md#the-limits-of-a-projects-board)).
 
+### A refused report
+
+A worker reports its pull request only after the check and the review of [the project's flow](project-flows.md#how-a-flow-runs) passed for its
+commit. When one of them did not, the report is refused with the missing steps named, and the task stays in **Implement**. The worker runs
+them and reports again; you need to do nothing. If it ends its turn instead, its coordinator is told which steps are missing. Its own
+`watch_pr` for the task is refused in the same way, so it cannot get round them. The coordinator answers a worker whose step
+cannot pass, or closes it and queues the work again after the flow was corrected.
+
 ### Failed checks and conflicts
 
 You choose whether workers fix failed checks and merge conflicts without asking. Every coordinator has

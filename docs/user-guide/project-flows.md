@@ -249,6 +249,31 @@ files. When there is a new commit before the pull request is opened, they run ag
 a failure of `check` or `review` is not: the failure was counted already. So a check should
 not leave files behind that Git does not ignore, and a step that changes files belongs before `check`.
 
+**Without them the pull request is refused.** When the worker reports its pull request, Micold compares the commit that GitHub has with the
+steps of `check` and `review`, those around them included. Each of them has to have passed for that commit, or not to apply to it. If one
+did not, the report is refused, the answer names each missing step and what is known of it, and the task stays in Implement, also when
+the checks on GitHub are green:
+
+| The answer says | What happened |
+|---|---|
+| *never ran* | the worker did not come to it |
+| *is under way* | it began and has no result yet |
+| *failed*, *stopped* | its last result, with the reason |
+| *passed for another commit*, *did not apply for another commit* | there is a newer commit since |
+| *passed with uncommitted files*, *did not apply with uncommitted files* | the commit is not what was checked |
+
+The worker then runs these steps, pushes the commit they passed for and reports again. When a step cannot pass, it asks its coordinator
+and tries again after the answer. Nobody can waive a step for a task that runs, neither the coordinator nor you: when the step itself is wrong,
+correct it in the flow files, or skip its action there with a reason, close the worker and queue the work again. A running task keeps the
+flow it started with. A task with pull requests in several repositories goes to CI once none of them is refused. A refusal also ends when its pull
+request is merged or closed, or when a newer one of the same repository is accepted.
+
+An action that your files skip is not required, but your own steps before and after it are. A task whose workers follow a
+`worker.md` that replaces Micold's instructions, or that runs on a daemon of an older release, has no required steps.
+
+**These results are what the worker says, and no proof.** The flow program writes down what the worker tells it, so a worker that
+reports wrongly is not found out by it. The checks on GitHub and your approval stay what decides about a merge.
+
 **Long commands.** A command may take up to 120 minutes, when `minutes` says so. A worker with a flow gets its longest shell call from there, at
 least 10 minutes: `BASH_MAX_TIMEOUT_MS` in the project's `.claude/settings.json` does not hold for it, neither a lower nor a higher one. At its limit it is ended with everything it started, and
 the worker asks its coordinator. What it leaves running when it exits is ended too. When a restart of the worker cuts it off, it runs

@@ -740,6 +740,24 @@ has the `reason` `evicted` in the events, and its `cause` says so.
 No tool confirms, declines or reverts. When a project has a confirmed model or effort, `create_worktree` and
 `create_session` that ask for another one are refused `project_value`: leave the field out, or propose the change.
 
+#### When a report is refused for its steps
+
+`report_pr`, `watch_pr` with a `task` and `report_done` compare the commit of each pull request with the steps of `check` and `review` of
+[the task's flow](project-flows.md#how-a-flow-runs). What each step did is what the worker told the flow program, and no proof.
+
+| Code | What it means | What to do |
+|---|---|---|
+| `steps_missing` | Steps have not passed for the pull request's commit; the text names each with what is known of it. The task stays in IMPLEMENT | A worker runs them with the flow program, pushes the commit they passed for and reports again; for a step that cannot pass it calls `ask_coordinator` first. A coordinator answers the worker, or calls `close_unit` and queues the work again once the flow is corrected |
+| `pr_commit_unread` | GitHub did not tell the pull request's commit. Nothing was reported | Report again in a minute |
+| `steps_unread` | The worker's host did not say which steps ran, or is not connected. Nothing was reported | The same; a coordinator once the worker is connected |
+
+`report_done` is not refused for missing steps: each entry of its answer's `prs` has a `pr_link` (`linked`, `not_linked` or `refused`), and a
+refused one its `missing` steps. The success is stored, and the task goes on once that pull request is accepted by `report_pr` or closed. With `pr_commit_unread` or
+`steps_unread` the whole call is refused and stores nothing.
+
+While a refusal stands, an accepted report of another pull request names it in `next`, `list_queue` has it in the task's
+`refused_reports`, and the `unreported_pr` and `worker_idle` events name the missing steps.
+
 ### Pull requests the runtime watches
 
 The runtime watches each pull request once, for every party that cares, and tells them when it
