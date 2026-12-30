@@ -22,6 +22,8 @@ confirmation of a larger size whether the cluster has room for it now.
 - **Value in force**: the size that a worker pod made now gets: the project's confirmed values, and the template's where
   the project has none.
 - **Last size**: the size of the pod that the worker ran in last, as that pod had it on its node.
+- **Asks for more**: a pod does so by a larger request, and by a larger limit only where a quota that refused it counts
+  limits (#3110 FR-009).
 - **Waiting for room**: the state of #2996 FR-030. The worker ran before, its next pod asks for more than its last one
   because of a confirmed value, and the cluster has had no room for that pod for longer than the relink bound (180
   seconds by default).
@@ -34,6 +36,13 @@ confirmation of a larger size whether the cluster has room for it now.
 - Q: Does a waiting worker also fall back to its last size by itself after a time? → A: No, only when a user chooses it.
   _(coordinator)_ The user confirmed the larger size, often because the worker had run out of memory at the old one. A
   fallback by itself would put it back there without anyone having decided so.
+- Q: Does the choice also apply to a worker that is brought back after it was held, parked or finished (#2968) and finds
+  no room? → A: No, only to the wait of #2996 FR-030. _(coordinator)_ The bring-back keeps the rules of #2968; the same
+  choice there is a possible follow-up.
+- Q: When does a pod "ask for more" than the last size? → A: By its requests, and by a limit only where the quota that
+  refused it counts limits. _(agent-resolved: specs/3110-memory-request/spec.md#FR-009)_
+- Q: What is compared for the answer about room when only a limit is raised? → A: The requests with the nodes, and the
+  limits only with a quota that counts limits. _(agent-resolved: specs/3110-memory-request/spec.md#FR-009)_
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -84,7 +93,7 @@ again, once with room for the larger size and once without.
    working, **Then** it is not started again for that earlier kill.
 2. **Given** that worker, **When** its pod is made again for any reason and the cluster has room for the value in force,
    **Then** the new pod has the value in force.
-3. **Given** that worker, **When** its pod is made again and the cluster has no room for the value in force, **Then** it
+3. **Given** that worker, not held, parked or finished, **When** its pod is made again and the cluster has no room for the value in force, **Then** it
    waits for room as in #2996 FR-030, and the user can choose again.
 4. **Given** that worker, **When** it runs out of memory again at its last size, **Then** it starts again for the value in
    force, as #2996 FR-028 says.
@@ -120,6 +129,8 @@ what it says.
   so the worker is reported as #2915 FR-034 has it, as today, and no choice is offered.
 - **The last size cannot be read any more during the wait**: the worker goes on waiting, and says why there is no choice.
 - **A worker that never ran** has no last size. A start without room goes back to TODO as today (#2915 FR-013).
+- **A worker that is brought back after a hold, a park or its end (#2968) and finds no room**: it waits as today, and no
+  choice is offered.
 - **An installation where the orchestrator makes no worker pods**: no worker waits for room, so nothing is offered.
 
 **Failure**
@@ -172,10 +183,8 @@ what it says.
   make the choice, and words typed to a coordinator are no choice.
 - **FR-004**: The choice MUST NOT be offered to viewers, to a worker in another state, or when the last size is not known.
   One that arrives all the same MUST be refused with the reason and change nothing.
-- **FR-005**: A worker that is brought back after it was held, parked or finished (#2968) and finds no room for a pod that
-  is larger than its last one [NEEDS CLARIFICATION: does the choice also apply to it, or only to the state of #2996
-  FR-030? Such a worker stands still for the same reason, but it waits by the rules of #2968, whose places are out of
-  scope here.]
+- **FR-005**: The choice MUST be offered only in the wait of #2996 FR-030. A worker that is brought back after it was held,
+  parked or finished and finds no room MUST wait by the rules of #2968, unchanged, without this choice.
 
 **What the worker gets**
 
@@ -196,7 +205,7 @@ what it says.
 **After it**
 
 - **FR-012**: Once the worker is back, each later pod of it MUST ask for the value in force at that moment. When that
-  one finds no room, #2996 FR-030 holds again, with a new choice.
+  one finds no room, #2996 FR-030 holds again, with a new choice; for a worker that is brought back, #2968 holds (FR-005).
 - **FR-013**: A kill for want of memory from before the choice MUST NOT start the worker again while the memory limit in force
   is at most the one that was in force at the choice, also when it was lowered since and is still above the last size. It MUST count again,
   as #2996 FR-028 says, once a memory limit above the one at the choice is confirmed. A kill after the choice MUST count as FR-028 says.
@@ -220,7 +229,7 @@ what it says.
 - **FR-019**: When workers would start again for the proposal, the answer MUST be about those workers together, with the
   room that their old pods give back counted as free. Otherwise it MUST be about one more worker.
 - **FR-020**: "There is room" and "there is no room" MUST be said only when it is known for the nodes and for each quota that
-  applies. What is missing or cannot be read MUST give "not known". The answer MUST be at most 60 seconds old when the
+  applies: the requests against the nodes, and each quota against what it counts, requests or limits. What is missing or cannot be read MUST give "not known". The answer MUST be at most 60 seconds old when the
   proposal is opened, and MUST say that it holds for now: it reserves nothing.
 - **FR-021**: What the answer may be read from: [NEEDS CLARIFICATION: today neither the orchestrator nor the listener may
   read nodes or the pods of other namespaces (#2689 FR-011: "no ClusterRole"). May the installation get an added read-only
@@ -288,5 +297,6 @@ what it says.
 - A fallback that happens by itself, after a time or by a setting.
 - Management of the cluster's capacity, and the places of workers (#2968).
 - A size that the user picks for one worker. Only the last one is offered.
+- The choice for a worker that is brought back and finds no room (#2968). It is a possible follow-up.
 - A restart on demand of a worker at its last size, to get the larger one.
 - The answer about room for a revert, for a start, or for a coordinator's pod.

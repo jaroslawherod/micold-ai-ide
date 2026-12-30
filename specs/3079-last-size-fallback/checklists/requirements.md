@@ -31,7 +31,7 @@
 
 ## Notes
 
-- Two markers are open for the clarify unit: FR-005 (workers that are brought back by #2968) and FR-021 (what the answer
-  about room may be read from). Until they are answered and both are written as MUST statements, *testable and unambiguous* stays open.
+- One marker is open: FR-021 (what the answer about room may be read from), pending with the coordinator. Until it is
+  answered and written as a MUST statement, *testable and unambiguous* stays open.
 - The section *What changes from earlier specs* and FR-021 name custom resources and cluster rights, because earlier specs
   made those rules part of the product's contract. How the choice travels is left to the plan.

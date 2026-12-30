@@ -12,8 +12,8 @@ model: opus
 supervised: false
 worktree_branch: task-1f5e7c99
 started: 2026-12-30
-phase: clarify
-next_step: "Clarify unit: answer the two markers in spec.md (FR-005, FR-021)"
+phase: plan
+next_step: "Apply the coordinator's pending answer on FR-021 (what the room answer may read), the only open marker in spec.md; then the plan unit"
 prs: []
 milestones: []
 tasks:
@@ -21,6 +21,16 @@ tasks:
     unit: Spec 3079
     model: opus
     effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: none
+        status: excluded
+        reason: spec only, no code changed
+  - id: clarify
+    unit: Clarify 3079
+    model: opus
+    effort: medium
     executes: unit
     state: done
     gates:
@@ -52,6 +62,18 @@ decisions:
     answer: "Once, when the worker is back, with the size and the choice; before that its tools show it"
     by: agent-resolved
     evidence: "Issue #3079 (the coordinator is told); 2996 FR-029; a message wakes a coordinator (#3230)"
+  - id: D5
+    phase: clarify
+    question: "Does the choice also apply to a worker that #2968 brings back and that finds no room?"
+    answer: "No, only to the wait of 2996 FR-030; the bring-back is a possible follow-up"
+    by: supervisor
+    evidence: "Coordinator's answer, 2026-12-30, in the clarify unit's prompt"
+  - id: D6
+    phase: clarify
+    question: "When does a pod ask for more, and what is compared for the answer about room?"
+    answer: "The requests; a limit only with a quota that counts limits"
+    by: agent-resolved
+    evidence: "specs/3110-memory-request/spec.md#FR-009; crates/micold-core/src/coordination/worker_resize.rs#asks_more_than"
 reviews:
   - review: Spec review
     round: 1
@@ -75,6 +97,11 @@ phase_times:
     started_at: "2026-12-30T10:39:52Z"
     ended_at: "2026-12-30T10:46:56Z"
     wall_seconds: 424
+  - phase: clarify
+    kind: work
+    started_at: "2026-12-30T10:46:56Z"
+    ended_at: "2026-12-30T11:23:31Z"
+    wall_seconds: 2195
 tokens:
   - phase: spec
     kind: unit
@@ -209,5 +236,110 @@ tokens:
     cost_eq: 233377
     wall_s: 535
     tool_calls: 23
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: self
+    input: 20
+    cache_read: 530370
+    cache_write: 5113
+    output: 2309
+    cost_eq: 74828
+    wall_s: 2433
+    tool_calls: 7
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Clarify 3079 [a21063]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 16
+    cache_read: 199621
+    cache_write: 66710
+    output: 5736
+    cost_eq: 132046
+    wall_s: 2615
+    tool_calls: 10
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Spec 3079 [a2dd01]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 4
+    cache_read: 262809
+    cache_write: 1585
+    output: 815
+    cost_eq: 32342
+    wall_s: 14
+    tool_calls: 2
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 122
+    cache_read: 2797011
+    cache_write: 391291
+    output: 60101
+    cost_eq: 1117362
+    wall_s: 6481
+    tool_calls: 84
+    rebuilds: 0
+    review_rounds: "2"
+  - phase: clarify
+    kind: model
+    unit: "model:haiku-5-5"
+    model_name: haiku-5-5
+    effort_level: -
+    executes: -
+    input: 22
+    cache_read: 406442
+    cache_write: 55200
+    output: 11767
+    cost_eq: 168501
+    wall_s: 113
+    tool_calls: 12
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 54
+    cache_read: 1428478
+    cache_write: 247831
+    output: 37593
+    cost_eq: 640656
+    wall_s: 3400
+    tool_calls: 42
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 46
+    cache_read: 962091
+    cache_write: 88260
+    output: 10741
+    cost_eq: 308205
+    wall_s: 2968
+    tool_calls: 30
     rebuilds: 0
     review_rounds: -
