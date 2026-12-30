@@ -35,3 +35,7 @@
 ## T012: project added to a coordinator that merges without approval
 - Red: 2 tests, no `approval-confirm` on the edit dialog's save.
 - Green: owner gets the server's preview, confirms, and `confirmation_outdated` asks again; an operator reads `owner_only`.
+
+## T011: the project's approval is the fallback
+- Red: the switch-off dialog did not ask `previewApproval`; no fallback note or names of coordinators with their own.
+- Green: the dialog shows the server's preview (13/13); `update_project` has no confirmation field, so the save is unchanged.
