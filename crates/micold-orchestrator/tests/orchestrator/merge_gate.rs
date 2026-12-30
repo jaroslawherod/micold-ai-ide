@@ -1255,7 +1255,7 @@ fn a_claim_is_settled_by_a_read_though_its_unit_was_closed_meanwhile() {
             w.gate_after(&hub, 120),
             ["ann item.merged repo#12@h1 approved"]
         );
-        assert_eq!(w.phase(&task), "handoff");
+        assert_eq!(w.phase(&task), "done");
         assert_eq!(hub.merges(), 0);
     });
 }
