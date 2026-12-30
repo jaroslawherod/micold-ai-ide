@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: task-4388f0b7
 started: 2026-12-30
 phase: M1
-next_step: "M1: verify T008 (mise run check, test-core, client tsc), then T003-T006, T009-T015"
+next_step: "M1: T005, T006, T009, T010, T014, T015, then verify, review, PR (see handover)"
 prs:
   - pr: 3264
     purpose: design
@@ -481,12 +481,16 @@ reviews:
     verdict: "CLEAN: 2 MINOR, both fixed in tasks.md only"
 declined: []
 handover: |
-  Done: T001, T002, T007, T008 (92577e46b, 56ad9f49a, 6dd4af073); core lib and main tests and client tsc green. terminal_history_store 0700 test fails in this pod (untouched code).
-  Placeholders: settings None in coordination/coordinators.rs, core From<CoordinatorRecord>, coordination/queue.rs; ProjectBoard.overridden_by default in queue.rs; ws.rs refuses set_coordinator_setting and preview_approval as unsupported and ignores confirm on set_coordinator_projects.
-  core resolve takes project as Option<(identity, value)>; CoordinatorView also carries settings.
-  Client T011-T013 done (544 coordination jest tests green).
-  T003, T004 done (15899a426, migration 0052; store SqlSettingsStore, Loaded.settings; board_store writes only auto_fix).
-  Next: T005, T006, T009, T010, T014, T015. Disk: the node filesystem was full (27M free); check df before any build.
+  Done: T001-T004, T007, T008, T011-T013; core and client tests and tsc green. Part 2 committed the merge of origin/main (96d62ae2e, b3d2793a3; our migration is 0053, main has 0052_main_ci); compile check of micold-core and micold-orchestrator with all targets green at 96d62ae2e. No part 2 code change yet. terminal_history_store 0700 test fails in this pod (untouched code).
+  Next: T005 (failing tests), T006, T009, T010, T014, T015, then verify, review, PR. Disk 103G free.
+  Placeholders: settings None in coordination/coordinators.rs, core From<CoordinatorRecord>, coordination/queue.rs; ProjectBoard.overridden_by default in queue.rs; platform/ws.rs ~2130 refuses SetCoordinatorSetting and PreviewApproval as unsupported and ignores confirm on SetCoordinatorProjects.
+  Design worked out for T009/T010 (verified against the code):
+  - classify.rs: PreviewApproval is owner-only there (viewer and operator get forbidden); SetCoordinatorSetting is a Write: ws.rs refuses the approval with authz::may_approve as ServerMessage::refused(id, "owner_only", why). Invalid value: change.value() Err -> ServerBody::InvalidSetting{setting, choices}. Outdated/missing confirm -> ServerBody::ConfirmationOutdated{preview}. core coordination/settings/approval.rs has preview(change, tasks, values) and ApprovalValues{coordinators:{approval, projects}, projects:{required, no_checks_green}}.
+  - Loaded (board_store.rs ~169, ~1183): replace approval_off: BTreeSet with approval: ApprovalValues (coordinators from settings + coordinator_projects; projects from project_registry require_approval, no_checks_green from limits); approval_of(t) = approval.in_force(coordinator, project); Facts::approval_off (facts_in ~1481) and decisions_store.rs#merges_alone (~286) use it; queue.rs:309 and :1392 keep the project's own value. A setter changing a value in the closure must update approval and facts before step() (end_auto at ~518 runs there).
+  - Setter: change_beside (as holds::stored; see coordinators.rs set_coordinator_auto_fix -> make it a thin caller). Add store of the approval row beside store_auto_fix (~1956) with settings_store::set_in when before != after; `settings` is already part of the `same` check. Audit coordinator.setting_set "setting=approval before=none after=x" via b.audit.
+  - set_projects (CoordinatorStore trait, core fleet/store.rs:604 and coordinators_store.rs:136) needs the check inside its transaction: take board_store::lock_board_in first (lock order board -> coordinator row, same as store_auto_fix), read the approval row, refuse owner_only for a non-owner adding to not_required, compare confirm.
+  - claim (merge_gate.rs ~551): for an Auto decision edit_decision sets new StoredDecision.approval_source (column task_decisions.approval_source exists; add to decode, SELECT ~376, upsert ~418). Text: coordinator | project:<identity> | installation | task. send (~625/~525): re-read env.board() and, if the decision is Auto and !merges_alone, return None so the claim is cleared and end_auto ends it. record (~694): Auto detail appends " source=<approval_source>" (tests assert today's text "setting: approval before merge is off").
+  - Test harness: tests/orchestrator/board.rs World/each (coordinator c1, project a), merge_gate.rs Hub + gate_at(before: hook per request) (make pub(super) to reuse from settings.rs), SqlSettingsStore::set(Of::Coordinator("c1"), "approval", ..); ws tests as ws_coordinators.rs (start(role), register, restart, audited()). ws_viewer.rs already covers every KINDS entry for a viewer.
 escalation: None.
 followups: []
 phase_times:
