@@ -86,6 +86,11 @@ impl Refused {
     pub fn lines(&self) -> Vec<String> {
         lines(&self.missing)
     }
+
+    /// Whether it is of another branch than the task's, and nobody watches it.
+    pub fn is_not_own(&self) -> bool {
+        matches!(self.holds_nothing, Some(HoldsNothing::OtherBranch { .. }))
+    }
 }
 
 /// What a report is judged as.
@@ -312,9 +317,7 @@ pub fn refuse(
     refused: &mut [Refused],
 ) -> Result<(), CoordinatorCallError> {
     let id = unit.record.id.as_str();
-    let own =
-        |one: &&mut Refused| !matches!(one.holds_nothing, Some(HoldsNothing::OtherBranch { .. }));
-    let mut own: Vec<&mut Refused> = refused.iter_mut().filter(own).collect();
+    let mut own: Vec<&mut Refused> = refused.iter_mut().filter(|one| !one.is_not_own()).collect();
     if own.is_empty() {
         return Ok(());
     }

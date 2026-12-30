@@ -1001,6 +1001,10 @@ pub struct Follow {
     pub merged: Vec<String>,
     /// The pull requests the worker itself reported, by [`PrFacts::key`].
     pub reported: BTreeSet<String>,
+    /// Those that its latest `done` named and that are not the task's, by [`PrFacts::key`]: refused, and watched by
+    /// nobody (#3061).
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub not_own: BTreeSet<String>,
 }
 
 impl Follow {

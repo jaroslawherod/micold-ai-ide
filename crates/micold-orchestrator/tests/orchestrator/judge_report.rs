@@ -250,6 +250,17 @@ impl Reporter {
 
     /// The worker calls `report_done` with `prs`, as the call is served: the answer's `prs`, or its refusal.
     fn is_done(&self, outcome: Outcome, prs: &[PrRef]) -> Result<Vec<Value>, String> {
+        let judged = self.is_stored(outcome, prs)?;
+        let links = link_done(&self.prs(), &self.unit, prs, &judged);
+        if links.iter().any(|one| one["pr_link"] == "linked") {
+            let id = self.unit.record.id.as_str();
+            reported_with(&self.w.env(), id, report_ms(), &judged.accepted).map_err(|e| e.code)?;
+        }
+        Ok(links)
+    }
+
+    /// The part of [`Self::is_done`] before its links.
+    fn is_stored(&self, outcome: Outcome, prs: &[PrRef]) -> Result<Judgement, String> {
         let (env, prs_env) = (self.w.env(), self.prs());
         let judged = report_done::judge(&prs_env, &env, &self.unit, outcome, prs);
         let judged = judged.map_err(|e| e.code)?;
@@ -260,12 +271,7 @@ impl Reporter {
             prs: prs.to_vec(),
         };
         report_done::run(&env, &self.unit, "s", report).map_err(|e| e.code)?;
-        let links = link_done(&prs_env, &self.unit, prs, &judged);
-        if links.iter().any(|one| one["pr_link"] == "linked") {
-            let id = self.unit.record.id.as_str();
-            reported_with(&env, id, report_ms(), &judged.accepted).map_err(|e| e.code)?;
-        }
-        Ok(links)
+        Ok(judged)
     }
 
     /// The numbers of the refusals that stand, as `list_queue` has them.
@@ -692,6 +698,47 @@ fn a_success_counts_when_its_pull_request_was_closed_before() {
         );
         one.w.now += 60;
         assert_eq!(one.phase(), "done");
+    });
+}
+
+/// Edge case "a wrong number": one of another branch holds nothing up, also when a success names no other. The worker
+/// has the time of a call to report the right one.
+#[test]
+fn a_success_that_names_only_another_branch_counts_too() {
+    for (right, ends) in [(false, "done"), (true, "ci")] {
+        each(|w| {
+            let mut one = Reporter::new(w);
+            one.is(&site(8), OLD, PrState::Open, Some("another"));
+            let said = one.is_done(Outcome::Succeeded, &[named("a", site(8))]);
+            let said = said.unwrap();
+            assert_eq!(said[0]["pr_link"], "refused");
+            assert!(said[0]["next"].as_str().unwrap().contains("right one"));
+            assert!(one.standing().is_empty() && one.links().is_empty());
+            assert_eq!(one.phase(), "implement", "the right one may follow");
+            if right {
+                one.is_open(&repo(5), NEW);
+                one.reports(&repo(5)).unwrap();
+            }
+            one.w.now += 60;
+            assert_eq!(one.phase(), ends);
+        });
+    }
+}
+
+/// A success of which it is not known what became of its pull request ends nothing: the runtime stopped between it and
+/// its links, and the worker calls again.
+#[test]
+fn a_success_without_its_links_waits_for_them() {
+    each(|w| {
+        let mut one = Reporter::new(w);
+        one.is_open(&repo(5), NEW);
+        let all = [named("a", repo(5))];
+        one.is_stored(Outcome::Succeeded, &all).unwrap();
+        one.w.now += 60;
+        assert_eq!(one.phase(), "implement");
+        let said = one.is_done(Outcome::Succeeded, &all).unwrap();
+        assert_eq!(said[0]["pr_link"], "linked");
+        assert_eq!(one.phase(), "ci");
     });
 }
 

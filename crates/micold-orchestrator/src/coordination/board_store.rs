@@ -1033,23 +1033,26 @@ fn go_on_note(t: &StoredTask, old: &StoredTask) -> Option<bool> {
 const LINKED_AFTER: i64 = CALL_LIMIT.as_secs().cast_signed();
 
 /// Whether the pull requests `named` by a success that no link followed are over (#3061): its report was refused for
-/// one of them that is only monitored and by now merged or closed, and none of the others is known to be open. Of
-/// one that is not known it is asked only once it is `settled` that no link follows.
+/// one of them that is only monitored and by now merged or closed, or that is `not_own`, and none of the others is known
+/// to be open. Of one that is not known it is asked only once it is `settled` that no link follows; a `not_own` one
+/// waits as long for the right one.
 fn are_over<'a>(
     named: impl Iterator<Item = &'a PrRef>,
     in_earlier_part: impl Fn(&str) -> bool,
     watched: Option<&BTreeMap<PrKey, bool>>,
+    not_own: &BTreeSet<String>,
     settled: bool,
 ) -> bool {
     let mut over = false;
     for pr in named {
         let key = (pr.repository.clone(), pr.number);
-        if in_earlier_part(&pr_text(&key)) {
+        let text = pr_text(&key);
+        if in_earlier_part(&text) {
             continue;
         }
         match watched.and_then(|watched| watched.get(&key)) {
             Some(false) => over = true,
-            None if settled => {}
+            None if settled => over |= not_own.contains(&text),
             Some(true) | None => return false,
         }
     }
@@ -1078,6 +1081,18 @@ impl SqlQueueStore {
             Some(more) => follow.say(more),
             None => follow.done(),
         })
+    }
+
+    /// The latest `done` of the worker of `unit` names `not_own`, which are not its task's (#3061).
+    pub(crate) fn said_not_own(
+        &self,
+        unit: &str,
+        not_own: BTreeSet<String>,
+    ) -> Result<(), StoreError> {
+        let Some(task) = self.of_unit(unit)? else {
+            return Ok(());
+        };
+        self.edit_follow(&task.task.id, |follow| follow.not_own = not_own)
     }
 
     /// The worker of the task `id` reported the pull request `key` (FR-039).
@@ -1704,6 +1719,7 @@ impl SqlQueueStore {
                             named.iter().filter(|pr| pr.project == t.task.project),
                             |key| t.evidence.in_earlier_part(key),
                             watched.get(unit),
+                            &t.follow.not_own,
                             reads.now.saturating_sub(*at) > LINKED_AFTER,
                         );
                     // A success from before the worker said that more follows counts no more.

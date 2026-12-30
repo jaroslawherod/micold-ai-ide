@@ -203,3 +203,12 @@ not of a missing one. No test of them stayed green, but for the ones named as su
 
 The journals of `flow/tests/steps/` got `code` and `value` in `found` from the result that each entry is of, as the contract has it, and not from
 a run of the program. The program was changed just before; the 14 differences above are its former version against them.
+
+## After review round 2
+
+| Finding | Tests | Red |
+|---|---|---|
+| F1, a success that names only a pull request of another branch | `a_success_that_names_only_another_branch_counts_too` | `left: "implement"`, `right: "done"` |
+
+`a_success_without_its_links_waits_for_them` is green by nature: it guards that the fix does not end a task whose links were lost to a stop of
+the runtime.

@@ -60,8 +60,9 @@ pub fn run(
 }
 
 /// Judges the pull requests `named` by a report of `unit` before anything of it is stored (#3061): those of its own
-/// project, whose steps have to have passed. The refused ones are kept as that. A success is refused as a whole when
-/// one cannot be judged: then it can be made again. A failure is told in any case. **Blocking.**
+/// project, whose steps have to have passed. The refused ones are kept as that, and which are not the task's. A
+/// success is refused as a whole when one cannot be judged: then it can be made again. A failure is told in any case.
+/// **Blocking.**
 pub fn judge(
     prs: &PrEnv<'_>,
     env: &QueueEnv<'_>,
@@ -78,6 +79,11 @@ pub fn judge(
         Outcome::Failed => judge_report::look(prs, env, unit, &own)?,
     };
     judge_report::refuse(prs, env, unit, &mut judged.refused)?;
+    // Before the report: nobody else could tell later that no link follows for them.
+    let not_own = judged.refused.iter().filter(|one| one.is_not_own());
+    let not_own = not_own.map(|one| pr_text(&one.pr)).collect();
+    let id = unit.record.id.as_str();
+    env.queue.said_not_own(id, not_own).map_err(internal)?;
     Ok(judged)
 }
 
