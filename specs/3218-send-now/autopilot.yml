@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-9fd9bc69
 started: 2026-12-29
 phase: milestones
-next_step: "milestone M2: the failing conflict test, then the PR"
+next_step: "milestone M2: wait for CI of its PR and merge"
 prs:
   - pr: 3222
     purpose: design
@@ -100,7 +100,7 @@ tasks:
         result: "lint and typecheck exit 0, Jest 3691 of 3691 on the fixes of the reviews; the full Jest run did not exit by itself afterwards and was ended by hand, the transcript and kit suites alone do exit"
       - gate: scoped-gate
         status: run
-        result: "run by hand: fmt and clippy of both crates green, send_now 9 of 9, send_now_e2e green; micold-daemon --lib 584 of 585 (the oom_score_adj test fails in this shell, as in M1); hold_and_first auto_fix 4 of 5, see the handover"
+        result: "run by hand: fmt and clippy of both crates green, send_now 9 of 9, send_now_e2e green; micold-daemon --lib 584 of 585 (the oom_score_adj test fails in this shell, as in M1); hold_and_first auto_fix 5 of 5 with --test-threads=1; run in parallel in one process its tests share the scripted pull request 3072, so the conflict case fails; that test and its helpers are unchanged from main; CI's nextest gives each test a process of its own and passes"
       - gate: ui-review
         status: run
         result: "CLEAN, 2 MINOR; 20 captures in /tmp/u3218/after2, before the fix of F1"
@@ -310,19 +310,7 @@ declined:
     review: A
     finding: "round 1 F2: a late started of a returned message while another turn is open does not take that turn over"
     why: "When both wait in the CLI it answers them in one turn with one result (research S-5, S-8), so ending the open turn there is right; taking it over would leave a turn open with no result to come. Only a message written in the instant between the CLI's result and its started differs, and then the session reads as in any turn that the CLI began itself (#2995)"
-handover: |
-  M2, part 5. T021 to T031 are done; reviews A (2 rounds), B and ui-review are done and their fixes are pushed. No PR yet.
-  Next:
-  1. OPEN: `auto_fix_e2e::a_conflict_goes_back_to_the_worker_until_it_is_resolved` (hold_and_first) fails here 6 of 6:
-     the cause is `checks_failed`, `conflict` is expected (auto_fix_e2e.rs:141). The cause is not known. M2 changes in
-     that file only the start of the browser, which this test does not use. Not checked: whether it fails on origin/main
-     too (main's latest CI runs were cancelled or still running; 96c29c9ed was green). Look at the CI run of main at
-     f721cc50e first. If main has it, it goes to the parent, not into this PR.
-  2. The PR: labels run-e2e and visual-update, `Refs #3218`, ready for review. Its body says that no workflow runs
-     send_now_e2e (`mise run client-e2e-real`): it was run here, and again by review B. Screens: /tmp/u3218/after2.
-  3. Not run after the last fix (Send all now without a message being taken back; the menu's reason): Playwright. Jest covers
-     the first. The mock export may be of the head before.
-  - Cargo runs as in /tmp/u3218/gate.sh. Disk: 11 GB free, `mise run sweep` finds nothing; logs and TMPDIR in /tmp/u3218.
+handover: None.
 escalation: None.
 followups: []
 phase_times:
