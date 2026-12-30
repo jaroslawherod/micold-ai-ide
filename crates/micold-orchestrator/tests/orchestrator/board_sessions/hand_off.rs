@@ -585,6 +585,53 @@ fn a_task_that_did_not_get_done_or_has_no_flow_has_no_hand_off() {
     });
 }
 
+/// #3159 FR-006: with changes of its own scope still needed the task is back in IMPLEMENT, its hand-off is
+/// gone, and a worker that did not get the answer gets it again.
+#[test]
+fn a_report_with_changes_needed_returns_the_task_to_implement() {
+    each_hand(|mut h| {
+        let (task, unit, session) = h.merged();
+        h.acts();
+        h.prompt(&session);
+        let more = Handoff {
+            changes_needed: vec!["the title".to_owned()],
+            issue: IssueAnswer::Open,
+            ..complete()
+        };
+        let answer = h.says(&unit, more.clone(), "one line fails").unwrap();
+        assert!(answer["next"].as_str().unwrap().contains("report_pr"));
+        assert_eq!(
+            h.w.queue.get(&task).unwrap().unwrap().phase_text(),
+            "implement"
+        );
+        assert_eq!(h.store.get(&task).unwrap(), None);
+        assert_eq!(h.says(&unit, more, "one line fails").unwrap(), answer);
+    });
+}
+
+/// #3159 FR-005: a report that contradicts itself is refused and ends nothing.
+#[test]
+fn a_report_that_contradicts_itself_is_refused() {
+    let unmerged = Handoff {
+        prs_merged: false,
+        ..complete()
+    };
+    let open = Handoff {
+        issue: IssueAnswer::Open,
+        ..complete()
+    };
+    for wrong in [unmerged, open] {
+        each_hand(|mut h| {
+            let (task, unit, session) = h.merged();
+            h.acts();
+            h.prompt(&session);
+            let refused = h.says(&unit, wrong.clone(), "so").unwrap_err();
+            assert_eq!(refused.code, "handoff_contradicts");
+            assert_eq!(h.at(&task), (Running, 1));
+        });
+    }
+}
+
 // A message after the hand-off (#3060 T079, FR-033, FR-034, SC-007).
 
 impl Hand {
