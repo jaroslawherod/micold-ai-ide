@@ -123,20 +123,20 @@ tasks:
     model: sonnet
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: scoped-gate
         status: run
-        result: pending
+        result: "run by hand, disk too small for the script: clippy -D warnings of core, daemon, orchestrator; structured_input 46 of 46; core lib filters 668 and protocol_roundtrip with schema_hash 79; ws_send_now with the wake test 11 of 11, three times (n7 failed once while Jest ran beside it); api-types --check exit 0"
       - gate: "client lint, typecheck and Jest"
         status: run
-        result: pending
+        result: "lint and typecheck exit 0; Jest 3728 of 3728, then transcript 669 of 669 after the last fix; protocol tsc exit 0"
       - gate: ui-review
         status: run
-        result: pending
+        result: "CLEAN, 2 MINOR, fixed"
       - gate: "client-e2e, chromium"
         status: run
-        result: pending
+        result: "send-now and turn-queue 39 passed, 1 skipped (real orchestrator); the rest is left to CI, label run-e2e"
       - gate: mise run gate
         status: excluded
         reason: "CI runs it"
@@ -328,6 +328,12 @@ reviews:
     snapshot: "5da75481e672a34000cc4243e6768258b5c3d811:b6f225689895022e406b670a2b1b2c6b1dfe08f5"
     head: 2fe421012e6a8565d38a41e1e4a2e063fc60acd3
     verdict: "CLEAN: 2 MINOR, F1 fixed, F2 declined"
+  - review: UI review
+    round: 1
+    scope: M3
+    snapshot: "9c1e6367bd44246defec543374f4269c19ff77dc:a11fade779cfe75b026db344e217f0883af51964"
+    head: 72530d99b29a62988f13a521e22aa437a529f647
+    verdict: "MINOR-ONLY: 2 MINOR, both fixed; captures in /tmp/u3218/m3"
 declined:
   - milestone: M2
     review: UI
@@ -337,7 +343,7 @@ declined:
     review: A
     finding: "round 1 F2: a late started of a returned message while another turn is open does not take that turn over"
     why: "When both wait in the CLI it answers them in one turn with one result (research S-5, S-8), so ending the open turn there is right; taking it over would leave a turn open with no result to come. Only a message written in the instant between the CLI's result and its started differs, and then the session reads as in any turn that the CLI began itself (#2995)"
-handover: "M3: T032-T036 done, committed, pushed. No PR yet. origin/main merged (9054160b7): it took protocol 143 for #3160, so interrupt and send now is 144. Next T037, red first: daemon test in crates/micold-daemon/tests/structured_input.rs (turn-opening hand-over, cf. the test near line 1942: interrupt_and_send naming the open turn succeeds, no interrupt written, hold unchanged) and client test in transcript/queue.test.ts (offersInterrupt false for goes(.., 'next')); then core sessions/structured/input.rs interrupt_and_send (~line 420: entry in handed at HandedAt::Written(named) returns Ok(None) before anything changes), and queue.ts offersInterrupt: use its `_message` parameter (eslint fails on it until then). The mock already treats when=next as a no-op. state.rs may need nothing. Then T038, T039, verify (scoped-gate, client lint/typecheck/Jest, e2e), reviews A and B, ui-review, PR with run-e2e label. Client typecheck and protocol tsc clean at 34d5a1915; transcript, i18n and protocol Jest green. Disk: 6 GB free on /var/lib/micold-daemon, `mise run sweep` freed nothing; Rust builds may run out (reclaim-disk skill). A hook refused one Bash heredoc because its text held relative import paths (read as another worktree); edits were made with Edit/Write instead. Logs in /tmp/claude-scratch-3218 (detached, wait with scripts/autopilot/hold.sh)."
+handover: "M3: T032-T039 done and pushed; reviews A, B and UI run and their findings fixed. Left: the scoped re-reviews of the UI fix (A) and of drift-M3 and the cycle log (B), record verdicts, open the PR (label run-e2e)."
 escalation: None.
 followups: []
 phase_times:
