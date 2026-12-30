@@ -25,6 +25,10 @@ export interface OverflowMenuItem {
   onPress(): void;
   destructive?: boolean;
   disabled?: boolean;
+  /** Why it is disabled, shown under its label. */
+  disabledReason?: string;
+  /** A line above it sets it apart from the items before it. */
+  divider?: boolean;
 }
 
 /** An item that opens its choices in the same place: `<id>-<value>` is a choice's test id. */
@@ -44,14 +48,16 @@ export interface OverflowMenuProps {
   plain?: boolean;
   /** The 32 px button (see IconAction), for a tree row. */
   compact?: boolean;
+  /** Nothing in it can be done now: the button does not open it. */
+  disabled?: boolean;
   testID?: string;
   menu?: React.Ref<MenuHandle>;
 }
 
-export function OverflowMenu({ label, items, icon = "dots-vertical", tabbable = true, plain = false, compact, testID, menu }: OverflowMenuProps) {
+export function OverflowMenu({ label, items, icon = "dots-vertical", tabbable = true, plain = false, compact, disabled = false, testID, menu }: OverflowMenuProps) {
   // The ref is Paper's button container; on the web the focusable pressable is inside it.
-  const { open, setOpen, anchorRef: button } = useMenuOverlay<React.ComponentRef<typeof View>>();
-  const anchor = <IconAction ref={button} icon={icon} label={label} onPress={() => setOpen(true)} expanded={open} tabbable={tabbable} plain={plain} compact={compact} testID={testID} />;
+  const { open, setOpen, anchorRef: button } = useMenuOverlay<React.ComponentRef<typeof View>>(disabled);
+  const anchor = <IconAction ref={button} icon={icon} label={label} onPress={() => setOpen(true)} expanded={open} tabbable={tabbable} plain={plain} compact={compact} disabled={disabled} testID={testID} />;
   const [choosing, setChoosing] = useState<string | null>(null);
   useImperativeHandle(
     menu,
@@ -67,8 +73,12 @@ export function OverflowMenu({ label, items, icon = "dots-vertical", tabbable = 
   useEffect(() => {
     if (!open) setChoosing(null);
   }, [open]);
+  // Not only hidden: it would keep Escape, and come back by itself.
+  useEffect(() => {
+    if (disabled) setOpen(false);
+  }, [disabled, setOpen]);
   // Mounted only while open, as ChoiceChip's: Paper's Menu shows and hides on animation frames.
-  if (!open) return anchor;
+  if (!open || disabled) return anchor;
   const close = () => setOpen(false);
   const chosen = items.find((item) => item.id === choosing);
   if (chosen && "choices" in chosen) {
@@ -104,6 +114,8 @@ export function OverflowMenu({ label, items, icon = "dots-vertical", tabbable = 
         label: item.label,
         icon: item.icon,
         disabled: item.disabled,
+        disabledReason: item.disabledReason,
+        divider: item.divider,
         destructive: "destructive" in item && item.destructive,
         onPress: () => {
           if ("choices" in item) return setChoosing(item.id);

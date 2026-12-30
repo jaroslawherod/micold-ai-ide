@@ -34,6 +34,20 @@ export async function menuHasFocus(item: Locator): Promise<void> {
   await expect.poll(() => item.evaluate((n) => n.parentElement!.contains(document.activeElement))).toBe(true);
 }
 
+/** The control `name` ("Edit message: text") of a waiting message: a button of its row or, where the queue card is narrow, an item of the row's menu, which this opens by keyboard (#3218). */
+export async function queueControl(page: Page, name: string): Promise<Locator> {
+  const button = page.getByRole("button", { name, exact: true });
+  const more = page.getByRole("button", { name: `More actions: ${name.slice(name.indexOf(": ") + 2)}`, exact: true });
+  await expect(button.or(more)).toBeVisible();
+  if (await button.isVisible()) return button;
+  await more.focus();
+  await page.keyboard.press("Enter");
+  // A disabled item's name goes on with why.
+  const item = page.getByRole("menuitem", { name });
+  await menuHasFocus(item);
+  return item;
+}
+
 /** Makes every load of this page start in `locale`, as a choice saved in Settings would (2174 FR-014). */
 export async function startInLocale(page: Page, locale: string): Promise<void> {
   await page.addInitScript((code) => window.localStorage.setItem("micold.locale", code), locale);

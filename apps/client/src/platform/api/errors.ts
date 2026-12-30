@@ -181,6 +181,10 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   queue_gone: "queue.gone",
   queue_pictures_changed: "refusal.queue.picturesChanged",
   queue_edit_outdated: "refusal.queue.editOutdated",
+  // Send now (#3218).
+  needs_turn_end: "refusal.queue.needsTurnEnd",
+  session_held: "refusal.queue.sessionHeld",
+  send_now_outdated: "refusal.queue.sendNowOutdated",
   prompt_closed: "permission.closed",
   // Tasks on hold and first tasks (#2956).
   on_hold: "refusal.hold.onHold",
