@@ -115,3 +115,4 @@ T030 ran for the first time after its code (T025 to T029) and passed: it is the 
 - **T033** red with a stub that answers `Ok(None)`: `cargo test -p micold-core --lib -- sessions::structured::input`: 18 passed, 6 failed (the six new tests).
 - **T033** green: `-- sessions::structured`, 166 passed.
 - **T034** red: `cargo test -p micold-daemon --test structured_input` (the five new cases): 0 passed, 5 failed (the request is not answered; the input does not say `interrupt_and_send`). `--lib announced_capabilities`: `send-now/2` missing.
+- **T034** green: `cargo test -p micold-daemon --test structured_input`, 45 passed; `--lib` announced capability passed; clippy -D warnings of the daemon clean. One test line added: wait for both results before reading the turns (the events arrive after the idle input). `write_interrupt` needed no change: `unwritten.up_to` already covers a later written turn.

@@ -2373,6 +2373,9 @@ async fn interrupt_and_send_stops_the_command_and_the_message_is_answered_next()
     end_turn(dir, 2);
     window.sees(id, "idle, held", |s| !s.busy() && s.hold).await;
     delivered_stays(dir, &["m1", "q2"]).await;
+    window
+        .until("both results", |w| w.results().len() == 2)
+        .await;
     assert_eq!(closed_interrupted(&events_of(&window)), [true, false]);
     state.stop_session(id);
 }
