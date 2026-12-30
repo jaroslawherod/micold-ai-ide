@@ -14,7 +14,8 @@ limit. Wanted: a setting that makes a coordinator compact earlier." The target i
 
 ## Terms
 
-- **Coordinator session**: a session that acts in the coordinator role, in the structured view or in a terminal.
+- **Coordinator session**: a session that acts in the coordinator role, in the structured view or in a terminal. The
+  role is the one stored when the session was created, wherever its worktree is.
 - **Worker session**: a session in the worktree of a coordinator's task that does not act as a coordinator. The runtime
   starts it, or a user opens one more there. Today the workers' setting covers every session in such a worktree. A
   session there that acts as a coordinator moves to the coordinator's setting.
@@ -31,6 +32,17 @@ limit. Wanted: a setting that makes a coordinator compact earlier." The target i
   pass. What is written in the CLI's own settings is not one: Micold does not
   read those.
 - **The CLI's own behaviour**: what the CLI does when Micold tells it nothing about compaction.
+
+## Clarifications
+
+### Session 2026-12-30
+
+- Q: What decides at a start that a session is a coordinator? → A: The role stored when the session was created, the
+  same one that gives it the coordinator's role instructions. It is known on the daemon, so a start asks nobody and
+  a resume keeps it. _(agent-resolved: crates/micold-daemon/src/platform/state.rs#role_of_launch)_
+- Q: Does a compaction variable of the user's count when its value is empty or means "no", for example `0`? → A: Yes.
+  That it is set is enough, as for the workers' setting today; its value is not read. _(agent-resolved:
+  crates/micold-core/src/sessions/auto_compact.rs#AutoCompact::apply)_
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -169,7 +181,7 @@ session and a coordinator on another CLI, and compare each with what it was star
 - **FR-009**: Worker sessions MUST keep the workers' setting and its present behaviour. Ordinary sessions MUST get
   nothing from either setting.
 - **FR-010**: When a coordinator would start with any compaction variable of the user's, it MUST start with the user's
-  variables alone, and this setting MUST add nothing.
+  variables alone, and this setting MUST add nothing. A variable counts when it is set, whatever its value.
 - **FR-011**: A coordinator on a CLI without a known control MUST start as before, without an error and without an
   added variable.
 - **FR-012**: `off` MUST NOT turn off a manual compaction.

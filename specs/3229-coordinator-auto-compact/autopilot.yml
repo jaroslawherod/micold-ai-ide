@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: task-3cb0808e
 started: 2026-12-30
-phase: clarify
-next_step: "clarify unit"
+phase: plan
+next_step: "plan unit"
 prs: []
 milestones: []
 tasks:
@@ -20,6 +20,16 @@ tasks:
     unit: Spec 3229
     model: opus
     effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: specification only, no code
+  - id: clarify
+    unit: Clarify 3229
+    model: opus
+    effort: medium
     executes: unit
     state: done
     gates:
@@ -51,6 +61,18 @@ decisions:
     answer: "Any compaction variable of the user's puts the coordinator setting aside whole; one in the CLI's own settings is not seen and is documented"
     by: agent-resolved
     evidence: "spec.md FR-010; a percentage and a token window multiply in Claude Code, so the present equal-key check in AutoCompact::apply is not enough for coordinators"
+  - id: D5
+    phase: clarify
+    question: "What decides at a start that a session is a coordinator?"
+    answer: "The role stored when the session was created, the one that gives it the coordinator's role instructions"
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/platform/state.rs role_of_launch"
+  - id: D6
+    phase: clarify
+    question: "Does a user's compaction variable count when it is empty or 0?"
+    answer: "Yes: that it is set is enough, its value is not read"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/sessions/auto_compact.rs AutoCompact::apply matches on the key; its test uses DISABLE_AUTO_COMPACT=0"
 reviews:
   - review: Spec review
     round: 1
@@ -81,6 +103,11 @@ phase_times:
     started_at: "2026-12-30T00:00:00Z"
     ended_at: "2026-12-30T00:36:03Z"
     wall_seconds: 2163
+  - phase: clarify
+    kind: work
+    started_at: "2026-12-30T00:36:03Z"
+    ended_at: "2026-12-30T00:37:11Z"
+    wall_seconds: 68
 tokens:
   - phase: spec
     kind: unit
@@ -200,5 +227,95 @@ tokens:
     cost_eq: 886486
     wall_s: 5936
     tool_calls: 44
+    rebuilds: 1
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: self
+    input: 6
+    cache_read: 385450
+    cache_write: 4351
+    output: 1099
+    cost_eq: 52748
+    wall_s: 633
+    tool_calls: 3
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Clarify 3229 [a15abf]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 14
+    cache_read: 248360
+    cache_write: 65010
+    output: 4878
+    cost_eq: 130502
+    wall_s: 6358
+    tool_calls: 11
+    rebuilds: 1
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Spec 3229 [a596d3]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 2
+    cache_read: 99556
+    cache_write: 1528
+    output: 606
+    cost_eq: 14898
+    wall_s: 15
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 146
+    cache_read: 3825362
+    cache_write: 527742
+    output: 67665
+    cost_eq: 1546552
+    wall_s: 19417
+    tool_calls: 101
+    rebuilds: 2
+    review_rounds: "3"
+  - phase: clarify
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 70
+    cache_read: 1455591
+    cache_write: 225547
+    output: 35951
+    cost_eq: 607318
+    wall_s: 12848
+    tool_calls: 54
+    rebuilds: 1
+    review_rounds: -
+  - phase: clarify
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 76
+    cache_read: 2369771
+    cache_write: 302195
+    output: 31714
+    cost_eq: 939234
+    wall_s: 6569
+    tool_calls: 47
     rebuilds: 1
     review_rounds: -
