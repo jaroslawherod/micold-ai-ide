@@ -2253,7 +2253,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (row.decision?.kind !== "approve") throw new ApiError("refused", row.phase === "done" && merged ? "already_merged" : "not_approved");
         if (row.decision.merging) throw new ApiError("refused", "merge_under_way");
         if (merged) throw new ApiError("refused", "already_merged");
-        if ((snap.projectBoards ?? []).some((b) => b.project === row.project && !b.require_approval)) throw new ApiError("refused", "merges_without_approval");
+        if (approvalOf(snap, row.coordinator, row.project).in_force === "not_required") throw new ApiError("refused", "merges_without_approval");
         const { decision: _decision, waiting: _waiting, ...rest } = row;
         const next: TaskRow = { ...rest, waiting: { cause: "decision" } };
         pushBatch([{ kind: "upsert", entity: { type: "task", value: next } }]);
