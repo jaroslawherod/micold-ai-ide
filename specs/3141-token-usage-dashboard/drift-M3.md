@@ -43,6 +43,22 @@ The client's side of the request and the mock (T086), and the page's words and t
 - packages/protocol/tests/api.test.ts
 - packages/protocol/tests/mockContract.test.ts
 
+The page's cards, the dialog, the lists and the browser cases (T087-T089 name them in short, `tokenUse/{...}`); the older cards gained the anchors an evidence link scrolls to or shared formatting.
+
+- apps/client/e2e/token-use.spec.ts
+- apps/client/src/features/sessions/tokenUse/Beside.tsx
+- apps/client/src/features/sessions/tokenUse/DoneDialog.tsx
+- apps/client/src/features/sessions/tokenUse/DoneList.tsx
+- apps/client/src/features/sessions/tokenUse/Figure.tsx
+- apps/client/src/features/sessions/tokenUse/MeasuresCard.tsx
+- apps/client/src/features/sessions/tokenUse/SourcesCard.tsx
+- apps/client/src/features/sessions/tokenUse/SuggestionEntry.tsx
+- apps/client/src/features/sessions/tokenUse/SuggestionsCard.tsx
+- apps/client/src/features/sessions/tokenUse/TokenUsePage.tsx
+- apps/client/src/features/sessions/tokenUse/ToolsCard.tsx
+- apps/client/src/features/sessions/tokenUse/TotalCard.tsx
+- apps/client/src/features/sessions/tokenUse/evidence.ts
+
 ## Named and not changed
 
 - `TU/suggest.rs` and `TU/compare.rs` are `crates/micold-core/src/sessions/token_use/{suggest,compare}.rs`, changed; `client-api.md` is `contracts/client-api.md`, changed (D65).
