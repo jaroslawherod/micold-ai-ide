@@ -15,7 +15,17 @@ phase: spec
 next_step: "Spec review round 1 (opus, rubrics/spec.md), then fixes, verdict, push; then clarify"
 prs: []
 milestones: []
-tasks: []
+tasks:
+  - id: spec
+    unit: Spec 3230
+    model: opus
+    effort: high
+    executes: unit
+    state: handover
+    gates:
+      - gate: spec-review
+        status: pending
+        result: not dispatched yet
 decisions:
   - id: D1
     phase: spec
