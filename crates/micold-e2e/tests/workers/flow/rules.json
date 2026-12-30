@@ -12,5 +12,8 @@
   {"last": "step review/2 (", "answer": {"tool": {"name": "Bash", "input": {"command": "{{micold-flow}} run review/2 && {{micold-flow}} next"}}}},
   {"last": "step open-pr/1 (", "answer": {"tool": {"name": "Bash", "input": {"command": "{{micold-flow}} done open-pr/1 && git push -q origin HEAD && {{micold-flow}} next"}}}},
   {"last": "wait: report the pull request", "answer": {"tool": {"name": "mcp__micold__report_pr", "input": {"number": 3060}}}},
+  {"last": "report_hand_off(outcome, body)", "answer": {"tool": {"name": "Bash", "input": {"command": "{{micold-flow}} at done && {{micold-flow}} next"}}}},
+  {"last": "step hand-off/1 (", "answer": {"tool": {"name": "Bash", "input": {"command": "export GH_HOST=github.com && gh api repos/octo/repo/issues/3059/comments --silent -f body='- Words are counted at any white space: holds, sh test.sh in #3060\n- The licences are listed: holds, the step printed them' && gh api -X PATCH repos/octo/repo/issues/3059 --silent -f state=closed && {{micold-flow}} done hand-off/1 && {{micold-flow}} next"}}}},
+  {"last": "action done: hand-off", "answer": {"tool": {"name": "mcp__micold__report_hand_off", "input": {"outcome": "finished", "body": "Both lines hold, and the issue is closed."}}}},
   {"last": "Count the words of a file.", "answer": {"tool": {"name": "Bash", "input": {"command": "{{micold-flow}} show --root . && {{micold-flow}} next"}}}}
 ]

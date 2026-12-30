@@ -51,6 +51,7 @@ crates/micold-e2e/src/bin/micold-fake-github.rs|core,tokens2
 crates/micold-e2e/src/trackers/fake_github.rs|core,auth2,tokens2,workers
 crates/micold-e2e/src/trackers/fake_jira.rs|core,tokens2
 crates/micold-e2e/src/trackers/fake_upstream.rs|core,tokens2
+crates/micold-e2e/src/trackers/gh*|core,tokens2,workers
 crates/micold-e2e/src/access/signin.rs|core,auth2
 crates/micold-e2e/src/access/fake_idp.rs|core,auth2
 crates/micold-e2e/src/bin/micold-fake-idp.rs|core,auth2
