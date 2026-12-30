@@ -71,7 +71,8 @@ The choice shown: `required` when the value comes from a task by case 2 or step 
 - `StoredTask`: `settings: TaskSettings`.
 - `Item`: `max_ci_bounces: u32`. `Candidate`: `auto_start: bool`, `max_waiting_in_plan: u32`. `ReviewClock::is_due` takes hours.
 - `WorkerSession::of_project` becomes the `Source` of model and effort.
-- `DaemonInstanceSpec`: `task_sizes: Option<TaskSizes { memory, cpu }>`, optional in the CRD.
+- `DaemonInstanceSpec`: `task_sizes: Option<TaskSizes { memory, cpu }>`, optional in the CRD, for a worker only. `DaemonInstanceStatus`: the same field, what the operator read.
+- `InstanceApi::set_task_sizes(name, Option<TaskSizes>)`; `SettingsOfWorker` also gives the sizes for a new instance.
 
 ## Audit
 

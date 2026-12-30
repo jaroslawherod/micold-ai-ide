@@ -12,4 +12,6 @@ No tool gets an argument, and no tool is new (FR-007).
 
 ## `DaemonInstance`
 
-`spec.taskSizes: { memory?: string, cpu?: string }`, optional, quantities as in `WorkerSettings`. The operator lays them over the project's values before the cut to the template's limits. The status is unchanged: `settings_source` is the hash of the values with the task's, so an operator or CRD that does not know the field reports another hash, and the task shows `not_applied`.
+`spec.taskSizes: { memory?: string, cpu?: string }`, optional, quantities as in `WorkerSettings`. For a worker only (a new validation rule); it may change and be removed at any time, by a merge patch. The operator lays them over the project's values before the cut to the template's limits. The hashes on the pod and `settings_source` in `worker.toml` are those of the values with the task's.
+
+`status.taskSizes`, optional: the `spec.taskSizes` that the operator read at `observedGeneration`. The task shows `not_applied` when the answer to the patch or the created resource has no `taskSizes` (old CRD), or when `observedGeneration` is current and `status.taskSizes` is not the one of the spec (old operator).

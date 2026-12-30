@@ -53,7 +53,8 @@ crates/micold-orchestrator/
   src/coordination/settings.rs, settings_store.rs         # NEW: setters, preview, rows
   src/coordination/{board_store,decisions_store,merge_gate,queue,queue_store,announce,coordinators,coordinators_store,pr_monitors_store}.rs
   src/coordination/operations/{auto_start,start_task,create_worktree,create_session}.rs
-  src/coordination/{worker_pods,worker_pods_store,worker_resize,worker_diagnostics,worker_proposals,worker_settings}.rs   # M3
+  src/coordination/{worker_pods,worker_pods_store,worker_resize,worker_diagnostics,worker_evidence,worker_proposals,worker_settings}.rs   # M3
+  src/fleet/provisioning/{crd,fake_instances,worker_settings}.rs, src/fleet/listener/executor.rs   # M3: taskSizes
   src/platform/ws.rs
   tests/orchestrator/settings.rs, tests/hold_and_first/settings_e2e.rs    # NEW
 apps/client/src/features/coordination/
@@ -63,6 +64,7 @@ apps/client/src/features/coordination/
 apps/client/src/features/workspaces/WorkerSettingsGroup.tsx
 apps/client/e2e/coordinator-settings.spec.ts, e2e/visual/screens.ts
 docs/user-guide/{coordinators,agent-tools}.md
+deploy/helm/micold/crds/daemoninstances.yaml            # M3, generated
 ```
 
 ## Design
@@ -102,11 +104,12 @@ A proposal, its confirmation and the project's worker settings name the coordina
 ### 5. Memory and processor (M3)
 
 - The setter checks `WorkerLimits` of the template, also when the project's confirmed value is above them (FR-031), and refuses without worker pods.
-- `with_task_sizes(settings, sizes)` in `worker_settings.rs` lays the task's values over the project's. The operator's `Made::of`, `source_hash`, and the orchestrator's `Cluster::in_force` and `confirmed` per row use it. So FR-032, FR-033, FR-034 and FR-039 run on #2996's rules (R11): cut to the limits, a new pod after the turn, the waiting pod asked for again, `WaitingForRoom` with the size.
-- `make` writes `taskSizes` with the first pod; the step patches it when it differs.
+- `with_task_sizes(settings, sizes)` in `worker_settings.rs` lays the task's values over the project's. The operator uses it in `executor.rs#project_values`, before `plan`. In the orchestrator the `Cluster` of one worker has it: `size_up` (`in_force`, `confirmed`), `worker_diagnostics.rs` and `worker_evidence.rs`, which compare the hash that the daemon reports. `Cluster::read` itself stays the project's, also for `settings_seen`. So FR-032, FR-033, FR-034 and FR-039 run on #2996's rules (R11): cut to the limits, a new pod after the turn, the waiting pod asked for again, `WaitingForRoom` with the size.
+- `spec_of` in `provisioning/crd.rs` writes `taskSizes` with the instance; the driver in `worker_pods.rs` patches it with `set_task_sizes` when the stored value differs from the one last taken (R11).
+- CRD: the field in spec and status, a rule that keeps it to workers, the message of the immutability rule; `deploy/helm/micold/crds/daemoninstances.yaml` is generated again. No change of a role.
 - `affected` in `worker_proposals.rs` leaves out workers whose task has its own value for that setting (FR-035).
 - The first pod without room gives the task back as today (`untold`); the next start reads the value anew.
-- Notes `cut` and `not_applied` come from the comparison that `worker_diagnostics.rs` makes today.
+- Note `cut` comes from the comparison that `worker_diagnostics.rs` makes today, `not_applied` from the resource (agents-and-cluster).
 
 ### 6. Client
 
@@ -156,8 +159,8 @@ Rules of `docs/development/ui-design-rules.md`, from the `ui-design` skill:
 
 ## Test strategy
 
-- **T1, core unit** (`settings.rs`, `settings/approval.rs`, `queue.rs`, `worker_settings.rs`): every combination of present and absent levels per setting (SC-001); linked tasks as a table of the spec's scenarios (US3 6 to 10, both edge cases of a stale waiver) and a property test over random tasks: the result does not depend on their order, a lift leaves no "required" in the group, a value of one coordinator changes no task of another (SC-008); preview against before and after; `choice` for the four levels; sizes over the project's values.
-- **T2, orchestrator with a store** (`tests/orchestrator/settings.rs`, both dialects): a store from before the feature gives the values of before (SC-002), from the fixtures in `tests/fixtures/orchestrator`; two coordinators in one project for the merge gate, the bounce question, the reminder and automatic starts; a change to "required" between claim and send; links after a rejection, an ended task and a removed coordinator; a restart.
+- **T1, core unit** (`settings.rs`, `settings/approval.rs`, `queue.rs`, `worker_settings.rs`): every combination of present and absent levels per setting (SC-001); linked tasks as a table of the spec's scenarios (US3 6 to 10, both edge cases of a stale waiver) and a property test over random tasks: the result does not depend on their order, a lift leaves no "required" in the group, a value of one coordinator changes no task of another (SC-008); preview against before and after; `choice` for the four levels; sizes over the project's values; the CRD's rules and the status field (`tests/daemon_instance_crd.rs`), a waiting and a placed worker with changed task sizes (`reconcile.rs`).
+- **T2, orchestrator with a store** (`tests/orchestrator/settings.rs`, both dialects): a store from before the feature gives the values of before (SC-002), from the fixtures in `tests/fixtures/orchestrator`; two coordinators in one project for the merge gate, the bounce question, the reminder and automatic starts; a change to "required" between claim and send; links after a rejection, an ended task and a removed coordinator; a restart; `taskSizes` in `tests/kube_adapters.rs` and `tests/listener_reconcile.rs`, with a CRD that drops the field and an operator that does not repeat it.
 - **T3, client API** (same file, `ws_viewer.rs`): roles, ranges, unchanged values, audit, outdated and missing confirmations, adding a project against a concurrent switch, older requests without `confirm`.
 - **T4, tools**: no schema of a coordinator or worker tool names a setting of the table, except the session's own `model` and `effort` and the proposal of project values, and each tool called with one leaves all values as they were (SC-003); `list_queue`; the refusals of FR-028.
 - **T5, end to end** (`tests/hold_and_first/settings_e2e.rs`: real orchestrator and linked daemon over sockets, `fake_github`):
@@ -187,7 +190,7 @@ Until its milestone a setting has no variant in the API and no control.
 |---|---|
 | A reader still uses the project's value | the old carriers are removed, so it does not compile |
 | Computing links for all tasks at each load | one pass over rows that `Loaded` reads already, plus `task_prs`; measured with 10,000 tasks in T2 |
-| The operator is older than the orchestrator | the hash it reports differs; `not_applied` at the task |
+| The CRD or the operator is older than the orchestrator | the field is missing in the answer or in the status; `not_applied` at the task, and no patch is repeated until the value changes or the orchestrator restarts |
 | A confirmation is often outdated on a busy board | it is compared by projects, and by tasks only for a lift, not by the tasks in REVIEW/SHIP |
 
 ## Complexity Tracking
