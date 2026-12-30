@@ -298,7 +298,7 @@ impl Stand {
     /// How many workers a proposal of `value` for the memory would start again.
     async fn restarts_of(&self, office: &Office, value: &str) -> Value {
         let args = json!({"project": A, "setting": "memory", "value": value,
-            "reason": "its tests ran out", "user_asked": true});
+            "reason": "its tests ran out", "evidence": ["e1"]});
         let made = self
             .call(office, "propose_worker_setting", args)
             .await
@@ -333,6 +333,7 @@ async fn an_earlier_kill_counts_only_above_the_limit_of_the_choice() {
     assert!(!stand.instance_keeps(&row));
 
     stand.project_has("6Gi", None);
+    stand.ran_out("e1", stand.now() - 10).await;
     assert_eq!(stand.restarts_of(&office, "8Gi").await, 0);
     assert_eq!(stand.restarts_of(&office, "12Gi").await, 1);
 
