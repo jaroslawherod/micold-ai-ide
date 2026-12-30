@@ -235,7 +235,7 @@ impl Reads<'_> {
     }
 
     /// The answer to `ReviewStatus`: each worktree with a branch, its pull request and its
-    /// issue. While pull request status is off (the default, feature 040 FR-030) no pull request
+    /// issue. While pull request status is off (feature 040 FR-030) no pull request
     /// is read and `pull_requests` is `false`; while GitHub issues are off no issue is and
     /// `issues` is `false`. With both off GitHub is not asked.
     pub fn review_status(&self, project: &Path) -> Result<OperationResult, GithubRefusal> {
@@ -725,6 +725,7 @@ Binary files /dev/null and b/img.png differ\n";
         let state = Arc::new(DaemonState::new(
             crate::platform::catalog::Catalog::ephemeral(),
         ));
+        state.set_pr_status_enabled(false).unwrap();
         let refusal = pr_changes(&state, PathBuf::from("/nowhere"), 7)
             .await
             .unwrap_err();
@@ -850,6 +851,7 @@ Binary files /dev/null and b/img.png differ\n";
         let state = Arc::new(DaemonState::new(
             crate::platform::catalog::Catalog::ephemeral(),
         ));
+        state.set_pr_status_enabled(false).unwrap();
         let head = pr_head(&state, PathBuf::from("/nowhere"), "wt".into(), 7).await;
         assert_eq!(head.unwrap_err().code, "github_disabled");
         let diff = pr_file_diff(

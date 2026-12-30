@@ -652,7 +652,7 @@ async fn every_remaining_setting_of_an_older_daemon_can_be_changed() {
     assert_eq!(read["type"], "settings", "{read}");
     let mut want = read["settings"].clone();
     for (id, name, value) in [
-        (2, "pull_requests", json!(true)),
+        (2, "pull_requests", json!(false)),
         (3, "github_issues", json!(false)),
         (4, "jira", json!(true)),
         (5, "worktree_guard", json!(false)),

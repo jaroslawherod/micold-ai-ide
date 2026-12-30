@@ -79,8 +79,8 @@ Run with the `visual-pass` skill on a private display. Record results and screen
 | # | Steps | Expected | Covers |
 |---|---|---|---|
 | B1 | Component showcase → "Pull request indicator", light then dark theme. | 12 poses; each state and check status told apart by shape in a greyscale copy of the screenshot; stale poses dimmer, same shapes. | FR-009, FR-033, story 1 scenario 13 |
-| B2 | Fresh settings; open the §B project. | No indicator on any row; Settings → GitHub shows the switch unchecked with its note. | FR-030, story 4 scenario 11 |
-| B3 | Check the switch, apply. | Within 10 s: `pr-open-failing` open + failing; `pr-open-passing` open + passing; `pr-draft` draft, no check glyph; `pr-merged` and `pr-merged-ahead` merged; `pr-closed` closed; `no-pr` and "Default" nothing. | SC-001, story 1 scenarios 1–9, story 4 scenario 12 |
+| B2 | Fresh settings, no GitHub token for the project; open the §B project. | No indicator on any row and nothing sent to GitHub; Settings shows the switch on with its note. | FR-030 |
+| B3 | Add a token for the project. | Within 10 s: `pr-open-failing` open + failing; `pr-open-passing` open + passing; `pr-draft` draft, no check glyph; `pr-merged` and `pr-merged-ahead` merged; `pr-closed` closed; `no-pr` and "Default" nothing. | SC-001, story 1 scenarios 1–9, story 4 scenario 12 |
 | B4 | Hover `pr-open-passing`, then `no-pr`. | First: today's lines, then `Pull request: #n title`, `PR state: open`, `Checks: passing`, `Review: approved`. Second: today's tooltip. Neither covers its row. | FR-010, FR-011, story 2 scenarios 1–4 |
 | B5 | Right-click `pr-open-failing` → **Open pull request**. Right-click `no-pr`. | The browser opener is called with that pull request's address (record the address from the opener, a stub `xdg-open` on the pass's `PATH`); selection unchanged. `no-pr` has no such entry. | FR-013, FR-014, SC-009 |
 | B6 | Look at `pr-merged` and `pr-merged-ahead`; hover both. | `pr-merged`: chip "can be removed" and the `Cleanup:` line. `pr-merged-ahead`: merged, no chip, no line. | FR-015, FR-017, story 3 scenarios 1, 4 |
