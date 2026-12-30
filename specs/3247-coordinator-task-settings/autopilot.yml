@@ -12,8 +12,8 @@ model: opus
 supervised: false
 worktree_branch: task-4388f0b7
 started: 2026-12-30
-phase: spec
-next_step: "spec unit, part 4: apply the answer to the escalation (A: scoped re-review of the last fix; B: none), then the clarify unit"
+phase: clarify
+next_step: "plan unit"
 prs: []
 milestones: []
 tasks:
@@ -22,7 +22,17 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: documents only
+  - id: clarify
+    unit: Clarify 3247
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
     gates:
       - gate: scoped-gate
         status: excluded
@@ -76,6 +86,12 @@ decisions:
     answer: "Option A: yes. It binds all linked tasks (same issue or pull request, also through a third task, in any order, ended or DONE) and only an owner lifts it. Spec and user guide document that a new task naming neither the issue nor a pull request is not caught. One scoped review round beyond the limit of 3 is allowed for this."
     by: user
     evidence: "answer of the user, relayed by the coordinator with the dispatch of the spec unit, part 3"
+  - id: D9
+    phase: spec
+    question: "Escalation: may one more scoped review round check the fix of the last finding on FR-038?"
+    answer: "Option A: yes. The round ran and was accepted: the fix held. Three wording additions (FR-038, FR-014, edge case An ended task) were given with it and are applied; no further spec review round."
+    by: agent-resolved
+    evidence: "relayed by the coordinator with the dispatch of the clarify unit"
 reviews:
   - review: Spec
     round: 1
@@ -101,16 +117,214 @@ reviews:
     snapshot: "d8d21abe3fb1ba1b07435e0ab78b38ca23c696d9:8f8d56d89ad095f470adb08615d993916f714ecd"
     head: 488b3807e861643dd0595e21214769fa48a2251c
     verdict: "CHANGES: 1 MAJOR, 1 MINOR (both fixed, the fix is not re-reviewed: round allowance used up)"
+  - review: Spec
+    round: 5
+    scope: spec
+    head: cf52154fff12716d784a6228e7b877fb8e676caa
+    verdict: "ACCEPTED: the fix of round 4 held; three additions given with the verdict are applied (D9)"
 declined: []
-handover: |
-  Done: the decision on FR-038 (D8) is in the spec; review round 4 (the extra one D8 allows) confirmed the fixes of round 3 and found 1 MAJOR and 1 MINOR, both fixed; branch pushed, no PR.
-  Open: that last fix has had no fresh review. It is the diff 8f8d56d89..HEAD of spec.md: FR-038, FR-018, US3 scenario 10.
-  Next: the answer below. For A one sonnet reviewer on that diff, with round 4's findings; record the verdict. For B record the decision. Then the clarify unit.
-escalation: |
-  Category: 5, non-convergence (the one review round allowed beyond the limit found a MAJOR again; the rules allow no further round without a decision).
-  Question: May one more scoped review round check the fix of the last finding on FR-038?
-  Why: round 4 confirmed that the fixes of round 3 hold. It found that the way to lift "required" was contradictory: a linked task without its own override was already on "default", so choosing "default" could lift nothing. Fixed: every task that "required" holds for shows "required" as its choice, and changing it to "default" lifts it for all linked tasks. The rule the user decided is unchanged.
-  Option A (Recommended): one more scoped round on this fix only (three changed lines of spec.md). A round took about 1 minute and 46k tokens. The fix changes a requirement, and each earlier round on this rule found something.
-  Option B: accept the fix as it is and go on to clarify; the clarify unit and the plan review read the same lines again.
-  Evidence: ledger reviews, Spec round 4; spec.md FR-038, FR-018, US3 scenario 10.
+handover: None.
+escalation: None.
 followups: []
+phase_times:
+  - phase: spec
+    kind: work
+    started_at: "2026-12-30T07:27:07Z"
+    ended_at: "2026-12-30T10:46:48Z"
+    wall_seconds: 11981
+tokens:
+  - phase: spec
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: self
+    input: 82
+    cache_read: 2261127
+    cache_write: 201855
+    output: 19583
+    cost_eq: 727820
+    wall_s: 11874
+    tool_calls: 40
+    rebuilds: 1
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Spec 3247 part 2 [a10b49]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 34
+    cache_read: 935949
+    cache_write: 101073
+    output: 24096
+    cost_eq: 340450
+    wall_s: 3944
+    tool_calls: 27
+    rebuilds: 1
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Review Spec 3247 round 2 [a15c62]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 26
+    cache_read: 718616
+    cache_write: 80615
+    output: 12909
+    cost_eq: 237201
+    wall_s: 3743
+    tool_calls: 20
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Spec 3247 [a315f0]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 22
+    cache_read: 1008879
+    cache_write: 147984
+    output: 29731
+    cost_eq: 434545
+    wall_s: 3390
+    tool_calls: 25
+    rebuilds: 1
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Re-review FR-038 fix 3247 [a4a216]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 6
+    cache_read: 49056
+    cache_write: 32526
+    output: 4681
+    cost_eq: 68974
+    wall_s: 11796
+    tool_calls: 3
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Spec 3247 part 3 [a657ca]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 22
+    cache_read: 566049
+    cache_write: 87860
+    output: 17780
+    cost_eq: 255352
+    wall_s: 11750
+    tool_calls: 19
+    rebuilds: 1
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Review Spec 3247 round 3 [a8ce84]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 32
+    cache_read: 799522
+    cache_write: 62449
+    output: 13617
+    cost_eq: 226130
+    wall_s: 3903
+    tool_calls: 21
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Review Spec 3247 round 1 [a980ac]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 14
+    cache_read: 359136
+    cache_write: 98626
+    output: 14984
+    cost_eq: 234130
+    wall_s: 3577
+    tool_calls: 16
+    rebuilds: 1
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Clarify 3247 [acb3c4]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 22
+    cache_read: 427127
+    cache_write: 95877
+    output: 10788
+    cost_eq: 216521
+    wall_s: 11908
+    tool_calls: 18
+    rebuilds: 1
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Review Spec 3247 round 4 [af2134]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 6
+    cache_read: 44012
+    cache_write: 39777
+    output: 6486
+    cost_eq: 86558
+    wall_s: 164
+    tool_calls: 4
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 266
+    cache_read: 7169473
+    cache_write: 948642
+    output: 154655
+    cost_eq: 2827681
+    wall_s: 66049
+    tool_calls: 193
+    rebuilds: 6
+    review_rounds: "5"
+  - phase: spec
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 114
+    cache_read: 3297140
+    cache_write: 531420
+    output: 97379
+    cost_eq: 1480998
+    wall_s: 34569
+    tool_calls: 105
+    rebuilds: 5
+    review_rounds: -
+  - phase: spec
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 152
+    cache_read: 3872333
+    cache_write: 417222
+    output: 57276
+    cost_eq: 1346683
+    wall_s: 31480
+    tool_calls: 88
+    rebuilds: 1
+    review_rounds: -
