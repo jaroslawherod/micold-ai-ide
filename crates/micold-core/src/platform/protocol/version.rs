@@ -450,7 +450,9 @@
 /// And 141 → 142 for #3218's send now: `ClientMsg::SendNow` (sent only to a daemon announcing
 /// `send-now/1`), and the defaulted `DaemonMsg::StructuredInput.handed` and `QueuedSummary.unsure`,
 /// which an older daemon does not send (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
-pub const PROTOCOL_VERSION: u32 = 142;
+/// And 142 → 143 for #2740 M2a's controls (`DaemonMsg::AiCliAvailability.capabilities`: the
+/// `StructuredCapabilities` of every CLI).
+pub const PROTOCOL_VERSION: u32 = 143;
 
 /// The first protocol version whose `SessionCreate` carries `model` (#1737 M2).
 pub const MODEL_AT_CREATE_PROTOCOL_VERSION: u32 = 129;

@@ -634,6 +634,27 @@ mod tests {
         );
     }
 
+    /// #2740 M1c L2: an ACP agent's cancelled turn is an error result, so with Stop asked the
+    /// transcript shows the turn interrupted, not the text "cancelled".
+    #[test]
+    fn an_acp_cancel_after_a_stop_shows_the_turn_interrupted() {
+        let result = |is_error| StructuredEvent::Result {
+            subtype: "cancelled".into(),
+            is_error,
+            duration_ms: None,
+            num_turns: None,
+            total_cost_usd: None,
+            usage: None,
+            result: None,
+            session_id: None,
+            raw: String::new(),
+        };
+        let events = [at(1, StructuredEvent::InterruptAsked), at(2, result(true))];
+        let entry = entries(&events, false).remove(0);
+        assert!(entry.interrupted && entry.turn_end);
+        assert_eq!(entry.text, "");
+    }
+
     #[test]
     fn a_turn_outcome_carries_its_usage_with_cache_tokens_counted_as_input() {
         let events = [at(

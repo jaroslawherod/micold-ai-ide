@@ -10,19 +10,23 @@
 //!
 //! **Unverified until T001**: the exchange is the ACP spec's and the hand-written fake agent's.
 
+use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};
 
+use micold_core::sessions::session::PermissionMode;
 use micold_core::sessions::structured::acp::{
-    agent_capabilities, assistant_line, delta_line, encode_cancel, encode_error_reply,
-    encode_initialize, encode_load_session, encode_new_session, encode_permission_cancelled,
-    encode_prompt, parse_incoming, parse_permission_request, parse_update, result_line,
-    session_id_of, stop_outcome, tool_result_line, tool_use_line, AgentCapabilities, Incoming,
-    RpcError, ToolStatus, Update,
+    advertised_controls, agent_capabilities, assistant_line, delta_line, encode_cancel,
+    encode_error_reply, encode_initialize, encode_load_session, encode_new_session, encode_prompt,
+    encode_set_config_option, encode_set_mode, encode_set_model, parse_incoming,
+    parse_permission_request, parse_update, permission_call, permission_reply, result_line,
+    session_id_of, stop_outcome, tool_result_line, tool_use_line, AdvertisedControls,
+    AgentCapabilities, Incoming, PermissionVerdict, RpcError, ToolStatus, Update,
 };
 use micold_core::sessions::structured::attachment::ImageAttachment;
-use micold_core::sessions::structured::{parse_line, NoticeKind, StructuredEvent};
+use micold_core::sessions::structured::model::ModelChoice;
+use micold_core::sessions::structured::{parse_line, ControlOutcome, NoticeKind, StructuredEvent};
 
-use super::{LineOutcome, StructuredBackend};
+use super::{LineOutcome, PermissionAsk, StructuredBackend};
 
 /// What differs per session and per agent.
 #[derive(Debug, Clone)]
@@ -36,7 +40,7 @@ pub struct AcpOptions {
     pub escape_leading_slash: bool,
 }
 
-/// `session/update` variants of the protocol that carry nothing to show until M2 maps them.
+/// `session/update` variants of the protocol that carry nothing to show yet.
 const KNOWN_UNMAPPED: [&str; 5] = [
     "plan",
     "available_commands_update",
@@ -50,8 +54,15 @@ struct State {
     next_id: u64,
     init_id: Option<u64>,
     open_id: Option<u64>,
-    prompt_id: Option<u64>,
+    /// The `session/prompt`s sent and not answered, oldest first: more than one is a steer.
+    prompts: Vec<u64>,
+    /// A steer was sent: say so with the agent's next line.
+    steered: bool,
     caps: AgentCapabilities,
+    /// What the session advertises the client may change.
+    controls: AdvertisedControls,
+    /// Setter requests in flight: our numeric id to the daemon's control request id.
+    setters: HashMap<u64, String>,
     /// A `session/load` is in flight: its replayed updates are not appended.
     loading: bool,
     session: Option<String>,
@@ -129,7 +140,9 @@ impl State {
     fn send_prompt(&mut self, o: &AcpOptions, text: &str) -> Option<String> {
         let session = self.session.clone()?;
         let id = self.id();
-        self.prompt_id = Some(id);
+        // A message while a turn runs is a concurrent prompt: the agent steers (FR-005).
+        self.steered |= !self.prompts.is_empty();
+        self.prompts.push(id);
         Some(encode_prompt(id, &session, text, o.escape_leading_slash))
     }
 
@@ -144,7 +157,7 @@ impl State {
                 .push(parse_line(&result_line("error", true, None, &session)));
         } else if self.take_cancelled() {
             out.events
-                .push(parse_line(&result_line("cancelled", false, None, &session)));
+                .push(parse_line(&result_line("cancelled", true, None, &session)));
         }
     }
 
@@ -194,6 +207,7 @@ impl State {
                         session_id_of(&result)
                     };
                     self.loading = false;
+                    self.controls = advertised_controls(&result);
                     match session {
                         Some(session) => {
                             self.session = Some(session);
@@ -202,7 +216,7 @@ impl State {
                             } else if self.take_cancelled() {
                                 out.events.push(parse_line(&result_line(
                                     "cancelled",
-                                    false,
+                                    true,
                                     None,
                                     self.session.as_deref().unwrap_or_default(),
                                 )));
@@ -228,12 +242,16 @@ impl State {
                 ),
                 Err(e) => self.fail(NoticeKind::Info, e.message, out),
             }
-        } else if self.prompt_id == Some(id) {
-            self.prompt_id = None;
+        } else if let Some(at) = self.prompts.iter().position(|p| *p == id) {
+            self.prompts.remove(at);
             self.flush_text(out);
             let session = self.session.clone().unwrap_or_default();
             let used = self.used;
             match outcome {
+                // A prompt the agent cancelled because a newer one steered it ends no turn.
+                Ok(result)
+                    if !self.prompts.is_empty()
+                        && result["stopReason"].as_str() == Some("cancelled") => {}
                 Ok(result) => {
                     let stop = stop_outcome(result["stopReason"].as_str().unwrap_or("end_turn"));
                     out.events
@@ -256,8 +274,34 @@ impl State {
                         .push(parse_line(&result_line("error", true, used, &session)));
                 }
             }
+        } else if let Some(request_id) = self.setters.remove(&id) {
+            // A setter's answer is the control response its request waits for.
+            let outcome = match outcome {
+                Ok(_) => ControlOutcome::Success("null".into()),
+                Err(e) => ControlOutcome::Error {
+                    message: e.message,
+                    code: None,
+                },
+            };
+            out.events.push(StructuredEvent::ControlResponse {
+                request_id,
+                outcome,
+                raw: String::new(),
+            });
         }
-        // Any other answer (a mode change, a cancel) has nothing to show.
+        // Any other answer (a cancel) has nothing to show.
+    }
+
+    /// A setter request: numbered, and remembered so its answer reaches `request_id`.
+    fn setter(
+        &mut self,
+        request_id: &str,
+        build: impl FnOnce(u64, &str) -> String,
+    ) -> Option<String> {
+        let session = self.session.clone()?;
+        let id = self.id();
+        self.setters.insert(id, request_id.to_string());
+        Some(build(id, &session))
     }
 
     fn update(&mut self, update: Update, out: &mut LineOutcome) {
@@ -315,6 +359,12 @@ impl StructuredBackend for AcpBackend {
     fn on_line(&self, line: &str) -> LineOutcome {
         let mut out = LineOutcome::default();
         let mut state = lock(&self.state);
+        if std::mem::take(&mut state.steered) {
+            out.events.push(notice(
+                NoticeKind::Steered,
+                "Sent to the agent while it was working; it steers its turn.",
+            ));
+        }
         match parse_incoming(line) {
             Incoming::Unreadable(text) => out.events.push(StructuredEvent::Unreadable { text }),
             Incoming::Unrecognised => out.events.push(StructuredEvent::Unrecognised {
@@ -338,16 +388,18 @@ impl StructuredBackend for AcpBackend {
                 raw: line.to_string(),
             }),
             Incoming::Request { id, method, params } if method == "session/request_permission" => {
-                // Permission prompts reach the web client in M2 (T014+): until then the request
-                // is declined, never allowed.
-                let title = parse_permission_request(&params)
-                    .map(|request| request.title)
-                    .unwrap_or_default();
-                out.writes.push(encode_permission_cancelled(&id));
-                out.events.push(notice(
-                    NoticeKind::Info,
-                    format!("Declined a permission request: {title}"),
-                ));
+                match parse_permission_request(&params) {
+                    Some(request) => out.asks.push(PermissionAsk {
+                        call: permission_call(&request),
+                        options: request.options,
+                        rpc_id: id,
+                    }),
+                    // Nothing to show the user: refuse it, never allow it.
+                    None => {
+                        out.writes
+                            .push(permission_reply(&id, &[], PermissionVerdict::Cancelled))
+                    }
+                }
             }
             Incoming::Request { id, method, .. } => {
                 out.writes.push(encode_error_reply(&id, &method));
@@ -401,5 +453,67 @@ impl StructuredBackend for AcpBackend {
         let id = state.id();
         state.init_id = Some(id);
         Some(encode_initialize(id))
+    }
+
+    /// Only the unstable `session/set_model`, and only for a model the session advertised.
+    fn encode_set_model(&self, request_id: &str, choice: &ModelChoice) -> Option<String> {
+        let mut state = lock(&self.state);
+        let model = choice.cli_value();
+        if !state.controls.models.iter().any(|m| m == model) {
+            return None;
+        }
+        state.setter(request_id, |id, session| {
+            encode_set_model(id, session, model)
+        })
+    }
+
+    /// ACP has no effort setter.
+    fn encode_apply_effort(
+        &self,
+        _request_id: &str,
+        _level: Option<&micold_core::sessions::structured::effort::EffortLevel>,
+    ) -> Option<String> {
+        None
+    }
+
+    /// `session/set_mode` for an advertised mode, else `session/set_config_option` for an advertised
+    /// mode option; else `None` and the mode is Micold's alone.
+    fn encode_set_mode(&self, request_id: &str, mode: PermissionMode) -> Option<String> {
+        let mut state = lock(&self.state);
+        let wanted = mode_names(mode);
+        let find = |ids: &[String]| {
+            ids.iter()
+                .find(|id| wanted.contains(&id.to_ascii_lowercase().as_str()))
+                .cloned()
+        };
+        if let Some(mode_id) = find(&state.controls.modes) {
+            return state.setter(request_id, |id, session| {
+                encode_set_mode(id, session, &mode_id)
+            });
+        }
+        let (config, values) = state.controls.mode_option.clone()?;
+        let value = find(&values)?;
+        state.setter(request_id, |id, session| {
+            encode_set_config_option(id, session, &config, &value)
+        })
+    }
+
+    fn encode_permission_reply(&self, ask: &PermissionAsk, verdict: PermissionVerdict) -> String {
+        permission_reply(&ask.rpc_id, &ask.options, verdict)
+    }
+
+    fn handshake_open(&self) -> bool {
+        lock(&self.state).session.is_none()
+    }
+}
+
+/// The names (lower case) an agent may give its mode for `mode`. Unverified until T001.
+fn mode_names(mode: PermissionMode) -> &'static [&'static str] {
+    match mode {
+        PermissionMode::Default => &["default", "ask"],
+        PermissionMode::AcceptEdits => &["acceptedits", "accept_edits", "accept-edits"],
+        PermissionMode::Plan => &["plan"],
+        PermissionMode::Bypass => &["bypass", "bypasspermissions", "yolo"],
+        PermissionMode::Auto => &["auto"],
     }
 }

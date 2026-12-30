@@ -11,6 +11,9 @@
 #   FAKE_AGY_REPLAY     session/load replays a history before its response
 #   FAKE_AGY_SLOW_NEW   session/new answers after a pause (seconds, default 1)
 #   FAKE_AGY_CRASH      a session/prompt makes the process die (stderr line, exit 1)
+#   FAKE_AGY_SILENT_INIT initialize is never answered (a handshake that hangs)
+#   FAKE_AGY_MODES      session/new advertises the modes default and bypass
+#   FAKE_AGY_MODELS     session/new advertises the model fake-model-2 (unstable set_model)
 #   GEMINI_HOME         where `login` writes its login file
 
 log() { [ -n "$FAKE_AGY_LOG" ] && printf '%s\n' "$1" >> "$FAKE_AGY_LOG"; return 0; }
@@ -57,6 +60,7 @@ while IFS= read -r line; do
   id=$(id_of "$line")
   case "$method" in
     initialize)
+      [ -n "$FAKE_AGY_SILENT_INIT" ] && continue
       load=true
       [ -n "$FAKE_AGY_NO_LOAD" ] && load=false
       say "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":$load,\"mcpCapabilities\":{\"http\":false,\"sse\":false},\"promptCapabilities\":{}},\"authMethods\":[]}}"
@@ -67,7 +71,10 @@ while IFS= read -r line; do
         say "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":-32000,\"message\":\"Authentication required\"}}"
       else
         sessions=$((sessions + 1))
-        say "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"sessionId\":\"fake-session${FAKE_AGY_TAG:+-$FAKE_AGY_TAG}-$sessions\"}}"
+        extra=""
+        [ -n "$FAKE_AGY_MODES" ] && extra="$extra,\"modes\":{\"currentModeId\":\"default\",\"availableModes\":[{\"id\":\"default\"},{\"id\":\"bypass\"}]}"
+        [ -n "$FAKE_AGY_MODELS" ] && extra="$extra,\"models\":{\"currentModelId\":\"fake-model-1\",\"availableModels\":[{\"modelId\":\"fake-model-1\"},{\"modelId\":\"fake-model-2\"}]}"
+        say "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"sessionId\":\"fake-session${FAKE_AGY_TAG:+-$FAKE_AGY_TAG}-$sessions\"$extra}}"
       fi
       ;;
     session/load)
@@ -105,9 +112,17 @@ while IFS= read -r line; do
           chunk "$sid" "working"
           while IFS= read -r next; do
             log "$next"
-            [ "$(method_of "$next")" = "session/cancel" ] && break
+            case "$(method_of "$next")" in
+              session/cancel) done_turn "$id" cancelled; break ;;
+              session/prompt)
+                # A concurrent prompt steers: the running one is superseded, the new one answered.
+                done_turn "$id" cancelled
+                chunk "$sid" "steered"
+                done_turn "$(id_of "$next")" end_turn
+                break
+                ;;
+            esac
           done
-          done_turn "$id" cancelled
           ;;
         *tool*)
           say "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"$sid\",\"update\":{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"call-1\",\"title\":\"Read file\",\"kind\":\"read\",\"status\":\"pending\",\"rawInput\":{\"path\":\"a.txt\"}}}}"

@@ -6,11 +6,11 @@ labels:
   - "flow:feature"
 effort: low
 model: sonnet
-worktree_branch: claude/project-thread-0ey73p
+worktree_branch: claude/antigravity-m2-17986265684103
 started: 2026-12-18
 phase: milestones
-next_step: "Part D done: platform-imports check clean (AiCli::offered/not_offered_message, notice test built from wire form, no baseline update). Earlier: M1 part C review fixes pushed (round M1c-1); round-2 re-review (sonnet, fix commits only) pending, then the orchestrator opens a new PR; T001 spike (jaro sign-in), T003, T004 remain parked"
-prs: []  # design PR #2743 merged as 750ca72d2
+next_step: "M2a (T012-T017, T020) built and pushed; fresh review pending (prompt in /tmp/scratch-2740/m2a-review-prompt.txt), then the orchestrator opens the PR. Next: M2b web client T018/T019/T021 (separate unit); T001 spike (jaro sign-in), T003, T004 remain parked"
+prs: []  # design PR #2743 merged as 750ca72d2; M1 PR #3092 merged as a9e136db8 (squash); M2a PR not opened yet
 milestones:
   - id: M1
     tasks: T001-T011
@@ -22,7 +22,8 @@ milestones:
     tasks: T012-T021
     tier: full
     deliverable: controls, modes, web client
-    state: queued
+    state: building
+    note: M2a (daemon side, T012-T017 T020) done on claude/antigravity-m2-17986265684103; M2b (web T018 T019, guide T021) queued
   - id: M3
     tasks: T022-T031
     tier: full
@@ -76,12 +77,26 @@ declined: []
 handover: "None."
 escalation: "None."
 followups:
+  - "M2a resolved (2026-12-30): L2 cancel -> interrupted (stop_outcome cancelled is_error true, content.rs test); ACP gets no Claude-shaped set_model/effort/mode JSON (StructuredBackend::encode_set_model/encode_apply_effort/encode_set_mode, ControlFailed::Unsupported); interrupt in a handshake the agent never answers kills the process after HANDSHAKE_GRACE (15 s); permission prompts replace the decline (serve_acp). Still open: model catalog, version probe, images, provider_session_id across a daemon restart, T001 recheck of every fixture (the setter mode ids, concurrent-prompt steer semantics and the allow/reject option kinds are guesses)."
   - "M1c round 1 L2 (T014): an ACP cancel ends the turn with is_error false, so content.rs shows text 'cancelled' not interrupted; add a content.rs case when T014 ends the turn as interrupted."
   - "M1 part 3 CI-red fix: available_here, cli_reason (2), mcp_tools_catalog tests expected AiCli::ALL, now provider::offered() (Antigravity hidden until T027); fake_agy.rs got its `// unix-only:` reason line. Local root-only failures (settings_*, worktree_leftovers: file-permission tests) are environment, not this change."
   - "M1 part B-generic (T009-T011) follow-ups: wire provider_session_id through state.rs restarts (spawn_resuming); ACP permission prompts replace the decline in M2; Claude-only deferred set_model/effort writes in structured.rs need a backend gate for ACP (T014); model catalog, version probe and image blocks not built; every ACP fixture is unverified until T001."
   - "M1b round 1 L2 (T001 recheck): ACP tool lifecycle assumes the fake's shape: a tool_call arriving already completed/failed never closes its tool_use, rawInput/title arriving only on a tool_call_update are dropped, the tool name is the human title not kind. M1b R1 leftovers: an initialize error is always Info (not AuthRequired); an interrupt during a handshake the agent never answers still needs a kill."
 supervised: false
 tasks:
+  - id: T013-T017+T020
+    unit: milestone unit M2a (daemon side)
+    model: opus
+    effort: low
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo test -p micold-core --all-targets; cargo test -p micold-daemon --tests --no-fail-fast; cargo fmt --check; check-platform-imports.py (no baseline change)
+        status: passed
+      - gate: mise run gate, test-sandbox
+        status: excluded
+        reason: cloud thread without mise; CI on the PR is the gate
+    note: "UNVERIFIED until T001: agy_controls runs against the hand-written fake agy (new switches FAKE_AGY_SILENT_INIT, _MODES, _MODELS; a concurrent prompt steers). PROTOCOL_VERSION 142 -> 143 (AiCliAvailability.capabilities, StructuredCapabilities in messages.rs). Red-first was not kept as separate commits (tests and code land together); coverage is the agy_controls and acp_controls tests. Web T018/T019 and guide T021 are M2b."
   - id: S
     unit: spec-plan-tasks unit
     model: sonnet

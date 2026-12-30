@@ -1478,7 +1478,7 @@ fn the_minimum_compatible_version_stays_97() {
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
     assert_eq!(
         micold_core::platform::protocol::version::PROTOCOL_VERSION,
-        142
+        143
     );
 }
 
@@ -2038,6 +2038,10 @@ fn an_availability_answer_round_trips_with_and_without_the_environment_state() {
         req: 7,
         available: vec![AiCli::ClaudeCode],
         env,
+        capabilities: AiCli::ALL
+            .into_iter()
+            .map(|cli| (cli, cli.structured_capabilities()))
+            .collect(),
     };
     let known = answer(Some(SpawnEnv::ScriptTimedOut));
     let unknown = answer(None);

@@ -17,7 +17,7 @@ use micold_core::sessions::structured::{
     ContentBlock, Message, NoticeKind, StructuredEvent, TurnId,
 };
 use micold_core::sessions::terminal::{LaunchMode, LaunchSpec};
-use micold_daemon::sessions::structured::StructuredSession;
+use micold_daemon::sessions::structured::{PermissionHandler, StructuredSession};
 use uuid::Uuid;
 
 /// A `PATH` directory holding the fake as `agy`, first on `PATH` for the whole test process.
@@ -41,16 +41,25 @@ fn fake_on_path() {
     });
 }
 
-struct Run {
-    session: StructuredSession,
-    events: Arc<Mutex<Vec<StructuredEvent>>>,
-    log: PathBuf,
-    next_turn: AtomicU64,
-    _dir: tempfile::TempDir,
+pub(crate) struct Run {
+    pub(crate) session: Arc<StructuredSession>,
+    pub(crate) events: Arc<Mutex<Vec<StructuredEvent>>>,
+    pub(crate) log: PathBuf,
+    pub(crate) next_turn: AtomicU64,
+    pub(crate) _dir: tempfile::TempDir,
 }
 
 impl Run {
-    fn start(env: &[(&str, &str)], resume: Option<&str>) -> Self {
+    pub(crate) fn start(env: &[(&str, &str)], resume: Option<&str>) -> Self {
+        Self::start_with(env, resume, None)
+    }
+
+    /// [`Self::start`] with a handler that serves the agent's permission requests.
+    pub(crate) fn start_with(
+        env: &[(&str, &str)],
+        resume: Option<&str>,
+        permissions: Option<PermissionHandler>,
+    ) -> Self {
         fake_on_path();
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("requests.log");
@@ -75,13 +84,14 @@ impl Run {
             &spec,
             &[],
             resume.map(str::to_string),
+            permissions,
             move |event| sink.lock().unwrap().push(event),
             |_| {},
             || {},
         )
         .expect("the fake agent starts");
         Self {
-            session,
+            session: Arc::new(session),
             events,
             log,
             next_turn: AtomicU64::new(1),
@@ -89,7 +99,7 @@ impl Run {
         }
     }
 
-    fn say(&self, text: &str) {
+    pub(crate) fn say(&self, text: &str) {
         let turn = TurnId(self.next_turn.fetch_add(1, Ordering::Relaxed));
         let message = Message {
             text: text.to_string(),
@@ -99,7 +109,7 @@ impl Run {
     }
 
     /// [`Self::say`] for a turn the session's own state has open, as the daemon opens it.
-    fn say_in_turn(&self, text: &str) {
+    pub(crate) fn say_in_turn(&self, text: &str) {
         let turn = self.next_turn.load(Ordering::Relaxed);
         self.session
             .turn()
@@ -109,12 +119,12 @@ impl Run {
     }
 
     /// Interrupt the turn [`Self::say_in_turn`] opened.
-    fn interrupt(&self) -> Option<bool> {
+    pub(crate) fn interrupt(&self) -> Option<bool> {
         let turn = TurnId(self.next_turn.load(Ordering::Relaxed) - 1);
         self.session.write_interrupt(turn).ok()
     }
 
-    fn until(&self, what: &str, done: impl Fn(&[StructuredEvent]) -> bool) {
+    pub(crate) fn until(&self, what: &str, done: impl Fn(&[StructuredEvent]) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(15);
         while Instant::now() < deadline {
             if done(&self.events.lock().unwrap()) {
@@ -128,7 +138,7 @@ impl Run {
         );
     }
 
-    fn results(&self, n: usize) {
+    pub(crate) fn results(&self, n: usize) {
         self.until(&format!("{n} results"), |events| {
             events
                 .iter()
@@ -138,11 +148,11 @@ impl Run {
         });
     }
 
-    fn events(&self) -> Vec<StructuredEvent> {
+    pub(crate) fn events(&self) -> Vec<StructuredEvent> {
         self.events.lock().unwrap().clone()
     }
 
-    fn texts(&self) -> Vec<String> {
+    pub(crate) fn texts(&self) -> Vec<String> {
         self.events()
             .into_iter()
             .filter_map(|event| match event {
@@ -157,7 +167,7 @@ impl Run {
             .collect()
     }
 
-    fn notices(&self, kind: NoticeKind) -> Vec<String> {
+    pub(crate) fn notices(&self, kind: NoticeKind) -> Vec<String> {
         self.events()
             .into_iter()
             .filter_map(|event| match event {
@@ -168,7 +178,7 @@ impl Run {
     }
 
     /// The methods of the requests the agent received, in order.
-    fn methods(&self) -> Vec<String> {
+    pub(crate) fn methods(&self) -> Vec<String> {
         std::fs::read_to_string(&self.log)
             .unwrap_or_default()
             .lines()
@@ -179,12 +189,12 @@ impl Run {
             .collect()
     }
 
-    fn log_text(&self) -> String {
+    pub(crate) fn log_text(&self) -> String {
         std::fs::read_to_string(&self.log).unwrap_or_default()
     }
 }
 
-fn count(methods: &[String], name: &str) -> usize {
+pub(crate) fn count(methods: &[String], name: &str) -> usize {
     methods.iter().filter(|m| *m == name).count()
 }
 
@@ -374,7 +384,7 @@ fn a_crash_ends_the_turn_and_carries_the_stderr_tail() {
 }
 
 #[test]
-fn a_permission_request_is_declined_until_prompts_are_wired() {
+fn a_permission_request_is_declined_when_nothing_serves_it() {
     let run = Run::start(&[], None);
     run.say("permit me");
     run.results(1);

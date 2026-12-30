@@ -610,6 +610,58 @@ impl AiCli {
     }
 }
 
+pub use crate::platform::protocol::messages::StructuredCapabilities;
+
+impl StructuredCapabilities {
+    /// Claude Code: every control the client has.
+    pub const CLAUDE: Self = Self {
+        interrupt: true,
+        steer: true,
+        model_switch: true,
+        effort_switch: true,
+        mode_switch: true,
+        permission_prompts: true,
+        images: true,
+    };
+
+    /// An ACP agent as Micold drives it today: cancel, steer, prompts and the Micold-side modes;
+    /// no model or effort switch and no pictures until an agent advertises and the backend sends
+    /// them. Unverified until T001.
+    pub const ACP: Self = Self {
+        interrupt: true,
+        steer: true,
+        model_switch: false,
+        effort_switch: false,
+        mode_switch: true,
+        permission_prompts: true,
+        images: false,
+    };
+
+    /// A CLI with no structured mode.
+    pub const NONE: Self = Self {
+        interrupt: false,
+        steer: false,
+        model_switch: false,
+        effort_switch: false,
+        mode_switch: false,
+        permission_prompts: false,
+        images: false,
+    };
+}
+
+impl AiCli {
+    /// What `self`'s structured sessions can do ([`StructuredCapabilities`]).
+    pub fn structured_capabilities(self) -> StructuredCapabilities {
+        match self {
+            AiCli::ClaudeCode => StructuredCapabilities::CLAUDE,
+            AiCli::Antigravity => StructuredCapabilities::ACP,
+            AiCli::Copilot | AiCli::Pi | AiCli::Codex | AiCli::OpenCode => {
+                StructuredCapabilities::NONE
+            }
+        }
+    }
+}
+
 /// CLIs the picker's listing leaves out although they may be installed: Antigravity cannot sign in
 /// before #2740 T027, and offering a CLI nobody can sign in to is worse than not offering it.
 const NOT_YET_OFFERED: [AiCli; 1] = [AiCli::Antigravity];

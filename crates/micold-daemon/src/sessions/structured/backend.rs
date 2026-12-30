@@ -12,9 +12,15 @@ pub mod acp;
 use std::path::Path;
 use std::sync::Arc;
 
-use micold_core::sessions::session::AiCli;
+use micold_core::sessions::session::{AiCli, PermissionMode};
+use micold_core::sessions::structured::acp::{PermissionOption, PermissionVerdict};
 use micold_core::sessions::structured::attachment::ImageAttachment;
-use micold_core::sessions::structured::control::{encode_initialize, encode_interrupt};
+use micold_core::sessions::structured::control::{
+    encode_apply_effort, encode_initialize, encode_interrupt, encode_set_mode, encode_set_model,
+};
+use micold_core::sessions::structured::effort::EffortLevel;
+use micold_core::sessions::structured::model::ModelChoice;
+use micold_core::sessions::structured::permission::PromptCall;
 use micold_core::sessions::structured::{encode_user_message, parse_line, StructuredEvent};
 use micold_core::sessions::structured::{parse_receipt, Receipt};
 use uuid::Uuid;
@@ -27,6 +33,20 @@ pub struct LineOutcome {
     pub events: Vec<StructuredEvent>,
     pub receipt: Option<Receipt>,
     pub writes: Vec<String>,
+    /// Permission requests of the CLI that wait for the user (ACP `session/request_permission`);
+    /// each is answered through [`StructuredBackend::encode_permission_reply`].
+    pub asks: Vec<PermissionAsk>,
+}
+
+/// One permission request of an ACP agent: what the prompt shows, and what the reply needs.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PermissionAsk {
+    /// The agent's JSON-RPC id of the request, echoed in the reply.
+    pub rpc_id: serde_json::Value,
+    /// The tool call it asks about.
+    pub call: PromptCall,
+    /// The options the agent offered.
+    pub options: Vec<PermissionOption>,
 }
 
 /// What a backend needs to know about the session it serves, beyond its CLI.
@@ -67,6 +87,35 @@ pub trait StructuredBackend: Send + Sync {
     /// The line written right after spawn to ask for the CLI's commands and models, or `None` for
     /// a protocol with no such request.
     fn encode_initialize(&self, request_id: &str) -> Option<String>;
+
+    /// The request that makes the CLI answer later turns with `choice`, or `None` when the CLI has
+    /// no such setter (or did not advertise one): the choice then applies to the next session. The
+    /// answer must come back as a [`StructuredEvent::ControlResponse`] for `request_id`.
+    fn encode_set_model(&self, request_id: &str, choice: &ModelChoice) -> Option<String> {
+        Some(encode_set_model(request_id, choice))
+    }
+
+    /// The request that sets the effort `level`, or `None` when the CLI has no effort setter.
+    fn encode_apply_effort(&self, request_id: &str, level: Option<&EffortLevel>) -> Option<String> {
+        Some(encode_apply_effort(request_id, level))
+    }
+
+    /// The request that switches the CLI to `mode`, or `None` when the CLI has nothing to switch:
+    /// the mode is then Micold's alone (what it prompts for and what it allows itself).
+    fn encode_set_mode(&self, request_id: &str, mode: PermissionMode) -> Option<String> {
+        Some(encode_set_mode(request_id, mode))
+    }
+
+    /// The reply to `ask` for `verdict`. Claude asks through its tool server, never on stdout.
+    fn encode_permission_reply(&self, _ask: &PermissionAsk, _verdict: PermissionVerdict) -> String {
+        String::new()
+    }
+
+    /// Whether the CLI's startup handshake is still open, so an interrupt has no session to
+    /// cancel and an agent that never answers would hold the turn for good.
+    fn handshake_open(&self) -> bool {
+        false
+    }
 }
 
 /// Claude Code's `--output-format stream-json` protocol (contracts/claude-stream-json.md).

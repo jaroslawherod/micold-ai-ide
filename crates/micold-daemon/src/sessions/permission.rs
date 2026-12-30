@@ -19,6 +19,7 @@ use micold_core::platform::protocol::messages::{
     DaemonMsg, PermissionRequest, PromptChoice, PromptId, Resolution, WithdrawReason,
 };
 use micold_core::sessions::session::{PermissionMode, SessionId};
+use micold_core::sessions::structured::acp::PermissionVerdict;
 use micold_core::sessions::structured::permission::{
     answer, classify, input_preview, parse_call, validate, AllowRule, DecisionRefusal, PromptCall,
     RequestKind,
@@ -341,6 +342,57 @@ pub async fn serve_prompt(
             state.withdraw_session_prompts(caller, reason);
             prompt_result(&receiver.await.unwrap_or_else(|_| deny(TURN_ENDED)))
         }
+    }
+}
+
+/// Serve one permission request of an ACP agent (#2740 FR-007), as [`serve_prompt`] serves
+/// Claude's: Bypass allows once and shows nothing; otherwise the request opens in the registry (a
+/// rule of the session may answer it), waits for a client's decision, and is withdrawn, the agent
+/// told `cancelled`, when the turn or the process ends first. Auto prompts as Default does: the
+/// agent's own auto policy runs first, and what still reaches here is asked.
+pub async fn serve_acp(
+    state: &DaemonState,
+    session: SessionId,
+    call: PromptCall,
+    reply: Box<dyn FnOnce(PermissionVerdict) + Send>,
+) {
+    if state.session_permission_mode(session) == Some(PermissionMode::Bypass) {
+        return reply(PermissionVerdict::Allow);
+    }
+    // Watched before the request opens, so an end after that is not missed.
+    let ending = state.prompt_endings().watch(session);
+    let (id, mut receiver) = match state.open_prompt(session, call, RequestKind::Tool) {
+        Opened::Answered(_) => return reply(PermissionVerdict::Allow),
+        Opened::Pending { id, receiver, .. } => (id, receiver),
+    };
+    tokio::select! {
+        answer = &mut receiver => reply(match answer {
+            Ok(answer) => verdict_of(&answer),
+            Err(_) => PermissionVerdict::Cancelled,
+        }),
+        reason = ending.ended() => {
+            // A decision that came first stands.
+            match receiver.try_recv() {
+                Ok(answer) => reply(verdict_of(&answer)),
+                Err(_) => {
+                    state.withdraw_prompt(id, reason);
+                    reply(PermissionVerdict::Cancelled);
+                }
+            }
+        }
+    }
+}
+
+/// What the agent is told for the answer the registry gave: allow (an always-allow carries the
+/// rule it adds), anything else deny.
+fn verdict_of(answer: &Value) -> PermissionVerdict {
+    match (
+        answer["behavior"].as_str(),
+        answer.get("updatedPermissions"),
+    ) {
+        (Some("allow"), Some(_)) => PermissionVerdict::AllowAlways,
+        (Some("allow"), None) => PermissionVerdict::Allow,
+        _ => PermissionVerdict::Deny,
     }
 }
 

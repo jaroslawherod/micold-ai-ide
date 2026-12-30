@@ -281,6 +281,9 @@ pub struct DaemonState {
     /// The permission modes structured sessions' CLIs report, on their way to
     /// [`Self::follow_reported_mode`] (#942 FR-016): a reader never takes the state's lock.
     mode_reports: crate::sessions::plan_usage::Feed<(SessionId, PermissionMode, bool)>,
+    /// The permission requests of ACP agents, on their way to [`Self::serve_acp_permission`]
+    /// (#2740 FR-007): a reader never takes the state's lock.
+    acp_permissions: crate::sessions::plan_usage::Feed<AcpTask>,
     /// The CLIs' answers to model changes, on their way to [`Self::follow_model_answer`] (#943
     /// FR-016): a reader never takes the state's lock.
     model_answers: crate::sessions::plan_usage::Feed<(SessionId, ModelAnswer)>,
@@ -658,6 +661,13 @@ impl Delivery {
     }
 }
 
+/// The work of one permission request of an ACP agent (#2740 FR-007): run by the service with the
+/// state, on its own task, since it waits for the user. The sessions domain builds it.
+pub type AcpTask = Box<
+    dyn FnOnce(Arc<DaemonState>) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>
+        + Send,
+>;
+
 /// An interrupt the daemon wrote, for its overdue timer (#941 FR-015).
 #[derive(Debug, Clone, Copy)]
 pub struct AskedInterrupt {
@@ -680,8 +690,15 @@ impl PendingInterrupt {
     /// `None` when the turn ended first or the CLI's stdin is gone (its process end follows and
     /// ends the turn). **Blocking**: the write may wait on the pipe.
     pub fn write(self) -> Option<AskedInterrupt> {
+        let stalled = self.child.handshake_open();
         match self.child.write_interrupt(self.asked.turn) {
-            Ok(true) => Some(self.asked),
+            Ok(true) => {
+                // An agent still in its handshake has no session to cancel: bound the wait.
+                if stalled {
+                    self.child.watch_stalled_interrupt(self.asked.turn);
+                }
+                Some(self.asked)
+            }
             Ok(false) => None,
             Err(err) => {
                 tracing::warn!(
@@ -1579,6 +1596,7 @@ impl DaemonState {
             plan_usage_rejections: crate::sessions::plan_usage::Rejections::default(),
             plan_usage_feed: crate::sessions::plan_usage::Feed::default(),
             mode_reports: crate::sessions::plan_usage::Feed::default(),
+            acp_permissions: crate::sessions::plan_usage::Feed::default(),
             model_answers: crate::sessions::plan_usage::Feed::default(),
             effort_answers: crate::sessions::plan_usage::Feed::default(),
             conversation_reports: crate::sessions::plan_usage::Feed::default(),
@@ -6819,6 +6837,34 @@ impl DaemonState {
         opened
     }
 
+    /// One `PermissionRequested` per pending request of every session, oldest first.
+    pub fn prompt_replay(&self) -> Vec<DaemonMsg> {
+        self.lock().prompts.lock().replay()
+    }
+
+    /// The permission requests of ACP agents, for [`crate::platform::server::spawn_acp_permissions`].
+    pub fn acp_permissions(&self) -> &crate::sessions::plan_usage::Feed<AcpTask> {
+        &self.acp_permissions
+    }
+
+    /// What each AI CLI's structured session can do (#2740 FR-006), in `AiCli::ALL`'s order.
+    pub fn ai_cli_capabilities(
+        &self,
+    ) -> Vec<(
+        AiCli,
+        micold_core::platform::protocol::messages::StructuredCapabilities,
+    )> {
+        AiCli::ALL
+            .into_iter()
+            .map(|cli| (cli, cli.structured_capabilities()))
+            .collect()
+    }
+
+    /// `session`'s permission mode as the catalog holds it.
+    pub fn session_permission_mode(&self, session: SessionId) -> Option<PermissionMode> {
+        self.permission_mode_of(session)
+    }
+
     /// The ends of structured sessions' turns and processes, which their waiting prompt calls
     /// watch (FR-011).
     pub fn prompt_endings(&self) -> &crate::sessions::permission::Endings {
@@ -9666,8 +9712,18 @@ impl DaemonState {
         let on_report = move |report| {
             let _ = reports.send(report);
         };
-        StructuredSession::spawn(id, spec, extra, on_event, on_report, on_end)
-            .map(|child| Proc::Structured(Arc::new(child)))
+        // An ACP agent asks permission on its stdout: the request becomes a task of the service
+        // that opens it in the registry, off the reader's thread (#2740 FR-007).
+        StructuredSession::spawn_serving(
+            id,
+            spec,
+            extra,
+            self.acp_permissions.sender(),
+            on_event,
+            on_report,
+            on_end,
+        )
+        .map(|child| Proc::Structured(Arc::new(child)))
     }
 
     /// `id`'s structured event stream, if it has ever run as a structured session (feature 938).

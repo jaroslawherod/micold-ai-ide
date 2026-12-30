@@ -18,15 +18,15 @@ Format: `[ID] [P?] [USn] description (file) FR-xxx`. Tests precede the code they
 
 ## Phase 2: US2 controls and permissions (M2)
 
-- [ ] T012 [US2] Test: `StructuredCapabilities` per provider serialise; Claude values unchanged (crates/micold-core) FR-006
-- [ ] T013 [US2] Add capability flags to the provider listing/session snapshot (crates/micold-core, crates/micold-daemon) FR-006
-- [ ] T014 [US2] Test: `session/cancel` ends the turn as interrupted and keeps the process; steer on a concurrent prompt; model/mode setters (`session/set_mode`, `session/set_config_option`; `session/set_model` only as a fallback) only when advertised; cancel racing a permission prompt (crates/micold-daemon/tests/agy_controls.rs, a module of `tests/main.rs`: `--test main agy_controls`) FR-005
-- [ ] T015 [US2] Implement cancel, steer and setters in the ACP backend (crates/micold-daemon/src/sessions/structured/backend/acp.rs) FR-005
-- [ ] T016 [US2] Test: `request_permission` opens a prompt in the registry, Allow/Always/Deny reply with the right option id, a turn end withdraws and replies cancelled, Bypass auto-allows without a prompt, Auto is the default (crates/micold-daemon/tests/agy_controls.rs, crates/micold-core) FR-007
-- [ ] T017 [US2] Implement the ACP permission sibling of `serve_prompt` sharing `PromptRegistry::open`/`decide` and `Endings`, option-kind mapping, the mode set Auto/Default/Bypass (plus advertised modes) (crates/micold-daemon/src/sessions/permission.rs, sessions/structured/backend/acp.rs, crates/micold-core/src/sessions/structured/acp/) FR-007
+- [x] T012 [US2] Test: `StructuredCapabilities` per provider serialise; Claude values unchanged (crates/micold-core) FR-006
+- [x] T013 [US2] Add capability flags to the provider listing/session snapshot (crates/micold-core, crates/micold-daemon) FR-006
+- [x] T014 [US2] Test: `session/cancel` ends the turn as interrupted and keeps the process; steer on a concurrent prompt; model/mode setters (`session/set_mode`, `session/set_config_option`; `session/set_model` only as a fallback) only when advertised; cancel racing a permission prompt (crates/micold-daemon/tests/agy_controls.rs, a module of `tests/main.rs`: `--test main agy_controls`) FR-005
+- [x] T015 [US2] Implement cancel, steer and setters in the ACP backend (crates/micold-daemon/src/sessions/structured/backend/acp.rs) FR-005
+- [x] T016 [US2] Test: `request_permission` opens a prompt in the registry, Allow/Always/Deny reply with the right option id, a turn end withdraws and replies cancelled, Bypass auto-allows without a prompt, Auto is the default (crates/micold-daemon/tests/agy_controls.rs, crates/micold-core) FR-007
+- [x] T017 [US2] Implement the ACP permission sibling of `serve_prompt` sharing `PromptRegistry::open`/`decide` and `Endings`, option-kind mapping, the mode set Auto/Default/Bypass (plus advertised modes) (crates/micold-daemon/src/sessions/permission.rs, sessions/structured/backend/acp.rs, crates/micold-core/src/sessions/structured/acp/) FR-007
 - [ ] T018 [US2] Test: web component tests for control hiding from capability flags, steer label, permission prompt for an agy tool call (web app) FR-006
 - [ ] T019 [US2] Web client: hide controls from capability flags, steer label, i18n keys (web app) FR-006
-- [ ] T020 [US2] Claude regression only (US2 scenario 6): the existing Claude controls suite, interrupt, model, mode and permission prompt, still passes unchanged after the capability flags land; the agy scenarios are covered by T014 and T016, not repeated (crates/micold-daemon/tests/) FR-005, FR-007
+- [x] T020 [US2] Claude regression only (US2 scenario 6): the existing Claude controls suite, interrupt, model, mode and permission prompt, still passes unchanged after the capability flags land; the agy scenarios are covered by T014 and T016, not repeated (crates/micold-daemon/tests/) FR-005, FR-007
 - [ ] T021 [US2] User guide: Antigravity page, capability differences; docs/SUMMARY.md entry (docs/) FR-012
 
 ## Phase 3: US3 sign-in, MCP and pod e2e (M3)
