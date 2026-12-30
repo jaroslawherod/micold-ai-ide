@@ -1,5 +1,11 @@
-//! The settings of coordinators and tasks in the store (#3247): an upgrade changes no value in
+//! The settings of coordinators and tasks (#3247). Here the store: an upgrade changes no value in
 //! force, the values survive a restart, and the links of a task to its pull requests never end.
+//! `gate` is the merge gate, `requests` the client requests, `agents` what an agent reads and
+//! cannot write.
+
+mod agents;
+mod gate;
+mod requests;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -138,6 +144,19 @@ fn a_reported_pull_request_survives_a_rejection_and_a_second_report() {
             keys(&["repo#12", "repo#13", "repo#9"])
         );
     });
+}
+
+/// Stores the records of the coordinators `ids`: the board reads the values of those only.
+fn coordinators(w: &World, ids: &[&str]) {
+    let tenant = TenantId::default();
+    for id in ids {
+        let insert = sqlx::query("INSERT INTO coordinators (tenant_id, id) VALUES ($1, $2)")
+            .bind(tenant.as_str())
+            .bind(*id);
+        w.db.block_on(async { insert.execute(w.db.pool()).await.map(drop) })
+            .unwrap()
+            .unwrap();
+    }
 }
 
 fn exec(db: &StoreHandle, sql: &'static str) {

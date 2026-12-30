@@ -548,7 +548,7 @@ the phases of its project's [board](coordinators.md#board) by what happens to it
 | Tool | Who calls it | What it does |
 |---|---|---|
 | `enqueue_task` | the coordinator | Adds a task: `project`, `title`, and the `brief` the worker starts with; `after` names a task it comes after; `issue` (`number`, optional `repository`) the GitHub issue it works on. |
-| `list_queue` | the coordinator | Lists the queue top first, each task with its `phase`, what its [`worker` does now](#what-a-worker-does-now), `blocks`, what it is `waiting` for, `on_hold`, `waits_for_room`, `slot_released`, `first`, `after`, project and unit; `boards` gives each project's count and limit per phase (`phases.<phase>`, with the tasks it does not count, such as `released`), its rules and the global cap. |
+| `list_queue` | the coordinator | Lists the queue top first, each task with its `phase`, what its [`worker` does now](#what-a-worker-does-now), `blocks`, what it is `waiting` for, `on_hold`, `waits_for_room`, `slot_released`, `first`, `after`, project and unit; `boards` gives each project's count and limit per phase (`phases.<phase>`, with the tasks it does not count, such as `released`), its rules and the global cap. Each task that has not ended, and each project's board, has `settings` (below). |
 | `start_task` | the coordinator | Starts a worker for a `task` in TODO with its brief as the first prompt; returns its `unit`, with the `state` `starting` when the worker gets a pod of its own. |
 | `reorder_task` | the coordinator | Moves a `task` in TODO to `position`; starts nothing. |
 | `set_task_after` | the coordinator | Sets or clears the task a `task` comes after, also when it already started; a task that was blocked by it goes on. |
@@ -561,6 +561,11 @@ the phases of its project's [board](coordinators.md#board) by what happens to it
 | `report_plan_invalid` | the worker of a task, or the coordinator | Says that the recorded plan does not hold, with the `reason` (at most 4 KiB; a coordinator also names the `task`): the task goes back to PLAN and needs a new plan. |
 | `report_not_ready` | the worker of a task | Says, before a plan is recorded, that the task does not say enough to be done, with 1 to 20 texts in `missing` (each at most 1 KiB, together 12 KiB): the task goes back to TODO, the worker's unit is closed and its session ends. A repeat gets the same answer. See [A task that is not ready](project-flows.md#a-task-that-is-not-ready). |
 | `report_hand_off` | the worker of a finished task | Reports the hand-off that the runtime asked for once the task is Done: `outcome` is `finished` or `left`, and `body` (at most 8 KiB) says how each acceptance line was checked and what is left. The runtime then reads the issue itself and closes the unit. A repeat gets the same answer. See [After the merge](project-flows.md#after-the-merge). |
+
+`settings` is `{ approval: { in_force, source: { level, id?, name? } } }`. `in_force` is `required` or
+`not_required`, and `level` says where it comes from: `coordinator`, `project` (with its `id`) or
+`installation`. A board's value is the one that holds for the coordinator that asks. No tool can set it: an
+owner does, in the app ([Settings of a coordinator and of a task](coordinators.md#settings-of-a-coordinator-and-of-a-task)).
 
 A task starts in PLAN, or in IMPLEMENT when its issue has the fast-path label. In PLAN the worker
 records its plan before it changes code. The task then goes to IMPLEMENT when that phase has room;
@@ -592,9 +597,9 @@ request without any check does not count here, also in a project that counts it 
 user answers, on the coordinator's page under **Chat** or **Needs you**: the
 question is marked `user_only` in `read_inbox`, and a coordinator's `answer_question` for it is refused
 `user_only`. Do not ask it in the chat, that answer does not reach the runtime. Do not merge the pull request of a
-task yourself: the runtime merges it after the owner's approval, or at once in a project that needs
-none ([Approval and merge](coordinators.md#approval-and-merge)). `list_queue` says which with
-`require_approval`, and shows what a task waits for. The coordinator gets `item_decided` with the
+task yourself: the runtime merges it after the owner's approval, or at once where the task needs
+none ([Approval and merge](coordinators.md#approval-and-merge)). `list_queue` says which in each task's
+`settings.approval` (a board's `require_approval` is the project's own setting), and shows what a task waits for. The coordinator gets `item_decided` with the
 decision, the note and the outcome, `review_waiting` once when a task waits long, and
 `merged_without_approval` when somebody else merged it. A `returned` event for requested changes
 carries the user's `note`. A task is done when its pull requests merged, or when its worker

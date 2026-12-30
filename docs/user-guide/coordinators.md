@@ -228,9 +228,8 @@ The app opens on the **coordinator desk**: one coordinator, the chat with it and
   window opens the one you used last.
 - **The top bar** names the coordinator and its state, and holds its views **Chat**, **Board** and **Workers**;
   each coordinator keeps the view you chose. Its **details** control (ⓘ) shows the projects,
-  [the models](#choosing-the-model-and-effort) it and its new workers use, the switch for
-  [fixing failed checks and conflicts](#failed-checks-and-conflicts), and the conversation's usage. The
-  **⋮** menu holds [**Token use**](token-use.md#a-projects-and-a-coordinators-page): what the coordinator and
+  [the models](#choosing-the-model-and-effort) it and its new workers use, and the conversation's usage. The
+  **⋮** menu holds [**Coordinator settings**](#settings-of-a-coordinator-and-of-a-task), [**Token use**](token-use.md#a-projects-and-a-coordinators-page): what the coordinator and
   the tasks it handed out cost; then **Start** (never started) or **Start again** (after a failure), **Edit projects and models**,
   **Remove** and the session's rename, restart and end.
 - **The chat** is the coordinator's own session: give it a goal there. After a recovery it notes that the earlier
@@ -273,7 +272,8 @@ connected. Point at it or focus it to read the words; press it to open the same 
 ### Choosing the model and effort
 
 **New coordinator** also offers a model and an effort level for the coordinator's own session, and a
-default for its workers. **Edit projects and models** in the **⋮** menu changes them later. Each is
+default for its workers. **Edit projects and models** in the **⋮** menu changes them later, and
+[**Coordinator settings**](#settings-of-a-coordinator-and-of-a-task) changes the workers' two. Each is
 **Default** until you pick one: the models are `sonnet`, `opus` and `haiku`, the
 levels `low`, `medium`, `high`, `xhigh` and `max`. A change applies to sessions started afterwards;
 no running session is restarted or switched (the model and effort chips in its chat do that).
@@ -447,11 +447,41 @@ and **Implement** of all projects together (8 at first): it stops new starts onl
 You change a project's limits in Settings › Projects
 ([The limits of a project's board](projects.md#the-limits-of-a-projects-board)).
 
+### Settings of a coordinator and of a task
+
+**Coordinator settings** in the **⋮** menu holds what you set for one coordinator. Each change is saved at once.
+
+- **Approval before a merge**: **Required**, **Not required** or **Default**, which leaves it to each project.
+- [**Fix failed checks and conflicts automatically**](#failed-checks-and-conflicts).
+- **New workers**: the [model and effort](#choosing-the-model-and-effort) they start on.
+
+**Which approval holds.** The coordinator's setting goes first, then the project's
+([**The setting**](#approval-and-merge)), then the installation's default, which is **Required**. A coordinator
+without a setting of its own behaves as its projects say. The view says where the value comes from: this
+coordinator, the project or the installation; when its projects differ, it lists each.
+
+**Who.** Only an owner changes the approval, in either direction. While a coordinator is set to **Not required**,
+only an owner can add a project to it, also a project whose own setting requires approval.
+
+**Confirmation.** A change that lets merges go without approval asks the owner to confirm. It names the projects
+reached, the tasks in **Review and ship** that will no longer need approval, and the projects that count pull
+requests without checks as green. Adding a project to a coordinator set to **Not required** names the added
+projects. When the lists change before you confirm, you see them again.
+
+**When it takes effect.** From the next merge, with no restart and without interrupting a worker. Setting it to
+**Required** also stops an automatic merge that was not yet sent to GitHub. A merge an owner approved still
+goes out.
+
+The board follows the value that holds: a project that merges without approval for this coordinator says
+**Merges without approval**, with the source, and a task that differs from its project's line says so on its
+card. No agent can change the approval; a coordinator can
+[read it](agent-tools.md#the-coordinators-task-queue).
+
 ### Failed checks and conflicts
 
 You choose whether workers fix failed checks and merge conflicts without asking. Every coordinator has
-the switch **Fix failed checks and conflicts automatically** in the top bar's **details** (ⓘ), on unless
-you turn it off. Every unfinished task's card has the switch **Fix automatically**. It shows the value in
+the switch **Fix failed checks and conflicts automatically** in its
+[**Coordinator settings**](#settings-of-a-coordinator-and-of-a-task), on unless you turn it off. Every unfinished task's card has the switch **Fix automatically**. It shows the value in
 force and **Follows the coordinator** until you flip it; then the task keeps its own value (**Set for
 this task**), and **Use coordinator's setting** takes it back. There is no setting for a project or for the
 whole installation. An owner or an operator changes both; a viewer sees them. No agent can change
@@ -533,9 +563,10 @@ them; their coordinator is told to ask you.
 ### Approval and merge
 
 The runtime merges the pull requests of a task in **Review and ship** itself. It does that only while
-every check is green, the task is not blocked, and the task it comes after is done.
+every check is green, the task is not blocked, and the task it comes after is done. Whether it also waits
+for an owner's approval is set [for the coordinator](#settings-of-a-coordinator-and-of-a-task) or for the project.
 
-| Approval in the project | GitHub requires a review | What happens |
+| Approval that holds | GitHub requires a review | What happens |
 |---|---|---|
 | required (the default) | no | The task waits for the owner's approval, then merges. |
 | required | yes | The task waits for the owner's approval and for the review on GitHub, then merges. |
@@ -550,7 +581,7 @@ every check is green, the task is not blocked, and the task it comes after is do
 - **Taking an approval back.** While the merge still waits, the owner can use **Withdraw approval** on
   the task's card, or under **Needs you** once the task is overdue there. Nothing is merged and the
   task waits for approval again. It is refused once the merge was sent to GitHub or a pull request of
-  the task is merged, and it is not offered where the project merges without approval. A draft that the
+  the task is merged, and it is not offered where the task merges without approval. A draft that the
   approval made ready for review stays ready.
 - **What is approved** is the exact commit of each pull request. A new commit makes the approval void,
   and so does anything else that takes the task out of **Review and ship**.
@@ -558,8 +589,8 @@ every check is green, the task is not blocked, and the task it comes after is do
 - **Rejecting** closes the pull requests unmerged and keeps their branches. The task ends as
   *rejected*, or goes back to **To do**, keeps its plan and your note, and starts next time on a new
   branch.
-- **Drafts.** The first approval makes a draft pull request ready for review. A project without
-  approval does that just before the merge.
+- **Drafts.** The first approval makes a draft pull request ready for review. Where no approval is
+  needed, that happens just before the merge.
 - **A second approval.** To have another person approve too, require a review with a branch
   protection rule or a ruleset on GitHub. The runtime never passes such a rule, also when its token
   could.
@@ -588,15 +619,15 @@ without these actions, until it can go back.
 
 The task then shows who decided, **Merging now** while the merge is under way, and GitHub's reason when
 a request failed, with **Try the merge again**. A finished task says **Merged automatically, without an
-approval** when the project needed none, and **Merged on GitHub without the owner's approval** when
+approval** when the task needed none, and **Merged on GitHub without the owner's approval** when
 somebody went past it.
 
 When a repository has several pull requests of the task, only the latest one is decided about and merged.
 
-**The setting.** An owner switches the approval off and on in Settings › Projects, under **Board limits**.
-Switching it off names the tasks in **Review and ship** that would then merge, and asks you to confirm; it
-also warns when the project counts pull requests without checks as green. The board of such a project says
-**Merges without approval** under its name.
+**The setting.** An owner switches a project's approval off and on in Settings › Projects, under
+**Board limits**. It holds for the coordinators that have
+[no setting of their own](#settings-of-a-coordinator-and-of-a-task). Switching it off names the tasks in **Review and ship** that would then merge, and asks you to confirm; it
+also warns when the project counts pull requests without checks as green.
 
 ### After the merge
 

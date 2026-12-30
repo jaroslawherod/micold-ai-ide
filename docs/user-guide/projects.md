@@ -112,7 +112,8 @@ A task whose checks fail goes back to **Implement**, and may stand over that lim
 returning items. A task that waits longer in **Review and ship** than the hours in review is told to
 its coordinator once and stands under [Needs you](coordinators.md#needs-you). Whether a merge needs the
 owner's approval is set in the same place, by an owner only:
-[Approval and merge](coordinators.md#approval-and-merge).
+[Approval and merge](coordinators.md#approval-and-merge). That value is the fallback: it holds where a
+coordinator has [no setting of its own](coordinators.md#settings-of-a-coordinator-and-of-a-task).
 
 A limit below what a phase holds stops nothing: the phase shows **Over the limit** and takes no new
 task until there is room. A value outside its range is refused and nothing is saved. A viewer cannot

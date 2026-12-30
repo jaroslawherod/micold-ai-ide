@@ -49,9 +49,13 @@ fn by(kind: DecisionKind, user: &str, head: &str) -> NewDecision {
 impl World {
     /// A task in REVIEW/SHIP with pull request 12 at `h1`, and its monitor.
     pub(super) fn in_review(&self) -> (String, String) {
-        let task = self.add("a", "one", None);
+        self.reviewed(self.add("a", "one", None), 12)
+    }
+
+    /// Takes `task` to REVIEW/SHIP with pull request `number` at `h1`; the task and its monitor.
+    pub(super) fn reviewed(&self, task: String, number: u64) -> (String, String) {
         self.planned(&task);
-        let monitor = self.report(&task, 12);
+        let monitor = self.report(&task, number);
         self.read_at(&monitor, "h1", "", PrState::Open, Ci::Passing);
         assert_eq!(self.phase(&task), "review_ship");
         (task, monitor)
@@ -329,7 +333,7 @@ type Answer = Result<(u16, Value), NoAnswer>;
 /// GitHub with pull requests by repository and number. Each request is kept, and `before` runs with
 /// its method and path first: a test acts between two steps of the gate there.
 #[derive(Default)]
-struct Hub {
+pub(super) struct Hub {
     pulls: Mutex<BTreeMap<(String, u64), Pull>>,
     sent: Mutex<Vec<String>>,
     /// The next answer to a merge request; the merge itself happens unless it is a refusal.
@@ -341,7 +345,7 @@ struct Hub {
     settings: Mutex<Value>,
 }
 
-type Before<'a> = &'a dyn Fn(&str, &str);
+pub(super) type Before<'a> = &'a dyn Fn(&str, &str);
 
 struct Sender<'a> {
     hub: Arc<Hub>,
@@ -349,7 +353,7 @@ struct Sender<'a> {
 }
 
 impl Hub {
-    fn with(pulls: &[(&str, u64)]) -> Arc<Self> {
+    pub(super) fn with(pulls: &[(&str, u64)]) -> Arc<Self> {
         let hub = Self::default();
         for (repository, number) in pulls {
             hub.set(repository, *number, |_| ());
@@ -371,7 +375,7 @@ impl Hub {
             .collect()
     }
 
-    fn merges(&self) -> usize {
+    pub(super) fn merges(&self) -> usize {
         self.writes()
             .iter()
             .filter(|s| s.starts_with("PUT"))
@@ -461,7 +465,12 @@ impl GhRest for Sender<'_> {
 
 impl World {
     /// One run of the gate at `clock`, with its audit entries as `actor action detail`.
-    fn gate_at(&self, hub: &Arc<Hub>, clock: &AtomicI64, before: Before<'_>) -> Vec<String> {
+    pub(super) fn gate_at(
+        &self,
+        hub: &Arc<Hub>,
+        clock: &AtomicI64,
+        before: Before<'_>,
+    ) -> Vec<String> {
         self.gate_by(hub, &|| clock.load(Ordering::SeqCst), before)
     }
 
@@ -491,7 +500,7 @@ impl World {
         entries.into_inner().unwrap()
     }
 
-    fn gate(&self, hub: &Arc<Hub>) -> Vec<String> {
+    pub(super) fn gate(&self, hub: &Arc<Hub>) -> Vec<String> {
         self.gate_after(hub, 0)
     }
 
@@ -558,7 +567,7 @@ impl World {
     }
 
     /// Whether project "a" needs an approval.
-    fn require(&self, required: bool) {
+    pub(super) fn require(&self, required: bool) {
         let change = RowChange {
             require_approval: Some(required),
             ..RowChange::default()
@@ -851,7 +860,7 @@ fn an_automatic_merge_names_the_setting_and_waits_for_the_dependency_and_the_che
         w.read_at(&open[0].id, "h1", "", PrState::Open, Ci::Passing);
         assert_eq!(
             w.gate(&hub),
-            ["micold item.merged repo#12@h1 setting: approval before merge is off"]
+            ["micold item.merged repo#12@h1 setting: approval before merge is off source=project:a"]
         );
         assert_eq!(w.phase(&first), "done");
         assert_eq!(w.gate(&hub), [""; 0]);
