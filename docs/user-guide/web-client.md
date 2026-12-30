@@ -375,6 +375,20 @@ already had keep the kind they were created with.
 
   **Send now** is offered only while the agent runs, and needs a background service that knows it:
   with an older one, messages wait for the end of the turn as before.
+- **Interrupt and send now**: when the message cannot wait for the running command to finish, choose
+  **Interrupt and send now** from the message's **More actions** menu, on a waiting message or on one
+  sent now and not yet received. A warning says that the command or subagent that runs now is
+  cancelled and that its unfinished work may be lost, and that a permission request or question
+  waiting for your answer is withdrawn. Nothing happens until you press **Interrupt and send**;
+  **Cancel** changes nothing.
+  - The turn is stopped and marked in the transcript, the session stays, and the agent receives that
+    message next, before the waiting ones. The other waiting messages go **On hold**, as after
+    **Stop**.
+  - If the turn ended while the warning was open, nothing is interrupted and the card says so; a
+    waiting message keeps waiting.
+  - It is offered only while the agent works, and needs a background service that knows it. A message
+    that the current turn was started for, and that says the agent receives it next, has no menu:
+    there is nothing to interrupt for it.
 - **Queue on hold**: stopping a turn, or the agent stopping, puts the waiting messages **On hold**:
   none is sent on its own. A new message you write and send is answered first and the queue stays on hold.
   Press **Send queued** to release it: the waiting messages go out in order, one per turn. While the

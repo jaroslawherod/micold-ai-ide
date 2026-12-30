@@ -80,8 +80,8 @@ No Setup phase: no new dependency, crate or directory.
 - [x] T035 [US3] Case N9 in `crates/micold-orchestrator/tests/orchestrator/ws_send_now.rs`; then `crates/micold-orchestrator/src/fleet/directory.rs` (`send-now/2`, with `send_now_outdated` for a daemon without it), `coordination/holds.rs` and `platform/ws.rs`
 - [x] T036 [US3] Jest tests in `packages/protocol/tests/queue.test.ts`, `apps/client/tests/features/sessions/transcript/{queue.test.ts,QueueCard.test.tsx,TranscriptView.test.tsx}`; then `interruptAndSend` in `packages/protocol/src/{api.ts,real/RealOrchestratorApi.ts,mock/index.ts}` and the `⋮` item and `ConfirmDialog` of contracts/ui.md in `apps/client/src/features/sessions/transcript/{queue.ts,QueueCard.tsx,HandedOver.tsx,TranscriptView.tsx}`, `platform/api/errors.ts` and `i18n/{en,pl}.json`
 - [x] T037 [US3] **Interrupt and send now** and the turn-opening hand-over: the item is not offered on it, and `interrupt_and_send` naming it succeeds without interrupting and leaves the hold; one daemon test in `crates/micold-daemon/tests/structured_input.rs` and one client test in `apps/client/tests/features/sessions/transcript/queue.test.ts`, then `crates/micold-core/src/sessions/structured/input.rs`, `crates/micold-daemon/src/platform/state.rs` and `apps/client/src/features/sessions/transcript/queue.ts`
-- [ ] T038 [US3] Playwright story of US3 in `apps/client/e2e/send-now.spec.ts` (warning, cancel changes nothing, confirm, turn already ended) and the dialog's screenshots in `e2e/visual/screens.ts`
-- [ ] T039 [US3] **Interrupt and send now** and its warning in `docs/user-guide/web-client.md`
+- [x] T038 [US3] Playwright story of US3 in `apps/client/e2e/send-now.spec.ts` (warning, cancel changes nothing, confirm, turn already ended) and the dialog's screenshots in `e2e/visual/screens.ts`
+- [x] T039 [US3] **Interrupt and send now** and its warning in `docs/user-guide/web-client.md`
 
 ## Phase 7: Polish (no code; the close unit)
 
