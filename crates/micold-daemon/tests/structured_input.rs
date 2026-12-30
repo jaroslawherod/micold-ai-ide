@@ -2407,6 +2407,10 @@ async fn a_message_handed_over_is_sent_with_an_interrupt_and_received_once() {
     assert_eq!(seen.texts(), ["q2"]);
     assert!(seen.hold);
     delivered_stays(dir, &["m1", "q1"]).await;
+    // The input's report and the transcript's events come by separate broadcasts.
+    window
+        .until("its result", |w| !w.results().is_empty())
+        .await;
     assert_eq!(closed_interrupted(&events_of(&window)), [true]);
     state.stop_session(id);
 }
@@ -2465,7 +2469,10 @@ async fn an_interrupt_that_reaches_the_next_turn_leaves_nothing_lost_or_repeated
             .await,
         "q1",
     );
-    let seen = window.sees(id, "settled", |s| !s.busy()).await;
+    // Idle also for a moment between the two turns, with the message still handed over.
+    let seen = window
+        .sees(id, "settled", |s| !s.busy() && handed(s).is_empty())
+        .await;
     assert_eq!((seen.texts(), handed(&seen)), (vec!["q2"], vec![]));
     assert!(seen.hold);
     received_is(dir, &["m1", "q1"]).await;
