@@ -94,6 +94,7 @@ function Destination({ destination: d }: { destination: RailDestination }) {
             gap: spacing.xs,
             width: RAIL_WIDTH - 2 * spacing.xs,
             paddingVertical: spacing.xs,
+            paddingHorizontal: spacing.xs,
             borderRadius: shape.medium,
             backgroundColor: d.selected ? theme.colors.primaryContainer : pressed ? stateLayer(theme.colors.onSurface, state.opacity.pressed) : hovered ? stateLayer(theme.colors.onSurface, state.opacity.hover) : "transparent",
           },
