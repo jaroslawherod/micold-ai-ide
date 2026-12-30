@@ -217,6 +217,18 @@ reviews:
     snapshot: "ea439d378e48256bb64e1a2031978fb08c748df6:2fb0005a2b75e851f899037d80eadae3bc5ffd2d"
     head: 9f28ce3c6dd1cca0c3b8da97bec135c1c1a1d087
     verdict: "CLEAN: 1 MINOR, fixed, prose only"
+  - review: Review B
+    round: 1
+    scope: M1
+    snapshot: "089a4a6e2553ff562ee028a77435326d26cf0ef6:58978f20980231956094465f9c0825295a63fc11"
+    head: e5c38a0237ffcab494068fb49e13dee4d4fd533d
+    verdict: "CHANGES: 1 MAJOR, recorded as a deviation (D10), it cannot be redone; 1 MINOR, fixed"
+  - review: Review B
+    round: 2
+    scope: M1
+    snapshot: "f5f06b6bc5d84fa3cdcf04b8142c7000d8f9018e:187ec015da8dae94389f6fa6597ef96601bde796"
+    head: e5c38a0237ffcab494068fb49e13dee4d4fd533d
+    verdict: "MINOR-ONLY: 3 MINOR, fixed, prose only"
 declined:
   - milestone: M1
     review: A
