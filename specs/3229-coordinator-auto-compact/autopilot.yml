@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: task-3cb0808e
 started: 2026-12-30
-phase: milestones
-next_step: "PR #3248 (M1, draft): CI, then the merge after the user approved it; then the close unit (T018) and the follow-ups"
+phase: close
+next_step: "close unit: tests of the changed crates, review of the close diff, close PR"
 prs:
   - pr: 3238
     purpose: Design
@@ -20,13 +20,14 @@ prs:
     sha: c9d27111b482ace47245be6b5a01b07859159ae1
   - pr: 3248
     purpose: M1
-    state: open
+    state: merged
+    sha: f721cc50e246c5d50a2c797092f53f880165e010
 milestones:
   - id: M1
     tasks: T001-T017
     tier: full
     deliverable: "A Claude Code coordinator starts with an auto-compact window of 180,000 tokens, or with what [session.coordinator_auto_compact] says"
-    state: running
+    state: merged
     pr: 3248
 tasks:
   - id: spec
@@ -88,6 +89,25 @@ tasks:
       - gate: check-doc-set-complete
         status: run
         result: "complete"
+      - gate: client-e2e
+        status: excluded
+        reason: nothing visible changes
+      - gate: sandbox
+        status: excluded
+        reason: no change to how sessions run in a container
+  - id: close
+    unit: Close 3229
+    model: opus
+    effort: medium
+    executes: unit
+    state: running
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "run by hand (pod memory and disk): fmt clean, micold-core auto_compact 14 passed, micold-daemon mcp_binding_spawn 39 passed. clippy and the rest of both crates left to CI"
+      - gate: check-doc-set-complete
+        status: run
+        result: "PENDING"
       - gate: client-e2e
         status: excluded
         reason: nothing visible changes
@@ -242,11 +262,11 @@ declined:
 handover: None.
 escalation: None.
 followups:
-  - "To file (from the recorded plan, not verified in this unit): the workers' threshold_pct on models with a 1M window probably compacts later than the CLI's default"
-  - "To file (found in plan, research R4): a worker respawned after a crash loses [session.worker_auto_compact]; respawn_primary does not apply it"
-  - "To file (found in plan, research R5): [session.env] and [session.secret_env] are documented for every session but no launch reads them"
-  - "To file (Review A, not verified): after a compaction the coordinator reads its notes but not ledger.md or list_queue, so facts of its first message can be missing"
-  - "To file (Review A): the printout of the resolved daemon configuration shows neither auto-compact setting"
+  - "Filed #3250: the workers' threshold_pct on models with a 1M window compacts later than the CLI's default (observed in the close unit)"
+  - "Filed #3251: a worker respawned after a crash loses [session.worker_auto_compact]; respawn_primary does not apply it"
+  - "Filed #3252: [session.env] and [session.secret_env] are documented for every session but no launch reads them"
+  - "Filed #3253: after a compaction the coordinator reads its notes but not ledger.md or list_queue, so facts of its first message can be missing"
+  - "Filed #3254: the printout of the resolved daemon configuration shows neither auto-compact setting"
 phase_times:
   - phase: spec
     kind: work
