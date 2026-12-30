@@ -9,6 +9,7 @@ use micold_core::platform::client_api::token_use::{
     CoordinatorLink, Nothing, Period, Subject, SubjectKind, TokenUseView,
 };
 use micold_core::sessions::token_use::day::DayUse;
+use micold_core::sessions::token_use::suggest::Marks;
 use micold_core::sessions::token_use::view::{view, SessionUse, SubjectUse};
 use micold_core::workspaces::project_identity::ProjectIdentity;
 use micold_core::workspaces::project_registry::ProjectEntry;
@@ -62,6 +63,10 @@ struct Found {
     /// The titles of the tasks of `sessions` and `beside`.
     tasks: BTreeMap<String, String>,
     coordinators: Vec<CoordinatorLink>,
+    /// The marks of a project or coordinator.
+    marks: Marks,
+    /// A project's ended tasks, with when each started, in Unix seconds.
+    ended: BTreeMap<String, i64>,
 }
 
 impl TokenUse {
@@ -153,6 +158,8 @@ impl TokenUse {
             tasks: found.tasks,
             beside: used(found.beside),
             coordinators: found.coordinators,
+            marks: found.marks,
+            ended: found.ended,
         })))
     }
 }
@@ -282,6 +289,25 @@ async fn sessions(
         .collect()
 }
 
+/// The ended tasks of `project` that started, with when, in Unix seconds.
+async fn ended(
+    conn: &mut AnyConnection,
+    tenant: &str,
+    project: &str,
+) -> Result<BTreeMap<String, i64>, sqlx::Error> {
+    sqlx::query(
+        "SELECT id, started_at FROM queue_tasks WHERE tenant_id = $1 AND project = $2 \
+         AND phase IN ('done', 'failed', 'cancelled') AND started_at IS NOT NULL",
+    )
+    .bind(tenant.to_owned())
+    .bind(project.to_owned())
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|row| Ok((row.try_get("id")?, row.try_get("started_at")?)))
+    .collect()
+}
+
 /// The name of coordinator `id`; `None` once it was removed. The flag: a row of it is left.
 async fn coordinator_name(
     conn: &mut AnyConnection,
@@ -392,6 +418,7 @@ async fn read(
             });
             found.sessions = sessions(conn, tenant, By::Project, id, &mut tasks).await?;
             found.coordinators = handing(conn, tenant, &found.sessions).await?;
+            found.ended = ended(conn, tenant, id).await?;
             for link in &found.coordinators {
                 let own = sessions(conn, tenant, By::Coordinator, &link.id, &mut tasks).await?;
                 found.beside.extend(own);
@@ -404,5 +431,6 @@ async fn read(
         }
     }
     found.tasks = tasks;
+    found.marks = super::marks::read(conn, tenant, subject).await?;
     Ok(found)
 }

@@ -7,9 +7,9 @@ import { AppText, ShareBar } from "../../../ui";
 import { FoldToggle } from "../../../ui/FoldToggle";
 import { useTranslator } from "../../../i18n/IntlProvider";
 import { spacing } from "../../../theme/tokens.generated";
-import { Figure } from "./Figure";
+import { Figure, TokensSentence } from "./Figure";
 import { Nothing, Section } from "./Section";
-import { formatPercent, formatTokens, kindName, shareOf, sourceName } from "./format";
+import { formatPercent, kindName, shareOf, sourceName } from "./format";
 
 function Estimate() {
   const { t } = useTranslator();
@@ -60,7 +60,7 @@ function Source({ row, total, coordinator }: { row: SourceRow; total: number; co
 }
 
 export function SourcesCard({ sources, total, micoldOutputs, coordinator }: { sources: readonly SourceRow[]; total: number; micoldOutputs: number; coordinator: boolean }) {
-  const { locale, t } = useTranslator();
+  const { t } = useTranslator();
   const rows = sources.filter((s) => s.figures.total > 0);
   return (
     <Section title={t("tokenUse.sources")} help={t("tokenUse.help.sources")} testID="token-use-sources">
@@ -70,7 +70,7 @@ export function SourcesCard({ sources, total, micoldOutputs, coordinator }: { so
           <Source row={row} total={total} coordinator={coordinator} />
           {row.source === "micold" && micoldOutputs > 0 ? (
             <View testID="token-use-micold-outputs" style={rowStyle}>
-              <AppText role="caption">{t("tokenUse.micoldOutputs", { tokens: formatTokens(locale, micoldOutputs).shown })}</AppText>
+              <TokensSentence role="caption" id="tokenUse.micoldOutputs" numbers={{ tokens: micoldOutputs }} />
               <Estimate />
             </View>
           ) : null}

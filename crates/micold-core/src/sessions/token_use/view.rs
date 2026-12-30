@@ -5,6 +5,7 @@ use super::day::{DayUse, OTHER};
 use super::kinds::Kinds;
 use super::owner::{Owner, Part, PartKind, Source, Thing};
 use super::record::{Entry, EntryKind, Extra, Incomplete, ToolUse};
+use super::suggest::{suggest, Marks, Suggested};
 use crate::platform::client_api::token_use::{
     AgentRow, CauseRow, CiRoundRow, CompactionRow, CoordinatorLink, EntryRow, FailedRow, Figures,
     IncompleteNote, Measures, ModelRow, Nothing, PartRow, PeakRow, Period, RebuildRow, RowPart,
@@ -18,7 +19,7 @@ const DAY_MS: i64 = 86_400_000;
 const LISTED: usize = 20;
 const ROWS: usize = 500;
 /// Micold's own tools, whose outputs count as conversation.
-const MICOLD_TOOL: &str = "mcp__micold__";
+pub(super) const MICOLD_TOOL: &str = "mcp__micold__";
 
 /// One session's record.
 #[derive(Debug, Clone, Default)]
@@ -56,6 +57,10 @@ pub struct SubjectUse {
     /// Sessions whose figures stand beside the total and are not part of it.
     pub beside: Vec<SessionUse>,
     pub coordinators: Vec<CoordinatorLink>,
+    /// The marks of a project or coordinator.
+    pub marks: Marks,
+    /// The ended tasks of a project, with when each started, in Unix seconds.
+    pub ended: BTreeMap<String, i64>,
 }
 
 /// The reason of `incomplete` as a client reads it.
@@ -159,6 +164,11 @@ pub fn view(subject: SubjectUse) -> TokenUseView {
         })
         .map(|(_, kinds)| kinds.total())
         .sum();
+    let Suggested {
+        suggestions,
+        done,
+        not_useful,
+    } = suggest(&subject, first, all.total.weighted());
     let (outputs, more_outputs) = largest(outputs, cut.contains(&EntryKind::Output));
     let (reads, more_reads) = largest(reads, cut.contains(&EntryKind::Read));
     TokenUseView {
@@ -178,6 +188,9 @@ pub fn view(subject: SubjectUse) -> TokenUseView {
         more_outputs,
         more_reads,
         measures: measured.measures(&all, peak, &cut, kind),
+        suggestions,
+        done,
+        not_useful,
         rows,
         rows_left,
         beside: (beside != Kinds::default()).then(|| figures(&beside, 0)),
@@ -465,7 +478,7 @@ struct Sum {
     tools: BTreeMap<String, ToolUse>,
 }
 
-fn plus(sum: &mut Kinds, k: &Kinds) {
+pub(super) fn plus(sum: &mut Kinds, k: &Kinds) {
     sum.input += k.input;
     sum.write_5m += k.write_5m;
     sum.write_1h += k.write_1h;
@@ -474,7 +487,7 @@ fn plus(sum: &mut Kinds, k: &Kinds) {
 }
 
 /// Thousandths to whole tokens, half up.
-fn whole(thousandths: u64) -> u64 {
+pub(super) fn whole(thousandths: u64) -> u64 {
     (thousandths + 500) / 1_000
 }
 
@@ -700,7 +713,7 @@ fn kind_name(kind: PartKind) -> &'static str {
     }
 }
 
-fn thing_name(thing: Thing) -> &'static str {
+pub(super) fn thing_name(thing: Thing) -> &'static str {
     match thing {
         Thing::Tool => "tool",
         Thing::Server => "server",
@@ -795,6 +808,8 @@ mod tests {
             tasks: BTreeMap::new(),
             beside: Vec::new(),
             coordinators: Vec::new(),
+            marks: Marks::new(),
+            ended: BTreeMap::new(),
         }
     }
 

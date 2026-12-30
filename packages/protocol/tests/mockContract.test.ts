@@ -250,4 +250,88 @@ describe("the mock's default models (#2992)", () => {
     ];
     for (const r of rows) expect((await api.orchestrator.getTokenUse({ kind: r.kind, id: r.id }, "all")).total.total).toBeGreaterThan(0);
   });
+
+  const RULES = ["oversized_output", "read_again", "never_used", "cache_rebuilt", "subagent_return", "ci_fixes"];
+  const project = { kind: "project", id: APP } as const;
+  const coordinator = { kind: "coordinator", id: "use-removed" } as const;
+  const today = () => Math.floor(Date.now() / 86_400_000);
+
+  it("suggests every rule for a project, all but CI fixes for a coordinator, with owners and evidence (#3141)", async () => {
+    const { api } = createMockApi();
+    const view = await api.orchestrator.getTokenUse(project, "d30");
+    expect(new Set(view.suggestions.map((s) => s.rule))).toEqual(new Set(RULES));
+    expect(view.suggestions.length).toBeGreaterThan(5);
+    expect(new Set(view.suggestions.map((s) => s.owner))).toEqual(new Set(["micold", "project"]));
+    expect(view.suggestions.map((s) => s.weighted)).toEqual(view.suggestions.map((s) => s.weighted).sort((a, b) => b - a));
+    expect(view.suggestions.find((s) => s.rule === "cache_rebuilt")!.tokens).toBe(0);
+    expect(view.suggestions.find((s) => s.rule === "never_used")!.evidence).toBeNull();
+    const fixes = view.suggestions.find((s) => s.rule === "ci_fixes")!;
+    expect(fixes.evidence!.task).toBe("use-task-1");
+    const theirs = await api.orchestrator.getTokenUse(coordinator, "d30");
+    expect(new Set(theirs.suggestions.map((s) => s.rule))).toEqual(new Set(RULES.filter((r) => r !== "ci_fixes")));
+    expect(theirs.suggestions.some((s) => s.owner === "coordinator")).toBe(true);
+  });
+
+  it("has done suggestions compared per task and per turn, missing sides and a not useful one (#3141)", async () => {
+    const { api } = createMockApi();
+    const view = await api.orchestrator.getTokenUse(project, "d30");
+    const compared = view.done.find((d) => d.compare.before)!;
+    expect(compared.compare.after).toBeTruthy();
+    expect(compared.still_occurs).toBe(true);
+    expect(compared.compare.left_out).toBeGreaterThan(0);
+    const missing = view.done.find((d) => !d.compare.before)!;
+    expect(missing.compare.after).toBeNull();
+    expect(missing.compare.missing_after).toBeGreaterThan(0);
+    expect(view.not_useful.length).toBeGreaterThan(0);
+    const theirs = await api.orchestrator.getTokenUse(coordinator, "d30");
+    expect(theirs.done.some((d) => d.compare.before)).toBe(true);
+    // A task and a session list suggestions only.
+    const session = await api.orchestrator.getTokenUse({ kind: "session", id: "use-coordinator-1" }, "all");
+    expect(session.suggestions.length).toBeGreaterThan(0);
+    expect([session.done, session.not_useful]).toEqual([[], []]);
+  });
+
+  it("moves a marked suggestion to its list, back again, and tells the feed (#3141)", async () => {
+    const { api } = createMockApi();
+    const seen: unknown[] = [];
+    const snapshot = await api.orchestrator.getSnapshot();
+    api.orchestrator.subscribe(snapshot.seq, (batch) => seen.push(...batch.filter((c) => c.kind === "token-use")));
+    const read = () => api.orchestrator.getTokenUse(project, "d30");
+    const row = (await read()).suggestions[0]!;
+    const at = { rule: row.rule, key: row.key };
+    const has = (rows: { rule: string; key: string }[]) => rows.some((r) => r.rule === at.rule && r.key === at.key);
+
+    await api.orchestrator.markSuggestion(project, at.rule, at.key, "not_useful");
+    expect([has((await read()).suggestions), has((await read()).not_useful)]).toEqual([false, true]);
+    await api.orchestrator.markSuggestion(project, at.rule, at.key, "open");
+    expect([has((await read()).suggestions), has((await read()).not_useful)]).toEqual([true, false]);
+    await api.orchestrator.markSuggestion(project, at.rule, at.key, { done: today() });
+    const done = (await read()).done.find((d) => d.rule === at.rule && d.key === at.key)!;
+    expect(done).toMatchObject({ done_on: today(), still_occurs: false, compare: { before: null, after: null }, suggestion: row });
+    expect(seen).toContainEqual(expect.objectContaining({ kind: "token-use", session: "", project: APP }));
+    // Another project's and a coordinator's marks are their own.
+    expect((await api.orchestrator.getTokenUse(coordinator, "d30")).done.some((d) => d.key === at.key && d.rule === at.rule)).toBe(false);
+  });
+
+  it("refuses a mark of a task, a day after today, an unknown rule and a viewer's (#3141)", async () => {
+    const mock = createMockApi();
+    const o = mock.api.orchestrator;
+    const invalid = { code: "refused", reason: "invalid" };
+    await expect(o.markSuggestion({ kind: "task", id: "use-task-1" }, "ci_fixes", "ci_fixes", "not_useful")).rejects.toMatchObject(invalid);
+    await expect(o.markSuggestion(project, "ci_fixes", "ci_fixes", { done: today() + 1 })).rejects.toMatchObject(invalid);
+    await expect(o.markSuggestion(project, "other" as never, "ci_fixes", "not_useful")).rejects.toMatchObject(invalid);
+    for (const kind of ["project", "coordinator"] as const) {
+      await expect(o.markSuggestion({ kind, id: "nobody" }, "ci_fixes", "ci_fixes", "not_useful")).rejects.toMatchObject({ code: "not_found" });
+    }
+    mock.control.setRole("viewer");
+    await expect(o.markSuggestion(project, "ci_fixes", "ci_fixes", "not_useful")).rejects.toMatchObject({ code: "forbidden" });
+  });
+
+  it("a mark is sent and answered as the daemon's contract says (#3141)", async () => {
+    const { api, transport, lastId } = await connected();
+    const asked = api.markSuggestion(project, "ci_fixes", "ci_fixes", { done: 20_000 });
+    expect(transport.sent.at(-1)).toMatchObject({ type: "mark_suggestion", subject: project, rule: "ci_fixes", key: "ci_fixes", state: { done: 20_000 } });
+    transport.deliver({ id: lastId(), type: "suggestion_marked" });
+    await expect(asked).resolves.toBeUndefined();
+  });
 });

@@ -24,13 +24,18 @@ export function Figure({ value, role, testID }: { value: number; role?: AppTextP
   );
 }
 
-/** A sentence with a number of tokens; where that is written compact, the whole one is its label and tooltip. */
-export function TokensSentence({ id, tokens, values }: { id: MessageId; tokens: number; values?: Record<string, string> }) {
+/** A sentence with numbers of tokens, by their names in the message; where one is written compact, the whole ones are its label and tooltip. */
+export function TokensSentence({ id, numbers, values, role, testID }: { id: MessageId; numbers: Record<string, number>; values?: Record<string, string>; role?: AppTextProps["role"]; testID?: string }) {
   const { locale, t } = useTranslator();
-  const { shown, whole } = formatTokens(locale, tokens);
-  const label = t(id, { ...values, tokens: whole });
-  const text = <AppText accessibilityLabel={label}>{t(id, { ...values, tokens: shown })}</AppText>;
-  if (shown === whole) return text;
+  const made = Object.entries(numbers).map(([name, n]) => [name, formatTokens(locale, n)] as const);
+  const say = (of: "shown" | "whole") => t(id, { ...values, ...Object.fromEntries(made.map(([name, f]) => [name, f[of]])) });
+  const label = say("whole");
+  const text = (
+    <AppText role={role} testID={testID} accessibilityLabel={label}>
+      {say("shown")}
+    </AppText>
+  );
+  if (made.every(([, f]) => f.shown === f.whole)) return text;
   return (
     <Tooltip title={label} fit>
       <Pressable accessible={false}>{text}</Pressable>
