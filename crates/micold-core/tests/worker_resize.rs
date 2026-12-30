@@ -75,6 +75,7 @@ fn killed(now: i64) -> Seen {
         linked: Some(true),
         session: Some(SessionSeen::Idle),
         killed_mib: Some(SMALL.memory_mib),
+        killed_at: Some(T0),
         sizes: Some(SizesSeen {
             in_force: Some(LARGE),
             applied: Some(SMALL),
@@ -1146,12 +1147,7 @@ fn a_choice_asks_for_the_flag_and_is_unreachable_until_the_session_is_up() {
     assert_eq!(back.change, Some(Change::Back { resumed: true }));
     assert_eq!(stage(&back.record), Stage::Back);
     assert_eq!(back.effects, [Effect::DropLastSize]);
-    // The old kill is spared from T020 on; here it is left out.
-    let later = Seen {
-        killed_mib: None,
-        ..up(T0 + 730, SMALL, false)
-    };
-    let gone = run(&back.record, &later);
+    let gone = run(&back.record, &up(T0 + 730, SMALL, false));
     assert!(!gone.record.flag_may_be_set());
     assert_eq!(gone.effects, []);
 }
@@ -1255,4 +1251,55 @@ fn a_kept_worker_still_has_its_flag_taken_back() {
         &with(killed(T0 + 530), |s| s.keeps_last = Some(false)),
     );
     assert!(!gone.record.flag_may_be_set());
+}
+
+/// The worker once it is back at its last size.
+fn back() -> WorkerRecord {
+    run(&chosen(), &up(T0 + 520, SMALL, true)).record
+}
+
+/// What `row` does when its pod is up at `SMALL` with `in_force` wanted and its last kill at `at`.
+fn after_kill(row: &WorkerRecord, in_force: Size, at: i64) -> Resize {
+    let seen = with(up(T0 + 900, SMALL, false), |s| s.in_force = Some(in_force));
+    let seen = Seen {
+        killed_at: Some(at),
+        ..seen
+    };
+    run(row, &seen).record.resize
+}
+
+#[test]
+fn a_kill_from_before_the_choice_starts_nothing_until_the_limit_is_raised_above_it() {
+    let row = back();
+    assert_eq!(after_kill(&row, LARGE, T0), Resize::None);
+    // Lowered since, and still above the last size.
+    assert_eq!(after_kill(&row, size(6144, 2000), T0), Resize::None);
+    // At the second of the choice.
+    assert_eq!(after_kill(&row, LARGE, T0 + 500), Resize::None);
+    assert_eq!(after_kill(&row, size(16384, 2000), T0), Resize::Holding);
+    assert_eq!(after_kill(&row, LARGE, T0 + 501), Resize::Holding);
+}
+
+#[test]
+fn a_choice_that_was_not_stored_spares_nothing() {
+    let row = chosen().not_stored(T0 + 510).unwrap();
+    let row = WorkerRecord {
+        state: WorkerState::Running,
+        resize: Resize::None,
+        unlinked_since: None,
+        ..row
+    };
+    assert_eq!(after_kill(&row, LARGE, T0), Resize::Holding);
+}
+
+#[test]
+fn the_next_pod_without_room_waits_again_and_offers_a_new_choice() {
+    let down = WorkerRecord {
+        unlinked_since: Some(T0 + 600),
+        ..back()
+    };
+    let waits = run(&down, &no_room(T0 + 800)).record;
+    assert!(waits.waits_for_room());
+    let offer = view(&waits).unwrap();
+    assert!(offer.can_choose, "{offer:?}");
 }

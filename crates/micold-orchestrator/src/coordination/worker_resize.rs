@@ -88,7 +88,8 @@ impl WorkerPods {
         if !kept_size && !is_of_interest(row) {
             return None;
         }
-        seen.killed_mib = self.killed_under(row).await;
+        let killed = self.killed_under(row).await;
+        (seen.killed_mib, seen.killed_at) = killed.unzip();
         let is_due = kept_size
             || row.resize != Resize::None
             || seen.held.is_some()
@@ -126,15 +127,18 @@ impl WorkerPods {
         view.status
     }
 
-    /// The limit under which `row`'s worker was killed for want of memory, when that is what it
-    /// failed of last.
-    async fn killed_under(&self, row: &WorkerRecord) -> Option<u64> {
+    /// The limit under which `row`'s worker was killed for want of memory, and when, when that is
+    /// what it failed of last.
+    async fn killed_under(&self, row: &WorkerRecord) -> Option<(u64, i64)> {
         let unit = row.unit.clone();
         let health = self
             .db(move |coordination| coordination.worker_evidence.health(&unit).map_err(text))
             .await;
         match health {
-            Ok(health) => killed_mib(health?.failure.as_ref()?),
+            Ok(health) => {
+                let failure = health?.failure?;
+                killed_mib(&failure).map(|limit| (limit, failure.at))
+            }
             Err(error) => {
                 tracing::warn!(unit = row.unit, %error, "worker pod: its last failure was not read");
                 None

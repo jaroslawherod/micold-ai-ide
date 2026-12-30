@@ -140,6 +140,28 @@ impl WorkerRecord {
     }
 }
 
+/// Whether a kill for want of memory at `killed_at` starts nothing under the memory limit
+/// `limit_mib`, because `choice` was made after it (FR-013). A kill after the choice, and a limit
+/// above the one at the choice, count again.
+#[must_use]
+pub fn spares(choice: &Choice, killed_at: i64, limit_mib: u64) -> bool {
+    choice.stage != Stage::NotStored
+        && killed_at <= choice.at
+        && limit_mib <= choice.in_force.memory_mib
+}
+
+impl WorkerRecord {
+    /// [`spares`] by the choice that this row holds.
+    #[must_use]
+    pub fn spares_kill(&self, killed_at: i64, limit_mib: u64) -> bool {
+        let choice = self
+            .last_size
+            .as_ref()
+            .and_then(|last| last.choice.as_ref());
+        choice.is_some_and(|choice| spares(choice, killed_at, limit_mib))
+    }
+}
+
 fn quantities(size: Size) -> PodSize {
     let request = Counted::default();
     PodSize {

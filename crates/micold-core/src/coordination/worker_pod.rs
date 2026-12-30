@@ -562,6 +562,8 @@ pub struct Seen {
     /// The limit, in MiB, under which it was killed for want of memory, when that is its last
     /// failure.
     pub killed_mib: Option<u64>,
+    /// When that kill was, in Unix seconds.
+    pub killed_at: Option<i64>,
     /// The answer to [`Effect::Hold`], just now.
     pub hold_answer: Option<HoldSeen>,
     /// The labels of the project's repositories, with [`CloneSeen::Listed`].
@@ -598,6 +600,7 @@ impl Seen {
             sizes: None,
             held: None,
             killed_mib: None,
+            killed_at: None,
             hold_answer: None,
             received: None,
             away: None,

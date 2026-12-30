@@ -359,11 +359,16 @@ impl SizesSeen {
 }
 
 /// Whether the worker is to get a pod with the memory in force; `None` while that is not known.
-fn wants_restart(seen: &Seen) -> Option<Size> {
+fn wants_restart(record: &WorkerRecord, seen: &Seen) -> Option<Size> {
     let sizes = seen.sizes.as_ref()?;
     let (in_force, pod) = sizes.memory()?;
     let killed_here = sizes.end.filter(|end| end.out_of_memory).map(|_| pod);
-    let killed = seen.killed_mib.or(killed_here)?;
+    // A kill from before a choice of the last size does not count (#3079). The end of the pod that
+    // runs is always later than that.
+    let spared = seen
+        .killed_at
+        .is_some_and(|at| record.spares_kill(at, in_force.memory_mib));
+    let killed = seen.killed_mib.filter(|_| !spared).or(killed_here)?;
     restarts_for(killed, Some(pod), in_force.memory_mib).then_some(in_force)
 }
 
@@ -382,14 +387,14 @@ pub(super) fn running(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Op
     match (record.resize, seen.linked) {
         (Resize::None | Resize::Held | Resize::Holding, Some(false)) => {
             if sizes.is_some_and(|sizes| sizes.crash_loop) {
-                if let Some(size) = wants_restart(seen) {
+                if let Some(size) = wants_restart(record, seen) {
                     return Some(suspend(record, seen, size));
                 }
             }
             Some(waiting_or_away(record, seen, bounds))
         }
         (Resize::None, Some(true)) if record.unlinked_since.is_none() => {
-            wants_restart(seen)?;
+            wants_restart(record, seen)?;
             let holding = WorkerRecord {
                 resize: Resize::Holding,
                 ..record.clone()
@@ -442,7 +447,7 @@ fn holding(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
     if seen.sizes.as_ref().and_then(SizesSeen::memory).is_none() {
         return Stepped::stay(record);
     }
-    match (wants_restart(seen), seen.hold_answer) {
+    match (wants_restart(record, seen), seen.hold_answer) {
         (None, _) => Stepped::ask(&without_resize(record.clone()), Effect::Resume),
         (Some(size), Some(HoldSeen::Held)) => suspend(record, seen, size),
         (Some(_), Some(HoldSeen::Busy)) => Stepped::stay(record),

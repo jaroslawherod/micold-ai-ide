@@ -733,7 +733,12 @@ impl CoordinationService {
             let Some(health) = self.worker_evidence.health(&row.unit)? else {
                 continue;
             };
-            let killed = health.failure.as_ref().and_then(killed_mib);
+            // One that a choice of the last size spares is not started again (#3079).
+            let killed = health
+                .failure
+                .as_ref()
+                .filter(|failure| !row.spares_kill(failure.at, new))
+                .and_then(killed_mib);
             let has = health.measurements.memory_limit_mib;
             if killed.is_some_and(|killed| restarts_for(killed, has, new)) {
                 affects.restarts += 1;
