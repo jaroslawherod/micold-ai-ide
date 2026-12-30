@@ -545,7 +545,7 @@ jobs:
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
       && needs.classify.outputs.plan_rust == 'true' }}
-    timeout-minutes: 40 # ~19 min with main's dependency cache, more without
+    timeout-minutes: 60 # #3236: before the tests ~13 min, the tests ~27, the job ~45 at the worst seen
     outputs:
       # #1931: the diff coverage step's own result, for `ci complete` (empty when the job did not reach it).
       diff_coverage: ${{ steps.diffcov.outcome }}
@@ -597,6 +597,18 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: ./.github/actions/install-test-tools
+      # #3236: the server is thrown away with the job, so it need not survive a crash: without the disk
+      # flushes, each store case's create, migrate and drop costs less. ALTER SYSTEM cannot run in a
+      # transaction block, hence one -c each.
+      - name: Turn off PostgreSQL durability
+        env:
+          PGPASSWORD: micold-ci
+        run: |
+          psql -v ON_ERROR_STOP=1 -h localhost -U micold -d micold \
+            -c 'ALTER SYSTEM SET fsync = off' \
+            -c 'ALTER SYSTEM SET full_page_writes = off' \
+            -c 'ALTER SYSTEM SET synchronous_commit = off' \
+            -c 'SELECT pg_reload_conf()'
       - name: Test (selected crates, with coverage)
         shell: bash
         # #2395: marker values where a Micold session puts live ones. scripts/dev/test-env.sh, cargo's
