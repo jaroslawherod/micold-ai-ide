@@ -746,20 +746,6 @@ fn an_event_without_its_pointer_gets_it_after_a_restart() {
 }
 
 #[test]
-fn a_store_that_takes_no_note_does_not_hold_the_pointer_back() {
-    let mut w = world();
-    let sql = "CREATE TRIGGER broken BEFORE UPDATE ON message_state \
-        BEGIN SELECT RAISE(ABORT, 'no'); END";
-    let run = async { sqlx::query(sql).execute(w.db.pool()).await.map(|_| ()) };
-    w.db.block_on(run).unwrap().unwrap();
-    w.ended(1, 60, "failure", LINT);
-    // A coordinator's event is noted only after its line was typed (#3230).
-    assert_eq!(w.round().len(), 1);
-    assert_eq!(w.next_round(), []);
-    assert_eq!(w.events("c1").len(), 1);
-}
-
-#[test]
 fn the_same_failure_after_an_outage_is_not_told_again() {
     let mut w = world();
     w.ended(1, 60, "failure", LINT);

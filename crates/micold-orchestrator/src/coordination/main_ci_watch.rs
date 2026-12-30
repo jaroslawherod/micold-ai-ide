@@ -336,11 +336,8 @@ impl Read<'_> {
                 };
                 new.extend(self.state.tell(cycle, reader).into_iter().map(|e| {
                     let id = new_id();
-                    let kind = if e.event_type == FAILED_EVENT {
-                        CoordinatorEvent::MainCiFailed
-                    } else {
-                        CoordinatorEvent::MainCiRecovered
-                    };
+                    let kind = CoordinatorEvent::parse(e.event_type)
+                        .expect("every type of main_ci is a coordinator event");
                     event(coordinator, None, &id, kind, &e.subject, &e.body)
                 }));
             }

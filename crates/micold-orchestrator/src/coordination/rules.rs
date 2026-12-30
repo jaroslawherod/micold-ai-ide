@@ -13,9 +13,6 @@ use crate::trackers::tokens::TokenFailure;
 /// The audit action of a change.
 pub const RULES_SET: &str = "implementation_rules.set";
 
-/// The event a coordinator and a running worker get when the rules of a project change.
-pub const RULES_EVENT: &str = "rules_changed";
-
 impl CoordinationService {
     /// The rules of `project`. **Blocking.**
     pub fn implementation_rules(&self, project: &str) -> Result<ImplementationRules, TokenFailure> {
@@ -110,7 +107,7 @@ impl CoordinationService {
                     session,
                     unit,
                     &request,
-                    RULES_EVENT,
+                    CoordinatorEvent::RulesChanged.as_str(),
                     subject,
                     &body,
                 ),
