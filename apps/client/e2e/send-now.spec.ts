@@ -166,3 +166,25 @@ test("a daemon that does not know Send now offers none of it", async ({ page }) 
   await expect(waiting(page)).toHaveCount(3);
   await expect(page.getByRole("button", { name: /^Send (now|all now)/ })).toHaveCount(0);
 });
+
+// `crates/micold-orchestrator/tests/orchestrator/send_now_e2e.rs` plays the agent and runs this with
+// `playwright.real.config.ts`: its command returns once the message shows as handed over.
+test("against a real orchestrator: a message sent now is in the transcript once the command returned", async ({ page }) => {
+  test.skip(!REAL, "send_now_e2e.rs runs this one");
+  await dialRealOrchestrator(page, REAL!);
+  await page.goto("/sessions");
+  await page.getByTestId("session-row").filter({ hasText: "Structured" }).click();
+  for (const text of ["m1", "q1"]) {
+    await prompt(page).fill(text);
+    await page.getByTestId("composer-send").click();
+    await expect(prompt(page)).toHaveValue("");
+  }
+  await expect(waiting(page)).toHaveText([/q1/]);
+  await byKeyboard(page, "Send now: q1");
+  await expect(handed(page)).toHaveText(["q1"]);
+  await expect(page.getByTestId("handed-says")).toHaveText("The worker receives this when its current command finishes.");
+  await expect(transcript(page).getByText("q1", { exact: true })).toHaveCount(0);
+  writeFileSync(process.env.MICOLD_REAL_SEEN!, "");
+  await expect(transcript(page).getByText("q1", { exact: true })).toHaveCount(1);
+  await expect(page.getByTestId("queue-card")).toHaveCount(0);
+});

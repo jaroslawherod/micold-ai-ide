@@ -65,9 +65,9 @@ No Setup phase: no new dependency, crate or directory.
 - [x] T026 [US2] Jest tests in `QueueCard.test.tsx` for **Send all now** (turn open and two or more waiting; button style; disabled with `queue.editBusy` and for its own request) and the handed-over-only title; then implement in `apps/client/src/features/sessions/transcript/QueueCard.tsx` and `i18n/{en,pl}.json`
 - [x] T027 [US4] Jest tests in `QueueCard.test.tsx` for the `unsure` icon and sentence and the hold hint; then implement in `apps/client/src/features/sessions/transcript/QueueCard.tsx` and `i18n/{en,pl}.json`
 - [x] T028 [US4] The turn-opening hand-over in the view: `when: next` reads "The worker receives this next."; Jest test in `apps/client/tests/features/sessions/transcript/queue.test.ts`, then `apps/client/src/features/sessions/transcript/queue.ts`
-- [ ] T029 [US1] Playwright stories of US1, US2 and US4 by keyboard, at 390 px and wide, in the new `apps/client/e2e/send-now.spec.ts`; the list scrolls inside the card in `geometry.spec.ts` and `desk.spec.ts`; screenshots light and dark in `e2e/visual/screens.ts`
+- [x] T029 [US1] Playwright stories of US1, US2 and US4 by keyboard, at 390 px and wide, in the new `apps/client/e2e/send-now.spec.ts`; the list scrolls inside the card in `geometry.spec.ts` and `desk.spec.ts`; screenshots light and dark in `e2e/visual/screens.ts`
 - [ ] T030 [US1] Browser-to-daemon test `crates/micold-orchestrator/tests/orchestrator/send_now_e2e.rs` starting the `real orchestrator` part of `apps/client/e2e/send-now.spec.ts`: press, command's end, the message once in the transcript and once on stdin (FR-027); add `send-now` to `testMatch` in `apps/client/playwright.real.config.ts`
-- [ ] T031 [US1] **Send now**, **Send all now**, when a message is received and what becomes of it when the worker stops, in `docs/user-guide/web-client.md`, *Structured agent sessions*
+- [x] T031 [US1] **Send now**, **Send all now**, when a message is received and what becomes of it when the worker stops, in `docs/user-guide/web-client.md`, *Structured agent sessions*
 
 ## Phase 6: US3, interrupt the worker and send now (P2), all layers
 

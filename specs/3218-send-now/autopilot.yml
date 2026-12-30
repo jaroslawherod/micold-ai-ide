@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-9fd9bc69
 started: 2026-12-29
 phase: milestones
-next_step: "milestone M2: T029 to T031, then the reviews and the PR"
+next_step: "milestone M2: run T030, then the scoped gate, the reviews and the PR"
 prs:
   - pr: 3222
     purpose: design
@@ -103,7 +103,7 @@ tasks:
         result: "to run: input_reported in micold-daemon, send_now_e2e in micold-orchestrator"
       - gate: "client-e2e, chromium"
         status: run
-        result: "to run"
+        result: "send-now and turn-queue 30 of 30, the queue cases of geometry, desk and desk-bottom 44 of 44; the rest is left to CI"
       - gate: mise run gate
         status: excluded
         reason: "CI runs it"
@@ -277,26 +277,30 @@ declined:
     finding: "round 1 F2: a late started of a returned message while another turn is open does not take that turn over"
     why: "When both wait in the CLI it answers them in one turn with one result (research S-5, S-8), so ending the open turn there is right; taking it over would leave a turn open with no result to come. Only a message written in the instant between the CLI's result and its started differs, and then the session reads as in any turn that the CLI began itself (#2995)"
 handover: |
-  M2, part 2. Done, each seen red first (tdd/cycle-log.md, M2): T021 to T028. The card, its rows and the group are
-  in QueueCard.tsx, QueueRow.tsx (new: a row and its controls) and HandedOver.tsx; the rules in queue.ts. No PR yet.
-  tsc, eslint of features/sessions, and Jest of QueueCard, TranscriptView, TurnStrip, composerLayout, readOnly,
-  tests/i18n and tests/ui are green; the rest of Jest was not run.
-  Next: T029, T030, T031, then the scoped gate, the reviews (A, B, ui-review) and the PR.
-  - Focus is not tested yet: Jest has no focus, so e2e/send-now.spec.ts must check it (contracts/ui.md, Access):
-    after Send now the next waiting row's Send now or menu, after the last row the composer; after Send all now the
-    composer; after the edit and the remove from the narrow menu (useMenuOverlay also returns the focus).
-  - A narrow card (under 600 px) has edit, take back and remove in the menu `queue-more` ("More actions: <text>"), with
-    the test ids queue-edit-open, queue-take-back, queue-remove-open. So these break at 390 px and on the desk and need
-    the menu: e2e/turn-queue.spec.ts, e2e/desk-bottom.spec.ts, screen `queue-edit` of e2e/visual/screens.ts.
-  - Other test ids: queue-send-now, queue-send-all, handed-row, handed-says, queue-divider, queue-unsure.
-  - The mock offers sendNow only when `handed` is set in setSessionInput; during a turn a message stays handed over
-    until the test pushes the next input. Jest: `handing(input(…), goes(…))` in tests/support/turnQueue.tsx.
+  M2, part 3. T021 to T029 and T031 are done and ticked. No PR yet; all is pushed.
+  T029: e2e/send-now.spec.ts (stories by keyboard at 1280 and 390 px, with the focus), geometry, desk, and the screens
+  send-now, queue-more and queue-edit of e2e/visual/screens.ts. The narrow card's menu is opened by `queueControl` in
+  e2e/helpers.ts; turn-queue and desk-bottom use it. Green in Chromium here: send-now and turn-queue (30 of 30), and of
+  geometry, desk and desk-bottom the 44 cases that `-g "waiting|handed-over|sent now|3001"` picks. Not run: the rest of
+  e2e, Firefox, WebKit. tsc and eslint of the changed specs are clean.
+  T030 is WRITTEN BUT NEVER COMPILED OR RUN, so it is not ticked: send_now_e2e.rs, the last case of send-now.spec.ts
+  ("against a real orchestrator"), and Api::browser in ws_support.rs, now shared by worker_pods.rs and auto_fix_e2e.rs
+  (look for unused imports there: Path in worker_pods.rs is still used, in auto_fix_e2e.rs it was not checked).
+  Next:
+  1. `pnpm --filter @micold/client web:export:e2e` (the mock export is there and Chromium is installed), then
+     `cargo test -p micold-orchestrator --test orchestrator -- --ignored send_now_e2e`; tick T030 when it passes. The
+     case assumes that /sessions lists the session with a row that says "Structured", and that no sign-in page shows.
+  2. The scoped gate, reviews A, B and ui-review, and the PR (label run-e2e, visual-update).
+  - Disk: 12 GB free, under the 20 GB of tasks/gate.md: `mise run sweep` before the build; it refuses while cargo runs.
+  - /dev/shm has only 64 MB: put logs and TMPDIR in /tmp/u3218. Screenshots of this head are in /tmp/u3218/after
+    (VISUAL_OUT=<dir> with playwright.visual.config.ts and --update-snapshots).
+  - A hook blocks a Bash command that has a path with two parent steps in its text, as the harness's path to the
+    client: change such a line with Edit.
   - Review: a refused send shows only the reason, since after a lost answer the messages may be handed over.
   Runs: export PATH="$HOME/.cargo/bin:$HOME/.local/share/mise/shims:$PATH"; Jest with
-  `pnpm --filter @micold/client exec jest <file>` (all of tests/features takes over 4 minutes: detach it).
-  Rust: TMPDIR on /dev/shm, `env -u CLAUDE_CODE_FORWARD_SUBAGENT_TEXT`, cargo only through
-  `mise exec -- scripts/dev/build-lock.sh cargo`, detached. `cargo check -p micold-daemon --all-targets` and fmt passed
-  for `input_reported` (D11).
+  `pnpm --filter @micold/client exec jest <file>` (all of tests/features takes over 4 minutes: detach it; not run yet).
+  Rust: `env -u CLAUDE_CODE_FORWARD_SUBAGENT_TEXT`, cargo only through `mise exec -- scripts/dev/build-lock.sh cargo`,
+  detached.
 escalation: None.
 followups: []
 phase_times:

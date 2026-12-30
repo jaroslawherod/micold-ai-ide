@@ -37,12 +37,12 @@ fn handed(input: &Value) -> Vec<(&str, &str)> {
 }
 
 /// The command that runs in `dir`, the `n`-th of the process, returns.
-fn end_command(dir: &Path, n: u32) {
+pub(crate) fn end_command(dir: &Path, n: u32) {
     std::fs::write(dir.join(format!("pause-{n}")), "").unwrap();
 }
 
 /// Wait until the agent in `dir` was given `expected` and nothing else.
-async fn received_is(dir: &Path, expected: &[&str]) {
+pub(crate) async fn received_is(dir: &Path, expected: &[&str]) {
     let deadline = Instant::now() + WAIT;
     while received_texts(dir) != expected {
         let got = received_texts(dir);
