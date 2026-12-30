@@ -531,3 +531,144 @@ async fn a_view_has_its_measurements() {
     );
     assert_eq!(measures["ci_rounds"], json!([]));
 }
+
+async fn mark(ws: &mut Ws, kind: &str, id: &str, rule: &str, state: Value) -> Value {
+    let asked = json!({"id": 9, "type": "mark_suggestion",
+        "subject": {"kind": kind, "id": id}, "rule": rule, "key": "Read", "state": state});
+    ws.ask(asked).await
+}
+
+/// The keys of the `done` and `not_useful` lists of `said`.
+fn marked(said: &Value) -> (Vec<Value>, Vec<Value>) {
+    let keys = |list: &str| {
+        let rows = said["view"][list].as_array();
+        let rows = rows.unwrap_or_else(|| panic!("{said}"));
+        rows.iter().map(|r| r["key"].clone()).collect()
+    };
+    (keys("done"), keys("not_useful"))
+}
+
+/// Today in days since 1970-01-01 UTC.
+fn today() -> i64 {
+    unix_ms().div_euclid(DAY_MS)
+}
+
+/// US7.4 and US7.5: an owner and an operator mark, a viewer is refused and sees the marks.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mark_is_made_by_an_owner_or_operator_and_refused_to_a_viewer() {
+    for role in [Role::Owner, Role::Operator] {
+        let api = Api::start_with_tokens(authed(role), |_, _| {}).await;
+        an_office(api.orchestrator.dir.path()).await;
+        let mut ws = api.client().await;
+        for (kind, id) in [("project", APP), ("coordinator", "c1")] {
+            let said = mark(&mut ws, kind, id, "oversized_output", json!("not_useful")).await;
+            assert_eq!(said["type"], "suggestion_marked", "{role:?}: {said}");
+            let view = view(&mut ws, kind, id).await;
+            assert_eq!(marked(&view), (vec![], vec![json!("Read")]), "{view}");
+        }
+    }
+    let api = Api::start_with_tokens(authed(Role::Viewer), |_, _| {}).await;
+    an_office(api.orchestrator.dir.path()).await;
+    let mut ws = api.client().await;
+    let said = mark(
+        &mut ws,
+        "project",
+        APP,
+        "oversized_output",
+        json!("not_useful"),
+    )
+    .await;
+    assert_eq!(said["code"], "forbidden", "{said}");
+    let view = view(&mut ws, "project", APP).await;
+    assert_eq!(marked(&view), (vec![], vec![]), "{view}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mark_of_a_later_day_an_unknown_rule_or_a_task_is_invalid() {
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    an_office(api.orchestrator.dir.path()).await;
+    let mut ws = api.client().await;
+    let done = |day: i64| json!({ "done": day });
+    for (kind, id, rule, state) in [
+        ("project", APP, "oversized_output", done(today() + 1)),
+        ("project", APP, "no_such_rule", done(today())),
+        ("task", "t1", "oversized_output", done(today())),
+        ("session", "s1", "oversized_output", json!("not_useful")),
+    ] {
+        let said = mark(&mut ws, kind, id, rule, state).await;
+        assert_eq!(
+            (&said["code"], &said["reason"]),
+            (&json!("refused"), &json!("invalid")),
+            "{kind} {rule}: {said}"
+        );
+    }
+    let said = mark(&mut ws, "project", APP, "oversized_output", done(today())).await;
+    assert_eq!(said["type"], "suggestion_marked", "{said}");
+}
+
+/// The last write counts; open takes a mark back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mark_is_replaced_by_the_next_and_taken_back() {
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    an_office(api.orchestrator.dir.path()).await;
+    let (mut first, mut second) = (api.client().await, api.client().await);
+    let rule = "oversized_output";
+    mark(&mut first, "project", APP, rule, json!("not_useful")).await;
+    let done = json!({ "done": today() - 3 });
+    mark(&mut second, "project", APP, rule, done).await;
+    let view_of = view(&mut first, "project", APP).await;
+    assert_eq!(marked(&view_of), (vec![json!("Read")], vec![]), "{view_of}");
+    assert_eq!(view_of["view"]["done"][0]["done_on"], today() - 3);
+    // A mark of the project is not the coordinator's.
+    let coordinator = view(&mut first, "coordinator", "c1").await;
+    assert_eq!(marked(&coordinator), (vec![], vec![]), "{coordinator}");
+
+    let said = mark(&mut first, "project", APP, rule, json!("open")).await;
+    assert_eq!(said["type"], "suggestion_marked", "{said}");
+    let view = view(&mut second, "project", APP).await;
+    assert_eq!(marked(&view), (vec![], vec![]), "{view}");
+}
+
+/// contracts/client-api.md §3: a mark is told to the other clients; it is kept over a restart.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mark_is_told_to_other_clients_and_kept_over_a_restart() {
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    an_office(api.orchestrator.dir.path()).await;
+    let mut other = api.client().await;
+    other.ask(json!({"id": 1, "type": "subscribe"})).await;
+    let mut ws = api.client().await;
+    let done = json!({ "done": today() });
+    mark(&mut ws, "project", APP, "oversized_output", done).await;
+    mark(
+        &mut ws,
+        "coordinator",
+        "c1",
+        "read_again",
+        json!("not_useful"),
+    )
+    .await;
+
+    let mut told = (false, false);
+    within("both marks", async {
+        while told != (true, true) {
+            for change in other.changes().await {
+                if change["kind"] == "token_use" {
+                    told.0 |= change["project"] == APP;
+                    told.1 |= change["coordinator"] == "c1";
+                }
+            }
+        }
+    })
+    .await;
+
+    let api = Api::start_tokens_in(api.stop().await, fast(), |_, _| {}).await;
+    let mut ws = api.client().await;
+    let project = view(&mut ws, "project", APP).await;
+    assert_eq!(marked(&project), (vec![json!("Read")], vec![]), "{project}");
+    let coordinator = view(&mut ws, "coordinator", "c1").await;
+    assert_eq!(
+        marked(&coordinator),
+        (vec![], vec![json!("Read")]),
+        "{coordinator}"
+    );
+}

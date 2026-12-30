@@ -135,7 +135,7 @@ Three milestones, one pull request each, as in plan.md; see [Milestones](#milest
 - [x] T081 [US7] `TU/suggest.rs` and `suggestions` in the view and its types. Verify: T080 green.
 - [x] T082 [P] [US8] Failing tests in `TU/compare.rs`: the example of client-api.md §4; 2, 3 and 21 tasks on a side; an even number of values; a task of the mark's day; a task with the key only in `*other*`; a coordinator's days, the day itself, a day without a turn; `still_occurs`. Verify: red.
 - [x] T083 [US8] `TU/compare.rs`, `done` and `not_useful` in the view. Verify: T082 green.
-- [ ] T084 [US7] Failing tests in `ws_token_use.rs`: `mark_suggestion` by owner, operator and viewer (`forbidden`), a day after today, an unknown rule, a task as subject, open again, two writers, the change to other clients, a mark after a restart. Verify: red.
+- [x] T084 [US7] Failing tests in `ws_token_use.rs`: `mark_suggestion` by owner, operator and viewer (`forbidden`), a day after today, an unknown rule, a task as subject, open again, two writers, the change to other clients, a mark after a restart. Verify: red.
 - [ ] T085 [US7] `crates/micold-orchestrator/src/sessions/token_use/marks.rs`, the request in `client_api/messages.rs` and `platform/ws.rs`, generated types. Verify: T084 and T079 green.
 
 ## Phase 12: M3, the page (contracts/ui.md 4)
