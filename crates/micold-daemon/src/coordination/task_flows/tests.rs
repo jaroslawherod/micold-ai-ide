@@ -52,6 +52,7 @@ impl Kept {
             worktrees,
             project: Some("Shop"),
             auto_fix: Some(false),
+            rules: None,
         };
         self.flows.launch(&self.flow, &launch)
     }
