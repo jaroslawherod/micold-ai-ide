@@ -1,0 +1,64 @@
+flow: feature
+issue: 3247
+slug: coordinator-task-settings
+input: "Issue #3247: Coordinator-level settings for how a coordinator drives work, with per-task overrides (title and body as on GitHub). Decided by the coordinator: one pure resolver task > coordinator > project > installation default, returning value and source, no data migration, auto-fix may keep its columns; no agent tool sets or removes any of these overrides; only the owner may loosen approval at any level, also by adding a project to a coordinator with approval off; the coordinator worker model and effort go before the confirmed project value and the refusal of another named value binds to the value in force; memory and cpu stay a project setting with a per-task override by the user within the administrator limits, applied when the pod is created; every value shown says its source; UI follows ui-design and ui-review; user guide per milestone. M1 mechanism, approval, coordinator settings UI, per-task UI; M2 max_ci_bounces, auto_start, max_waiting_in_plan, review_reminder_hours; M3 per-task model, effort, memory, cpu. Out: phase limits, repository settings, defaults. Builds on #3072. One heavy build at a time; never merge a PR or enable auto-merge; no force push."
+labels:
+  - enhancement
+  - "flow:feature"
+  - "effort:high"
+  - "area:coordinator"
+effort: high
+model: opus
+supervised: false
+worktree_branch: task-4388f0b7
+started: 2026-12-30
+phase: spec
+next_step: "spec unit, continued: round 1 of the spec review (none has run), fix, push; then the clarify unit"
+prs: []
+milestones: []
+tasks:
+  - id: spec
+    unit: Spec 3247
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: documents only
+decisions:
+  - id: D1
+    phase: spec
+    question: What does owner mean for a coordinator that covers several projects?
+    answer: Any account with the role owner; roles hold for the whole installation, no project has an owner of its own.
+    by: agent-resolved
+    evidence: "crates/micold-orchestrator/src/access/authz.rs#may_approve"
+  - id: D2
+    phase: spec
+    question: May an operator add a project to a coordinator that merges without approval?
+    answer: No, the whole change is refused whatever the value of the project; an owner confirms it with the added projects named.
+    by: agent-resolved
+    evidence: "issue #3247#Scope; crates/micold-orchestrator/src/platform/ws.rs#SetCoordinatorProjects"
+  - id: D3
+    phase: spec
+    question: How does max_waiting_in_plan apply when a project has several coordinators?
+    answer: It keeps counting all tasks of the project that wait in PLAN, compared with the value in force for the coordinator of the queued task.
+    by: agent-resolved
+    evidence: "crates/micold-core/src/coordination/queue.rs#waiting_in_plan; specs/2910-auto-start-queued-task/spec.md#FR-002"
+  - id: D4
+    phase: spec
+    question: How does auto_start apply when a project has several coordinators?
+    answer: Per queued task, by the value in force for its coordinator in its project; the order of the queue stays.
+    by: agent-resolved
+    evidence: "crates/micold-core/src/coordination/queue.rs#auto_start_target"
+reviews: []
+declined: []
+handover: |
+  Done: spec.md, checklists/requirements.md and this ledger are written and committed, not pushed.
+  Not done: tasks/spec.md steps 3 and 4. No reviewer has read the spec yet.
+  Next: take a snapshot, dispatch spec review round 1 (autopilot-reviewer, model opus, rubrics/spec.md), fix, record the verdict, push, no PR.
+  Open: one marker in FR-028 for the clarify unit: is a start that names another model refused when only the coordinator has a worker value? Today it runs on the named one (specs/2996-coordinator-worker-tuning/spec.md FR-020, #2811 FR-004); the decision "the refusal binds to the value in force" reads as refused.
+  Read from the code, for the plan: coordinators.auto_fix is NOT NULL DEFAULT 1, so an explicit ON has no source of its own (FR-019); coordinator rows are never deleted, so removal loosens nothing (FR-013).
+escalation: None.
+followups: []
