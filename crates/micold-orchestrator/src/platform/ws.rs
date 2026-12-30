@@ -2244,6 +2244,19 @@ impl Connection {
                         .map_err(|e| Box::new(e.to_message(id)))?,
                 ),
             },
+            RequestBody::MarkSuggestion {
+                subject,
+                rule,
+                key,
+                state,
+            } => {
+                let (by, _) = self.decider();
+                self.directory
+                    .mark_suggestion(&subject, &rule, &key, state, &by)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::SuggestionMarked
+            }
             RequestBody::GetPlanUsage { daemon } => ServerBody::PlanUsage {
                 usage: self
                     .directory

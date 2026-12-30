@@ -110,6 +110,9 @@ const empty = (subject: Subject, name: string | null): TokenUseView => ({
   },
   rows: [],
   rows_left: 0,
+  suggestions: [],
+  done: [],
+  not_useful: [],
   coordinators: [],
 });
 

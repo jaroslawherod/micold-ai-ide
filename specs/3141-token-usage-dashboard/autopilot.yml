@@ -351,6 +351,12 @@ decisions:
     answer: "New field `measures.causes_at_least`, said under the table; the day's savings hold no tokens and only two of the four causes"
     by: agent-resolved
     evidence: "contracts/analysis.md: CacheRebuilt savings, tokens 0, by pause or changed only"
+  - id: D65
+    phase: milestones
+    question: "M3 backend: what the contract leaves open for marks, rows and comparisons"
+    answer: "invalid is refused with reason invalid; a mark's change has an empty session; open deletes the mark's row; ended tasks without a record are not compared; client-api.md and data-model.md amended"
+    by: agent-resolved
+    evidence: "the API's ErrorCode has no invalid; ws_token_use.rs and compare.rs tests"
   - id: CI-3164-1
     phase: milestones
     question: "PR #3164 CI failed worker_pods::done::the_first_task_goes_before_a_come_back on afc608a7a: ours?"

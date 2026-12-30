@@ -42,6 +42,18 @@ pub enum Period {
     All,
 }
 
+/// What `mark_suggestion` sets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MarkState {
+    /// Done on this day, since 1970-01-01 UTC.
+    Done(i64),
+    /// Not useful.
+    NotUseful,
+    /// No mark: open again.
+    Open,
+}
+
 /// Why there is nothing to show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

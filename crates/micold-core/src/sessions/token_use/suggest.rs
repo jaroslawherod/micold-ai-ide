@@ -279,6 +279,22 @@ fn rule_name(rule: Rule) -> TokenRule {
     }
 }
 
+/// The rule a client names `name`.
+pub fn rule_named(name: &str) -> Option<Rule> {
+    [
+        Rule::OversizedOutput,
+        Rule::ReadAgain,
+        Rule::NeverUsed,
+        Rule::CacheRebuilt,
+        Rule::SubagentReturn,
+        Rule::CiFixes,
+    ]
+    .into_iter()
+    .find(|rule| {
+        serde_json::to_value(rule_name(*rule)).is_ok_and(|said| said.as_str() == Some(name))
+    })
+}
+
 /// The row of a finding; of a key that is found no more, with `None`.
 fn suggestion(subject: &SubjectUse, (rule, key): &Key, finding: Option<&Finding>) -> SuggestionRow {
     let own = match subject.subject.kind {

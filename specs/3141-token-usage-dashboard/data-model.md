@@ -37,7 +37,7 @@ CREATE TABLE token_use_marks (
   PRIMARY KEY (tenant_id, subject, subject_id, rule, key));
 ```
 
-No foreign key: history outlives project, coordinator, daemon and task. Nothing deletes a row. *Open* is the absence of a mark.
+No foreign key: history outlives project, coordinator, daemon and task. Nothing deletes a row of history. *Open* is the absence of a mark: taking a mark back deletes its row.
 
 ## Types (`crates/micold-core/src/sessions/token_use/`)
 

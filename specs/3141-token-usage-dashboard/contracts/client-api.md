@@ -37,18 +37,18 @@ later milestone are added with it.
 
 ## 2. `mark_suggestion { subject, rule, key, state }` → `suggestion_marked`
 
-`state`: `{done: day}`, `not_useful`, `open`. Only a project or coordinator. A day after today or an unknown rule: `invalid`. The key need not be found now. The last write counts.
+`state`: `{done: day}`, `not_useful`, `open`. Only a project or coordinator. Another subject, a day after today or an unknown rule: `refused` with reason `invalid` (the API has no code `invalid`). The key need not be found now. The last write counts.
 
 ## 3. Feed: change `token_use { session, task, project, coordinator, handed_by }`
 
-Sent after each stored batch and each mark; in no snapshot. A client with a view it touches asks again, at most every 5 s; the old figures stay meanwhile.
+Sent after each stored batch and each mark; in no snapshot. A mark has no session: its change has `session` `""` and the `project` or `coordinator` marked. A client with a view it touches asks again, at most every 5 s; the old figures stay meanwhile.
 
 ## 4. Suggestions, computed for each view
 
 From the merged days: sum `savings` by (rule, key). Then the bounds: `CacheRebuilt` only sessions with 2 or more of the key; `NeverUsed` (project, coordinator) per `Owner` whose thing is `Tool`, `Server`, `Skill` or `Agent`, but not of the part `UserConfiguration`, nor of the source `Conversation`: average startup size ≥ 1,000, seen in ≥ 5 sessions (a coordinator: on ≥ 5 days), with no use in the period; key `<thing>:<name>`; saving = its tokens in `s`; owner *Micold* for the source Micold, else the project, also for Claude Code's built-in tools (FR-022); `CiFixes`
 (task, project): tasks with ≥ 2 rounds, saving = their `CiFixes` cells. No `*other*`. A task or session has no `NeverUsed`. `not_used` in `measures` is the same test without the bounds, for the view's sessions, and also for `UserConfiguration`. Then the owner (the larger saving when two), marks, and out goes what is under 1% of the view's weighted total. Order: weighted, then rule, then key.
 
-`DoneRow` adds `still_occurs` (a saving that began after the day) and `compare`: `{before: {n, saving, total, weighted}, after: {…}}` or `{missing_before, missing_after}`, and `left_out`.
+A `SuggestionRow` is `{rule, key, owner, cases, tasks, sessions, tokens, weighted, evidence: {session, task, label, at} | null}` (`evidence`: the largest case; `task` and the task's title as `label` only for `ci_fixes`; none for a part never used). A `DoneRow` is `{rule, key, done_on, still_occurs, compare, suggestion}`: `still_occurs` says a saving began after the day, `suggestion` is what the period has of it or null, and `compare` is `{before, after, missing_before, missing_after, left_out}`, `before` and `after` (`{n, saving, total, weighted}`) both present or both null. A marked key that is found no more stays in its list (in `not_useful` with zero figures). Ended tasks without any record are not compared.
 
 - *Project*: its ended tasks. Before: `started_at` on a day < the mark's day; after: ≥ it. The 20 nearest on each side. Value of a task: the weighted saving of the rule and key over all its days, without bounds on counts or 1%; and its total. A task with the rule only in `*other*` is left out and counted.
 - *Coordinator*: days with requests but the day itself; each value ÷ turns that started that day; no turn, no value.

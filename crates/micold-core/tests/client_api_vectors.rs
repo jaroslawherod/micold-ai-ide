@@ -490,6 +490,17 @@ fn the_token_use_frames_print_back_as_written() {
     let parsed: ClientRequest = serde_json::from_value(request.clone()).expect("a request");
     assert_eq!(serde_json::to_value(parsed).unwrap(), request);
 
+    for state in [json!({"done": 20000}), json!("not_useful"), json!("open")] {
+        let request = json!({"id": 2, "type": "mark_suggestion",
+            "subject": {"kind": "project", "id": "p1"}, "rule": "read_again", "key": "a.rs",
+            "state": state});
+        let parsed: ClientRequest = serde_json::from_value(request.clone()).expect("a mark");
+        assert_eq!(serde_json::to_value(parsed).unwrap(), request);
+    }
+    let marked = json!({"id": 2, "type": "suggestion_marked"});
+    let parsed: ServerMessage = serde_json::from_value(marked.clone()).expect("an answer");
+    assert_eq!(serde_json::to_value(parsed).unwrap(), marked);
+
     let figures = json!({"input": 1, "written": 2, "read": 3, "output": 4, "total": 10,
         "weighted": 25, "split_estimated": 0});
     let view = json!({"subject": {"kind": "session", "id": "s1"}, "name": null, "removed": false,
@@ -500,7 +511,15 @@ fn the_token_use_frames_print_back_as_written() {
             "compactions": [], "agents": [], "failed": [], "ci_rounds": [],
             "more_rebuilds": false, "more_compactions": false, "more_agents": false,
             "causes_at_least": false},
-        "rows": [], "rows_left": 0, "beside": null, "coordinators": []});
+        "rows": [], "rows_left": 0, "beside": null, "coordinators": [],
+        "suggestions": [{"rule": "read_again", "key": "a.rs", "owner": "project", "cases": 1,
+            "tasks": 1, "sessions": 1, "tokens": 5, "weighted": 6,
+            "evidence": {"session": "s1", "task": null, "label": "a.rs", "at": 7}}],
+        "done": [{"rule": "ci_fixes", "key": "ci_fixes", "done_on": 20000, "still_occurs": false,
+            "compare": {"before": {"n": 3, "saving": 1, "total": 2, "weighted": 3},
+                "after": null, "missing_before": 0, "missing_after": 1, "left_out": 0},
+            "suggestion": null}],
+        "not_useful": []});
     let answer = json!({"id": 1, "type": "token_use", "view": view});
     let parsed: ServerMessage = serde_json::from_value(answer.clone()).expect("an answer");
     assert_eq!(serde_json::to_value(parsed).unwrap(), answer);

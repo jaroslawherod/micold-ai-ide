@@ -6,6 +6,7 @@
 use std::collections::{BTreeSet, HashSet};
 use std::sync::{Arc, Mutex};
 
+use crate::sessions::token_use::MarkError;
 use futures_util::future::{BoxFuture, FutureExt};
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::fleet::record::{DaemonRecord, Health};
@@ -24,7 +25,9 @@ use micold_core::platform::client_api::messages::{
 use micold_core::platform::client_api::models::ModelTracker;
 use micold_core::platform::client_api::permission::PermissionChoice;
 use micold_core::platform::client_api::session_input::{QueueChange, TakenMessage, WholeInput};
-use micold_core::platform::client_api::token_use::{Period, Subject, SubjectKind, TokenUseView};
+use micold_core::platform::client_api::token_use::{
+    MarkState, Period, Subject, SubjectKind, TokenUseView,
+};
 use micold_core::sessions::agent_run::{AgentRun, AgentRunState};
 use micold_core::sessions::plan_usage::UsageReading;
 use micold_core::workspaces::project_identity::ProjectIdentity;
@@ -228,6 +231,18 @@ pub trait LinkDirectory: Send + Sync {
         _period: Period,
     ) -> BoxFuture<'a, Result<TokenUseView, ApiError>> {
         let _ = subject;
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Mark the suggestion of `rule` and `key` of `subject`, by the user `by` (#3141).
+    fn mark_suggestion<'a>(
+        &'a self,
+        subject: &'a Subject,
+        rule: &'a str,
+        key: &'a str,
+        state: MarkState,
+        by: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = (subject, rule, key, state, by);
         async { Err(unsupported()) }.boxed()
     }
     /// The feed polls: `list` may start watches (BUG-2213).
@@ -1576,6 +1591,39 @@ impl InProcess {
             Ok(Err(error)) => {
                 tracing::warn!(%error, "token use was not read");
                 Err(ApiError::new(ErrorCode::Internal, "token use was not read"))
+            }
+            Err(error) => Err(ApiError::new(ErrorCode::Internal, error.to_string())),
+        }
+    }
+
+    async fn set_mark(
+        &self,
+        subject: &Subject,
+        rule: &str,
+        key: &str,
+        state: MarkState,
+        by: &str,
+    ) -> Result<(), ApiError> {
+        let services = self.services.as_ref().ok_or_else(unsupported)?;
+        let writer = Arc::clone(&services.token_use);
+        let (subject, rule, key, by) = (
+            subject.clone(),
+            rule.to_owned(),
+            key.to_owned(),
+            by.to_owned(),
+        );
+        let marked =
+            tokio::task::spawn_blocking(move || writer.mark(&subject, &rule, &key, state, &by))
+                .await;
+        match marked {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(MarkError::Invalid(why))) => Err(ApiError::refused("invalid", why)),
+            Ok(Err(MarkError::Store(error))) => {
+                tracing::warn!(%error, "a suggestion was not marked");
+                Err(ApiError::new(
+                    ErrorCode::Internal,
+                    "the mark was not stored",
+                ))
             }
             Err(error) => Err(ApiError::new(ErrorCode::Internal, error.to_string())),
         }
@@ -4614,6 +4662,17 @@ impl LinkDirectory for InProcess {
         period: Period,
     ) -> BoxFuture<'a, Result<TokenUseView, ApiError>> {
         self.token_use_view(subject, period).boxed()
+    }
+
+    fn mark_suggestion<'a>(
+        &'a self,
+        subject: &'a Subject,
+        rule: &'a str,
+        key: &'a str,
+        state: MarkState,
+        by: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.set_mark(subject, rule, key, state, by).boxed()
     }
 
     fn start_watching(&self) {
