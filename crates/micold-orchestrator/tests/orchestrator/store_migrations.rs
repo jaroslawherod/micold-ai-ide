@@ -587,7 +587,7 @@ pub(super) fn seeded_at(version: &str) -> Vec<Target> {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/orchestrator");
     targets()
         .into_iter()
-        .map(|target| {
+        .inspect(|target| {
             let names = migration_names(target.dialect());
             let last = names.iter().position(|n| n.starts_with(version)).unwrap();
             target
@@ -597,7 +597,6 @@ pub(super) fn seeded_at(version: &str) -> Vec<Target> {
                 .join(target.dialect())
                 .join(format!("v{version}.sql"));
             target.execute(&std::fs::read_to_string(seed).unwrap());
-            target
         })
         .collect()
 }
