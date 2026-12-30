@@ -3,6 +3,7 @@
 //! [`pr_transitions`] says which events a read gives; [`ready_to_close`] derives the child flag.
 //! The store and the poller are in the daemon crate (`orchestrator/pr_watch.rs`).
 
+use super::wake::CoordinatorEvent;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -93,6 +94,19 @@ texts!(CiReason { NoToken => "no_token", NoAccess => "no_access", TokenRefused =
 texts!(Review { None => "none", Approved => "approved", ChangesRequested => "changes_requested" });
 texts!(PrEvent { CiFailed => "ci_failed", ReviewChanges => "review_changes",
     PrMerged => "pr_merged", PrClosed => "pr_closed", PrUnreadable => "pr_unreadable" });
+
+impl PrEvent {
+    /// The type of the event that tells a coordinator of this one. A worker gets [`Self::as_str`].
+    pub fn coordinator_event(self) -> CoordinatorEvent {
+        match self {
+            Self::CiFailed => CoordinatorEvent::CiFailed,
+            Self::ReviewChanges => CoordinatorEvent::ReviewChanges,
+            Self::PrMerged => CoordinatorEvent::PrMerged,
+            Self::PrClosed => CoordinatorEvent::PrClosed,
+            Self::PrUnreadable => CoordinatorEvent::PrUnreadable,
+        }
+    }
+}
 
 impl CiReason {
     /// The class of a refusal code of the GitHub reads (`HttpGh::explain`).

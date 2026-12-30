@@ -17,6 +17,7 @@ use micold_core::coordination::placement::{Candidate, PlacedRepository};
 use micold_core::coordination::unit::{
     CoordinatorId, NewUnit, StoredUnit, UnitId, UnitRecord, UnitState,
 };
+use micold_core::coordination::wake::CoordinatorEvent;
 use micold_core::coordination::worker_place::{still_quiet_on_hold, PodAt};
 use micold_core::coordination::worker_pod::{
     step, Bounds, Change, CloneSeen, Effect, Failure, InstanceSeen, NoWorker, Over, Seen,
@@ -64,30 +65,6 @@ use crate::fleet::provisioning::{ProvisioningService, PROVISIONED_ID_PREFIX};
 use crate::platform::runtime::Shared;
 use crate::workspaces::projects_store::{GoneProjects, ProjectRow, Reconcile};
 
-/// The event of a start whose worker runs.
-pub const STARTED_EVENT: &str = "worker_started";
-/// The event of a start that ended without a worker.
-pub const START_FAILED_EVENT: &str = "worker_start_failed";
-/// The event of a start that found no room in the cluster.
-pub const NO_ROOM_EVENT: &str = "worker_no_room";
-/// The event of a closed worker whose pod is kept for its unsaved work.
-pub const KEPT_EVENT: &str = "worker_kept";
-
-/// The event of a worker whose daemon is away longer than the relink bound.
-pub const UNREACHABLE_EVENT: &str = "worker_unreachable";
-/// The event of a worker whose larger pod finds no room (#2996 FR-030).
-pub const WAITING_EVENT: &str = "worker_waiting_for_room";
-/// The event of an unreachable worker that is back.
-pub const BACK_EVENT: &str = "worker_back";
-/// The event of an unreachable worker whose pod was given back (#2968 FR-004).
-pub const PUT_AWAY_EVENT: &str = "worker_put_away";
-/// The event of a worker that ran and failed (#2996 FR-005).
-pub const FAILED_EVENT: &str = "worker_failed";
-/// The start-up script of the worker's project failed (#2996, FR-021).
-pub const SCRIPT_FAILED_EVENT: &str = "worker_script_failed";
-/// The event of a worker whose work is gone.
-pub const LOST_EVENT: &str = "worker_lost";
-
 /// How many transitions one look may make before the next one: more than any row has.
 const STEPS: usize = 16;
 
@@ -110,7 +87,7 @@ pub(super) fn start_key(start_id: &str) -> String {
 
 /// The key of the one message that the worker of `unit` is lost.
 pub(super) fn lost_key(unit: &str) -> String {
-    format!("{LOST_EVENT}:{unit}")
+    format!("{}:{unit}", CoordinatorEvent::WorkerLost.as_str())
 }
 
 /// The pods of workers, where the backend makes them. Not installed anywhere else (FR-006).
@@ -1628,9 +1605,8 @@ pub(super) fn start_failed(
     event(
         &row.coordinator,
         None,
-        None,
         &start_key(&row.start_id),
-        START_FAILED_EVENT,
+        CoordinatorEvent::WorkerStartFailed,
         "a worker did not start",
         &body.to_string(),
     )
@@ -1691,7 +1667,7 @@ pub(super) fn tell_lost(
     beside.messages.push(of_worker(
         row,
         &lost_key(&row.unit),
-        LOST_EVENT,
+        CoordinatorEvent::WorkerLost,
         "a worker is lost with its unpushed work",
         &body,
     ));
@@ -1701,14 +1677,13 @@ pub(super) fn tell_lost(
 pub(super) fn of_worker(
     row: &WorkerRecord,
     key: &str,
-    kind: &str,
+    kind: CoordinatorEvent,
     subject: &str,
     body: &Value,
 ) -> NewMessage {
     let unit = Some(row.unit.as_str());
     event(
         &row.coordinator,
-        None,
         unit,
         key,
         kind,
@@ -1766,10 +1741,9 @@ fn store_change(
             let body = json!({ "task": task, "ref": ref_of(coordination, &new) });
             beside.messages.push(event(
                 &new.coordinator,
-                None,
                 Some(&new.unit),
                 &start_key(&new.start_id),
-                STARTED_EVENT,
+                CoordinatorEvent::WorkerStarted,
                 "a worker started",
                 &body.to_string(),
             ));
@@ -1805,8 +1779,8 @@ fn store_change(
             let body = json!({ "ref": ref_of(coordination, &new), "unsaved": left });
             beside.messages.push(of_worker(
                 &new,
-                &format!("{KEPT_EVENT}:{}", new.unit),
-                KEPT_EVENT,
+                &format!("{}:{}", CoordinatorEvent::WorkerKept.as_str(), new.unit),
+                CoordinatorEvent::WorkerKept,
                 "a closed worker is kept: it has unsaved work",
                 &body,
             ));
@@ -1814,7 +1788,11 @@ fn store_change(
         Some(kind @ (Change::Unreachable | Change::Back { .. })) => {
             // Both name the same absence: a worker that goes away again is told again.
             let since = old.unlinked_since.unwrap_or(new.updated_at);
-            let absence = format!("{UNREACHABLE_EVENT}:{}:{since}", new.unit);
+            let absence = format!(
+                "{}:{}:{since}",
+                CoordinatorEvent::WorkerUnreachable.as_str(),
+                new.unit
+            );
             let away = match super::worker_evidence::of_absence(coordination, &new, since) {
                 Some(failed) => {
                     format!("its workspace {failed} and does not answer; nothing in it is lost")
@@ -1832,10 +1810,11 @@ fn store_change(
                  was pushed and close its unit with close_unit"
             );
             let chosen = chosen_back(old, &new);
+            let resumed = kind == (Change::Back { resumed: true });
             let (key, event, subject, cause, next) = if kind == Change::Unreachable {
                 (
                     absence,
-                    UNREACHABLE_EVENT,
+                    CoordinatorEvent::WorkerUnreachable,
                     "a worker cannot be reached",
                     away.as_str(),
                     "wait: you are told when it is back, and its conversation goes on then. Do not \
@@ -1844,7 +1823,7 @@ fn store_change(
             } else {
                 (
                     format!("{absence}:back"),
-                    BACK_EVENT,
+                    CoordinatorEvent::WorkerBack,
                     "a worker is back",
                     match (&chosen, old.resize) {
                         (Some(words), _) => words.as_str(),
@@ -1853,19 +1832,22 @@ fn store_change(
                         }
                         _ => "its workspace answers again",
                     },
-                    if kind == (Change::Back { resumed: true }) {
+                    if resumed {
                         "its conversation goes on where it was; you are told when its turn was cut off"
                     } else {
                         not_resumed.as_str()
                     },
                 )
             };
-            let body = json!({
+            let mut body = json!({
                 "task": task,
                 "ref": ref_of(coordination, &new),
                 "cause": cause,
                 "next": next,
             });
+            if event == CoordinatorEvent::WorkerBack {
+                body["resumed"] = json!(resumed);
+            }
             let message = of_worker(&new, &key, event, subject, &body);
             beside.messages.push(message);
         }
@@ -1960,9 +1942,8 @@ fn no_room(coordination: &CoordinationService, row: &WorkerRecord) -> NewMessage
     event(
         &row.coordinator,
         None,
-        None,
         &start_key(&row.start_id),
-        NO_ROOM_EVENT,
+        CoordinatorEvent::WorkerNoRoom,
         "there is no room for a worker",
         &body.to_string(),
     )

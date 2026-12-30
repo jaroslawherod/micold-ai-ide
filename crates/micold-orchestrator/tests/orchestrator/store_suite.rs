@@ -1342,6 +1342,123 @@ mod postgres {
     audit_tests!(postgres: super::PostgresBackend::new());
 }
 
+// ---- the marks on a coordinator's messages (#3230) ----
+
+mod message_marks {
+    use std::sync::Arc;
+
+    use micold_core::coordination::message::{
+        Insert, MessageKind, MessageState, MessageStore, NewMessage, StatePatch,
+    };
+    use micold_core::fleet::record::TenantId;
+    use micold_orchestrator::coordination::messages_store::SqlMessageStore;
+    use micold_orchestrator::platform::store::StoreHandle;
+
+    use crate::store_support::dialect_handles;
+
+    fn store(handle: &Arc<StoreHandle>) -> SqlMessageStore {
+        SqlMessageStore::new(handle.clone(), TenantId::default())
+    }
+
+    /// Store one event for coordinator `c1`; its id.
+    fn event(store: &SqlMessageStore, request: &str) -> String {
+        let new = NewMessage {
+            coordinator: "c1".into(),
+            kind: MessageKind::Event,
+            from_session: "daemon".into(),
+            to_session: None,
+            unit: None,
+            request_id: request.into(),
+            reply_to: None,
+            subject: "s".into(),
+            body: "b".into(),
+            options: vec![],
+            outcome: None,
+            prs: vec![],
+            event_type: Some("stuck".into()),
+        };
+        let Insert::New(m) = store.insert(new, 1).unwrap() else {
+            panic!("{request}: not stored")
+        };
+        m.id
+    }
+
+    /// `listed_at` and `withdrawn_at` of each message of `c1`, oldest first.
+    fn times(store: &SqlMessageStore) -> Vec<(Option<i64>, Option<i64>)> {
+        let rows = store.list("c1").unwrap();
+        rows.iter()
+            .map(|(_, s): &(_, MessageState)| (s.listed_at, s.withdrawn_at))
+            .collect()
+    }
+
+    fn at(listed: i64, withdrawn: i64) -> StatePatch {
+        StatePatch {
+            listed_at: Some(listed),
+            withdrawn_at: Some(withdrawn),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn the_last_listing_and_the_first_withdrawal_are_kept() {
+        for (dialect, handle, _keep) in dialect_handles() {
+            let s = store(&handle);
+            let id = event(&s, "r1");
+            assert_eq!(times(&s), [(None, None)], "{dialect}");
+            assert!(s.patch(&id, &at(5, 6)).unwrap(), "{dialect}");
+            assert!(s.patch(&id, &at(8, 9)).unwrap(), "{dialect}");
+            assert_eq!(times(&s), [(Some(8), Some(6))], "{dialect}");
+            // A patch that names neither leaves both.
+            s.patch(&id, &StatePatch::default()).unwrap();
+            assert_eq!(times(&s), [(Some(8), Some(6))], "{dialect}");
+        }
+    }
+
+    #[test]
+    fn a_mark_applies_to_every_message_named_and_passes_over_an_unknown_one() {
+        for (dialect, handle, _keep) in dialect_handles() {
+            let s = store(&handle);
+            let ids = [event(&s, "r1"), "missing".to_owned(), event(&s, "r2")];
+            event(&s, "r3");
+            s.mark(&ids, &at(5, 6)).unwrap();
+            s.mark(&ids, &at(8, 9)).unwrap();
+            assert_eq!(
+                times(&s),
+                [(Some(8), Some(6)), (Some(8), Some(6)), (None, None)],
+                "{dialect}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_mark_that_cannot_be_stored_for_one_message_is_stored_for_none() {
+        for (dialect, handle, _keep) in dialect_handles() {
+            let s = store(&handle);
+            let ids = [event(&s, "r1"), event(&s, "r2"), event(&s, "r3")];
+            let refused = &ids[1];
+            // The store itself refuses to list the second one.
+            let refuse = if dialect == "postgres" {
+                format!(
+                    "ALTER TABLE message_state ADD CONSTRAINT refuse_one \
+                     CHECK (message_id <> '{refused}' OR listed_at IS NULL)"
+                )
+            } else {
+                format!(
+                    "CREATE TRIGGER refuse_one BEFORE UPDATE ON message_state \
+                     WHEN NEW.message_id = '{refused}' \
+                     BEGIN SELECT RAISE(ABORT, 'refused'); END"
+                )
+            };
+            handle
+                .block_on(async { sqlx::query(&refuse).execute(handle.pool()).await })
+                .unwrap()
+                .unwrap();
+            assert!(s.mark(&ids, &at(5, 6)).is_err(), "{dialect}");
+            assert_eq!(times(&s), [(None, None); 3], "{dialect}");
+        }
+    }
+}
+
 // ---- the orchestrator on a SQL store ----
 
 /// `run_with` on a SQL store: `serve`'s load runs off the runtime, and a restart restores.

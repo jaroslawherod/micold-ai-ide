@@ -10,6 +10,7 @@ use micold_core::coordination::briefing::{ledger_mirror, Briefing};
 use micold_core::coordination::coordinator::{CoordinatorRecord, SessionPicks};
 use micold_core::coordination::coordinator_pod::{Placement, PodState};
 use micold_core::coordination::unit::CoordinatorId;
+use micold_core::coordination::wake::CoordinatorEvent;
 use micold_core::fleet::store::{CoordinatorStore as _, UnitStore as _};
 use micold_core::platform::area_files::{AreaFilesAnswer, AreaFilesAsk};
 use micold_core::platform::client_api::messages::WorkerLoss;
@@ -405,7 +406,7 @@ fn state_changed(
         &env,
         coordinator,
         &format!("state_changed:{path}:{version}:{now}"),
-        "state_changed",
+        CoordinatorEvent::StateChanged,
         &format!("The user changed {path}"),
         &body.to_string(),
     )
@@ -780,7 +781,7 @@ fn startable(
 }
 
 /// The row of a coordinator with no dedicated pod that has none yet.
-fn fresh(coordinator: &str, now: i64) -> RuntimeRow {
+pub(super) fn fresh(coordinator: &str, now: i64) -> RuntimeRow {
     RuntimeRow {
         coordinator: coordinator.to_owned(),
         placement: Placement::None,

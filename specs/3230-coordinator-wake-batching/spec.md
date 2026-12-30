@@ -63,7 +63,7 @@ This feature departs from three earlier requirements, and only for the coordinat
 
 | Class | Messages |
 |---|---|
-| now | every `question`; `done`; an answer that came after its worker's `done` (a notice); `worker_question`, `worker_waiting`, `worker_idle`, `worker_interrupted`, `not_ready`, `answer_undelivered`, `escalated`, `worker_lost`; every type that this table does not name |
+| now | every `question`; `done`; an answer that came after its worker's `done` (a notice); `worker_question`, `worker_waiting`, `worker_idle`, `worker_interrupted`, `not_ready`, `answer_undelivered`, `escalated`, `worker_lost`, `main_ci_failed`, `main_ci_recovered`, `rules_changed`, `state_changed`; every type that this table does not name |
 | grouped | `capacity_free`, `stuck`, `context_full`, `item_blocked`, `ci_failed`, `review_changes`, `pr_merged`, `pr_closed`, `pr_unreadable`, `no_checks`, `review_waiting`, `item_decided`, `merged_without_approval`, `bounce_question_closed`, `still_on_hold`, `issue_left_open`, `hand_off_given_up`, `auto_start_failed`, `worker_start_failed`, `worker_failed`, `worker_script_failed`, `worker_kept`, `worker_unreachable`, `worker_waiting_for_room`, `worker_proposal_answered`; `worker_back` of a worker whose session did not resume; `worker_no_room` of a worker without a task |
 | quiet | `worker_started`, `worker_back` of a worker that goes on, `worker_put_away`, `worker_no_room` of a worker with a task, `compacted`, `auto_started`, `item_unblocked`, `task_on_hold`, `task_resumed`, `task_first`, `task_first_removed`, `go_ahead_ended` |
 

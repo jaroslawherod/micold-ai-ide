@@ -9,15 +9,21 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use micold_core::coordination::message::{inbox, MessageStore as _};
+use micold_core::fleet::record::TenantId;
 use micold_core::sessions::session::SessionId;
 use micold_daemon::platform::state::DaemonState;
 use micold_e2e::trackers::fake_github;
+use micold_orchestrator::coordination::coordinator_runtime_store::SqlCoordinatorRuntimeStore;
+use micold_orchestrator::coordination::messages_store::SqlMessageStore;
 use micold_orchestrator::platform::ws::ApiOptions;
 use serde_json::{json, Value};
 
+use crate::coordinator_pods::read;
 use crate::history::catalog;
 use crate::linked_daemon::Daemon;
 use crate::support::{children_quiet, offline_after_drop, Orchestrator};
+use crate::worker_pods::{run_sql, A_MINUTE_AGO};
 use crate::ws_coordinator_runtime::{area_of, create, runtime_store, start};
 use crate::ws_support::{fast, Api};
 use crate::{mcp, structured};
@@ -267,14 +273,29 @@ impl Crew {
         lines.iter().filter(pointer).count()
     }
 
+    /// Whether a message waits for the coordinator. It reads nothing: what `read_inbox` returned wakes
+    /// nobody any more.
+    async fn is_told(&self) -> bool {
+        read(self.api.orchestrator.dir.path(), |db| {
+            let runtime = SqlCoordinatorRuntimeStore::new(Arc::clone(&db), TenantId::default());
+            let messages = SqlMessageStore::new(db, TenantId::default());
+            let live = runtime.live().unwrap();
+            let mut all = live.iter().map(|c| messages.list(&c.coordinator).unwrap());
+            all.any(|all| !inbox(&all, None).is_empty())
+        })
+        .await
+    }
+
     /// Waits until the coordinator, which was typed `before` pointers, is told `event` of `task`, and
-    /// alone that, and is typed one more; it reads it. The body of the event.
+    /// alone that, and is typed one more, when a minute is over at the latest; it reads it. The body of
+    /// the event.
     async fn woken_once(&self, before: usize, event: &str, task: &str, step: u64) -> Value {
         until(event, async || {
             self.passes(step).await;
-            !self.events().await.is_empty()
+            self.is_told().await
         })
         .await;
+        run_sql(self.api.orchestrator.dir.path(), A_MINUTE_AGO).await;
         until("it is woken", async || self.pointers() > before).await;
         // The board looks every two seconds.
         tokio::time::sleep(Duration::from_secs(5)).await;
