@@ -165,6 +165,12 @@ reviews:
     snapshot: "8f4a07f99625b23675905791b062bf51addf01eb:7f1daf5b159b91bacd3cbfd9064f242b672520e0"
     head: b01b34cf9c5eedf2c1e1c2d6d59c2fd0d3d4b846
     verdict: CLEAN
+  - review: Spec review
+    round: 5
+    scope: design
+    snapshot: "19e2faebfbdb1fc77e7ae39728c96d3c4bbb5630:ce861c6fa437b9dcfc2d4527010197e74e23833e"
+    head: ce861c6fa437b9dcfc2d4527010197e74e23833e
+    verdict: "MINOR-ONLY: 3 MINOR, fixed"
 declined:
   - milestone: M1
     review: speckit-analyze
