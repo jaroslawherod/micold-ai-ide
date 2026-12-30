@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-62c77695
 started: 2026-12-30
 phase: milestones
-next_step: "milestone M1: review B round 2, draft PR (see handover)"
+next_step: "merge M1 (draft PR open; wait-merge marks it ready), then milestone M2"
 prs:
   - pr: 3242
     purpose: design
@@ -136,7 +136,7 @@ decisions:
   - id: D10
     phase: milestones
     question: "The mandatory tdd.run hook needs tdd/test-list.md, which the tasks unit did not make. Run it?"
-    answer: "No: the test tasks of tasks.md drive the work. The red was seen first for T001 and T002 only; T011 and T013 were committed after the code. Most tests of T005 to T015 were shown red afterwards, against the code without the behaviour (the two commits 'show … red'). Not shown red: T003 (a refactoring), the store tests of T004, and the ten new tests that the second commit names"
+    answer: "No: the test tasks of tasks.md drive the work. The red was seen first for T001 and T002 only; T011 and T013 were committed after the code. Most tests of T005 to T015 were shown red afterwards, against the code without the behaviour (the two commits 'show … red'). Not shown red: T003 (a refactoring), the store tests of T004, the ten new tests that the second commit names, and every_briefing_says_that_an_event_can_come_late (T016)"
     by: agent-resolved
     evidence: "tasks.md header: tests mandatory and test-first; speckit-tdd-run stops without a list"
 reviews:
@@ -218,6 +218,36 @@ reviews:
     snapshot: "b01b34cf9c5eedf2c1e1c2d6d59c2fd0d3d4b846:be420970194400e301d63eefa7400a28dd50eef7"
     head: be420970194400e301d63eefa7400a28dd50eef7
     verdict: CLEAN
+  - review: Review A
+    round: 1
+    scope: M1
+    snapshot: "a443f15c34e10a1bb1fe5cd78c681c25915ed7f1:79caf58486b6c9855d027760cda8c55029ae7ab2"
+    head: 79caf58486b6c9855d027760cda8c55029ae7ab2
+    verdict: "MINOR-ONLY: 2 MINOR, F2 fixed, F1 declined"
+  - review: Review B
+    round: 1
+    scope: M1
+    snapshot: "701e2fff11db372ab9f710cecd3dde2d4fb43a3a:3982fca09a7b6c4229d62035068631007c40b403"
+    head: 973fa88a274d318ac2f00e551c001446fec1df9d
+    verdict: "CHANGES: 2 MAJOR, 3 MINOR, all addressed"
+  - review: Review A
+    round: 2
+    scope: M1
+    snapshot: "b6d75f32fd0590e4117e3ac3f023b8b85a401471:973fa88a274d318ac2f00e551c001446fec1df9d"
+    head: 973fa88a274d318ac2f00e551c001446fec1df9d
+    verdict: "CLEAN: the fix for F2, checked by the round 2 reviewer of B"
+  - review: Review B
+    round: 2
+    scope: M1
+    snapshot: "b6d75f32fd0590e4117e3ac3f023b8b85a401471:973fa88a274d318ac2f00e551c001446fec1df9d"
+    head: 17ee048ae7d1c907d68ef3491d114b00c187d6c8
+    verdict: "CHANGES: 1 MAJOR, 1 MINOR, both fixed"
+  - review: Review B
+    round: 3
+    scope: M1
+    snapshot: "d72a0e77630d1d39c6e407c5ca94eaacc98d47de:17ee048ae7d1c907d68ef3491d114b00c187d6c8"
+    head: 17ee048ae7d1c907d68ef3491d114b00c187d6c8
+    verdict: "MINOR-ONLY: 1 MINOR (D10 one test short), fixed, prose only"
 declined:
   - milestone: M1
     review: speckit-analyze
@@ -227,23 +257,7 @@ declined:
     review: Review A
     finding: "F1 MINOR: record_parent_input stores its history row and acknowledges it in a second write, so a look between the two sees a due now event"
     why: "as on main in structure; the window is one write, the result one extra line, and the fix is a new method of the MessageStore trait; named in the PR"
-handover: |
-  Milestone M1, part 7. All of T001 to T016 are done; coordinator_wake (five tests) and the nine corrected tests are green (orch-e2e3.log,
-  36 passed). Review A (code-review, high): CLEAN with 2 MINOR: F2 fixed (messages_store.rs mark sorts its ids), F1 declined.
-  .autopilot/t.sh <log> <cargo test args> runs one targeted test with its log in .autopilot/logs/.
-  All filters and clippy ran (see gates). Review B round 1: CHANGES, 2 MAJOR (no red recorded for T003 to T016; gate result open) and
-  3 MINOR, all fixed. Next: a scoped round 2 of B, which also covers the fix for review A's F2, then the draft PR: no merge, no
-  auto-merge.
-  To name in the PR as changed tests: board an_order_is_stored; messages::service ask_answer_and_read_once, workers_on_a_shared_daemon,
-  one_worker_that_cannot_be_told_of, a_worker_told_as_unreachable_without_a_pointer_gets_one (REMOVED with its code, POINT_AGAIN_SECS);
-  worker_news woken_once; worker_pods/room.rs typed_when_it_links (three); worker_tuning_evidence two_failures_of_one_look;
-  queue.rs a_change_returns_its_last_pointer, a_refused_change_parks_nothing, a_user_cancel_ends_the_task; unit_supervision.rs
-  a_pointer_that_could_not_be_made, a_question_whose_pointer_could_not_be_made, neither_stuck_nor_compacted, and two that read asked()
-  for parked(); worker_pod_store.rs line 1084; coordinator_wakes.rs a_message_whose_pointer_is_parked (now
-  whose_line_is_not_typed_yet) and a_compaction_alone (now a_returned_message_is_repeated_unless_it_is_quiet).
-  T015: the guide test was written together with the table, so its red phase was not seen. The guide's text on withdrawn events is M2's.
-  Known and kept as on main: in a new process a session first seen away and then up counts as back, so a line that was typed
-  and not read is repeated after a restart of the orchestrator too. No e2e test covers it. Tell review B.
+handover: None.
 escalation: None.
 followups: []
 phase_times:
