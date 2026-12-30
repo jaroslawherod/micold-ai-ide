@@ -1,4 +1,4 @@
--- Schema version 52 seed (#3061): version 51's rows, and what a task's worker did and reported.
+-- Schema version 52 seed (#2905): version 51's rows, with what is known of CI on the default branch of a repository.
 -- Never edited once shipped: the chain test upgrades a database seeded with it to the newest schema.
 INSERT INTO daemons VALUES ('default','d1','host','alpha',81,'["fs"]','online',100,'u1');
 INSERT INTO projects VALUES ('default','p1','d1','proj','/srv/proj','u1',101);
@@ -82,11 +82,9 @@ UPDATE queue_tasks SET flow_refusal = '{"kind":"unreadable","reason":"no_answer"
 INSERT INTO task_hand_offs VALUES ('default','5c4b3a29-1807-4f6e-9d5c-4b3a29180700','due',0,145,NULL,NULL,NULL,0);
 UPDATE units SET person_since = 146;
 UPDATE queue_tasks SET follow = '{"more":true,"done_void":true,"parts":1,"part_at":147,"merged":["tool#11"]}';
+INSERT INTO main_ci (tenant_id, repository, state, requests) VALUES ('default', 'octo/repo', '{"branch":"main","since":"2026-12-27T10:00:00Z","read_to":"2026-12-28T09:00:00Z","listed_at":1798452000,"ci":{"7":true},"live":{},"seen":{"1":{"attempt":1,"created_at":"2026-12-28T09:00:00Z"}},"unread":[],"workflows":{"7":{"name":"CI","jobs":{"lint":{"run":{"id":1,"attempt":1,"workflow":7,"number":4,"commit":"abc","url":"https://github.com/octo/repo/actions/runs/1","created_at":"2026-12-28T09:00:00Z"},"failed":true}}}},"told":{"c1":{"7":["lint"]}}}', '{"cycle":1798452000,"branch":1798452000,"look":0,"other":[1798452001]}');
 INSERT INTO token_use_sessions (tenant_id, session_id, daemon_id, first_at, last_at) VALUES ('default','s1','d1',150000,151000);
 INSERT INTO token_use_days VALUES ('default','s1',0,'{"v":1}');
 INSERT INTO token_use_requests VALUES ('default','msg_1','s1');
 INSERT INTO token_use_marks VALUES ('default','project','p1','never_used','tool','done',0,'u1',152);
 INSERT INTO implementation_rules VALUES ('default','remote:github.com/acme-org/app','Write the test first.','Ada',147);
-INSERT INTO task_steps VALUES ('default','5c4b3a29-1807-4f6e-9d5c-4b3a29180700','d1g',1798329600000,4,'{"standing":null,"actions":[]}','{"standing":null,"passed":0,"total":0}',153);
-INSERT INTO step_reports VALUES ('default','5c4b3a29-1807-4f6e-9d5c-4b3a29180700','tool',5,'d1g','c0ffee',152000,NULL,NULL,NULL);
-INSERT INTO step_reports VALUES ('default','5c4b3a29-1807-4f6e-9d5c-4b3a29180700','tool',6,'d1g',NULL,NULL,'beef','[]',153000);

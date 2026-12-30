@@ -287,6 +287,22 @@ tasks:
       - gate: "PostgreSQL, the full Rust runs and Playwright"
         status: excluded
         reason: "no server on 5439 here; CI runs them on the pull request"
+  - id: M1-MERGE3
+    unit: Milestone M1 3061, merge of main (#3263, #3189, #3224)
+    model: sonnet
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "clippy of the workspace with all targets, fmt; tsc and eslint of the client; tsc of the protocol package; jest; check-platform-imports; check-doc-set-complete; core: protocol and schema tests"
+        status: run
+        result: "clean; 3718 jest tests passed"
+      - gate: "the whole tests of the orchestrator, SQLite"
+        status: run
+        result: "2 failed, both known to fail here as root: a_discard_whose_pod_is_given_back_under_it, a_kept_pod_whose_volume_goes_under_a_read"
+      - gate: "PostgreSQL, the other Rust crates' full runs and Playwright"
+        status: excluded
+        reason: "no server on 5439 here; CI runs them on the pull request"
 decisions:
   - id: D1
     phase: spec
@@ -456,6 +472,12 @@ decisions:
     answer: "Protocol 144 and migration 0052; its fixture v0052 is main's v0051 with the rows of the two tables. D19, D22 and D26 name the migration by its old number"
     by: agent-resolved
     evidence: "crates/micold-orchestrator/migrations/sqlite/0051_implementation_rules.sql on origin/main"
+  - id: D29
+    phase: milestones
+    question: "main took migration 0052 (#2905). Which number has that of this feature?"
+    answer: "0053, its fixture v0053 is main's v0052 with the rows of the two tables; protocol 144 stays. D28 names the migration by its old number"
+    by: agent-resolved
+    evidence: "crates/micold-orchestrator/migrations/sqlite/0052_main_ci.sql on origin/main"
 reviews:
   - review: Spec review
     round: 1

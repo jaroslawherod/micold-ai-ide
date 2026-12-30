@@ -46,6 +46,7 @@ mod judge_report;
 mod link;
 mod link_and_list;
 mod link_bandwidth;
+mod main_ci;
 mod merge_gate;
 mod messages;
 mod metrics;

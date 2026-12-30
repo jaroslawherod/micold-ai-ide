@@ -1,6 +1,6 @@
 # Data model: The owner sees each step
 
-SQL is one migration, `0052_task_steps.sql`, for `sqlite` and `postgres`.
+SQL is one migration, `0053_task_steps.sql`, for `sqlite` and `postgres`.
 
 ## In the worker's journal
 
