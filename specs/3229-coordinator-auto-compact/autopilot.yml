@@ -1,0 +1,52 @@
+flow: feature
+issue: 3229
+slug: coordinator-auto-compact
+input: "Issue #3229: a coordinator session compacts its context earlier (target about 150K tokens) through a setting of its own. Out: worker settings per project or task (#2940), inbox wake-ups (#3230)."
+labels:
+  - enhancement
+  - "flow:feature"
+  - "area:coordinator"
+effort: default
+model: opus
+supervised: false
+worktree_branch: task-3cb0808e
+started: 2026-12-30
+phase: spec
+next_step: "clarify unit"
+prs: []
+milestones: []
+tasks:
+  - id: spec
+    unit: Spec 3229
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: specification only, no code
+decisions:
+  - id: D1
+    phase: spec
+    question: "How is the coordinator's threshold expressed: percent of the window or tokens?"
+    answer: "Tokens: the number the CLI is told as its auto-compact window, at least 100000"
+    by: agent-resolved
+    evidence: "Issue #3229 scope (decide after checking the CLI); Claude Code 2.1.358 has CLAUDE_CODE_AUTO_COMPACT_WINDOW (at least 100000, capped at the model's window); a percent is another number on each model"
+  - id: D2
+    phase: spec
+    question: "What applies with no coordinator setting?"
+    answer: "On, with a default that compacts near 150K tokens (recorded design: window_tokens 180000, about 147K); mode default gives the CLI's own back"
+    by: agent-resolved
+    evidence: "Issue #3229 acceptance: with no setting the documented coordinator default applies and can be turned back; target about 150K"
+  - id: D3
+    phase: spec
+    question: "What do on without a threshold and a threshold without a mode mean?"
+    answer: "on uses the default threshold; a threshold alone counts as on, because no mode is on for a coordinator"
+    by: agent-resolved
+    evidence: "spec.md FR-004; follows from D2, documented as a difference from the workers' setting"
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups:
