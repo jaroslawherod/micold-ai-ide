@@ -45,7 +45,7 @@ fn a_store_from_before_the_feature_keeps_its_values() {
         let db = target.open().unwrap();
         let board = queue(&db).board(&[]).unwrap();
 
-        assert_eq!(board.approval_off, BTreeSet::from([TOOL.to_owned()]));
+        assert_eq!(board.approval_off(), BTreeSet::from([TOOL.to_owned()]));
         for (id, own) in &board.settings {
             assert_eq!(own.approval, None, "{id}");
         }
@@ -150,10 +150,11 @@ fn a_reported_pull_request_survives_a_rejection_and_a_second_report() {
 fn coordinators(w: &World, ids: &[&str]) {
     let tenant = TenantId::default();
     for id in ids {
-        let insert = sqlx::query("INSERT INTO coordinators (tenant_id, id, name) VALUES ($1, $2, $3)")
-            .bind(tenant.as_str())
-            .bind(*id)
-            .bind(*id);
+        let insert =
+            sqlx::query("INSERT INTO coordinators (tenant_id, id, name) VALUES ($1, $2, $3)")
+                .bind(tenant.as_str())
+                .bind(*id)
+                .bind(*id);
         w.db.block_on(async { insert.execute(w.db.pool()).await.map(drop) })
             .unwrap()
             .unwrap();

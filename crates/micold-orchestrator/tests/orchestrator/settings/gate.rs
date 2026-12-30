@@ -1,6 +1,7 @@
 //! The merge gate reads the value of the task's coordinator (#3247, FR-015, US1 1, 2 and 4), also
 //! when it changes while a merge is under way.
 
+use std::cell::Cell;
 use std::sync::atomic::AtomicI64;
 use std::sync::Arc;
 
@@ -68,8 +69,7 @@ fn a_coordinator_set_to_required_waits_until_the_value_is_removed() {
 }
 
 /// Runs the gate with `then` called before the first request of `method` that is no GraphQL one.
-/// The GET of the repository's merge method is after the claim and before the send; the PUT is the
-/// send.
+/// The PUT is the send.
 fn during(w: &World, hub: &Arc<Hub>, method: &str, then: &dyn Fn()) -> Vec<String> {
     let clock = AtomicI64::new(w.now);
     let hook: Before<'_> = &|sent, path| {
@@ -78,6 +78,22 @@ fn during(w: &World, hub: &Arc<Hub>, method: &str, then: &dyn Fn()) -> Vec<Strin
         }
     };
     w.gate_at(hub, &clock, hook)
+}
+
+/// Runs the gate with `then` called once, after the claim of `task` and before its send. No request
+/// goes to GitHub there, so the hook is the clock that the send reads for the claim's age.
+fn after_claim(w: &World, hub: &Arc<Hub>, task: &str, then: &dyn Fn()) -> Vec<String> {
+    let ran = Cell::new(false);
+    let clock = || {
+        if !ran.get() && claimed(w, task) {
+            ran.set(true);
+            then();
+        }
+        w.now
+    };
+    let told = w.gate_by(hub, &clock, &|_, _| ());
+    assert!(ran.get(), "the merge was never claimed");
+    told
 }
 
 fn claimed(w: &World, task: &str) -> bool {
@@ -92,8 +108,7 @@ fn required_set_between_claim_and_send_ends_an_automatic_decision() {
         let store = settings(&w.db);
         let (task, _) = w.in_review();
         let hub = Hub::with(&[("repo", 12)]);
-        let told = during(&w, &hub, "GET", &|| {
-            assert!(claimed(&w, &task), "the merge is claimed");
+        let told = after_claim(&w, &hub, &task, &|| {
             store.set(C1, "approval", Some("required")).unwrap();
         });
         assert_eq!(told, [""; 0]);
@@ -119,8 +134,7 @@ fn required_set_between_claim_and_send_lets_the_owners_approval_go_out() {
         let (task, _) = w.in_review();
         w.asks(&task, DecisionKind::Approve, "h1").unwrap();
         let hub = Hub::with(&[("repo", 12)]);
-        let told = during(&w, &hub, "GET", &|| {
-            assert!(claimed(&w, &task), "the merge is claimed");
+        let told = after_claim(&w, &hub, &task, &|| {
             store.set(C1, "approval", Some("required")).unwrap();
         });
         assert_eq!(told, ["ann item.merged repo#12@h1 approved"]);

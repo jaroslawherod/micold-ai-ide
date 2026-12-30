@@ -14,12 +14,14 @@ use micold_core::coordination::message::{pointer_text, MessageKind, MessageStore
 use micold_core::coordination::queue::{
     capacity_free_for, Candidate, StartRefusal, Task, CAPACITY_FREE_EVENT,
 };
+use micold_core::coordination::settings::InForce;
 use micold_core::coordination::task_flow::ContextIssue;
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_pod::WorkerRecord;
 use micold_core::coordination::worker_pod::{Ended, WorkerState};
 use micold_core::fleet::store::UnitStore;
 use micold_core::platform::client_api::flow_refusal::FlowUnread;
+use micold_core::platform::client_api::messages::{SettingInForce, TaskSettingsRow};
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use micold_daemon::trackers::github_http::HttpGh;
 use serde_json::{json, Value};
@@ -251,6 +253,22 @@ pub fn task_value(t: &StoredTask, loaded: &Loaded) -> Value {
             if matches!(o.slot, Slot::AfterHold { .. })),
         "first": super::holds::first_value(t, loaded),
         "auto_fix": super::auto_fix::auto_fix_value(t, loaded),
+        "settings": task_settings(t, loaded),
+    })
+}
+
+/// `value` as the clients and the agents read it, with its source.
+pub(super) fn in_force<T>(value: InForce<T>) -> SettingInForce<T> {
+    SettingInForce {
+        in_force: value.value,
+        source: value.source,
+    }
+}
+
+/// The values in force for `t` and their sources (#3247); none once it ended.
+fn task_settings(t: &StoredTask, loaded: &Loaded) -> Option<TaskSettingsRow> {
+    t.is_open().then(|| TaskSettingsRow {
+        approval: in_force(loaded.approval_of(t)),
     })
 }
 
@@ -261,7 +279,7 @@ fn returning(t: &StoredTask) -> bool {
 
 /// The board of `project` as `list_queue` returns it: the slots held, the limit and the items
 /// without a slot of every phase, of every coordinator's items; the rules and the global cap.
-pub(super) fn board_value(project: &str, loaded: &Loaded) -> Value {
+pub(super) fn board_value(coordinator: &str, project: &str, loaded: &Loaded) -> Value {
     let held = Occupancy::of(&loaded.board);
     let with = |phase: Phase, slot: Slot| {
         loaded
@@ -306,7 +324,10 @@ pub(super) fn board_value(project: &str, loaded: &Loaded) -> Value {
             "auto_start": rules.auto_start,
             "max_waiting_in_plan": rules.max_waiting_in_plan,
         },
-        "require_approval": !loaded.approval_off.contains(project),
+        "require_approval": !loaded.approval_off().contains(project),
+        "settings": TaskSettingsRow {
+            approval: in_force(loaded.approval.in_force(coordinator, project)),
+        },
         "global_cap": { "n": held.active(), "limit": loaded.board.global_cap },
     })
 }
@@ -1253,7 +1274,7 @@ pub fn task_row(
         first: super::holds::first_row(t, loaded, sessions).map(Box::new),
         auto_fix: loaded.auto_fix_of(t),
         go_ahead: super::auto_fix::go_ahead_row(t).map(Box::new),
-        settings: None,
+        settings: task_settings(t, loaded).map(Box::new),
     }
 }
 
@@ -1389,7 +1410,7 @@ impl crate::coordination::service::CoordinationService {
                         .cloned()
                         .unwrap_or_default(),
                     global_cap: loaded.board.global_cap,
-                    require_approval: !loaded.approval_off.contains(&row.identity),
+                    require_approval: !loaded.approval_off().contains(&row.identity),
                     overridden_by: Default::default(),
                     project: row.identity,
                 }

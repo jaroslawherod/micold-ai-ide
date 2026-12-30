@@ -34,6 +34,19 @@ pub enum Source {
     Installation,
 }
 
+impl Source {
+    /// Its text in the store and in the audit entry of a merge (FR-015). A linked task's "required"
+    /// is a task's.
+    pub fn as_text(&self) -> String {
+        match self {
+            Self::Task | Self::LinkedTask { .. } => "task".to_string(),
+            Self::Coordinator => "coordinator".to_string(),
+            Self::Project { identity } => format!("project:{identity}"),
+            Self::Installation => "installation".to_string(),
+        }
+    }
+}
+
 /// A value and where it comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InForce<T> {

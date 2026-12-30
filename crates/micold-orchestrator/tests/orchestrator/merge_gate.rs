@@ -474,7 +474,12 @@ impl World {
         self.gate_by(hub, &|| clock.load(Ordering::SeqCst), before)
     }
 
-    fn gate_by(&self, hub: &Arc<Hub>, clock: &dyn Fn() -> i64, before: Before<'_>) -> Vec<String> {
+    pub(super) fn gate_by(
+        &self,
+        hub: &Arc<Hub>,
+        clock: &dyn Fn() -> i64,
+        before: Before<'_>,
+    ) -> Vec<String> {
         let entries = Mutex::new(Vec::new());
         let target = |_: &str, label: &str| {
             let url = format!("https://github.com/octo/{label}");

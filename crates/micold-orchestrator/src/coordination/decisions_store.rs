@@ -9,6 +9,7 @@ use micold_core::coordination::board::{
     Phase, PrFacts, PrResult, Ready,
 };
 use micold_core::coordination::pr_monitor::PrState;
+use micold_core::coordination::settings::Approval;
 use sqlx::any::AnyRow;
 use sqlx::{AnyConnection, Row};
 
@@ -36,6 +37,8 @@ pub struct StoredDecision {
     pub finished_at: Option<i64>,
     /// Why it could not be carried out yet.
     pub error: Option<String>,
+    /// For the runtime's own: where the "not required" of its last claim came from (#3247).
+    pub approval_source: Option<String>,
 }
 
 impl StoredDecision {
@@ -85,6 +88,7 @@ impl StoredDecision {
             merging: since.zip(pr),
             finished_at: row.try_get("finished_at")?,
             error: row.try_get("error")?,
+            approval_source: row.try_get("approval_source")?,
         };
         stored.derive();
         Ok(stored)
@@ -233,6 +237,7 @@ impl Loaded {
             merging: None,
             finished_at: None,
             error: None,
+            approval_source: None,
         };
         stored.derive();
         self.decisions.push(stored);
@@ -284,10 +289,10 @@ impl Loaded {
         self.decision(id).is_none_or(entry)
     }
 
-    /// Whether the project of the item `id` merges without an approval (FR-049).
+    /// Whether the item `id` merges without an approval (FR-049), by its value in force (#3247).
     pub fn merges_alone(&self, id: &str) -> bool {
         self.task(id)
-            .is_some_and(|t| self.approval_off.contains(&t.task.project))
+            .is_some_and(|t| self.approval_of(t).value == Approval::NotRequired)
     }
 
     /// Every decision, void and finished ones too.
@@ -318,7 +323,7 @@ impl Loaded {
         }
     }
 
-    /// Ends the runtime's own decisions of projects that need an approval now (FR-049); one whose
+    /// Ends the runtime's own decisions of items that need an approval now (FR-049); one whose
     /// merge is under way ends with it.
     pub(crate) fn end_auto(&mut self, now: i64) {
         let over: Vec<String> = self
@@ -375,7 +380,7 @@ impl SqlQueueStore {
     ) -> Result<Vec<StoredDecision>, sqlx::Error> {
         sqlx::query(
             "SELECT id, task_id, kind, by_user, by_name, note, heads, decided_at, void_at, \
-             void_cause, merging_at, merging_pr, finished_at, error FROM task_decisions \
+             void_cause, merging_at, merging_pr, finished_at, error, approval_source FROM task_decisions \
              WHERE tenant_id = $1 ORDER BY decided_at, id",
         )
         .bind(self.tenant())
@@ -383,22 +388,6 @@ impl SqlQueueStore {
         .await?
         .iter()
         .map(StoredDecision::decode)
-        .collect()
-    }
-
-    /// The projects that merge without an approval of the owner (FR-049).
-    pub(crate) async fn approval_off_in(
-        &self,
-        conn: &mut AnyConnection,
-    ) -> Result<BTreeSet<String>, sqlx::Error> {
-        sqlx::query(
-            "SELECT identity FROM project_registry WHERE tenant_id = $1 AND require_approval = 0",
-        )
-        .bind(self.tenant())
-        .fetch_all(conn)
-        .await?
-        .iter()
-        .map(|r| r.try_get("identity"))
         .collect()
     }
 
@@ -418,12 +407,14 @@ impl SqlQueueStore {
                 .map_err(|e| sqlx::Error::Encode(e.to_string().into()))?;
             sqlx::query(
                 "INSERT INTO task_decisions (tenant_id, id, task_id, kind, by_user, by_name, note, \
-                 heads, decided_at, void_at, void_cause, merging_at, merging_pr, finished_at, error) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) \
+                 heads, decided_at, void_at, void_cause, merging_at, merging_pr, finished_at, error, \
+                 approval_source) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) \
                  ON CONFLICT (tenant_id, id) DO UPDATE SET heads = excluded.heads, \
                  void_at = excluded.void_at, void_cause = excluded.void_cause, \
                  merging_at = excluded.merging_at, merging_pr = excluded.merging_pr, \
-                 finished_at = excluded.finished_at, error = excluded.error",
+                 finished_at = excluded.finished_at, error = excluded.error, \
+                 approval_source = excluded.approval_source",
             )
             .bind(self.tenant())
             .bind(d.decision.id.clone())
@@ -440,6 +431,7 @@ impl SqlQueueStore {
             .bind(d.merging.as_ref().map(|(_, pr)| pr.clone()))
             .bind(d.finished_at)
             .bind(d.error.clone())
+            .bind(d.approval_source.clone())
             .execute(&mut *conn)
             .await?;
         }
