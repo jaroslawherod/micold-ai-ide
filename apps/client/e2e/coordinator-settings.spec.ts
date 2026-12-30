@@ -3,7 +3,7 @@
 // by the value is `crates/micold-orchestrator/tests/hold_and_first/settings_e2e.rs`.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addProject, createCoordinator, provisionMock, signInToDesk, withCoordinatorSettings } from "./helpers";
+import { addProject, createCoordinator, openAllSessions, provisionMock, signInToDesk, withCoordinatorSettings } from "./helpers";
 
 const WIDE = { width: 1280, height: 900 };
 const PHONE = { width: 390, height: 844 };
@@ -115,7 +115,9 @@ test("a viewer reads the values and changes none", async ({ page }) => {
 test("adding a project to a coordinator that merges without approval asks, and names it (US3 3)", async ({ page }) => {
   await desk(page);
   await mergesWithoutApproval(page);
+  await openAllSessions(page);
   await addProject(page, "url", "https://github.com/acme-org/web");
+  await page.getByRole("button", { name: "Coordinators" }).click();
   await page.getByTestId("coordinator-row-cfg-c").click();
   await selectAddedProject(page);
   const added = page.getByTestId("approval-confirm-projects");
@@ -125,13 +127,16 @@ test("adding a project to a coordinator that merges without approval asks, and n
   await page.getByTestId("approval-confirm-confirm").click();
   await expect(confirmDialog(page)).toHaveCount(0);
   await expect(page.getByTestId("new-coordinator-dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "Details" }).click();
   await expect(page.getByTestId("coordinator-projects")).toContainText("web");
 });
 
 test("an operator cannot add a project to such a coordinator", async ({ page }) => {
   await desk(page);
   await mergesWithoutApproval(page);
+  await openAllSessions(page);
   await addProject(page, "url", "https://github.com/acme-org/web");
+  await page.getByRole("button", { name: "Coordinators" }).click();
   await page.getByTestId("coordinator-row-cfg-c").click();
   await provisionMock(page, "setRole", "operator");
   await selectAddedProject(page);
