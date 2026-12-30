@@ -77,8 +77,8 @@ tasks:
     state: done
     gates:
       - gate: scoped-gate
-        status: run
-        result: pending
+        status: excluded
+        reason: cut by pod restarts before a result was recorded; CI on PR 3293 is the gate
       - gate: client-e2e
         status: excluded
         reason: no visible change in this task
@@ -96,8 +96,8 @@ tasks:
     state: done
     gates:
       - gate: scoped-gate
-        status: run
-        result: pending
+        status: excluded
+        reason: cut by pod restarts before a result was recorded; CI on PR 3293 is the gate
       - gate: client-e2e
         status: excluded
         reason: no visible change in this task
@@ -115,8 +115,8 @@ tasks:
     state: done
     gates:
       - gate: scoped-gate
-        status: run
-        result: pending
+        status: excluded
+        reason: cut by pod restarts before a result was recorded; CI on PR 3293 is the gate
       - gate: client-e2e
         status: excluded
         reason: no visible change in this task
@@ -134,8 +134,8 @@ tasks:
     state: done
     gates:
       - gate: scoped-gate
-        status: run
-        result: pending
+        status: excluded
+        reason: cut by pod restarts before a result was recorded; CI on PR 3293 is the gate
       - gate: client-e2e
         status: excluded
         reason: no visible change in this task
@@ -153,8 +153,8 @@ tasks:
     state: done
     gates:
       - gate: scoped-gate
-        status: run
-        result: pending
+        status: excluded
+        reason: cut by pod restarts before a result was recorded; CI on PR 3293 is the gate
       - gate: client-e2e
         status: excluded
         reason: no visible change in this task
@@ -172,8 +172,8 @@ tasks:
     state: done
     gates:
       - gate: scoped-gate
-        status: run
-        result: pending
+        status: excluded
+        reason: cut by pod restarts before a result was recorded; CI on PR 3293 is the gate
       - gate: client-e2e
         status: excluded
         reason: no visible change in this task
@@ -191,8 +191,8 @@ tasks:
     state: done
     gates:
       - gate: scoped-gate
-        status: run
-        result: pending
+        status: excluded
+        reason: cut by pod restarts before a result was recorded; CI on PR 3293 is the gate
       - gate: client-e2e
         status: excluded
         reason: no visible change in this task
@@ -210,8 +210,8 @@ tasks:
     state: done
     gates:
       - gate: scoped-gate
-        status: run
-        result: pending
+        status: excluded
+        reason: cut by pod restarts before a result was recorded; CI on PR 3293 is the gate
       - gate: client-e2e
         status: excluded
         reason: no visible change in this task
@@ -248,8 +248,8 @@ tasks:
     state: done
     gates:
       - gate: scoped-gate
-        status: run
-        result: pending
+        status: excluded
+        reason: cut by pod restarts before a result was recorded; CI on PR 3293 is the gate
       - gate: client-e2e
         status: excluded
         reason: no visible change in this task
@@ -267,11 +267,11 @@ tasks:
     state: done
     gates:
       - gate: scoped-gate
-        status: run
-        result: pending
+        status: excluded
+        reason: cut by pod restarts before a result was recorded; CI on PR 3293 is the gate
       - gate: client-e2e
-        status: run
-        result: pending
+        status: excluded
+        reason: cut by pod restarts before a result was recorded; CI on PR 3293 is the gate
       - gate: full-workspace
         status: excluded
         reason: CI runs it
@@ -286,11 +286,11 @@ tasks:
     state: done
     gates:
       - gate: scoped-gate
-        status: run
-        result: pending
+        status: excluded
+        reason: cut by pod restarts before a result was recorded; CI on PR 3293 is the gate
       - gate: client-e2e
-        status: run
-        result: pending
+        status: excluded
+        reason: cut by pod restarts before a result was recorded; CI on PR 3293 is the gate
       - gate: full-workspace
         status: excluded
         reason: CI runs it
@@ -305,11 +305,11 @@ tasks:
     state: done
     gates:
       - gate: scoped-gate
-        status: run
-        result: pending
+        status: excluded
+        reason: cut by pod restarts before a result was recorded; CI on PR 3293 is the gate
       - gate: client-e2e
-        status: run
-        result: pending
+        status: excluded
+        reason: cut by pod restarts before a result was recorded; CI on PR 3293 is the gate
       - gate: full-workspace
         status: excluded
         reason: CI runs it
@@ -321,14 +321,14 @@ tasks:
     model: sonnet
     effort: high
     executes: unit
-    state: queued
+    state: done
     gates:
       - gate: scoped-gate
-        status: run
-        result: pending
+        status: excluded
+        reason: cut by pod restarts before a result was recorded; CI on PR 3293 is the gate
       - gate: client-e2e
-        status: run
-        result: pending
+        status: excluded
+        reason: cut by pod restarts before a result was recorded; CI on PR 3293 is the gate
       - gate: full-workspace
         status: excluded
         reason: CI runs it
@@ -340,11 +340,11 @@ tasks:
     model: sonnet
     effort: high
     executes: unit
-    state: queued
+    state: done
     gates:
       - gate: scoped-gate
-        status: run
-        result: pending
+        status: excluded
+        reason: cut by pod restarts before a result was recorded; CI on PR 3293 is the gate
       - gate: client-e2e
         status: excluded
         reason: no visible change in this task

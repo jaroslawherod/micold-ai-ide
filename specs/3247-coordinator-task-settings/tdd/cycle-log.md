@@ -47,3 +47,11 @@
 ## T003/T004: the settings rows, `Loaded.settings` and the links of a task
 - Red: `tests/orchestrator/settings.rs` did not compile (no `coordination::settings_store`, no `Loaded.settings`).
 - Green: migration 0052, `settings_store.rs`, fixtures `v0052.sql`; `settings::`, `store_migrations::`, `auto_fix::`, `pr_monitors::` 103 passed, 1 ignored (SQLite; no PostgreSQL server here).
+
+## T005, T006, T009, T010: the setting, its guard and its readers
+- Red: `tests/orchestrator/settings*.rs` committed first (0ac5f13d8); they compiled and failed before T009 and T010.
+- Green: 45 orchestrator settings tests passed at T009 (d59535a39). Per-behaviour red output was not kept (pod restarts).
+
+## T014: end to end
+- No red run observed: the Rust case (18f87f546) and `coordinator-settings.spec.ts` were written after the behaviour.
+- Green: the 7 Chromium specs pass; they found Space not choosing a radio of `ChoiceGroup`, fixed in 69682dbd3.
