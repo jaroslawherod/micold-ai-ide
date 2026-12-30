@@ -19,7 +19,7 @@ const OLD: &str = include_str!("../fixtures/daemon_v132/settings.json");
 const WRONG_TYPES: &str = include_str!("../fixtures/daemon_v132/settings_wrong_types.json");
 
 /// What this change removes from the file.
-const REMOVED: [&str; 21] = [
+const REMOVED: [&str; 22] = [
     "theme",
     "reduce_motion",
     "suggestion_chips",
@@ -41,6 +41,7 @@ const REMOVED: [&str; 21] = [
     "default_ai_cli",
     "plan_usage_enabled",
     "plan_usage_warn_percent",
+    "pr_status_enabled",
 ];
 
 /// A daemon's directory with its settings file, and the process on it.

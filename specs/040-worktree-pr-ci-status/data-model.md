@@ -130,7 +130,7 @@ renamed or re-branched between readings just stops matching.
 | | |
 |---|---|
 | Type | `bool` |
-| Default | `false`, by `#[serde(default)]`; a `settings.json` written before this feature reads as off (FR-030) |
+| Default | `true`; stored as `pull_request_status`, and the earlier `pr_status_enabled` key is not read (FR-030) |
 | Owner | the daemon's half of `settings.json` (as `tool_server_enabled`) |
 | Wire | `DaemonSettings.pr_status_enabled: bool`; `ClientMsg::SettingsSet { pr_status_enabled: Option<bool> }` (`None` = leave as is) |
 | Version | `SETTINGS_VERSION` unchanged (additive, defaulted) |

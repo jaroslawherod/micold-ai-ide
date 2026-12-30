@@ -130,7 +130,7 @@ changes from **GitHub issues** to **GitHub** (also in `features/settings.rs`, th
 > when the project opens, every 5 minutes, and when you refresh the worktree list. Only the
 > repository's name and your worktrees' branch names are sent.
 
-- Unchecked on a first start (FR-030).
+- Checked on a first start (FR-030).
 - The note states the three things FR-029 asks for: what is read, how often, what is sent.
 - Follows the Settings draft rules of the section's other controls: `Msg::PrStatusToggled(bool)`
   on the draft, sent as `SettingsSet { pr_status_enabled: Some(v) }` when the draft is applied.
