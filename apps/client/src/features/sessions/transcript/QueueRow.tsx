@@ -16,8 +16,8 @@ import { oneLine } from "./toolCards";
 /** How much of a message its buttons' names carry. */
 const NAME_LENGTH = 40;
 export const shortName = (text: string): string => (text.length > NAME_LENGTH ? `${text.slice(0, NAME_LENGTH)}…` : text);
-/** The menu item of Interrupt and send now: last, set apart, in words and in the colour of what destroys. */
-export const interruptItem = (label: string, onPress: () => void): OverflowMenuItem => ({ id: "queue-interrupt", label, onPress, destructive: true, divider: true });
+/** The menu item of Interrupt and send now: last, in words and in the colour of what destroys. */
+export const interruptItem = (label: string, onPress: () => void): OverflowMenuItem => ({ id: "queue-interrupt", icon: "stop-circle-outline", label, onPress, destructive: true });
 /** The mark of a caption line. */
 const MARK_SIZE = 16;
 
@@ -98,7 +98,7 @@ export function QueueRow({ message, narrow, mayChange, enabled, sends, beingTake
             {sends ? <IconAction ref={at("send")} testID="queue-send-now" icon="send-outline" label={t("queue.sendNow", { text: name })} disabled={!enabled || beingTaken} onPress={onSend} /> : null}
             {narrow ? (
               // The menu holds the edit here: the focus that would go to the edit goes to it.
-              <View ref={at("edit")}>{more([...others.map(({ reason, ...item }) => ({ ...item, disabled: reason !== undefined, ...(reason ? { disabledReason: reason } : {}) })), ...interrupt])}</View>
+              <View ref={at("edit")}>{more([...others.map(({ reason, ...item }) => ({ ...item, disabled: reason !== undefined, ...(reason ? { disabledReason: reason } : {}) })), ...interrupt.map((item) => ({ ...item, divider: true }))])}</View>
             ) : (
               <>
                 {others.map(({ id, icon, label, reason, onPress }, i) => (
