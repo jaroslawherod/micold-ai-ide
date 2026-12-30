@@ -233,6 +233,12 @@ reviews:
     snapshot: "f5f06b6bc5d84fa3cdcf04b8142c7000d8f9018e:187ec015da8dae94389f6fa6597ef96601bde796"
     head: e5c38a0237ffcab494068fb49e13dee4d4fd533d
     verdict: "MINOR-ONLY: 3 MINOR, fixed, prose only"
+  - review: Review A
+    round: 4
+    scope: M1
+    snapshot: "b6be8f5098ebf6bbd405c7e72881aede58e46cd3:0bc53f6e03b351575b6f97afea510930b01a8459"
+    head: 0bc53f6e03b351575b6f97afea510930b01a8459
+    verdict: "CLEAN: scoped to the changes after round 3 and the merge of main; not counted"
 declined:
   - milestone: M1
     review: A
