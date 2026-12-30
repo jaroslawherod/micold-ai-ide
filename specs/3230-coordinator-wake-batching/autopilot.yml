@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: task-62c77695
 started: 2026-12-30
-phase: tasks
-next_step: "tasks unit"
+phase: milestones
+next_step: "design PR merge, then milestone M1"
 prs: []
 milestones:
   - id: M1
@@ -36,6 +36,22 @@ tasks:
       - gate: scoped-gate
         status: excluded
         reason: spec only, no code to check
+  - id: tasks
+    unit: Tasks 3230
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: doc-set
+        status: run
+        result: complete
+      - gate: criteria-observables
+        status: run
+        result: "pass, spec has no observables table"
+      - gate: scoped-gate
+        status: excluded
+        reason: specs only, no code
 decisions:
   - id: D1
     phase: spec
@@ -134,7 +150,23 @@ reviews:
     snapshot: "35a105e57d3bdd0689df44750e4e13c450a20054:bec31b9d802a6c08f2abe013737f382b590d0260"
     head: 14aa0567626f9afb999ecf2bc7eadadcab8d1bda
     verdict: "MINOR-ONLY: 3 MINOR, fixed"
-declined: []
+  - review: Tasks review
+    round: 1
+    scope: design
+    snapshot: "a99ce1ceb63c49f5a9041046a533da9e3ee2239c:7f1daf5b159b91bacd3cbfd9064f242b672520e0"
+    head: b01b34cf9c5eedf2c1e1c2d6d59c2fd0d3d4b846
+    verdict: "CHANGES: 4 MAJOR, 2 MINOR, all fixed"
+  - review: Tasks review
+    round: 2
+    scope: design
+    snapshot: "8f4a07f99625b23675905791b062bf51addf01eb:7f1daf5b159b91bacd3cbfd9064f242b672520e0"
+    head: b01b34cf9c5eedf2c1e1c2d6d59c2fd0d3d4b846
+    verdict: CLEAN
+declined:
+  - milestone: M1
+    review: speckit-analyze
+    finding: "C2: split M1 (16 tasks) into foundation and behaviour"
+    why: "phase 2 has no observable deliverable (milestones.md rule 1) and US1 to US3 are one rule; reason recorded under tasks.md Milestones"
 handover: None.
 escalation: None.
 followups: []
