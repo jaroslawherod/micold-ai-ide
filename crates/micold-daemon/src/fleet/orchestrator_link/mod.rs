@@ -29,6 +29,7 @@ pub mod dial;
 pub mod facts;
 pub mod renew;
 pub mod resend;
+pub mod task_steps;
 pub mod tls;
 pub mod token_use;
 pub mod virtual_conn;
@@ -78,6 +79,8 @@ const CAPABILITIES: &[&str] = &[
     micold_core::coordination::work_order::CAP_WORKSPACE_PROVISION,
     // It keeps the flow of a task and runs its worker by it (#3060).
     micold_core::coordination::work_order::CAP_TASK_FLOW,
+    // It tells which steps of a task's flow ran, when asked and at each change (#3061).
+    micold_core::coordination::work_order::CAP_TASK_STEPS,
     // It holds one token per repository for a session there, and is handed them again (#2816).
     micold_core::coordination::work_order::CAP_WORKSPACE_ACCESS,
     // It tells what of a worker's work is saved nowhere else (#2915).
@@ -678,6 +681,8 @@ impl Link {
                     .then_some(self.timing);
                 let backup = area_backup::enabled(&listed, area_backup::BackupTiming::default());
                 let token_use = token_use::enabled(&listed);
+                let task_steps =
+                    listed.contains(micold_core::coordination::work_order::CAP_TASK_STEPS);
                 self.policy.on_linked();
                 self.report.set(LinkStatus::Linked, "");
                 self.parked_since = None;
@@ -695,6 +700,7 @@ impl Link {
                         facts,
                         backup,
                         token_use,
+                        task_steps,
                     },
                 )
                 .await;

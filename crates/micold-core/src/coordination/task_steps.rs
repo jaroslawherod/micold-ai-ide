@@ -12,6 +12,9 @@ use super::task_flow::{document, FlowAction, TaskContext, TaskFlow, Unusable};
 /// The most characters of a reason or of a value that leave the worker's pod.
 pub const MOST_TEXT: usize = 1000;
 
+/// The most bytes of a report between two processes of the runtime.
+pub const MOST_REPORT: usize = 4 << 20;
+
 /// The actions whose steps must have passed for a pull request's commit, in the order of the flow.
 const CHECKED: [&str; 2] = ["check", "review"];
 /// The columns in which a flow stands, in their order.
@@ -128,9 +131,18 @@ impl StepsReport {
 
     /// The report in `text`, as another process of the runtime wrote it.
     pub fn read(text: &str) -> Result<Self, Unusable> {
+        within_limit(text)?;
         let report = serde_json::from_str(text)
             .map_err(|_| Unusable::Malformed("it is no JSON".to_owned()))?;
         Self::of(report)
+    }
+
+    /// The report as [`Self::read`] reads it. One that is too long is unusable.
+    pub fn write(&self) -> Result<String, Unusable> {
+        let text =
+            serde_json::to_string(self).map_err(|error| Unusable::Malformed(error.to_string()))?;
+        within_limit(&text)?;
+        Ok(text)
     }
 
     fn of(report: Value) -> Result<Self, Unusable> {
@@ -144,6 +156,14 @@ impl StepsReport {
         }
         Ok(report)
     }
+}
+
+fn within_limit(report: &str) -> Result<(), Unusable> {
+    if report.len() > MOST_REPORT {
+        let why = format!("its report is over {} MiB", MOST_REPORT >> 20);
+        return Err(Unusable::Malformed(why));
+    }
+    Ok(())
 }
 
 /// Shorten `text` to [`MOST_TEXT`] characters; whether it was longer.

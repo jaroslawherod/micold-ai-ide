@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use futures_util::SinkExt;
+use futures_util::{SinkExt, StreamExt};
 use micold_core::coordination::task_flow::digest;
 use micold_core::coordination::work_order::{TaskId, WorkspaceAccess};
 use micold_core::fleet::worker_file::WorkerFile;
@@ -185,6 +185,86 @@ async fn a_session_starts_on_the_flow_it_names_or_not_at_all() {
     let stored = asks(&mut client, put(8, &flow, &bundle, &context), 8).await;
     assert!(stored.is_ok(), "{stored:?}");
     assert_eq!((starts(dir), listed(session).flow_missing), (ran, None));
+}
+
+/// #3061: the orchestrator asks which steps of a flow ran, and is told of each change unasked, but only when
+/// its verdict takes them.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_steps_of_a_session_reach_the_orchestrator() {
+    use micold_core::coordination::task_steps::StepsReport;
+    use micold_core::platform::protocol::codec::{ClientCodec, DaemonCodec};
+    use micold_daemon::fleet::orchestrator_link::dial::{steady_peer, Conns, Pushes};
+    use tokio_util::codec::Framed;
+
+    fake_stream_cli();
+    let (data, project) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let dir = project.path();
+    stream_script(dir, "");
+    let state = service(dir, vec![]);
+    let (bundle, context) = (example("1/bundle.json"), example("1/context.json"));
+    let flow = TaskFlowRef {
+        task: TaskId::new("t-1"),
+        digest: digest(&bundle, &context),
+    };
+    let (hooks, _listener) = HookReceiver::bind(data.path().join("hooks")).await.unwrap();
+    state.set_hooks(hooks);
+    state.set_task_flows(Arc::new(StoredFlows::installed(data.path())));
+    let mut client = connect_link(&state).await;
+    asks(&mut client, put(1, &flow, &bundle, &context), 1)
+        .await
+        .unwrap();
+    asks(&mut client, create(2, dir, Some(flow.clone())), 2)
+        .await
+        .unwrap();
+
+    let TaskFlowRef { task, digest } = flow;
+    let journal = data.path().join("task-flows/t-1");
+    let journal = journal.join(format!("{digest}.journal.json"));
+    std::fs::write(&journal, example("../steps/passed.json")).unwrap();
+    let ask = ClientMsg::ReadTaskSteps {
+        req: 3,
+        task: task.clone(),
+        digest: digest.clone(),
+    };
+    let said = asks(&mut client, ask, 3).await.unwrap();
+    let OperationResult::TaskSteps {
+        steps: Some(asked), ..
+    } = said
+    else {
+        panic!("{said:?}")
+    };
+    assert!(!StepsReport::read(&asked).unwrap().results.is_empty());
+
+    for takes in [false, true] {
+        let (ours, theirs) = tokio::io::duplex(1 << 20);
+        let state = Arc::clone(&state);
+        let link = tokio::spawn(async move {
+            let pushes = Pushes {
+                task_steps: takes,
+                ..Pushes::default()
+            };
+            let framed = Framed::new(ours, ClientCodec::new());
+            let (mut conns, bound) = (Conns::new(), Default::default());
+            steady_peer(framed, Some(state), &mut conns, bound, None, None, pushes).await
+        });
+        let mut theirs = Framed::new(theirs, DaemonCodec::new());
+        let within = Duration::from_secs(if takes { 10 } else { 2 });
+        let told = tokio::time::timeout(within, theirs.next()).await;
+        if takes {
+            let Ok(Some(Ok(Frame::Control(told)))) = told else {
+                panic!("{told:?}")
+            };
+            let pushed = ClientMsg::TaskSteps {
+                task: task.clone(),
+                digest: digest.clone(),
+                steps: asked.clone(),
+            };
+            assert_eq!(told, pushed);
+        } else {
+            assert!(told.is_err(), "{told:?}");
+        }
+        link.abort();
+    }
 }
 
 /// A daemon that keeps its list of projects and sessions in `data`.
