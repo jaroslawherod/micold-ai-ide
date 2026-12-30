@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: task-3cb0808e
 started: 2026-12-30
-phase: plan
-next_step: "plan unit (continued): review round 1 of the plan"
+phase: tasks
+next_step: tasks unit
 prs: []
 milestones: []
 tasks:
@@ -41,7 +41,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: handover
+    state: done
     gates:
       - gate: scoped-gate
         status: excluded
@@ -95,6 +95,12 @@ decisions:
     answer: "Only once [session.env] is delivered to sessions: today no launch reads it, so the coordinator does not start with it. The check looks at the assembled environment"
     by: agent-resolved
     evidence: "research.md R5; session.env is read by session_extras Egress::of and resolved.rs only"
+  - id: D9
+    phase: plan
+    question: "Where is the coordinator's table declared, when platform code may not import a domain anew?"
+    answer: "The plain struct in platform/daemon_config, its setting() in sessions/auto_compact.rs; the import baseline is not extended"
+    by: agent-resolved
+    evidence: "Constitution IX rule 4; scripts/checks/check-platform-imports.py exits 1 on the type in sessions (plan review round 1, F1)"
 reviews:
   - review: Spec review
     round: 1
@@ -114,8 +120,20 @@ reviews:
     snapshot: "f2b4c481dd35ab43f710508eb48ea2df2d6466d9:7197090597471a3a09447140bd4ed69dbb4c3c8d"
     head: b246fe869c16a546a4aa35c05e4464a7986b2f94
     verdict: "MINOR-ONLY: 2 MINOR, fixed"
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "5081bb9aa0cfef42887f950646ab0ad35606a763:b4b33247cf2a29744d4fd848608d207c2fadf8bd"
+    head: 2af20ae2c7fe26a8cc19f7c7c2875f0557a80402
+    verdict: "CHANGES: 1 BLOCKER, 2 MINOR, all fixed"
+  - review: Plan review
+    round: 2
+    scope: design
+    snapshot: "b563a857d403e471e4db66cf82b4c41fc79c782f:2af20ae2c7fe26a8cc19f7c7c2875f0557a80402"
+    head: 012d3952b40f7bc6f68e7294c02e14ea4003c659
+    verdict: "MINOR-ONLY: 2 MINOR, fixed"
 declined: []
-handover: "Done: plan.md, research.md, data-model.md, quickstart.md and contracts/daemon-toml.md are written and committed; no review yet. Next: tasks/plan.md step 2 (review round 1, model opus, rubrics/plan.md; the constitution has nine principles, the rubric says eight), fix, record the verdict, then set task plan to done and next_step to 'tasks unit'. No PR. Point the reviewer at research R4 and R5 (respawn_primary; [session.env] reaches no session, so US2 scenario 6 is tested with [[ai.cli]].env). Not checked: whether the platform-imports baseline in CI counts the new type name in daemon_config/mod.rs."
+handover: None.
 escalation: None.
 followups:
   - "To file (from the recorded plan, not verified in this unit): the workers' threshold_pct on models with a 1M window probably compacts later than the CLI's default"
@@ -132,6 +150,11 @@ phase_times:
     started_at: "2026-12-30T00:36:03Z"
     ended_at: "2026-12-30T00:37:11Z"
     wall_seconds: 68
+  - phase: plan
+    kind: work
+    started_at: "2026-12-30T00:37:11Z"
+    ended_at: "2026-12-30T00:48:35Z"
+    wall_seconds: 684
 tokens:
   - phase: spec
     kind: unit
@@ -341,5 +364,140 @@ tokens:
     cost_eq: 939234
     wall_s: 6569
     tool_calls: 47
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: self
+    input: 8
+    cache_read: 532704
+    cache_write: 5468
+    output: 1368
+    cost_eq: 71054
+    wall_s: 356
+    tool_calls: 2
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan review 3229 round 1 [a13c1c]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 22
+    cache_read: 975127
+    cache_write: 160035
+    output: 16244
+    cost_eq: 378798
+    wall_s: 170
+    tool_calls: 35
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Clarify 3229 [a15abf]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 6
+    cache_read: 225208
+    cache_write: 6311
+    output: 1051
+    cost_eq: 35671
+    wall_s: 14
+    tool_calls: 3
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan review 3229 round 2 [a169b8]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 24
+    cache_read: 659724
+    cache_write: 97556
+    output: 14847
+    cost_eq: 262176
+    wall_s: 356
+    tool_calls: 25
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan 3229 [abd16f]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 32
+    cache_read: 1700046
+    cache_write: 167317
+    output: 29209
+    cost_eq: 525228
+    wall_s: 6660
+    tool_calls: 40
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan 3229 part 2 [aea73d]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 30
+    cache_read: 860372
+    cache_write: 102883
+    output: 16686
+    cost_eq: 298101
+    wall_s: 7043
+    tool_calls: 32
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 268
+    cache_read: 8778543
+    cache_write: 1067312
+    output: 147070
+    cost_eq: 3117580
+    wall_s: 34016
+    tool_calls: 238
+    rebuilds: 3
+    review_rounds: "5"
+  - phase: plan
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 160
+    cache_read: 5216344
+    cache_write: 662093
+    output: 99141
+    cost_eq: 1845116
+    wall_s: 26735
+    tool_calls: 164
+    rebuilds: 2
+    review_rounds: -
+  - phase: plan
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 108
+    cache_read: 3562199
+    cache_write: 405219
+    output: 47929
+    cost_eq: 1272464
+    wall_s: 7281
+    tool_calls: 74
     rebuilds: 1
     review_rounds: -
