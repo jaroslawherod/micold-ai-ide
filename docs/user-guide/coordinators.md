@@ -957,6 +957,10 @@ git repository under its data directory (`coordinator-areas/<coordinator id>/`),
 | `coordinator.toml` | the coordinator's id and name |
 | `ledger.md` | its units, written by the orchestrator; the session must not edit it |
 
+The session reads `memory.md`, `decisions.md` and `notes/` when it starts or resumes, and again after its
+context was compacted, which on Claude Code happens near 147,000 tokens unless you
+[choose otherwise](daemon-configuration.md#auto-compact-of-coordinator-sessions).
+
 Every change the session makes there is committed for it, about two seconds after the last write.
 The area is not a project: it is not listed among your projects and you cannot add, rename or
 remove it as one, nor create, delete, rename, include or exclude its worktrees. Only the

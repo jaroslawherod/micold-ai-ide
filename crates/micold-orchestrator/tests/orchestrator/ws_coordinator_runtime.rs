@@ -164,6 +164,24 @@ async fn a_started_session_runs_in_its_state_area_briefed_with_no_projects() {
     refused(&start(&mut ws, 4, &c1, "d1").await, "occupied");
 }
 
+/// #3229, US1.1: end to end, a coordinator in the structured view starts with the default window of
+/// auto-compact when nothing is configured.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_started_coordinator_has_the_default_auto_compact_window() {
+    let (api, _d1, data, _dir) = stack().await;
+    let mut ws = api.client().await;
+    let c1 = create(&mut ws, 1, "release", &[]).await;
+
+    let started = start(&mut ws, 2, &c1, "d1").await;
+    assert_eq!(started["type"], "coordinator_runtime", "{started}");
+    let env = crate::structured::record(&area_of(&data, &c1).worktree(), "env-record");
+    assert!(
+        env.lines()
+            .any(|var| var == "CLAUDE_CODE_AUTO_COMPACT_WINDOW=180000"),
+        "{env}"
+    );
+}
+
 /// FR-018 and the refusals of contracts/coordinator-api.md: the implicit coordinator, an unknown
 /// one, a daemon too old to hold an area and one with a dedicated pod.
 #[tokio::test(flavor = "multi_thread")]
