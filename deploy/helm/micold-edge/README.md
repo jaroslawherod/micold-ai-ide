@@ -3,7 +3,7 @@
 A Micold customer edge (#2051): a tunnel client (`micold-daemon edge`, the micold image) that
 enrolls with and dials the control site, with read-only Grafana (`grafana/mcp-grafana`) and
 Kubernetes (`containers/kubernetes-mcp-server`) MCP servers as sidecars on `127.0.0.1`. No inbound
-port. Guide: `docs/user-guide/edge.md`. Contract: `specs/2051-agents-m1-control-site-and-customer-edge/contracts/edge-chart.md`.
+port. Guide: `docs/user-guide/kubernetes-install.md` ("A customer edge"). Contract: `specs/2051-agents-m1-control-site-and-customer-edge/contracts/edge-chart.md`.
 
 ```sh
 helm install edge deploy/helm/micold-edge -n micold-edge --create-namespace -f my-values.yaml

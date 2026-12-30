@@ -1,53 +1,15 @@
-# The orchestrator's certificate authority: backup, restore and loss
+# Back up the certificate authority
 
-An orchestrator started with `--enroll-listen` runs its own certificate authority (CA). It signs the
-short-lived certificates enrolled daemons prove who they are with (see
-[Enrolling a daemon with a token](enrolling-daemons.md#enrolling-a-daemon-with-a-token)). Every daemon
-pins this CA, so the CA key is the one file whose loss strands them all.
+The orchestrator runs its own certificate authority (CA). Every daemon trusts it. Lose the CA key and every
+daemon has to be enrolled again.
 
-## Where it is
+The CA is in `<data_dir>/ca/` (`ca.key`, `ca.crt`), not in the database. In a cluster it comes from the
+Secret `orchestrator.ca.secret`.
 
-The first start creates `<data_dir>/ca/`, mode `0700`:
+**Back up:** copy the whole `ca/` directory (or keep the Secret safe). Treat `ca.key` like a password. Back
+up the database too.
 
-| File | What |
-|---|---|
-| `ca.key` | The CA's private key, mode `0600`. Secret. |
-| `ca.crt` | The CA certificate daemons pin; its SHA-256 is the `ca_sha256` fingerprint. |
-| `server.crt`, `server.key` | The enrollment listener's certificate and key, reissued from the CA as it ages. |
+**Restore:** put `ca/` back with the same modes (`0700` directory, `0600` key), restore a database from the
+same time or later, and start the orchestrator.
 
-Later starts load the same CA, so the fingerprint stays the same. The CA is **not** in the database
-or in its backups: the enrolled daemons, their certificate serials and the revocations are.
-
-## Back up
-
-1. Stop the orchestrator (or copy while nothing writes `<data_dir>/ca/`).
-2. Copy the whole `<data_dir>/ca/` directory to storage only you can read. Treat `ca.key` like a
-   password: anyone holding it can issue a certificate for any daemon id.
-3. Back up the database as usual ([Orchestrator storage](orchestrator-storage.md)).
-
-## Restore
-
-1. Put the `ca/` directory back under the data directory, keeping its modes (`0700` and `0600`).
-2. Restore the database from the same time or later.
-3. Start the orchestrator. It loads the restored CA: the fingerprint is the old one, and a daemon
-   enrolled before the backup links and renews as before.
-
-A database restored from **before** a revocation forgets it: revoke those daemons again.
-
-## When the CA key is lost
-
-Without `ca.key` no certificate can be issued or renewed under the old CA, and every daemon's
-certificate runs out within its lifetime. There is no recovery: create a new CA and enroll every
-daemon again.
-
-1. Stop the orchestrator and remove `<data_dir>/ca/`.
-2. Start it: a new CA is created, with a new fingerprint.
-3. For each daemon, create a new enrollment token and run `micold-daemon enroll` on its machine with
-   the new `--ca-sha256` (or the new `ca.crt` as `--ca-file`). Each daemon gets a new id.
-
-## Rotating the CA
-
-Rotating on purpose (the key may have leaked, or policy says so) is the same as a loss: remove
-`<data_dir>/ca/`, start, and enroll every daemon again. Revoke the old daemon ids first, so a stolen
-certificate cannot link while the old CA's certificates are still valid. Rotation with both CAs
-trusted at once is not supported.
+**Lost or leaked:** remove `ca/`, start the orchestrator (a new CA is made) and enroll every daemon again.

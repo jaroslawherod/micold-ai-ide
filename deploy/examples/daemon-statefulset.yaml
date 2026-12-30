@@ -7,7 +7,7 @@
 # Before you apply it (kubectl apply -n <namespace> -f this file), with the release `micold` in
 # <namespace> and `orchestrator.enroll.enabled` and `link.enabled` on:
 #   1. Make one enrollment token per replica with the client API's request `create_enrollment_token`
-#      (docs/user-guide/enrolling-daemons.md, "One complete example") and store them, key `token-<ordinal>`:
+#      (docs/user-guide/kubernetes-install.md, "Daemons you run yourself") and store them, key `token-<ordinal>`:
 #        kubectl -n <namespace> create secret generic micold-daemon-tokens \
 #          --from-file=token-0=./token-0 --from-file=token-1=./token-1
 #   2. Set `daemonExample.caSha256` in the ConfigMap below to the SHA-256 of the orchestrator CA
