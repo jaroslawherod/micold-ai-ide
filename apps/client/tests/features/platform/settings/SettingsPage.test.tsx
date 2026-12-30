@@ -170,7 +170,8 @@ describe("Settings page", () => {
       const all: string[] = [...SWITCH_NAMES.integrations];
       seen[section] = body(section)
         .queryAllByRole("switch")
-        .map((s) => s.props.accessibilityLabel as string)
+        // A switch with a caption is named "label. caption".
+        .map((s) => (s.props.accessibilityLabel as string).split(". ")[0]!)
         .filter((name) => all.includes(name));
     }
     for (const [section, names] of Object.entries(SWITCH_NAMES)) {
@@ -187,7 +188,7 @@ describe("Settings page", () => {
   const READS: Record<SettingsSectionId, string[]> = {
     account: [],
     appearance: [],
-    projects: ["listGithubTokens", "listProjectRegistry", "listProjectWarnings", "listUpstreamCredentials", "workerSettings"],
+    projects: ["implementationRules", "listGithubTokens", "listProjectRegistry", "listProjectWarnings", "listUpstreamCredentials", "workerSettings"],
     coordinators: [],
     integrations: ["getLabelMapping", "getSettings"],
     tokens: ["getGithubTokens", "getHeldTokens", "listGithubTokens", "listInterruptedTasks", "listProjectRegistry", "listUpstreamCredentials"],

@@ -1,12 +1,14 @@
 // The kit's open menu (#2381 M5.9, R-MENU-1): Paper's Menu, for its placement beside the anchor, drawn as
 // the kit's floating surface with `bodyMedium` items. `useMenuOverlay` holds whether it is open; mount it
 // only while it is, since Paper's Menu shows and hides on animation frames.
-import React, { type ReactNode } from "react";
+import React, { Fragment, type ReactNode } from "react";
+import { View } from "react-native";
 import { Menu, useTheme } from "react-native-paper";
 import type { AppTheme } from "../theme/buildTheme";
 import { sansFamily } from "../platform/fonts";
 import { shape, spacing, typeScale } from "../theme/tokens.generated";
 import { AppIcon } from "./AppIcon";
+import { AppText } from "./AppText";
 import { floatingShadow } from "./floating";
 
 export interface AppMenuItem {
@@ -16,6 +18,10 @@ export interface AppMenuItem {
   /** Shown in the error colour. */
   destructive?: boolean;
   disabled?: boolean;
+  /** Why it is disabled, shown under its label. */
+  disabledReason?: string;
+  /** A line above it sets it apart from the items before it. */
+  divider?: boolean;
   /** One option of a choice: sets the selected state; the chosen one has the selection fill. */
   selected?: boolean;
   /** A check mark at the end, for a field or a menu item that lists its values. */
@@ -32,6 +38,8 @@ export interface AppMenuProps {
   placement?: "over" | "under";
 }
 
+/** Where Paper's item starts its label after an icon. */
+const LABEL_START = 48;
 const ITEM_HEIGHT = 40;
 const ICON_SIZE = 20;
 
@@ -53,20 +61,32 @@ export function AppMenu({ anchor, items, onDismiss, placement = "under" }: AppMe
     >
       {items.map((item) => {
         const ink = item.disabled ? colors.onSurfaceDisabled : item.destructive ? colors.error : colors.onSurface;
+        const why = item.disabled ? item.disabledReason : undefined;
         return (
-          <Menu.Item
-            key={item.key}
-            testID={item.testID}
-            title={item.label}
-            leadingIcon={icon(item.icon, item.disabled || item.destructive ? ink : colors.onSurfaceVariant)}
-            trailingIcon={icon(item.checked ? "check" : undefined, colors.primary)}
-            disabled={item.disabled}
-            onPress={item.onPress}
-            accessibilityState={item.selected === undefined ? undefined : { selected: item.selected }}
-            style={{ height: ITEM_HEIGHT, backgroundColor: item.selected ? colors.primaryContainer : undefined }}
-            containerStyle={{ alignItems: "center" }}
-            titleStyle={{ color: ink, fontFamily: sansFamily, fontSize: typeScale.bodyMedium.size, lineHeight: typeScale.bodyMedium.lineHeight }}
-          />
+          <Fragment key={item.key}>
+            {item.divider ? <View testID={item.testID ? `${item.testID}-divider` : undefined} style={{ height: 1, marginVertical: spacing.xs, backgroundColor: colors.outlineVariant }} /> : null}
+            <Menu.Item
+              testID={item.testID}
+              title={item.label}
+              {...(why ? { accessibilityLabel: `${item.label} — ${why}` } : {})}
+              leadingIcon={icon(item.icon, item.disabled || item.destructive ? ink : colors.onSurfaceVariant)}
+              trailingIcon={icon(item.checked ? "check" : undefined, colors.primary)}
+              disabled={item.disabled}
+              onPress={item.onPress}
+              accessibilityState={item.selected === undefined ? undefined : { selected: item.selected }}
+              style={{ height: ITEM_HEIGHT, backgroundColor: item.selected ? colors.primaryContainer : undefined }}
+              containerStyle={{ alignItems: "center" }}
+              titleStyle={{ color: ink, fontFamily: sansFamily, fontSize: typeScale.bodyMedium.size, lineHeight: typeScale.bodyMedium.lineHeight }}
+            />
+            {why ? (
+              // Under the label: Paper's item has one line.
+              <View style={{ paddingStart: item.icon ? LABEL_START : spacing.md, paddingEnd: spacing.md, paddingBottom: spacing.sm }}>
+                <AppText role="caption" tone="muted">
+                  {why}
+                </AppText>
+              </View>
+            ) : null}
+          </Fragment>
         );
       })}
     </Menu>

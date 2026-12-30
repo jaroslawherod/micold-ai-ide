@@ -6,7 +6,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { View } from "react-native";
 import { Switch } from "react-native-paper";
 import type { Daemon, DaemonId, DaemonSettings, Project, SettingsChange } from "@micold/protocol";
-import { AppText, ReadNote } from "../../ui";
+import { AppText, ReadNote, SwitchRow } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { SettingsBlock, SettingsCard, SettingsColumns } from "../../ui/SettingsCard";
 import { useT } from "../../i18n/IntlProvider";
@@ -115,21 +115,25 @@ function IntegrationSwitches({ daemon, settings, onSaved }: { daemon: DaemonId; 
   const flip = (key: Switches, value: boolean) => run(() => orchestrator.updateSettings(daemon, { [key]: value }), onSaved);
   return (
     <>
-      {SWITCHES.map(([key, label]) => (
-        <View key={key} style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-          <View style={{ flex: 1 }}>
-            <AppText>
-              {t(label)}
-            </AppText>
+      {SWITCHES.map(([key, label]) =>
+        key === "pullRequests" ? (
+          <View key={key}>
+            <SwitchRow label={t(label)} caption={t("settings.pullRequestsHint")} value={settings[key]} disabled={busy} onChange={(v) => flip(key, v)} />
+            {!settings.pullRequests ? (
+              <AppText role="caption" tone="muted" testID="settings-pr-off">
+                {t("review.prOff")}
+              </AppText>
+            ) : null}
           </View>
-          {key === "pullRequests" && !settings.pullRequests ? (
-            <AppText role="caption" tone="muted" testID="settings-pr-off">
-              {t("review.prOff")}
-            </AppText>
-          ) : null}
-          <Switch value={settings[key]} disabled={busy} onValueChange={(v) => flip(key, v)} accessibilityLabel={t(label)} />
-        </View>
-      ))}
+        ) : (
+          <View key={key} style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+            <View style={{ flex: 1 }}>
+              <AppText>{t(label)}</AppText>
+            </View>
+            <Switch value={settings[key]} disabled={busy} onValueChange={(v) => flip(key, v)} accessibilityLabel={t(label)} />
+          </View>
+        ),
+      )}
       {failure ? (
         <AppText role="caption" tone="danger" accessibilityRole="alert">
           {t("settings.saveFailed", { reason: t(failure) })}

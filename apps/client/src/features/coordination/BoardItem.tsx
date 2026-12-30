@@ -30,6 +30,7 @@ import type { DecisionAsk } from "./DecisionDialog";
 import { workerHref } from "./desk/address";
 import { Mark } from "./Mark";
 import { PrChip } from "./PrChip";
+import { ReviewTaskButton } from "../review/ReviewTaskButton";
 import { FlowRefused, StartRefusal } from "./StartRefusal";
 import { TaskAutoFix } from "./TaskAutoFix";
 import { useItemText } from "./useItemText";
@@ -199,16 +200,20 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
       {task.parked ? <Mark testID={`task-parked-${id}`} icon="sleep" text={t("board.parked")} /> : null}
       {task.fast_path ? <Mark testID={`task-fast-path-${id}`} icon="fast-forward" text={t("board.fastPath")} /> : null}
       {task.plan?.post_error ? <Mark testID={`task-plan-unposted-${id}`} icon="comment-alert-outline" text={t("board.planNotPosted")} /> : null}
-      {prs.map((p) => (
+      {prs.map((p, at) => (
         <View key={p.key} style={{ gap: spacing.xs, alignItems: "flex-start", maxWidth: "100%" }}>
           {manyRepositories ? (
             <CutText role="caption" tone="muted" testID={`task-pr-repo-${id}-${p.number}`}>
               {p.repository}
             </CutText>
           ) : null}
-          <PrChip short="state" label={projectLabel(p.project, snapshot?.projects)} repository={p.repository} number={p.number} pr={p} testID={`task-pr-${id}-${p.number}`} />
+          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.xs, maxWidth: "100%" }}>
+            <PrChip short="state" label={projectLabel(p.project, snapshot?.projects)} repository={p.repository} number={p.number} pr={p} testID={`task-pr-${id}-${p.number}`} />
+            {at === prs.length - 1 ? <ReviewTaskButton task={id} /> : null}
+          </View>
         </View>
       ))}
+      {prs.length === 0 ? <ReviewTaskButton task={id} /> : null}
       {isEnded(task) ? null : <TaskAutoFix task={task} />}
       {mayChange && own && deciding && noApproval ? (
         <AppText role="caption" tone="muted" testID={`task-approve-why-${id}`}>

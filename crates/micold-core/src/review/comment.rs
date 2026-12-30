@@ -664,6 +664,19 @@ impl EntryReview {
         self.sending = None;
     }
 
+    /// Mark the Drafts `ids` sent at `at`, after they reached the worker by another way than a send
+    /// of this entry (#3178). Whether any was marked.
+    pub fn mark_sent(&mut self, ids: &[CommentId], at: u64) -> bool {
+        let mut marked = false;
+        for comment in &mut self.comments {
+            if comment.state == CommentState::Draft && ids.contains(&comment.id) {
+                comment.state = CommentState::Sent { at };
+                marked = true;
+            }
+        }
+        marked
+    }
+
     /// The send failed (W9): every comment stays as it was, and edits are allowed again.
     pub fn abort_send(&mut self) {
         self.sending = None;

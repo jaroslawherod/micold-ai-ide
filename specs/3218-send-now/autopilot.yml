@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-9fd9bc69
 started: 2026-12-29
 phase: milestones
-next_step: "milestone M1: CI and merge of PR #3241, then M2"
+next_step: "milestone M2: wait for CI of its PR and merge"
 prs:
   - pr: 3222
     purpose: design
@@ -20,6 +20,10 @@ prs:
     sha: 08c3b26e0
   - pr: 3241
     purpose: M1
+    state: merged
+    sha: bb5fde794
+  - pr: 3256
+    purpose: M2
     state: open
 milestones:
   - id: M1
@@ -27,12 +31,13 @@ milestones:
     tasks: T001-T020
     tier: full
     deliverable: "send_now on /api/ws delivers waiting messages at the worker's next pause, once; an unconfirmed one comes back on hold and marked. Kept whole above the split threshold: the daemon announces send-now/1, so a part without US4 would let a later client lose messages"
-    state: handover
+    state: done
   - id: M2
+    pr: 3256
     tasks: T021-T031
     tier: full
     deliverable: "Send now and Send all now on the queue card of the web client"
-    state: queued
+    state: running
   - id: M3
     tasks: T032-T039
     tier: full
@@ -70,7 +75,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: handover
+    state: done
     gates:
       - gate: scoped-gate
         status: run
@@ -87,6 +92,31 @@ tasks:
       - gate: sandbox and kind suites
         status: excluded
         reason: "on demand only (#2475)"
+  - id: M2
+    unit: "Milestone M2 3218"
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: "client lint, typecheck and Jest"
+        status: run
+        result: "lint and typecheck exit 0, Jest 3691 of 3691 on the fixes of the reviews; the full Jest run did not exit by itself afterwards and was ended by hand, the transcript and kit suites alone do exit"
+      - gate: scoped-gate
+        status: run
+        result: "run by hand: fmt and clippy of both crates green, send_now 9 of 9, send_now_e2e green on the head of the PR; micold-daemon --lib 584 of 585 (the oom_score_adj test fails in this shell, as in M1); hold_and_first auto_fix 5 of 5 with --test-threads=1; run in parallel in one process its tests share the scripted pull request 3072, so the conflict case fails; that test and its helpers are unchanged from main; CI's nextest gives each test a process of its own and passes"
+      - gate: ui-review
+        status: run
+        result: "CLEAN, 2 MINOR; 20 captures in /tmp/u3218/after2, before the fix of F1"
+      - gate: client-visual
+        status: excluded
+        reason: "no baseline of the base ref here; ui-review looked at the captures of this head"
+      - gate: "client-e2e, chromium"
+        status: run
+        result: "on the last fix: send-now and turn-queue 33 of 33, the queue cases of geometry, desk and desk-bottom 27 of 27 (filter: queue, waiting, send now; 44 of 44 in the run before that fix, whose filter is not recorded); the rest is left to CI"
+      - gate: mise run gate
+        status: excluded
+        reason: "CI runs it"
 decisions:
   - id: D1
     phase: spec
@@ -148,6 +178,12 @@ decisions:
     answer: "The order cannot be redone. It is a recorded deviation, named in the body of PR #3241. The user accepted it for M1 on 2026-12-30 (option A), as the coordinator reports. From M2 on each test is written and seen red first"
     by: user
     evidence: "review B round 1 F1; tdd/cycle-log.md, Deviation from constitution I"
+  - id: D11
+    phase: milestones
+    question: "Can the item of `InputFeed` (platform/runtime.rs) be free of the session domain?"
+    answer: "Not cheaply; it stays an alias. The item would have to be a boxed closure over the state, and tests/structured_effort.rs reads the reports themselves. `input_reported` is now pub(crate), with its locks named"
+    by: agent-resolved
+    evidence: "sessions/input_driver.rs matches on InputReport; platform/server.rs only passes the receiver on"
 reviews:
   - review: Spec review
     round: 1
@@ -239,18 +275,46 @@ reviews:
     snapshot: "b6be8f5098ebf6bbd405c7e72881aede58e46cd3:0bc53f6e03b351575b6f97afea510930b01a8459"
     head: 0bc53f6e03b351575b6f97afea510930b01a8459
     verdict: "CLEAN: scoped to the changes after round 3 and the merge of main; not counted"
+  - review: Review A
+    round: 5
+    scope: M1
+    snapshot: "ca5f2ae3523ad6f42c760c51d8cbc8874de783ab:143ed8b94e6eab3014ae46f0a72e9da2d67ce227"
+    head: 143ed8b94e6eab3014ae46f0a72e9da2d67ce227
+    verdict: "CLEAN: scoped to the red CI fix and the merge of main; 1 MINOR on the PR body, declined (the note stays as the coordinator asked); not counted"
+  - review: Review A
+    round: 1
+    scope: M2
+    snapshot: "153e72f4d71edc7ebb487d386d020e9d8a8dffe5:b5ed5d6aeeb08638d692253784c2270376de7b97"
+    head: 960fa5ec4764e049b45860837ce7b5d939b651e9
+    verdict: "CHANGES: 3 MAJOR, 3 MINOR, all fixed"
+  - review: Review A
+    round: 2
+    scope: M2
+    snapshot: "5da75481e672a34000cc4243e6768258b5c3d811:b6f225689895022e406b670a2b1b2c6b1dfe08f5"
+    head: 2fe421012e6a8565d38a41e1e4a2e063fc60acd3
+    verdict: "CLEAN: 1 MINOR, fixed with a test"
+  - review: Review B
+    round: 1
+    scope: M2
+    snapshot: "5da75481e672a34000cc4243e6768258b5c3d811:b6f225689895022e406b670a2b1b2c6b1dfe08f5"
+    head: 2fe421012e6a8565d38a41e1e4a2e063fc60acd3
+    verdict: "CHANGES: 2 MAJOR (drift record, gate results) and 1 MINOR (guide), fixed, prose only; 1 MINOR (CI does not run send_now_e2e), for the PR body"
+  - review: UI review
+    round: 1
+    scope: M2
+    snapshot: "5da75481e672a34000cc4243e6768258b5c3d811:b6f225689895022e406b670a2b1b2c6b1dfe08f5"
+    head: 2fe421012e6a8565d38a41e1e4a2e063fc60acd3
+    verdict: "CLEAN: 2 MINOR, F1 fixed, F2 declined"
 declined:
+  - milestone: M2
+    review: UI
+    finding: "F2: the labels of the narrow row's menu carry the message's text and are cut off"
+    why: "The verb stays readable and the text is each item's accessible name, as on the wide card's buttons; another visible label needs a new field of the menu item"
   - milestone: M1
     review: A
     finding: "round 1 F2: a late started of a returned message while another turn is open does not take that turn over"
     why: "When both wait in the CLI it answers them in one turn with one result (research S-5, S-8), so ending the open turn there is right; taking it over would leave a turn open with no result to come. Only a message written in the instant between the CLI's result and its started differs, and then the session reads as in any turn that the CLI began itself (#2995)"
-handover: |
-  Part 7. Review B is done (2 rounds, CLEAN) and main is merged in. PR #3241 is open and ready;
-  the orchestrator waits on CI and merges. The user accepted the deviation of D10.
-  CI was red on the platform import check only (the other jobs were cancelled by it); the code it named
-  moved to the session domain, the baseline is unchanged.
-  Test runs here: TMPDIR in /dev/shm, `env -u CLAUDE_CODE_FORWARD_SUBAGENT_TEXT`, cargo only through
-  `mise exec -- scripts/dev/build-lock.sh cargo`, detached.
+handover: None.
 escalation: None.
 followups: []
 phase_times:

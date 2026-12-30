@@ -13,6 +13,7 @@ import { findPr, PrChip } from "../PrChip";
 import { isUsers } from "../worker";
 import { workerTitle } from "./derive";
 import { Section } from "./Section";
+import { ReviewTaskButton, reviewTarget } from "../../review/ReviewTaskButton";
 import { WorkerTokenMenu } from "../WorkerTokenMenu";
 
 export function WorkerList({ coordinator, onOpen }: { coordinator: string; onOpen(unit: string): void }) {
@@ -46,6 +47,7 @@ function Worker({ worker: c, onOpen }: { worker: ChildRow; onOpen(): void }) {
   const tasks = useSnapshot((s) => s.snapshot?.tasks);
   const projects = useSnapshot((s) => s.snapshot?.projects);
   const prs = useSnapshot((s) => s.snapshot?.prs);
+  const reviewable = useSnapshot((s) => reviewTarget(s.snapshot, undefined, c.unit) !== null);
   const title = workerTitle(c, tasks, projects);
   // A pod that only the user can decide about waits for them, whatever its worker did last.
   const state: ChildState = isUsers(c.pod) ? "waiting_on_user" : c.state;
@@ -66,12 +68,13 @@ function Worker({ worker: c, onOpen }: { worker: ChildRow; onOpen(): void }) {
         </View>
         <WorkerTokenMenu worker={c} title={title} prefix="desk-worker" />
       </View>
-      {c.prs.length > 0 ? (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs, paddingStart: spacing.sm }}>
-          {c.prs.map((pr) => (
-            <PrChip key={`${pr.repository}#${pr.number}`} short="ci" label={projectLabel(c.project, projects)} repository={pr.repository} number={pr.number} pr={findPr(prs, c.project, pr.repository, pr.number)} />
-          ))}
-        </View>
+      {c.prs.length > 0 || reviewable ? (
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.xs, paddingStart: spacing.sm }}>
+        {c.prs.map((pr) => (
+          <PrChip key={`${pr.repository}#${pr.number}`} short="ci" label={projectLabel(c.project, projects)} repository={pr.repository} number={pr.number} pr={findPr(prs, c.project, pr.repository, pr.number)} />
+        ))}
+        <ReviewTaskButton unit={c.unit} />
+      </View>
       ) : null}
     </View>
   );

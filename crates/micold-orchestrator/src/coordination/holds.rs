@@ -857,6 +857,8 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::GetFirstRoom { .. }
         | RequestBody::RemoveTaskDependency { .. }
         | RequestBody::DecideTask { .. }
+        // Refused by itself for a task on hold (#3178).
+        | RequestBody::SendTaskFeedback { .. }
         | RequestBody::WithdrawApproval { .. }
         | RequestBody::RetryMerge { .. }
         | RequestBody::GetTaskPlan { .. }
@@ -865,6 +867,11 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::AnswerWorkerProposal { .. }
         | RequestBody::WorkerSettings { .. }
         | RequestBody::RevertWorkerChange { .. }
+        | RequestBody::ListStateFiles { .. }
+        | RequestBody::ReadStateFile { .. }
+        | RequestBody::WriteStateFile { .. }
+        | RequestBody::GetImplementationRules { .. }
+        | RequestBody::SetImplementationRules { .. }
         | RequestBody::DismissQuestion { .. }
         | RequestBody::UpdateProject { .. }
         | RequestBody::DeleteProject { .. }

@@ -2042,20 +2042,36 @@ where
             } => {
                 let state = Arc::clone(state);
                 tokio::spawn(async move {
-                    let answer = match state
+                    let sent = state
                         .review_send(&project, &worktree_dir, &outdated, pr.as_ref())
-                        .await
-                    {
-                        Ok(result) => DaemonMsg::OperationOk { req, result },
-                        Err(refusal) => DaemonMsg::OperationError {
-                            req,
-                            kind: refusal.kind,
-                            message: refusal.message,
-                            detail: None,
-                        },
-                    };
+                        .await;
+                    let answer = review_answer(req, sent);
                     state.send(id, answer);
                 });
+            }
+            // #3178: a render may read files and git, so it runs off the connection loop.
+            ClientMsg::ReviewRender {
+                req,
+                project,
+                worktree_dir,
+                pr,
+            } => {
+                let state = Arc::clone(state);
+                tokio::spawn(async move {
+                    let rendered = state
+                        .review_render(&project, &worktree_dir, pr.as_ref())
+                        .await;
+                    state.send(id, review_answer(req, rendered));
+                });
+            }
+            ClientMsg::ReviewMarkSent {
+                req,
+                project,
+                worktree_dir,
+                ids,
+            } => {
+                let marked = state.review_mark_sent(&project, &worktree_dir, &ids);
+                state.send(id, review_answer(req, marked));
             }
             // #2460 FR-018: the state area's worktree is the runtime's, not the user's.
             ClientMsg::WorktreeCreate { req, project, .. }
@@ -2703,6 +2719,7 @@ where
             | ClientMsg::CoordinatorLedgerWrite { req, .. }
             | ClientMsg::CoordinatorAreaRemove { req, .. }
             | ClientMsg::CoordinatorAreaRestore { req, .. }
+            | ClientMsg::CoordinatorAreaFiles { req, .. }
             | ClientMsg::TokenUseDrain { req }
                 if origin != Origin::Link =>
             {
@@ -2963,6 +2980,52 @@ where
                         },
                     ),
                     Err(e) => send_io_error(state, id, req, "failed to write the ledger", &e),
+                }
+            }
+            // #3160: the user's view of the area's files.
+            ClientMsg::CoordinatorAreaFiles {
+                req,
+                coordinator,
+                ask,
+            } => {
+                let serving = Arc::clone(state);
+                let answered = tokio::task::spawn_blocking(move || {
+                    serving.coordinator_area_files(&coordinator, ask)
+                })
+                .await
+                .unwrap_or_else(|e| Err(io::Error::other(e)));
+                match answered {
+                    Ok(answer) => state.send(
+                        id,
+                        DaemonMsg::OperationOk {
+                            req,
+                            result: OperationResult::CoordinatorAreaFiles(answer),
+                        },
+                    ),
+                    Err(e) => {
+                        let kind = match e.kind() {
+                            io::ErrorKind::NotFound => ErrorKind::NotFound,
+                            io::ErrorKind::InvalidInput => ErrorKind::InvalidInput,
+                            _ => {
+                                send_io_error(state, id, req, "failed to use the state area", &e);
+                                continue;
+                            }
+                        };
+                        state.send(
+                            id,
+                            DaemonMsg::OperationError {
+                                req,
+                                kind,
+                                message: e.to_string(),
+                                // The reason the orchestrator answers its client with.
+                                detail: Some(if kind == ErrorKind::NotFound {
+                                    e.to_string()
+                                } else {
+                                    "invalid_area_path".into()
+                                }),
+                            },
+                        );
+                    }
                 }
             }
             // #2460 M5: the area restored from the orchestrator's backup, its parts joined on this
@@ -4269,5 +4332,24 @@ mod link_failure_tests {
         assert_eq!((req, kind), (7, ErrorKind::IoFailed));
         assert_eq!(detail.as_deref(), Some("feat-x"));
         assert!(message.contains("disk full"), "{message}");
+    }
+}
+
+/// The answer to review request `req`; a refusal gives its kind and words.
+fn review_answer(
+    req: u64,
+    result: Result<OperationResult, impl Into<(ErrorKind, String)>>,
+) -> DaemonMsg {
+    match result {
+        Ok(result) => DaemonMsg::OperationOk { req, result },
+        Err(refusal) => {
+            let (kind, message) = refusal.into();
+            DaemonMsg::OperationError {
+                req,
+                kind,
+                message,
+                detail: None,
+            }
+        }
     }
 }

@@ -16,8 +16,8 @@ use crate::coordination::daemons::Daemons;
 use crate::coordination::operations::monitor_unreported;
 use crate::coordination::service::CoordinationService;
 use crate::coordination::{
-    area_backups, coordinator_hooks, messages, pr_watch, queue, task_book, unit_supervision,
-    worker_pods, worker_proposals, worker_settings,
+    area_backups, coordinator_hooks, main_ci_watch, messages, pr_watch, queue, task_book,
+    unit_supervision, worker_pods, worker_proposals, worker_settings,
 };
 use crate::fleet::daemon_migrations_store::SqlMigrationStore;
 use crate::fleet::directory::{ApiError, LinkDirectory};
@@ -1239,6 +1239,16 @@ impl Operations {
         crate::review::requests::answer(&self.0, body).await
     }
 
+    /// `send_task_feedback` (#3178): `by` is the user's id and name.
+    pub(crate) async fn task_feedback(
+        &self,
+        coordinating: Coordinating,
+        by: (String, String),
+        body: RequestBody,
+    ) -> Result<ServerBody, ApiError> {
+        crate::review::task_feedback::run(&self.0, coordinating, by, body).await
+    }
+
     /// The answer to the tracker request `body`.
     pub(crate) async fn tracker(&self, body: RequestBody) -> Result<ServerBody, ApiError> {
         crate::trackers::requests::answer(&self.0, body).await
@@ -1958,6 +1968,8 @@ async fn serve_all(
         )));
         // The shared PR poller (#2778 M6): its first cycle reconciles every open monitor once.
         pr_watch::watch(Arc::downgrade(&shared), Arc::clone(coordination));
+        // CI on the default branches (#2905).
+        main_ci_watch::watch(Arc::downgrade(&shared), Arc::clone(coordination));
         // The task book is read back before any link is served (#2309, FR-006); the store blocks
         // on its own runtime, so on a blocking thread. A store that cannot be read starts empty.
         let store = Arc::clone(&coordination.task_book);
