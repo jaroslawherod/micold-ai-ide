@@ -6,6 +6,7 @@ use micold_core::coordination::worker_resize::Resize;
 use micold_orchestrator::fleet::provisioning::fake_instances::KeepFault;
 
 use super::away::blocks;
+use super::done::start_session;
 use super::resize::{up, without_room, NEXT};
 use super::*;
 
@@ -288,6 +289,68 @@ async fn a_refused_drop_is_asked_again_until_the_flag_is_gone() {
     stand.pod_comes(&row, "4Gi").await;
     let back = stand.resizes(&row, Resize::None).await;
     assert_eq!(back.state, WorkerState::Running);
+    stand.some_looks().await;
+    assert!(stand.instance_keeps(&row));
+    stand.listener.instances.set_keep_fault(None);
+    stand.keeps(&row, false).await;
+}
+
+/// Clarify D5: a worker that is brought back (#2968) and finds no room is in another wait: it gets
+/// no choice.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_brought_back_gets_no_choice() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let row = stand.worker(&office, "feat/one").await;
+    std::fs::write(stand.worktree(&row).join("draft"), "").unwrap();
+    assert_eq!(stand.close(&office, &row).await["pod"], "kept");
+    stand.is_away(&row).await;
+    stand.project_has("8Gi", None);
+    assert_eq!(start_session(&stand, &row.unit).await["type"], "ok");
+    stand.says(&row, without_room("8Gi", Reason::Unschedulable));
+    stand.leaps(181).await;
+    stand.some_looks().await;
+    refused(&stand.choose(&row.unit).await, "not_waiting_for_room");
+    assert_eq!(stand.stage(&row).await, None);
+    assert!(!stand.instance_keeps(&row));
+    assert_eq!(stand.audited("worker.last_size_chosen").await, Vec::new());
+}
+
+/// FR-007: the choice of a second user finds the first one's and changes nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_users_choice_leaves_the_first_ones() {
+    let (stand, _office, row, _) = waiting().await;
+    assert_eq!(stand.choose(&row.unit).await["type"], "ok");
+    // The row as if another user than the one of this socket had chosen.
+    stand
+        .sql(r#"UPDATE worker_pods SET last_size = replace(last_size, '"by":"', '"by":"other-')"#)
+        .await;
+    assert_eq!(stand.choose(&row.unit).await["type"], "ok");
+    let rows = stand.workers().await;
+    let choice = rows[0].choosing().expect("still the one choice");
+    assert!(choice.by.starts_with("other-"), "{choice:?}");
+    assert_eq!(stand.audited("worker.last_size_chosen").await.len(), 1);
+}
+
+/// Research R3: the flag of a worker that is kept meanwhile is dropped all the same, however long
+/// the cluster refuses that.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_drop_is_asked_again_for_a_kept_worker() {
+    let (stand, office, row, _) = waiting().await;
+    assert_eq!(stand.choose(&row.unit).await["type"], "ok");
+    stand.keeps(&row, true).await;
+    stand
+        .listener
+        .instances
+        .set_keep_fault(Some(KeepFault::Refused));
+    stand.pod_comes(&row, "4Gi").await;
+    let back = stand.resizes(&row, Resize::None).await;
+    std::fs::write(stand.worktree(&back).join("draft"), "").unwrap();
+    // The listener reports its pod again from here on, so it sees the pod end.
+    let daemon = back.instance.as_ref().unwrap();
+    stand.listener.play_for(daemon, Play::Run);
+    assert_eq!(stand.close(&office, &back).await["pod"], "kept");
+    let away = stand.is_away(&back).await;
+    assert_eq!(away.state, WorkerState::Kept);
     stand.some_looks().await;
     assert!(stand.instance_keeps(&row));
     stand.listener.instances.set_keep_fault(None);
