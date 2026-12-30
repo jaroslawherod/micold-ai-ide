@@ -37,7 +37,7 @@ This feature departs from two earlier requirements, and only for the coordinator
 - **Coordinator**, **worker**, **task**, **inbox**, **acknowledge**: as specs/2778-coordinator-web uses them. "Inbox" means the
   coordinator's inbox unless it says a worker's.
 - **Wake-up**: one line typed into a coordinator's session that tells it to read its inbox.
-- **Told of**: a line tells of every message that is in the inbox when it is typed.
+- **Told of**: a line tells of every message that is in the inbox when it is typed. A line that FR-009 types again tells of nothing new: a message that no line told of before stays a waiting event.
 - **Waiting event**: a message in the inbox that no line told of yet, that `read_inbox` did not return yet and that is not
   withdrawn.
 - **Class**: *now*, *grouped* or *quiet*. It says when a waiting event is due.
@@ -120,7 +120,7 @@ after 30 minutes at the latest.
 6. **Given** a quiet event waits, **When** the coordinator's session restarts, **Then** the event is still in the inbox and the restart types no line for it.
 7. **Given** a line was typed for a quiet event that reached its maximum age, **When** the coordinator's session restarts before the inbox was read, **Then** the line is typed once more when the session is back.
 8. **Given** a line was typed for a quiet event and the coordinator's turn ended without reading the inbox, **When** a worker asks a question, **Then** the coordinator is woken for it at the latest when today's reminder of an unread message is due, and `read_inbox` returns both.
-9. **Given** a line was typed and the coordinator did not read its inbox after it, **When** a quiet event arrives, **Then** that event causes no line in its first 30 minutes, and when the inbox is still unread after them, one line is typed for it by the rule of today's reminder.
+9. **Given** a line was typed and the coordinator did not read its inbox after it, **When** a quiet event arrives, **Then** that event causes no line in its first 30 minutes, also when the earlier line is typed again meanwhile, and when the inbox is still unread after them, one line is typed for it by the rule of today's reminder.
 
 ---
 
@@ -171,7 +171,7 @@ Someone wonders why a coordinator did not react to an event yet, and finds the e
 - **An orchestrator that was down past the time at which events became due**: each coordinator gets one line after the start, not one for each event.
 - **Several coordinators**: the events, times and lines of one never change those of another. The same event for two coordinators is judged for each by itself.
 - **A worker works again at the moment its `stuck` is read**: the coordinator may get the event. Its acknowledgement of a withdrawn event succeeds and changes nothing.
-- **Everything that a typed line told of was withdrawn**: `read_inbox` returns an empty inbox, which is no error.
+- **Everything in the inbox was withdrawn after a line was typed**: `read_inbox` returns an empty inbox, which is no error.
 - **Messages stored before the update**: they are classified by the same table and their age counts from when they were stored, so what is overdue causes at most one wake-up for each coordinator. Nothing is lost.
 - **A removed coordinator**: gets no line.
 - **Browsers**: nothing in the client changes, so there is no difference between browsers to cover.
@@ -196,7 +196,7 @@ Someone wonders why a coordinator did not react to an event yet, and finds the e
 - **FR-009**: The rules by which a line is typed again (the coordinator is back, or its turn ended before it handled its messages: specs/2814-kanban-phase-capacity FR-038) MUST stay for these messages:
   - each message in the inbox, of every class, that a line told of, until `read_inbox` returned it;
   - each message in the inbox, of every class, that became due while an earlier line was outstanding, until `read_inbox` returned it;
-  - each unacknowledged message of the classes *now* and *grouped* that `read_inbox` returned, whether a line told of it or not.
+  - each unacknowledged message in the inbox of the classes *now* and *grouped* that `read_inbox` returned, whether a line told of it or not.
 
   A waiting event that is not due, also one that arrived while a line was outstanding, and a quiet event that `read_inbox` returned MUST NOT cause a line by these rules. A line that they type for another message counts it.
 - **FR-010**: Both times MUST be the same for all coordinators and projects. There MUST be no setting for them.
@@ -204,7 +204,7 @@ Someone wonders why a coordinator did not react to an event yet, and finds the e
 **Nothing is lost**
 
 - **FR-011**: A waiting event and the moment at which it is due MUST survive a restart of the orchestrator and a restart of the coordinator's session. Neither restart may lose an event, make it due earlier or later, or cause more than one line for what is due.
-- **FR-012**: An unacknowledged message MUST NOT keep a later event from waking the coordinator once the inbox was read after the line that told of the former. A withdrawn event MUST NOT keep any event from it.
+- **FR-012**: An unacknowledged message that `read_inbox` returned MUST NOT keep a later event from waking the coordinator. A withdrawn event MUST NOT keep any event from it.
 
 **No repeats, nothing out of date**
 
