@@ -19,6 +19,9 @@ prs:
     purpose: design
     state: merged
     merge: 9e5f311bcec41e705393e4cfc06f5b15d4489cab
+  - pr: 3293
+    purpose: milestone M1
+    state: open
 milestones:
   - id: M1
     tasks: T001-T015
