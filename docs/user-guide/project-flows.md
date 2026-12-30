@@ -267,7 +267,7 @@ again.
 
 ## After the merge
 
-A task is Done once its last pull request is merged, by Micold or by somebody on GitHub, or once its worker reported success for a task
+A task goes to **Handoff** once its last pull request is merged, by Micold or by somebody on GitHub, or once its worker reported success for a task
 without one. Its worker then gets one more turn, in the same conversation where that is still possible, and runs the steps of `hand-off`:
 those before it, the default step or the one that replaces it, and those after it. The steps are those of the task's start, also when
 the merged pull request changed the files of the flow. A task that was rejected, cancelled or ended as failed has no hand-off, and
@@ -286,14 +286,17 @@ after = [{ run = "make sweep" }]
 Whatever ran, Micold reads the issue afterwards. When it is open, the coordinator gets the event `issue_left_open` with the worker's
 report. A step that leaves the issue open on purpose therefore tells the coordinator of each task.
 
-**While it runs** the task is in **Done**. It takes no place in a column, and the tasks that come after it can start. A worker's pod
+The turn ends with `report_hand_off`, whose answers are whether the pull requests are merged, whether changes of the task are still
+needed and where the issue stands. With changes needed the task returns to Implement; else it is Done.
+
+**While it runs** the task is in **Handoff**. It takes no place in a column, and the tasks that come after it can start. A worker's pod
 that was given back while the task waited comes back for it, and stays until the hand-off is over; then the unit is closed as before. A message for the worker reaches it until then and is refused
 afterwards, and a session that you start yourself is yours: see
 [After the merge](coordinators.md#after-the-merge) in *Coordinators*.
 
 **When it does not end.** A try has 30 minutes, first for the worker to be free and then for the turn; the wait for room on its machine
 does not count. When the session does not start, the turn ends without a report or the time is over, Micold tries once more, with a new
-session in the same workspace if the old one did not come up. After that the hand-off is given up: the task stays Done, the worker is
+session in the same workspace if the old one did not come up. After that the hand-off is given up: the task is Done, the worker is
 closed, and the coordinator gets the event `hand_off_given_up` with the reason. It is given up at once when the coordinator closes the
 worker, or when its workspace is gone.
 

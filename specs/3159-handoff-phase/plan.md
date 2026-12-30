@@ -3,14 +3,13 @@
 ## Design
 
 - **Core** (`coordination/board.rs`): `Phase::Handoff`; `MoveCause::WorkLeft` (a return) and `HandedOff` (ending). `observe` turns "all merged"
-  into a move that `absorb` applies at once (no limit, so no `settle` wait; the pod is brought back by the existing `wants_session` ask).
-  `PrEvidence::handed` marks the merged pull requests so a task returned for work left does not bounce back. `Facts::handoff` is the report
-  given in the current phase.
-- **Storage**: migration `0050_handoff.sql` (SQLite, Postgres): `queue_tasks.handoff TEXT` (JSON).
-- **Report**: `report_done.handoff` is validated and stored on the task in the same board change; the `done` message body gets a summary.
-- **Runtime**: `handoff` inbox event on entry; approvals of an item that enters HANDOFF are carried out, not voided; the merge gate and session
-  service still close and stop only DONE items.
-- **Surfaces**: `TaskPhase::Handoff`, `TaskQueueRow.handoff`, generated TypeScript, mock, web board column, MCP descriptions, prompts, docs.
+  into a move that `absorb` applies at once (no limit, so no `settle` wait). `PrEvidence::handed` marks the merged pull requests so a task
+  returned for work left does not bounce back.
+- **Storage**: migration `0051_handoff.sql` (SQLite, Postgres): `queue_tasks.handoff TEXT` (JSON). The hand-off row of #3060 (`task_hand_offs`)
+  begins on the move to HANDOFF.
+- **Driver**: `hand_offs` alone brings back and prompts the worker; the board's session look skips tasks in HANDOFF.
+- **Report**: `report_hand_off` validates, stores the report and moves the task in one board change, then ends or removes the row.
+- **Surfaces**: `TaskPhase::Handoff`, `TaskQueueRow.handoff`, generated TypeScript, mock, web board column, MCP description, prompts, docs.
 
 ## Constraints
 

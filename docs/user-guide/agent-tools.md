@@ -530,7 +530,7 @@ session and of the orchestrator, and each one is read once.
 | Tool | Who calls it | What it does |
 |---|---|---|
 | `ask_coordinator` | a worker | Asks its coordinator a question: `subject`, `body`, and optionally `options` to pick from. Returns the question's `request_id`; asking again with the same `request_id` and the same text returns the same question. |
-| `report_done` | a worker | Reports the unit finished: `outcome` is `succeeded` or `failed`, with a `body` and optionally the pull requests (`prs`, each a `number` and, when the project has several repositories, its `repository`). A task's worker in [HANDOFF](coordinators.md#handoff), and one that succeeds without a pull request, also gives `handoff`: `prs_merged`, `changes_needed`, `issue` (`closed`, `open` or `none`) and `remaining`; without it the call is refused `handoff_required`, and `handoff_contradicts` when it says something else than the pull requests do. |
+| `report_done` | a worker | Reports the unit finished: `outcome` is `succeeded` or `failed`, with a `body` and optionally the pull requests (`prs`, each a `number` and, when the project has several repositories, its `repository`). |
 | `read_inbox` | both | Returns what has not been acknowledged yet, oldest first: answers and events for a worker; questions, dones, events and notices for the coordinator. Pass the ids you handled in `ack`. |
 | `answer_question` | the coordinator | Answers a question with `text` or one of its `option`s. |
 | `escalate_question` | the coordinator | Flags a question for you; the coordinator may still answer it. |
@@ -560,7 +560,7 @@ the phases of its project's [board](coordinators.md#board) by what happens to it
 | `record_plan` | the worker of a task | Stores its `plan` (at most 16 KiB) and answers the `phase` the task is in now: `implement`, or still `plan` when something holds it. What that is stands in `waiting` (for a place in IMPLEMENT with the `position` in the line), `blocks` (an open question, for example) and `on_hold`, as in `list_queue`. `next` says it in words, with what to do now. |
 | `report_plan_invalid` | the worker of a task, or the coordinator | Says that the recorded plan does not hold, with the `reason` (at most 4 KiB; a coordinator also names the `task`): the task goes back to PLAN and needs a new plan. |
 | `report_not_ready` | the worker of a task | Says, before a plan is recorded, that the task does not say enough to be done, with 1 to 20 texts in `missing` (each at most 1 KiB, together 12 KiB): the task goes back to TODO, the worker's unit is closed and its session ends. A repeat gets the same answer. See [A task that is not ready](project-flows.md#a-task-that-is-not-ready). |
-| `report_hand_off` | the worker of a finished task | Reports the hand-off that the runtime asked for once the task is Done: `outcome` is `finished` or `left`, and `body` (at most 8 KiB) says how each acceptance line was checked and what is left. The runtime then reads the issue itself and closes the unit. A repeat gets the same answer. See [After the merge](project-flows.md#after-the-merge). |
+| `report_hand_off` | the worker of a task in [HANDOFF](coordinators.md#handoff) | Reports the hand-off that the runtime asked for: `prs_merged`, `issue` (`closed`, `open` or `none`), `body` (at most 8 KiB: how each acceptance line was checked), and optionally `changes_needed` and `remaining`. With `changes_needed` the task returns to IMPLEMENT; else it is Done, the runtime reads the issue itself and closes the unit. Refused `handoff_contradicts` when it says something else than the pull requests do. A repeat gets the same answer. See [After the merge](project-flows.md#after-the-merge). |
 
 A task starts in PLAN, or in IMPLEMENT when its issue has the fast-path label. In PLAN the worker
 records its plan before it changes code. The task then goes to IMPLEMENT when that phase has room;
@@ -568,9 +568,9 @@ when it had to wait, the worker ends its turn, and once the task has its place a
 on. The worker gets a line in its session for that event, also after its session was away or stopped, and one
 more line when it then rests for 30 seconds without reading the event. A worker whose task moved at once did
 not wait: it gets the usual line, which is not repeated. `report_pr` moves the task to CI, and
-green checks move it to REVIEW/SHIP. Once its pull requests merge it is in HANDOFF: a `handoff` event tells
-the worker to check the task and to report with `report_done` and `handoff`; `changes_needed` sends it
-back to IMPLEMENT. While a task is in CI or REVIEW/SHIP its worker's session is
+green checks move it to REVIEW/SHIP. Once its pull requests merge it is in HANDOFF: the runtime types one more
+turn into the worker's session, which ends with `report_hand_off`; `changes_needed` sends the task back
+to IMPLEMENT. While a task is in CI or REVIEW/SHIP its worker's session is
 stopped, so end the turn after `report_pr`. Ask your questions before it: an answer reaches a stopped
 worker only when its task comes back. `list_queue` gives each task's `auto_fix`: the value `in_force` (`on` or `off`) and the user's
 `override` (`default`, `on` or `off`). No tool sets either. While it is off, failed checks and conflicts
@@ -889,6 +889,7 @@ refused `worker_queue`.
 | `user_only` | only the user answers whether a worker goes on after its checks failed too often, or may fix failed checks or a conflict, on the coordinator's page under **Chat** or **Needs you** |
 | `empty_plan`, `wrong_phase` | a blank plan; the task is not in the phase this call belongs to, for `report_not_ready` also when it has a plan already |
 | `no_hand_off` | the runtime did not ask this worker for a hand-off, or it is over |
+| `handoff_contradicts` | the report says something else than the pull requests of the task: the message says what |
 | `dependency_cycle` | `after` would make the task wait for itself |
 | `empty_brief`, `queue_full` | a blank brief; the queue already holds 200 unfinished tasks |
 | `worker_queue` | a worker called a tool that only a coordinator has: one of the queue, of the diagnostics or of the worker settings |

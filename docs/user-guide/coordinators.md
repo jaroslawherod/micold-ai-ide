@@ -142,8 +142,8 @@ no room. How much memory a number of workers needs:
 
 **Closing.** A worker is over when its task is **Done** or when the coordinator closed it. Done counts however it
 came about: the runtime merged the pull request, somebody merged it on GitHub, or the worker reported success
-without one. A worker that follows a project's flow first does the hand-off of its task, as
-[After the merge](#after-the-merge) says, and is over when that has ended. Nobody has to ask for the removal. A worker that is over ends its turn first, for at most ten minutes. Then its pod is
+without one. A task of a project's flow is in **Handoff** first, as [After the merge](#after-the-merge)
+says, and is Done when its worker has reported. Nobody has to ask for the removal. A worker that is over ends its turn first, for at most ten minutes. Then its pod is
 removed, but only once nothing in it is unsaved: no changed or new file, no commit that is on no remote branch
 and was not merged, no stash. Files that git ignores do not count. Else its files are **kept**, the
 coordinator is told, and **Workers** lists the worker first, with the names of the files, commits and
@@ -366,18 +366,16 @@ later phase, or one marked to [run first](#put-a-task-on-hold-or-run-one-first),
 ### Handoff
 
 A merged task is not done yet. It moves to **Handoff**, where its worker (brought back if it was stopped)
-checks the task against the base branch, closes the issue when nothing is left, files follow-ups, and
-reports three answers: whether all pull requests are merged, whether changes are still needed, and
-whether the issue was closed or stays open. The card shows them with what is left, and the coordinator
-reads them in the worker's `done` message.
+does the [turn after the merge](#after-the-merge) and reports three answers: whether all pull requests are
+merged, whether changes are still needed, and whether the issue is closed, open or there is none. The card
+shows them with what is left, and `list_queue` gives them to the coordinator.
 
 - Changes that belong to the task return it to **Implement**, where the worker opens a new pull request.
 - Anything else becomes a follow-up issue, and the task is **Done**.
-- When the worker may not close the issue, it leaves it open and recommends closing it. Micold never
-  closes issues itself.
-- A task without a pull request goes straight to **Done** with the same answers in its report.
-- When the worker is closed or the coordinator removed before it reports, the task is **Done** and says
+- A task without a pull request passes through Handoff too, after its worker reported success.
+- When the worker is closed, or the hand-off is given up, the task is **Done** and says
   *Done without a handoff report*.
+- A task that started without a flow has no Handoff: it goes straight to **Done**.
 
 - A task that comes after another one can start when that one is in **CI**. When its own checks are
   green first, it is paused without a place until the other one is in **Review and ship**, so it
@@ -617,8 +615,8 @@ also warns when the project counts pull requests without checks as green. The bo
 
 ### After the merge
 
-A task that is **Done** may still have a worker at work: it gets one more turn, the hand-off, checks the acceptance lines on the default
-branch, comments them on the issue and closes it. The task takes no place meanwhile, and the next ones go on. Its worker is closed, and
+A task in **Handoff** has one more turn of its worker ahead, the hand-off: it checks the acceptance lines on the default
+branch, comments them on the issue, closes it and reports. The task takes no place meanwhile, and the next ones go on. Its worker is closed, and
 its pod goes, once the hand-off is over. Where workers have pods of their own, the pod may have been given back while the task waited for its
 checks, a review or the merge. Then it comes back for the hand-off on the same files, with the same conversation; when all places are taken
 it waits for the next free one, as long as it takes. A project can change the steps, see
@@ -626,7 +624,8 @@ it waits for the next free one, as long as it takes. A project can change the st
 
 **Messages.** Until the hand-off is over, what the coordinator sends the worker, and what the coordinator or you answer it, reaches it.
 After that nobody would read it, so it is refused at once with `task_finished`, and nothing is stored: for more
-work, make a new task. The task stays Done. This also holds for a task that had no hand-off, and while you have the
+work, make a new task. The task stays Done. A report that names changes still needed is no such end: the task is
+back in Implement. This also holds for a task that had no hand-off, and while you have the
 worker's session open yourself. What the worker had not read when the hand-off ended is told to the coordinator, as
 `answer_undelivered`.
 
