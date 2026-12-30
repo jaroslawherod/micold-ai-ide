@@ -216,6 +216,8 @@ async fn an_unlinked_coordinator_is_told_about_the_link_not_about_its_arguments(
         &f.state,
         "[orchestrator_link]\nenabled = true\nsocket = '/nonexistent/orchestrator.sock'\n",
     );
+    // As the daemon's start does; nothing listens, so no link ever stands.
+    let _link = micold_daemon::fleet::orchestrator_link::spawn_for(&f.state).expect("it dials");
     let args = json!({"ref":"app / worker"});
 
     let error = f.err(DEFAULT, "delete_worktree", args.clone()).await;

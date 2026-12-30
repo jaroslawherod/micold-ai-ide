@@ -536,9 +536,7 @@ fn needs_link(tool: &str) -> OpError {
 /// [`coordinator_route`] sends it while the link stands.
 async fn waits_for_link(state: &Arc<DaemonState>, caller: SessionId, tool: &str) -> bool {
     COORDINATOR_TOOLS.contains(&tool)
-        && state
-            .config_current()
-            .is_some_and(|config| crate::fleet::orchestrator_link::orchestrated(&config))
+        && state.dials_orchestrator()
         && is_coordinator(state, caller).await
 }
 
