@@ -8,6 +8,7 @@ import { IntlProvider } from "../../src/i18n/IntlProvider";
 import { buildTheme, type Scheme } from "../../src/theme/buildTheme";
 import { colors, shape, spacing, typeScale } from "../../src/theme/tokens.generated";
 import { ChoiceGroup } from "../../src/ui/ChoiceGroup";
+import { OverflowMenu } from "../../src/ui/OverflowMenu";
 import { AppBanner, AppButton, AppCard, AppChip, AppDialog, AppListRow, AppLoading, AppPill, AppPopover, AppSpan, SwitchRow, AppTabPanel, AppTable, AppTabs, AppText, AppTextField, ReadNote, ShareBar } from "../../src/ui";
 
 const flat = (el: { props: { style?: unknown } }) => StyleSheet.flatten(el.props.style as object) as Record<string, unknown>;
@@ -533,5 +534,45 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
     expect(screen.getByText("banner success")).toBeTruthy();
     expect(screen.getByText("panel A")).toBeTruthy();
     expect(screen.queryByText("panel B")).toBeNull();
+  });
+});
+
+// #3218 T023: a row's menu says why an item cannot be pressed, and sets its last item apart.
+describe("OverflowMenu's states (#3218)", () => {
+  const press = jest.fn();
+  const item = { id: "one", label: "Take back", onPress: press };
+  const show = (menu: ReactElement) =>
+    render(
+      <IntlProvider>
+        <PaperProvider theme={buildTheme("light")}>{menu}</PaperProvider>
+      </IntlProvider>,
+    );
+  const open = () => act(async () => fireEvent.press(screen.getByRole("button", { name: "More" })));
+
+  it("shows why an item is disabled, in its name too, and only then", async () => {
+    press.mockClear();
+    const why = "Empty the prompt first.";
+    await show(<OverflowMenu label="More" items={[{ ...item, disabled: true, disabledReason: why }, { id: "two", label: "Edit", onPress: press, disabledReason: "not shown" }]} />);
+    await open();
+    expect(screen.getByText(/Empty the prompt first\./)).toBeTruthy();
+    expect(screen.queryByText(/not shown/)).toBeNull();
+    expect(screen.getByRole("menuitem", { name: `Take back — ${why}` })).toBeDisabled();
+    await act(async () => fireEvent.press(screen.getByTestId("one")));
+    expect(press).not.toHaveBeenCalled();
+  });
+
+  it("draws a line above an item with a divider", async () => {
+    await show(<OverflowMenu label="More" items={[item, { id: "two", label: "Interrupt", onPress: press, divider: true }]} />);
+    await open();
+    expect(screen.queryByTestId("one-divider", { includeHiddenElements: true })).toBeNull();
+    const line = StyleSheet.flatten(screen.getByTestId("two-divider", { includeHiddenElements: true }).props.style);
+    expect(line).toMatchObject({ height: 1, backgroundColor: buildTheme("light").colors.outlineVariant });
+  });
+
+  it("does not open while it is disabled", async () => {
+    await show(<OverflowMenu label="More" items={[item]} disabled />);
+    expect(screen.getByRole("button", { name: "More" })).toBeDisabled();
+    await open();
+    expect(screen.queryByTestId("one")).toBeNull();
   });
 });

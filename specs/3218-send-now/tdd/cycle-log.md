@@ -95,3 +95,4 @@ The red tests are committed before their code; the commit is named `test(3218): 
 | Task | Command | Red |
 |---|---|---|
 | T022 | `pnpm --filter @micold/client exec jest --selectProjects protocol -t "sent now\|send_now"` | 8 of 8 failed: `sendNow is not a function`; a stop drops `handed` |
+| T023 | `pnpm --filter @micold/client exec jest tests/ui/kit.test.tsx -t 3218` | 3 of 3 failed: no reason, no divider, a disabled menu button is not disabled |
