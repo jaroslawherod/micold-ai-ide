@@ -12,6 +12,8 @@ mod conn;
 mod linked_daemon;
 #[path = "../../micold-daemon/tests/support/mcp.rs"]
 mod mcp;
+#[path = "hold_and_first/settings_e2e.rs"]
+mod settings_e2e;
 #[path = "../../micold-daemon/tests/support/structured.rs"]
 mod structured;
 #[path = "orchestrator/support.rs"]
@@ -259,10 +261,16 @@ impl Rig {
 
     /// The coordinator starts `task`; the folder its worker runs in.
     async fn start_worker(&self, task: &str) -> PathBuf {
+        self.start_worker_as(SESSION, task).await
+    }
+
+    /// The coordinator of `session` starts `task`; the folder its worker runs in.
+    async fn start_worker_as(&self, session: &str, task: &str) -> PathBuf {
         let mut last = String::new();
         // The daemon's first facts are what gives it room.
         for _ in 0..200 {
-            match self.call("start_task", json!({"task": task})).await {
+            let args = json!({"task": task});
+            match self.call_as(session, "start_task", args).await {
                 Ok(_) => return self.folder(task).await,
                 Err(refused) => last = refused,
             }
