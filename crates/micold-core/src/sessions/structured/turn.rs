@@ -7,8 +7,14 @@
 
 pub use crate::platform::protocol::messages::{InterruptAsk, TurnId};
 
-use super::event::StructuredEvent;
+use std::collections::VecDeque;
+
+use uuid::Uuid;
+
+use super::event::{Delta, StructuredEvent};
+use super::receipt::{Receipt, ReceiptState};
 use super::user_message::UserMessageRefusal;
+use crate::platform::protocol::messages::QueueEntryId;
 
 /// Whether the CLI is answering a user message.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -44,11 +50,59 @@ pub struct TurnEnded {
     pub interrupted: bool,
 }
 
-/// A process's turn, and the last turn that ended in it (research R4: a late interrupt reads it).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// A message sent now that was given to the CLI, which has not reported it received (#3218).
+#[derive(Debug, Clone, PartialEq)]
+pub struct HandOver {
+    /// The turn it opens, or opens when the open one ends without it.
+    pub turn: TurnId,
+    /// Its name in the CLI's receipts.
+    pub uuid: Uuid,
+    pub entry: QueueEntryId,
+    /// The history's note of it, as it was written.
+    pub note: StructuredEvent,
+}
+
+/// What became of a [`HandOver`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum HandOverEnd {
+    /// The agent has it: its note belongs in the history now.
+    Received(QueueEntryId, Box<StructuredEvent>),
+    /// It cannot be told that the agent has it.
+    Returned(QueueEntryId),
+}
+
+/// What a receipt did ([`TurnState::on_receipt`]).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ReceiptSeen {
+    /// It is the process's first: messages sent now can be written during a turn from here on.
+    pub first: bool,
+    pub ended: Option<HandOverEnd>,
+    /// Another turn is open than before it, or none.
+    pub turn_changed: bool,
+}
+
+/// A process's turn, the last turn that ended in it (research R4: a late interrupt reads it), and
+/// the messages sent now that the CLI has and did not report (#3218).
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct TurnState {
     now: Turn,
     last_ended: Option<TurnId>,
+    written: VecDeque<HandOver>,
+    /// Returned at a `result` that came before their `started`: when the CLI ran a turn it began
+    /// itself (#2995), it still has them.
+    overtaken: Vec<HandOver>,
+    receipts: bool,
+}
+
+/// Whether `event` is part of the agent's answer to a message.
+fn is_answer(event: &StructuredEvent) -> bool {
+    match event {
+        StructuredEvent::Assistant { .. } => true,
+        StructuredEvent::StreamDelta { delta, .. } => {
+            !matches!(delta.as_ref(), Some(Delta::Other { .. }) | None)
+        }
+        _ => false,
+    }
 }
 
 impl TurnState {
@@ -84,9 +138,127 @@ impl TurnState {
         Ok(())
     }
 
-    /// An accepted message could not be written: the turn it opened never started.
+    /// An accepted message could not be written: the turn it opened never started. A message sent
+    /// now that the CLI has takes its place.
     pub fn abandon(&mut self) {
         self.now = Turn::Idle;
+        self.open_next_written();
+    }
+
+    /// Whether this process's CLI reports what it received (#3218 research R2).
+    pub fn receipts(&self) -> bool {
+        self.receipts
+    }
+
+    /// The open turn.
+    pub fn open_turn(&self) -> Option<TurnId> {
+        match self.now {
+            Turn::InTurn { turn, .. } => Some(turn),
+            Turn::Idle => None,
+        }
+    }
+
+    /// Whether `turn` is the open one.
+    pub fn is_open(&self, turn: TurnId) -> bool {
+        self.open_turn() == Some(turn)
+    }
+
+    /// Whether a message sent now may be written in the open turn: the CLI reports what it
+    /// received, and no interrupt is asked that would leave it without an answer (#3218 R4).
+    pub fn takes_hand_over(&self) -> bool {
+        self.receipts
+            && matches!(
+                self.now,
+                Turn::InTurn {
+                    interrupt: InterruptAsk::None,
+                    ..
+                }
+            )
+    }
+
+    /// `message` is being given to the CLI, in the lock section that decided it.
+    pub fn hand_over(&mut self, message: HandOver) {
+        self.written.push_back(message);
+    }
+
+    /// Follow a receipt (#3218 R1): `started` receives the message it names, `cancelled` returns
+    /// it. One for no hand-over only tells that this CLI gives them.
+    pub fn on_receipt(&mut self, receipt: &Receipt) -> ReceiptSeen {
+        let first = !std::mem::replace(&mut self.receipts, true);
+        let before = self.open_turn();
+        let named = self.written.iter().position(|w| w.uuid == receipt.uuid);
+        let received = |h: HandOver| HandOverEnd::Received(h.entry, Box::new(h.note));
+        let ended = match (receipt.state, named) {
+            (ReceiptState::Started, Some(at)) => self.written.remove(at).map(received),
+            (ReceiptState::Started, None) => self.start_overtaken(receipt.uuid).map(received),
+            (ReceiptState::Cancelled, Some(at)) => self.return_at(at),
+            _ => None,
+        };
+        ReceiptSeen {
+            first,
+            ended,
+            turn_changed: self.open_turn() != before,
+        }
+    }
+
+    /// The CLI starts hand-over `uuid` after a `result` returned it: its turn is open again.
+    fn start_overtaken(&mut self, uuid: Uuid) -> Option<HandOver> {
+        let at = self.overtaken.iter().position(|w| w.uuid == uuid)?;
+        let started = self.overtaken.remove(at);
+        if self.is_idle() {
+            self.open(started.turn);
+        }
+        Some(started)
+    }
+
+    /// The write of hand-over `uuid` failed. `None` when it is not one the CLI may still have.
+    pub fn write_failed(&mut self, uuid: Uuid) -> Option<HandOverEnd> {
+        let at = self.written.iter().position(|w| w.uuid == uuid)?;
+        self.return_at(at)
+    }
+
+    /// Take a hand-over back. A turn that was open for it goes to the next one, else closes.
+    fn return_at(&mut self, at: usize) -> Option<HandOverEnd> {
+        let returned = self.written.remove(at)?;
+        if self.is_open(returned.turn) {
+            self.now = Turn::Idle;
+            self.open_next_written();
+        }
+        Some(HandOverEnd::Returned(returned.entry))
+    }
+
+    /// The CLI goes on with what it was given: the first hand-over left opens its turn (R5).
+    fn open_next_written(&mut self) {
+        if let Some(next) = self.written.front() {
+            self.open(next.turn);
+        }
+    }
+
+    fn open(&mut self, turn: TurnId) {
+        self.now = Turn::InTurn {
+            turn,
+            interrupt: InterruptAsk::None,
+            asks: 0,
+        };
+    }
+
+    /// What `event` says of the hand-over that opened the turn, before [`Self::on_event`] follows
+    /// it. From a CLI that has given no receipt, its answer or its `result` receives the message;
+    /// from one that gives them, a `result` without `started` returns it, until a late `started`.
+    pub fn before_event(&mut self, event: &StructuredEvent) -> Option<HandOverEnd> {
+        let result = matches!(event, StructuredEvent::Result { .. });
+        if !result && (self.receipts || !is_answer(event)) {
+            return None;
+        }
+        let at = self.written.iter().position(|w| self.is_open(w.turn))?;
+        let opener = self.written.remove(at)?;
+        Some(if self.receipts {
+            let entry = opener.entry;
+            self.overtaken.push(opener);
+            HandOverEnd::Returned(entry)
+        } else {
+            HandOverEnd::Received(opener.entry, Box::new(opener.note))
+        })
     }
 
     /// An interrupt for `turn` (FR-016): write one when `turn` is open and not already asked (an
@@ -125,12 +297,15 @@ impl TurnState {
         }
     }
 
-    /// Follow an event the CLI wrote: a `result` ends the open turn, and says which.
+    /// Follow an event the CLI wrote: a `result` ends the open turn, and says which. With messages
+    /// sent now left in the CLI, the first one's turn is open from the same moment (#3218 R5).
     pub fn on_event(&mut self, event: &StructuredEvent) -> Option<TurnEnded> {
         if !matches!(event, StructuredEvent::Result { .. }) {
             return None;
         }
-        match std::mem::take(&mut self.now) {
+        let ended = std::mem::take(&mut self.now);
+        self.open_next_written();
+        match ended {
             Turn::InTurn {
                 turn, interrupt, ..
             } => {
@@ -149,6 +324,8 @@ impl TurnState {
     /// and the daemon did not ask for the exit (`requested` false): background work dies with the
     /// process, and the note is how the client learns it (#2232 FR-001).
     pub fn on_exit(&mut self, requested: bool) -> Option<StructuredEvent> {
+        self.written.clear();
+        self.overtaken.clear();
         let was_in_turn = std::mem::take(&mut self.now) != Turn::Idle;
         (was_in_turn || !requested).then_some(StructuredEvent::TurnEndedWithoutResult)
     }

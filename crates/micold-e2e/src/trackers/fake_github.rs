@@ -370,6 +370,9 @@ fn serve(mut stream: TcpStream, repos: &Path, log: &Mutex<Vec<Seen>>, private_gi
                 rpc_id: Value::Null,
                 pushed,
             });
+        if let Some(by) = slowness(repos, request.path()) {
+            std::thread::sleep(by);
+        }
         if silent {
             // Held open until the caller gives up, as a GitHub that hangs: the whole limit counts.
             let _ = stream.set_read_timeout(None);
@@ -1062,7 +1065,25 @@ fn open_issues(repo: &str, text: Option<&str>) -> Vec<Value> {
         .collect()
 }
 
-/// The REST requests about one issue: its labels, and its comments listed, added and edited (#2814).
+/// The state that a request closes or opens an issue with.
+fn state_of(body: &[u8]) -> Option<String> {
+    let body: Value = serde_json::from_slice(body).ok()?;
+    let state = body["state"].as_str()?;
+    matches!(state, "open" | "closed").then(|| state.to_owned())
+}
+
+/// The issue `number` of `repo` is `state` from now on; one never scripted keeps the title of its own.
+fn set_state(repo: &str, number: u64, state: &str) {
+    let read = issue_read(repo, number);
+    let mut issues = lock(&ISSUES);
+    issues.retain(|i| !(i["repo"] == json!(repo) && i["number"] == json!(number)));
+    issues.push(
+        json!({"repo": repo, "number": number, "title": read["title"],
+        "body": read["body"], "state": state}),
+    );
+}
+
+/// The REST requests about one issue: its state (#3060), its labels, and its comments listed, added and edited (#2814).
 /// `None` for any other request.
 fn issue_request(request: &Request) -> Option<Reply> {
     let rest = request.path().strip_prefix("/repos/")?;
@@ -1094,6 +1115,13 @@ fn issue_request(request: &Request) -> Option<Reply> {
     let number: u64 = number.parse().ok()?;
     Some(match (request.method.as_str(), comments) {
         ("GET", false) => Reply::json(200, &issue_read(repo, number)),
+        ("PATCH", false) => match state_of(&request.body) {
+            Some(state) => {
+                set_state(repo, number, &state);
+                Reply::json(200, &issue_read(repo, number))
+            }
+            None => Reply::json(422, &json!({"message": "Validation Failed"})),
+        },
         ("GET", true) => {
             let asked = |key: &str, default: usize| {
                 request
@@ -1445,6 +1473,17 @@ fn base64_decode(text: &str) -> Vec<u8> {
     out
 }
 
+/// How late each fake answers a REST request, by its repositories; the last entry counts.
+static SLOW: Mutex<Vec<(PathBuf, std::time::Duration)>> = Mutex::new(Vec::new());
+
+fn slowness(repos: &Path, path: &str) -> Option<std::time::Duration> {
+    let slow = lock(&SLOW);
+    let of_repos = slow.iter().rev().find(|(of, _)| of == repos);
+    of_repos
+        .map(|(_, by)| *by)
+        .filter(|_| path.starts_with("/repos/"))
+}
+
 /// A running fake GitHub (tests): where it listens and what it saw.
 pub struct Running {
     /// `http://127.0.0.1:<port>`, the base a daemon clones from.
@@ -1478,6 +1517,11 @@ impl Running {
         fail(&self.repos, path, status);
     }
 
+    /// Every REST request answers `by` late from now on, as over a slow connection; zero ends that.
+    pub fn slow(&self, by: std::time::Duration) {
+        lock(&SLOW).push((self.repos.clone(), by));
+    }
+
     /// `repo` was renamed: a request by this name is sent on to the repository's number.
     pub fn rename(&self, repo: &str) {
         number_of(&self.repos, repo, true);
@@ -1499,6 +1543,11 @@ impl Running {
     pub fn label(&self, repo: &str, number: u64, labels: &[&str]) {
         let labels = labels.iter().map(|&l| l.to_owned()).collect();
         lock(&LABELS).insert((repo.to_owned(), number), labels);
+    }
+
+    /// The issue `number` of `repo` is `state`, `open` or `closed`. Every fake of the process shows it.
+    pub fn issue_is(&self, repo: &str, number: u64, state: &str) {
+        set_state(repo, number, state);
     }
 
     /// Pull request `number` of `repo` reads as `script` says, as after `POST /__pr`. Every fake of the
@@ -1624,6 +1673,14 @@ mod tests {
             ask("GET", issue, Value::Null).1["labels"],
             json!([{"name": "fast-path"}])
         );
+        assert_eq!(ask("GET", issue, Value::Null).1["state"], "open");
+        assert_eq!(ask("PATCH", issue, json!({"state": "closed"})).0, 200);
+        let closed = ask("GET", issue, Value::Null).1;
+        assert_eq!(
+            (&closed["state"], &closed["title"]),
+            (&json!("closed"), &json!("Issue 7"))
+        );
+        assert_eq!(ask("PATCH", issue, json!({"state": "gone"})).0, 422);
         let (status, made) = ask("POST", &format!("{issue}/comments"), json!({"body": "one"}));
         assert_eq!(status, 201);
         let comment = format!("/repos/octo/labels/issues/comments/{}", made["id"]);
@@ -1732,8 +1789,6 @@ mod tests {
         (dir, forge, work)
     }
 
-    /// #2816: a repository answers what the token may do there, `gh` is told whose the token is, and
-    /// a silent token gets no answer.
     /// A cache that CI restores keeps the folders of a repository and not its files.
     #[test]
     fn a_repository_that_lost_its_files_is_seeded_again_and_a_whole_one_is_kept() {
@@ -1752,6 +1807,8 @@ mod tests {
         assert_eq!(kept, Some(first));
     }
 
+    /// #2816: a repository answers what the token may do there, `gh` is told whose the token is, and
+    /// a silent token gets no answer.
     #[test]
     fn a_repository_answers_the_permissions_of_the_token() {
         let dir = tempfile::tempdir().unwrap();

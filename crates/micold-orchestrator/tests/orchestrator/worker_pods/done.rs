@@ -61,31 +61,21 @@ impl Stand {
         .await;
     }
 
-    /// The merged task of `row` is in HANDOFF: its worker comes back and reports that nothing is left.
-    pub(super) async fn hands_off(&self, office: &Office, row: &WorkerRecord, task: &str) {
-        until("its worker is asked", async || {
-            self.task(office, task).await["phase"] == "handoff"
-        })
-        .await;
-        let back = self.is_back(row).await;
-        let answers = json!({"prs_merged": true, "issue": "none"});
-        let done = json!({"outcome": "succeeded", "handoff": answers});
-        self.worker_calls(&back, "report_done", done).await;
-    }
-
-    /// Somebody merges pull request 7 on GitHub and the runtime reads it.
+    /// Somebody merges pull request 7 on GitHub and the runtime reads it. The new version turns away a read that
+    /// began before.
     async fn merged_on_github(&self) {
         self.github_reads_fail();
         self.sql(
-            "UPDATE pr_monitors SET state = 'merged', ci = 'passing', read_at = created_at + 1",
+            "UPDATE pr_monitors SET state = 'merged', ci = 'passing', read_at = created_at + 1, \
+             version = version + 1",
         )
         .await;
     }
 }
 
 /// US2.12, FR-035: the conversation of a worker whose task waits for its checks is kept, without a pod
-/// (#2968); once somebody merged its pull request on GitHub, it comes back to hand off (#3159), and
-/// its files go after that, with no call of the coordinator.
+/// (#2968); once somebody merged its pull request on GitHub, its files go too, with no call of the
+/// coordinator and no new pod (FR-011).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_merge_on_github_removes_the_files_of_a_worker_without_a_pod() {
     let (stand, office) = Stand::with_clean_office(Turns::End).await;
@@ -97,8 +87,9 @@ async fn a_merge_on_github_removes_the_files_of_a_worker_without_a_pod() {
     assert!(at.exists());
 
     stand.merged_on_github().await;
-    stand.hands_off(&office, &row, &task).await;
+    stand.hands_off(&row).await;
     stand.nothing_left(&office).await;
+    assert!(!at.exists());
     assert_eq!(stand.task(&office, &task).await["phase"], "done");
     assert_eq!(stand.unit(&row).await.record.state, UnitState::Done);
     assert!(stand.kept_told(&office).await.is_empty());
@@ -108,10 +99,10 @@ async fn a_merge_on_github_removes_the_files_of_a_worker_without_a_pod() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_merge_on_github_keeps_the_pod_that_holds_unsaved_work() {
     let (stand, office) = Stand::with_clean_office(Turns::End).await;
-    let (row, task) = stand.with_pull_request(&office).await;
+    let (row, _) = stand.with_pull_request(&office).await;
     std::fs::write(stand.worktree(&row).join("draft"), "").unwrap();
     stand.merged_on_github().await;
-    stand.hands_off(&office, &row, &task).await;
+    stand.hands_off(&row).await;
     let kept = stand
         .worker_when("it is kept", |w| w.state == WorkerState::Kept)
         .await;
@@ -125,9 +116,9 @@ async fn a_merge_on_github_keeps_the_pod_that_holds_unsaved_work() {
 async fn a_task_that_is_done_without_a_pull_request_gives_its_pod_back() {
     let (stand, office) = Stand::with_clean_office(Turns::End).await;
     let (row, task) = stand.briefed(&office).await;
-    let answers = json!({"prs_merged": true, "issue": "none"});
-    let done = json!({"outcome": "succeeded", "handoff": answers});
+    let done = json!({"outcome": "succeeded"});
     stand.worker_calls(&row, "report_done", done).await;
+    stand.hands_off(&row).await;
     stand.nothing_left(&office).await;
     assert_eq!(stand.task(&office, &task).await["phase"], "done");
     assert_eq!(stand.unit(&row).await.record.state, UnitState::Done);
@@ -170,7 +161,8 @@ impl Stand {
         stand.clean().await
     }
 
-    async fn clean(self) -> (Self, Office) {
+    /// The stand with an [`Office`] as in [`Self::clean_with`].
+    pub(super) async fn clean(self) -> (Self, Office) {
         let (stand, office) = self.furnished().await;
         let turn = crate::structured::fixture("text-turn.jsonl");
         let script = format!("on-message {}\n", turn.display());

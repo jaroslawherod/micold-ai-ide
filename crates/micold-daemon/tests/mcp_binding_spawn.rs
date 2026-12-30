@@ -25,6 +25,7 @@ use mcp_support::*;
 use micold_core::platform::mcp::binding::BindingNotice;
 use micold_core::platform::mcp::command::{AGENT_TEXT, BINDING_VAR};
 use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+use micold_core::sessions::auto_compact::COMPACTION_VARS;
 use micold_core::sessions::session::{AiCli, Session, SessionId, SessionLifecycle, TerminalMode};
 use micold_core::sessions::terminal::LaunchMode;
 use micold_daemon::platform::state::DaemonState;
@@ -94,7 +95,7 @@ impl Sandbox {
                 .iter()
                 .flat_map(std::env::split_paths),
         );
-        let env = Env::set(&[
+        let mut vars = vec![
             ("PATH", Some(std::env::join_paths(path).unwrap())),
             ("HOME", Some(home.path().into())),
             (
@@ -106,9 +107,10 @@ impl Sandbox {
             ("COPILOT_CUSTOM_INSTRUCTIONS_DIRS", None),
             (BINDING_VAR, None),
             ("PI_CODING_AGENT_DIR", Some(home.path().join(".pi").into())),
-        ]);
+        ];
+        vars.extend(COMPACTION_VARS.map(|name| (name, None)));
         Self {
-            _env: env,
+            _env: Env::set(&vars),
             bin,
             home,
             project,
@@ -162,17 +164,23 @@ impl Sandbox {
     /// What the `n`th launch of `cli` found: `MICOLD_TOOLS_BINDING`,
     /// `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` and the program that `micold` names.
     async fn launched_env(&self, cli: AiCli, n: usize) -> [String; 3] {
+        let line = self.env_line(cli, n).await;
+        line[..3].to_vec().try_into().unwrap()
+    }
+
+    /// The compaction variables the `n`th launch of `cli` had, each as `NAME=value`.
+    async fn compaction(&self, cli: AiCli, n: usize) -> Vec<String> {
+        let mut line = self.env_line(cli, n).await.split_off(3);
+        line.retain(|var| !var.is_empty());
+        line
+    }
+
+    async fn env_line(&self, cli: AiCli, n: usize) -> Vec<String> {
         self.launch(cli, n).await;
         let file = format!("{}.env", cli.provider().command());
         let body = std::fs::read_to_string(self.bin.path().join(file)).unwrap();
-        let line: Vec<String> = body
-            .lines()
-            .nth(n)
-            .unwrap()
-            .split('\t')
-            .map(Into::into)
-            .collect();
-        line.try_into().unwrap()
+        let line = body.lines().nth(n).unwrap();
+        line.split('\t').map(Into::into).collect()
     }
 
     /// Where the daemon writes the `micold` command.
@@ -186,17 +194,20 @@ impl Sandbox {
 /// A CLI that appends its arguments, tab separated, to `<bin>/<command>.launches`, then waits on
 /// its terminal so it is still a live session when the record is read. A line break within an
 /// argument is recorded as US (0x1f), so a launch is one line. Before that it appends what it finds
-/// in its environment ([`Sandbox::launched_env`]) to `<bin>/<command>.env`.
+/// in its environment ([`Sandbox::launched_env`], [`Sandbox::compaction`]) to `<bin>/<command>.env`.
 fn install_recording_cli(bin: &Path, command: &str) {
     let path = bin.join(command);
+    // `NAME=value` when it is set, also to nothing; else empty.
+    let compaction = COMPACTION_VARS.map(|name| format!("\"${{{name}+{name}=${name}}}\""));
     std::fs::write(
         &path,
         format!(
             "#!/bin/sh\nIFS=\"$(printf '\\t')\"\n\
-             printf '%s\\t%s\\t%s\\n' \"$MICOLD_TOOLS_BINDING\" \
-             \"$COPILOT_CUSTOM_INSTRUCTIONS_DIRS\" \"$(command -v micold)\" >> '{}'\n\
+             printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' \"$MICOLD_TOOLS_BINDING\" \
+             \"$COPILOT_CUSTOM_INSTRUCTIONS_DIRS\" \"$(command -v micold)\" {} >> '{}'\n\
              line=$(printf '%s' \"$*\" | tr '\\n' '\\037')\n\
              printf '%s\\n' \"$line\" >> '{}'\ncat > /dev/null\n",
+            compaction.join(" "),
             bin.join(format!("{command}.env")).display(),
             bin.join(format!("{command}.launches")).display()
         ),
@@ -332,6 +343,7 @@ async fn a_claude_session_is_bound_and_answers_whoami_with_its_own_credential() 
         "clear_task_first",
         "record_plan",
         "report_not_ready",
+        "report_hand_off",
         "report_plan_invalid",
         "report_pr",
         "watch_pr",
@@ -562,6 +574,19 @@ async fn a_name_collision_spawns_unbound_and_logs_the_colliding_file() {
     );
 }
 
+/// Turns the environment-include script on, with `text` as its content.
+fn include_script(sandbox: &Sandbox, text: &str) {
+    let script = sandbox.home.path().join("env-include.sh");
+    std::fs::write(&script, text).unwrap();
+    JsonFileSettingsStore::at(sandbox.store.path().join("settings.json"))
+        .save(&Settings {
+            env_include_enabled: true,
+            env_include_script_path: script.to_string_lossy().into_owned(),
+            ..Settings::default()
+        })
+        .unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_collision_in_the_copilot_home_the_session_environment_sets_is_found() {
     // The environment-include script relocates Copilot's store for this session only; the
@@ -572,19 +597,10 @@ async fn a_collision_in_the_copilot_home_the_session_environment_sets_is_found()
     std::fs::create_dir_all(&relocated).unwrap();
     let taken = relocated.join("mcp-config.json");
     std::fs::write(&taken, r#"{"mcpServers":{"micold":{"command":"mine"}}}"#).unwrap();
-    let script = sandbox.home.path().join("env-include.sh");
-    std::fs::write(
-        &script,
-        format!("export COPILOT_HOME='{}'\n", relocated.display()),
-    )
-    .unwrap();
-    JsonFileSettingsStore::at(sandbox.store.path().join("settings.json"))
-        .save(&Settings {
-            env_include_enabled: true,
-            env_include_script_path: script.to_string_lossy().into_owned(),
-            ..Settings::default()
-        })
-        .unwrap();
+    include_script(
+        &sandbox,
+        &format!("export COPILOT_HOME='{}'\n", relocated.display()),
+    );
     let id = sid(0x34_0064);
     let state = sandbox.state(vec![session(id, None, TerminalMode::AiCli, AiCli::Copilot)]);
     serve_tool_server(&state, sandbox.binding_dir()).await;
@@ -1119,6 +1135,251 @@ async fn a_session_with_no_role_gets_no_role_prompt() {
 
     assert_eq!(role_prompt_of(&plain), None, "{plain:?}");
     assert_eq!(role_prompt_of(&copilot), None, "{copilot:?}");
+}
+
+// --- #3229: the auto-compact setting of a coordinator session ---
+
+const DEFAULT_WINDOW: &str = "CLAUDE_CODE_AUTO_COMPACT_WINDOW=180000";
+
+fn coordinator(n: u128) -> Session {
+    with_standing(claude(n, None), coordinator_standing())
+}
+
+/// US1.1 to US1.3 (FR-004, FR-007): with nothing configured, with and without a configuration.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_coordinator_in_a_terminal_has_the_default_window_at_every_launch() {
+    let _guard = ENV.lock().await;
+    for configured in [false, true] {
+        let sandbox = Sandbox::new();
+        let id = sid(0x3229_0001);
+        let state = sandbox.state(vec![coordinator(0x3229_0001)]);
+        if configured {
+            state.set_config(host_config(""));
+        }
+        let had = compaction_at_every_launch(&sandbox, &state, AiCli::ClaudeCode, id, 0).await;
+        for (launch, had) in had.iter().enumerate() {
+            assert_eq!(
+                *had,
+                [DEFAULT_WINDOW],
+                "launch {launch}, configured: {configured}"
+            );
+        }
+    }
+}
+
+/// What `id` finds at a fresh start, at the respawn after a crash and at a resume. The `first` launch
+/// of `cli` is the fresh start: the sessions of a sandbox share the record.
+async fn compaction_at_every_launch(
+    sandbox: &Sandbox,
+    state: &DaemonState,
+    cli: AiCli,
+    id: SessionId,
+    first: usize,
+) -> [Vec<String>; 3] {
+    state.start_session(id, LaunchMode::Fresh).unwrap();
+    let fresh = sandbox.compaction(cli, first).await;
+    // The crash first: a run that began as a resume is not respawned without its conversation.
+    crash(state, id).await;
+    let respawn = sandbox.compaction(cli, first + 1).await;
+    quit(state, id).await;
+    state.start_session(id, LaunchMode::Resume).unwrap();
+    let resumed = sandbox.compaction(cli, first + 2).await;
+    // Not `kill`: a killed session counts as running, and refuses another in its worktree.
+    quit(state, id).await;
+    [fresh, respawn, resumed]
+}
+
+/// US2.1 to US2.3 (FR-002, FR-003): each mode of `[session.coordinator_auto_compact]`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_coordinator_is_started_with_what_its_table_says() {
+    let _guard = ENV.lock().await;
+    for (table, expected) in [
+        (
+            "window_tokens = 250000",
+            vec!["CLAUDE_CODE_AUTO_COMPACT_WINDOW=250000"],
+        ),
+        ("mode = \"off\"", vec!["DISABLE_AUTO_COMPACT=1"]),
+        ("mode = \"default\"", vec![]),
+    ] {
+        let sandbox = Sandbox::new();
+        let id = sid(0x3229_0002);
+        let state = sandbox.state(vec![coordinator(0x3229_0002)]);
+        state.set_config(host_config(&format!(
+            "[session.coordinator_auto_compact]\n{table}\n"
+        )));
+        let had = compaction_at_every_launch(&sandbox, &state, AiCli::ClaudeCode, id, 0).await;
+        for (launch, had) in had.iter().enumerate() {
+            assert_eq!(*had, expected, "{table}, launch {launch}");
+        }
+    }
+}
+
+/// US2.6 (FR-010): a compaction variable of the user's is the only one, also when this setting would
+/// add one of another name.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_compaction_variable_of_the_user_reaches_a_coordinator_alone() {
+    let _guard = ENV.lock().await;
+    for (config, users) in [
+        (
+            "[[ai.cli]]\nid = \"claude_code\"\nenv = { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE = \"70\" }\n",
+            "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=70",
+        ),
+        (
+            "[session]\nenv_allowlist = [\"DISABLE_AUTO_COMPACT\"]\n",
+            "DISABLE_AUTO_COMPACT=0",
+        ),
+    ] {
+        let sandbox = Sandbox::new();
+        let _own = Env::set(&[("DISABLE_AUTO_COMPACT", Some("0".into()))]);
+        let id = sid(0x3229_0003);
+        let state = sandbox.state(vec![coordinator(0x3229_0003)]);
+        state.set_config(host_config(config));
+        let had = compaction_at_every_launch(&sandbox, &state, AiCli::ClaudeCode, id, 0).await;
+        for (launch, had) in had.iter().enumerate() {
+            assert_eq!(*had, [users], "launch {launch}");
+        }
+    }
+}
+
+/// US2.6 (FR-010): a compaction variable from the environment-include script counts too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_compaction_variable_of_the_environment_include_script_reaches_a_coordinator_alone() {
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    include_script(&sandbox, "export CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=70\n");
+    let id = sid(0x3229_0008);
+    let state = sandbox.state(vec![coordinator(0x3229_0008)]);
+    let had = compaction_at_every_launch(&sandbox, &state, AiCli::ClaudeCode, id, 0).await;
+    for (launch, had) in had.iter().enumerate() {
+        assert_eq!(
+            *had,
+            ["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=70"],
+            "launch {launch}"
+        );
+    }
+}
+
+/// US2.5 (FR-008): a changed setting leaves the running coordinator alone and is in force at its next
+/// launch.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_changed_setting_reaches_a_coordinator_at_its_next_launch() {
+    use micold_daemon::platform::config_watch::{ConfigRuntime, Outcome};
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    let id = sid(0x3229_0004);
+    let file = sandbox.store.path().join("daemon.toml");
+    let write = |table: &str| {
+        let head = "schema = 1\n[daemon]\nname = \"d\"\nkind = \"kubernetes\"\n";
+        let text = format!("{head}[session.coordinator_auto_compact]\n{table}\n");
+        std::fs::write(&file, text).unwrap();
+    };
+    write("window_tokens = 250000");
+    let config = Arc::new(ConfigRuntime::open(&file).unwrap());
+    let state = sandbox.state(vec![coordinator(0x3229_0004)]);
+    state.set_config(Arc::clone(&config));
+
+    state.start_session(id, LaunchMode::Fresh).unwrap();
+    let before = sandbox.compaction(AiCli::ClaudeCode, 0).await;
+    let running = state.primary_pty(id).unwrap();
+    write("window_tokens = 300000");
+    assert_eq!(config.check(Instant::now()), Outcome::Applied);
+    state.supervise_exited_sessions();
+    let still = state.primary_pty(id).unwrap();
+    assert!(Arc::ptr_eq(&running, &still) && still.is_alive());
+    quit(&state, id).await;
+    state.start_session(id, LaunchMode::Resume).unwrap();
+    let after = sandbox.compaction(AiCli::ClaudeCode, 1).await;
+    kill(&state, id);
+
+    assert_eq!(before, ["CLAUDE_CODE_AUTO_COMPACT_WINDOW=250000"]);
+    assert_eq!(after, ["CLAUDE_CODE_AUTO_COMPACT_WINDOW=300000"]);
+}
+
+/// Both tables, with `coordinator` in the coordinator's one.
+fn both_tables(coordinator: &str) -> String {
+    format!(
+        "[session.worker_auto_compact]\nmode = \"on\"\nthreshold_pct = 70\n\
+         [session.coordinator_auto_compact]\n{coordinator}\n"
+    )
+}
+
+const WORKERS: &str = "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=70";
+
+/// A task whose folder is `cwd`.
+fn begin_task(state: &DaemonState, cwd: &Path) {
+    let task = micold_core::coordination::work_order::TaskId::generate();
+    state
+        .begin_session_task(&task, "p", None, &[], &[], None, cwd)
+        .unwrap();
+}
+
+/// US3.1, US3.2 (FR-001, FR-009, SC-003): no mode of the coordinator's setting reaches a worker, a
+/// session the user opened in a task's worktree, or an ordinary session. A respawn after a crash
+/// gives none of them the workers' setting, as before #3229.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_coordinator_setting_reaches_no_other_session() {
+    let _guard = ENV.lock().await;
+    let cli = AiCli::ClaudeCode;
+    for table in [
+        "window_tokens = 250000",
+        "mode = \"off\"",
+        "mode = \"default\"",
+    ] {
+        let sandbox = Sandbox::new();
+        let task = add_worktree(sandbox.repo(), "task");
+        let (worker, users, ordinary) = (sid(0x3229_0005), sid(0x3229_0006), sid(0x3229_0007));
+        let state = sandbox.state(vec![
+            with_standing(claude(0x3229_0005, Some("task")), worker_standing()),
+            claude(0x3229_0006, Some("task")),
+            with_standing(claude(0x3229_0007, Some("b")), worker_standing()),
+        ]);
+        state.set_config(host_config(&both_tables(table)));
+        begin_task(&state, &task);
+
+        for (n, id) in [worker, users].into_iter().enumerate() {
+            let [fresh, respawn, resumed] =
+                compaction_at_every_launch(&sandbox, &state, cli, id, 3 * n).await;
+            assert_eq!(fresh, [WORKERS], "{table}, {id:?}");
+            assert!(respawn.is_empty(), "{table}, {id:?}: {respawn:?}");
+            assert_eq!(resumed, [WORKERS], "{table}, {id:?}");
+        }
+        let had = compaction_at_every_launch(&sandbox, &state, cli, ordinary, 6).await;
+        assert_eq!(had, [const { Vec::<String>::new() }; 3], "{table}");
+    }
+}
+
+/// US3.1 (FR-001): in a task's folder a coordinator still has its own setting, not the workers'.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_coordinator_in_a_task_worktree_has_its_own_setting_only() {
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    let id = sid(0x3229_0008);
+    let state = sandbox.state(vec![coordinator(0x3229_0008)]);
+    state.set_config(host_config(&both_tables("window_tokens = 250000")));
+    begin_task(&state, sandbox.repo());
+
+    let had = compaction_at_every_launch(&sandbox, &state, AiCli::ClaudeCode, id, 0).await;
+    for had in had {
+        assert_eq!(had, ["CLAUDE_CODE_AUTO_COMPACT_WINDOW=250000"]);
+    }
+}
+
+/// US3.3 (FR-011): a CLI without a control starts as before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_copilot_coordinator_starts_without_a_compaction_variable() {
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    let id = sid(0x3229_0009);
+    let state = sandbox.state(vec![with_standing(
+        session(id, None, TerminalMode::AiCli, AiCli::Copilot),
+        coordinator_standing(),
+    )]);
+    state.set_config(host_config(&both_tables("window_tokens = 250000")));
+
+    state.start_session(id, LaunchMode::Fresh).unwrap();
+    let had = sandbox.compaction(AiCli::Copilot, 0).await;
+    kill(&state, id);
+    assert!(had.is_empty(), "{had:?}");
 }
 
 // --- #3072: whether a worker fixes failed checks without asking ---

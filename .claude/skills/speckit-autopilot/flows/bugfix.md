@@ -8,8 +8,8 @@ then `speckit-implement`. Columns: [phases](../rules/phases.md).
 
 | Phase (unit) | Executes | Model | Effort | Task files, in order |
 |---|---|---|---|---|
-| Bugfix | unit | `effort:high` or none: omit (session model). `effort:low`, or a report that already names the root cause and the fix: `"sonnet"` | high; `"sonnet"`: medium | [bugfix](../tasks/bugfix.md), [review](../tasks/review.md), [review-rounds](../tasks/review-rounds.md) |
-| Milestone | unit | the `TIER` the bugfix unit returned: `full` omit, `light` `"sonnet"` | `full` medium, `light` low | [implement](../tasks/implement.md), [verify](../tasks/verify.md), review-rounds, [gate](../tasks/gate.md), [pr](../tasks/pr.md) |
+| Bugfix | unit | `"opus"`. `effort:low`, or a report that already names the root cause and the fix: `"sonnet"` | `"opus"`: high; `"sonnet"`: medium | [bugfix](../tasks/bugfix.md), [review](../tasks/review.md), [review-rounds](../tasks/review-rounds.md) |
+| Milestone | unit | `"sonnet"`, either `TIER` | the `TIER` the bugfix unit returned: `full` medium, `light` low | [implement](../tasks/implement.md), [verify](../tasks/verify.md), review-rounds, [gate](../tasks/gate.md), [pr](../tasks/pr.md) |
 | Re-review, round 2+ | unit | `"sonnet"` | medium | review-rounds |
 | Dispatch, merge, handoff | self | session | session | the orchestrator's merge and handoff |
 

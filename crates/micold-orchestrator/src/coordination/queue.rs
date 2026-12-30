@@ -231,7 +231,8 @@ pub fn task_value(t: &StoredTask, loaded: &Loaded) -> Value {
         "project": t.task.project,
         "phase": t.phase_text(),
         "phase_since": t.since,
-        "holds_slot": holds_slot(t),
+        "holds_slot": t.holds_slot(),
+        "slot_released": t.released(),
         "blocks": t.blocks().into_iter().map(|c| c.as_str()).collect::<Vec<_>>(),
         "waiting": waiting(t, loaded),
         "issue": t.issue.as_ref().map(|(repository, number)| json!({
@@ -262,16 +263,8 @@ fn returning(t: &StoredTask) -> bool {
     matches!(&t.place, ItemState::Open(o) if o.want.is_some_and(|w| w.cause.is_return()))
 }
 
-/// Whether the task is counted in its phase (FR-010).
-fn holds_slot(t: &StoredTask) -> bool {
-    match &t.place {
-        ItemState::Open(o) => o.holds_slot(),
-        ItemState::Ended(_) => false,
-    }
-}
-
-/// The board of `project` as `list_queue` returns it: the slots held, the limit and the paused
-/// items of every phase, of every coordinator's items; the rules and the global cap.
+/// The board of `project` as `list_queue` returns it: the slots held, the limit and the items
+/// without a slot of every phase, of every coordinator's items; the rules and the global cap.
 pub(super) fn board_value(project: &str, loaded: &Loaded) -> Value {
     let held = Occupancy::of(&loaded.board);
     let with = |phase: Phase, slot: Slot| {
@@ -294,6 +287,7 @@ pub(super) fn board_value(project: &str, loaded: &Loaded) -> Value {
                     "limit": loaded.board.limit(project, phase),
                     "paused": with(phase, Slot::Paused),
                     "on_hold": with(phase, Slot::OnHold),
+                    "released": with(phase, Slot::Released),
                 }),
             )
         })
@@ -833,6 +827,14 @@ fn sessions_looked_at(
             tracing::warn!(code = %error.code, "board: sessions not looked at: {}", error.message);
         }
     }
+    let hand_offs = &coordination.hand_offs;
+    match super::hand_offs::look(&env, hand_offs, &coordination.hand_off_looks) {
+        Ok(true) => coordination.messages_changed(),
+        Ok(false) => {}
+        Err(error) => {
+            tracing::warn!(code = %error.code, "hand-offs not looked at: {}", error.message);
+        }
+    }
 }
 
 /// Types the parked pointers whose session is placed; the others wait for the next tick.
@@ -882,6 +884,9 @@ fn tell_undelivered(
     let run = || -> Result<Vec<Pointer>, CoordinatorCallError> {
         let mut told = Vec::new();
         for pointer in given_up {
+            if is_handed_off(env.queue, pointer)? {
+                continue;
+            }
             let all = env.messages.list(&pointer.coordinator).map_err(internal)?;
             let unread = all.iter().filter(|(m, s)| {
                 m.message.kind == MessageKind::Answer
@@ -928,6 +933,17 @@ fn tell_undelivered(
             tracing::warn!(code = %error.code, "an undelivered answer was not told: {}", error.message);
         }
     }
+}
+
+/// Whether the hand-off of the worker that `pointer` is for is over: what it did not read is told when that
+/// is settled (#3060 SC-007).
+fn is_handed_off(queue: &SqlQueueStore, pointer: &Pointer) -> Result<bool, CoordinatorCallError> {
+    let Some(session) = pointer.session.as_deref() else {
+        return Ok(false);
+    };
+    let finished = queue.finished_worker(super::holds::Named::Session(session));
+    let state = finished.map_err(internal)?.and_then(|(_, state)| state);
+    Ok(state.is_some_and(|state| !state.is_open()))
 }
 
 /// Types the parked pointers every `every`, until `directory` gives none: beside the capacity watch,
@@ -979,6 +995,8 @@ pub(crate) fn board_tick(
     handle.spawn_blocking(move || post_plans(&posting));
     let merging = std::sync::Arc::clone(coordination);
     handle.spawn_blocking(move || super::merge_gate::run_tokens(&merging));
+    let settling = std::sync::Arc::clone(coordination);
+    handle.spawn_blocking(move || super::hand_offs::settle(&settling));
     let Ok(now) = coordination.queue.capacity() else {
         return seen;
     };
@@ -1187,7 +1205,8 @@ pub fn task_row(
         project: t.task.project.clone(),
         phase,
         phase_since: t.since,
-        holds_slot: holds_slot(t),
+        holds_slot: t.holds_slot(),
+        slot_released: t.released(),
         blocks: t
             .blocks()
             .into_iter()
@@ -1869,6 +1888,28 @@ mod tests {
 
     #[test]
     fn an_answer_that_is_given_up_on_is_told_to_the_coordinator_once() {
+        let [told] = &told_of_an_answer_given_up_on(None)[..] else {
+            panic!("once")
+        };
+        assert!(told.contains("r1"), "{told}");
+    }
+
+    /// #3060 SC-007: what the worker of a finished task did not read is told when its hand-off is settled, so
+    /// it is not told here too; before that, as ever.
+    #[test]
+    fn an_answer_unread_at_the_end_of_a_hand_off_is_not_told_twice() {
+        for over in ["ended", "given_up"] {
+            assert!(
+                told_of_an_answer_given_up_on(Some(over)).is_empty(),
+                "{over}"
+            );
+        }
+        assert_eq!(told_of_an_answer_given_up_on(Some("running")).len(), 1);
+    }
+
+    /// What the coordinator is told of an answer whose pointer was not typed for ten minutes. With
+    /// `hand_off` the worker's task is Done and its hand-off is there.
+    fn told_of_an_answer_given_up_on(hand_off: Option<&str>) -> Vec<String> {
         use crate::coordination::operations::answer_question;
         use crate::coordination::operations::fixtures::{ask, Board, Typist};
         let board = Board::new();
@@ -1879,16 +1920,25 @@ mod tests {
         // Parked for as long as a worker's pointer waits.
         let since = board.coordination.now() - 600;
         board.coordination.outbox.park(since, pointer);
+        if let Some(state) = hand_off {
+            let db = &board.coordination.queue.db;
+            let done = "UPDATE queue_tasks SET phase = 'done'".to_owned();
+            let over = format!(
+                "INSERT INTO task_hand_offs (tenant_id, task_id, state, tries, due_since, told) \
+                 SELECT tenant_id, id, '{state}', 1, 1, 0 FROM queue_tasks"
+            );
+            for sql in [done, over] {
+                db.run(async { sqlx::query(&sql).execute(db.pool()).await.map(|_| ()) })
+                    .unwrap();
+            }
+        }
         let typist = Typist::new("elsewhere");
         let runtime = tokio::runtime::Runtime::new().unwrap();
         deliver_parked(&board.coordination, &typist, runtime.handle());
         deliver_parked(&board.coordination, &typist, runtime.handle());
-        let all = env.messages.list("c1").unwrap();
-        let told: Vec<_> = all
-            .iter()
-            .filter(|(m, _)| m.message.event_type.as_deref() == Some("answer_undelivered"))
-            .collect();
-        assert_eq!(told.len(), 1);
-        assert!(told[0].0.message.body.contains("r1"), "{told:?}");
+        let all = env.messages.list("c1").unwrap().into_iter();
+        let told =
+            all.filter(|(m, _)| m.message.event_type.as_deref() == Some(ANSWER_UNDELIVERED_EVENT));
+        told.map(|(m, _)| m.message.body).collect()
     }
 }

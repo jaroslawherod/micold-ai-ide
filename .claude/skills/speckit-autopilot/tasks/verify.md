@@ -8,8 +8,8 @@ When: [implement.md](implement.md) is done and every task in the range is ticked
 | bugfix | `medium` | no | if anything visible changed |
 
 1. **Scoped gate, with review A in its shadow.** Start the scoped gate detached ([gate.md](gate.md)).
-   While it builds, run review **A** on `origin/main...HEAD` at your flow's level (a scoped round
-   on the fix diff when A has run before). A builds nothing, so it does not wait on the build
+   While it builds, run review **A** on `origin/main...HEAD` at your flow's level, in a fresh subagent
+   (`model: "sonnet"`; a scoped round on the fix diff when A has run before). A builds nothing, so it does not wait on the build
    lock. Then wait for the gate ([../rules/waiting.md](../rules/waiting.md)).
    - **A found a real BLOCKER or MAJOR, or the gate is red:** fix, and repeat step 1.
 2. **Review B and the visual pass, together.** B: dispatch it in the background per
@@ -27,9 +27,9 @@ When: [implement.md](implement.md) is done and every task in the range is ticked
    (a bugfix), finish the ledger in it: `phase: done`, `next_step: handoff`.
 
 Findings and rounds: [review-rounds.md](review-rounds.md). Red checks for one cause: after the third
-failed fix, escalate (category 5). A unit on a cheaper model (**Tier** `light` or `docs`) instead
+failed fix, escalate (category 5). A unit on a **Tier** `light` or `docs` milestone instead
 writes `handover` after the second failed fix and returns `FAILED`, so the orchestrator retries it
-with `model: "opus"`.
+once as a fresh `"sonnet"` unit at `full` effort ([dispatch.md](dispatch.md)); that unit counts as `full`.
 
 Hands on: return `DONE` with the PR number. Continued later with a red CI log:
 [red-ci.md](red-ci.md).

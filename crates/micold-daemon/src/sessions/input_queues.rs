@@ -11,7 +11,8 @@ use std::sync::Arc;
 
 use micold_core::platform::protocol::messages::SessionProcess;
 use micold_core::sessions::session::SessionId;
-use micold_core::sessions::structured::input::{Message, SessionInput};
+use micold_core::sessions::structured::input::SessionInput;
+use micold_core::sessions::structured::SavedMessage;
 use micold_core::sessions::terminal_history::HistoryStore;
 
 use crate::platform::ranked_lock::{ranks, RankedGuard, RankedMutex};
@@ -45,7 +46,7 @@ struct QueueSnapshot {
     session: SessionId,
     /// Rises with every snapshot of any session: the writer drops one older than one it wrote.
     generation: u64,
-    entries: Vec<Message>,
+    entries: Vec<SavedMessage>,
 }
 
 /// Start the one thread that writes queue snapshots to `store`, in generation order (research
@@ -189,7 +190,7 @@ impl Queues {
 
     /// Take the saved `queue` as `session`'s input, unless it has one already; says whether it
     /// was taken.
-    pub fn restore(&mut self, session: SessionId, queue: Vec<Message>) -> bool {
+    pub fn restore(&mut self, session: SessionId, queue: Vec<SavedMessage>) -> bool {
         if self.inputs.contains_key(&session) {
             return false;
         }
@@ -220,7 +221,7 @@ impl Queues {
         let snapshot = QueueSnapshot {
             session,
             generation: self.generation,
-            entries: input.queued().map(|q| q.message.clone()).collect(),
+            entries: input.to_save(),
         };
         if saves.send(snapshot).is_ok() {
             self.saved.insert(session, revision);

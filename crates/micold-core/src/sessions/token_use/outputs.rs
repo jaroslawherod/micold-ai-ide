@@ -108,11 +108,14 @@ fn save(
     saving.weighted += weighted;
 }
 
+/// What a return's output is keyed by, after its call id.
+pub(super) const RETURN_SUFFIX: &str = ":return";
+
 /// A return is an output beside the call's own result: a background subagent's launch result
 /// and its return carry one call id.
 fn output_key(output: &ToolResult) -> String {
     if output.is_return {
-        format!("{}:return", output.call)
+        format!("{}{RETURN_SUFFIX}", output.call)
     } else {
         output.call.clone()
     }
@@ -172,7 +175,7 @@ impl Outputs {
     /// The size at which the output of this call came in, its return's when it has one; 0 when
     /// there is none.
     pub fn size_of(&self, call: &str) -> u64 {
-        let item = self.items.get(&format!("{call}:return"));
+        let item = self.items.get(&format!("{call}{RETURN_SUFFIX}"));
         let item = item.or_else(|| self.items.get(call));
         item.map_or(0, |item| item.entry.tokens)
     }

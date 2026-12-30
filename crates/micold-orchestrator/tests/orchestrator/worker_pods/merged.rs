@@ -468,7 +468,6 @@ async fn two_pull_requests_in_a_row_end_the_task_after_the_second() {
     stand.reports_part(&row, 8, None).await;
     stand.phase_is(&office, &task, "ci").await;
     github_says(&stand, 8, MERGED).await;
-    stand.hands_off(&office, &row, &task).await;
     stand.phase_is(&office, &task, "done").await;
     assert_eq!(stand.parts_told(&office).await.len(), 1);
 }
@@ -545,10 +544,7 @@ async fn done_with_success_ends_a_task_with_all_its_parts_merged() {
     let done = json!({"outcome": "succeeded"});
     let (stand, office) = Stand::with_clean_office(Turns::End).await;
     let (row, task) = stand.after_the_first_part(&office).await;
-    // Nothing more to merge: it says whether the task is complete (#3159).
-    let answers = json!({"prs_merged": true, "issue": "none"});
-    let handed = json!({"outcome": "succeeded", "handoff": answers});
-    stand.worker_calls(&row, "report_done", handed).await;
+    stand.worker_calls(&row, "report_done", done.clone()).await;
     stand.phase_is(&office, &task, "done").await;
 
     let (stand, office) = Stand::with_clean_office(Turns::End).await;
@@ -557,7 +553,6 @@ async fn done_with_success_ends_a_task_with_all_its_parts_merged() {
     stand.worker_calls(&row, "report_done", done).await;
     assert_eq!(stand.task(&office, &task).await["phase"], "ci");
     github_says(&stand, 7, MERGED).await;
-    stand.hands_off(&office, &row, &task).await;
     stand.phase_is(&office, &task, "done").await;
 }
 

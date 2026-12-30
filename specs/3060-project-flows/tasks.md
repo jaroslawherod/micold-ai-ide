@@ -134,24 +134,24 @@ Merged only together with Phases 6 to 9.
 
 **Goal**: after the merge the worker checks the acceptance lines and closes the issue.
 
-- [ ] T070 [P] [US6] Write failing unit tests in `crates/micold-core/tests/hand_off.rs` (listed in `tests/main.rs`) for each row of data-model.md, *Transitions*: failed start once and twice, the 30 minute limit of `due`, waiting for room not counted, `tries`
-- [ ] T071 [P] [US6] Write failing tests in `orch-tests/flow_hand_off.rs`: merge by the runtime and on GitHub, no pull request (`DoneWithoutPr`), several pull requests once, Done takes no place, CLI that never starts, give-up tells once, open issue tells, replaced `hand-off`, rejected, cancelled and failed get none, a task without a stored flow as today; a replacing `.micold/prompts/worker.md` still gets the preset's hand-off (US2 scenario 11); a merged pull request that changes the flow files gets the stored hand-off (US3 scenario 4)
-- [ ] T072 [US6] Implement `core/coordination/hand_off.rs` (`step(state, observation)`) and `orch/coordination/hand_offs_store.rs`
-- [ ] T073 [US6] Add the use case `orch/coordination/operations/report_hand_off.rs` and the tool `report_hand_off` (the catalog in `core/platform/mcp/tools.rs`, and `daemon/platform/mcp/tools.rs`); the runtime reads the issue after the report
-- [ ] T074 [US6] Drive it in `orch/coordination/board_sessions.rs` (resume or new session, type the hand-off prompt, the hand-off's index with a replacing `worker.md`), and leave a unit with an open hand-off in `merge_gate.rs` `clear_away`, `unclosed` and `worker_pods.rs`
-- [ ] T075 [US6] Remove the *Handoff* section from `crates/micold-core/prompts/worker.md` and `.micold/prompts/worker.md`, and the temporary rule of `combine.py` for `hand-off` (T062), with its tests and guide text
-- [ ] T076 [US6] Extend the kind suite `crates/micold-e2e/tests/workers/`: the issue is closed with a line for each acceptance line and the pod goes
-- [ ] T077 [US6] Describe the hand-off and the events `issue_left_open`, `hand_off_given_up` in `docs/user-guide/coordinators.md` and `project-flows.md`
+- [x] T070 [P] [US6] Write failing unit tests in `crates/micold-core/tests/hand_off.rs` (listed in `tests/main.rs`) for each row of data-model.md, *Transitions*: failed start once and twice, the 30 minute limit of `due`, waiting for room not counted, `tries`
+- [x] T071 [P] [US6] Write failing tests in `orch-tests/flow_hand_off.rs`: merge by the runtime and on GitHub, no pull request (`DoneWithoutPr`), several pull requests once, Done takes no place, CLI that never starts, give-up tells once, open issue tells, replaced `hand-off`, rejected, cancelled and failed get none, a task without a stored flow as today; a replacing `.micold/prompts/worker.md` still gets the preset's hand-off (US2 scenario 11); a merged pull request that changes the flow files gets the stored hand-off (US3 scenario 4)
+- [x] T072 [US6] Implement `core/coordination/hand_off.rs` (`step(state, observation)`) and `orch/coordination/hand_offs_store.rs`
+- [x] T073 [US6] Add the use case `orch/coordination/operations/report_hand_off.rs` and the tool `report_hand_off` (the catalog in `core/platform/mcp/tools.rs`, and `daemon/platform/mcp/tools.rs`); the runtime reads the issue after the report
+- [x] T074 [US6] Drive it in `orch/coordination/board_sessions.rs` (resume or new session, type the hand-off prompt, the hand-off's index with a replacing `worker.md`), and leave a unit with an open hand-off in `merge_gate.rs` `clear_away`, `unclosed` and `worker_pods.rs`
+- [x] T075 [US6] Remove the *Handoff* section from `crates/micold-core/prompts/worker.md` and `.micold/prompts/worker.md`, and the temporary rule of `combine.py` for `hand-off` (T062), with its tests and guide text
+- [x] T076 [US6] Extend the kind suite `crates/micold-e2e/tests/workers/`: the issue is closed with a line for each acceptance line and the pod goes
+- [x] T077 [US6] Describe the hand-off and the events `issue_left_open`, `hand_off_given_up` in `docs/user-guide/coordinators.md` and `project-flows.md`
 
 ## Phase 11: User Story 6, after the hand-off (P2, M4b)
 
 **Goal**: a late message is refused with a reason; a session a person started keeps running (#2947).
 
-- [ ] T078 [P] [US6] Write failing unit tests for `hand_off::message_to_finished` in `crates/micold-core/tests/hand_off.rs`
-- [ ] T079 [P] [US6] Write failing tests in `orch-tests/flow_hand_off.rs`: delivered while the hand-off is open; `task_finished` from `send_session_input`, `answer_question` and each other path that stores a message, nothing stored; a hand-started session keeps running and is not parked; a kept pod stays until the person ends the session, then goes once saved
-- [ ] T080 [US6] Implement `message_to_finished` and ask it in `orch/coordination/operations/send_session_input.rs`, `answer_question.rs` and every other path that stores a message for a worker (find them with `findReferences` on the message store)
-- [ ] T081 [US6] Set and clear `units.person_since` at the web entry point that starts and stops a session (`orch/coordination/web.rs`, `units_store.rs`), and let `worker_pods.rs` leave such a unit alone
-- [ ] T082 [US6] Say in `docs/user-guide/coordinators.md` when a message is refused and when the pod of a finished task is removed
+- [x] T078 [P] [US6] Write failing unit tests for `hand_off::message_to_finished` in `crates/micold-core/tests/hand_off.rs`
+- [x] T079 [P] [US6] Write failing tests in `orch-tests/flow_hand_off.rs`: delivered while the hand-off is open; `task_finished` from `send_session_input`, `answer_question` and each other path that stores a message, nothing stored; a hand-started session keeps running and is not parked; a kept pod stays until the person ends the session, then goes once saved
+- [x] T080 [US6] Implement `message_to_finished` and ask it in `orch/coordination/operations/send_session_input.rs`, `answer_question.rs` and every other path that stores a message for a worker (find them with `findReferences` on the message store)
+- [x] T081 [US6] Set and clear `units.person_since` at the web entry point that starts and stops a session (`orch/coordination/web.rs`, `units_store.rs`), and let `worker_pods.rs` leave such a unit alone
+- [x] T082 [US6] Say in `docs/user-guide/coordinators.md` when a message is refused and when the pod of a finished task is removed
 
 ## Dependencies and order
 

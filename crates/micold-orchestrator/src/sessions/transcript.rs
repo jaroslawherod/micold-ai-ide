@@ -49,7 +49,13 @@ pub fn input_of(session: SessionId, msg: &DaemonMsg) -> Option<SessionInputView>
             phase,
             hold,
             queue,
-        } if *s == session => Some(SessionInputView::new(*phase, *hold, queue)),
+            handed,
+        } if *s == session => Some(SessionInputView::new(
+            *phase,
+            *hold,
+            queue,
+            handed.as_deref(),
+        )),
         _ => None,
     }
 }

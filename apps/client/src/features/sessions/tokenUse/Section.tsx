@@ -31,3 +31,16 @@ export const Nothing = ({ text }: { text: string }) => (
     {text}
   </AppText>
 );
+
+/** With a period, what stands above the lists of single entries (FR-018). */
+export function EntryLine() {
+  const t = useT();
+  return <AppText role="caption">{t("tokenUse.entryLine")}</AppText>;
+}
+
+/** A list inside a section. */
+export const Heading = ({ children }: { children: string }) => (
+  <AppText role="bodyStrong" level={3} heading>
+    {children}
+  </AppText>
+);

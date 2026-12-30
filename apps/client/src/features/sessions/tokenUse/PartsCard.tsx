@@ -7,13 +7,10 @@ import { Figure, Share } from "./Figure";
 import { Nothing, Section } from "./Section";
 import { partLines, partName } from "./format";
 
-/** The parts of a coordinator's work, whose rows also say how many turns they had. */
-const COORDINATOR_PARTS = ["user", "worker_questions", "worker_reports", "returned_work", "other_events", "start"];
-
-export function PartsCard({ parts, total }: { parts: readonly PartRow[]; total: number }) {
+/** A coordinator's rows also say how many turns they had. */
+export function PartsCard({ parts, total, coordinator: turns }: { parts: readonly PartRow[]; total: number; coordinator: boolean }) {
   const t = useT();
   const lines = partLines(parts);
-  const turns = lines.some((l) => COORDINATOR_PARTS.includes(l.part));
   const column = (id: string, label: string, flex: number, named = true): AppTableColumn => ({ id, label, flex, named });
   const columns = [
     column("part", t("tokenUse.part"), 2, false),
@@ -23,7 +20,7 @@ export function PartsCard({ parts, total }: { parts: readonly PartRow[]; total: 
     { ...column("weighted", t("tokenUse.weighted"), 2), numeric: true },
   ];
   return (
-    <Section title={t("tokenUse.parts")} help={t("tokenUse.help.parts")} testID="token-use-parts">
+    <Section title={t("tokenUse.parts")} help={t(turns ? "tokenUse.help.coordinatorParts" : "tokenUse.help.parts")} testID="token-use-parts">
       {lines.length === 0 ? (
         <Nothing text={t("tokenUse.noParts")} />
       ) : (

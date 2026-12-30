@@ -373,8 +373,8 @@ fn an_item_whose_latest_pull_requests_the_runtime_merged_is_done_beside_an_older
     facts.prs.push(green());
     assert_eq!(seen(&facts).ending, None);
     facts.decisions[0].heads[0].result = Some(PrResult::Merged);
-    let next = Some((Phase::Handoff, MoveCause::Merged));
-    assert_eq!(seen(&facts).want, next);
+    let done = Some((Ending::Done, MoveCause::Merged));
+    assert_eq!(seen(&facts).ending, done);
 }
 
 // The reminder (FR-046).

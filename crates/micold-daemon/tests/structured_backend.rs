@@ -36,8 +36,8 @@ fn the_claude_backend_encodes_like_the_core_functions() {
     let picture = admit(&[], "p.png", b"\x89PNG\r\n\x1a\n-".to_vec()).expect("a picture");
     for (text, images) in [("hello", vec![]), ("look", vec![picture])] {
         assert_eq!(
-            backend.encode_user_message(text, &images),
-            encode_user_message(text, &images)
+            backend.encode_user_message(text, &images, uuid::Uuid::nil()),
+            encode_user_message(text, &images, uuid::Uuid::nil())
         );
     }
     assert_eq!(backend.encode_interrupt("r-1"), encode_interrupt("r-1"));

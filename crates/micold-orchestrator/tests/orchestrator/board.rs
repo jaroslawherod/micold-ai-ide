@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use micold_core::coordination::board::{
-    BlockCause, Full, Handoff, HostNeed, IssueAnswer, ItemState, Outside, Phase, Pool, Rooms, Slot,
+    BlockCause, Full, HostNeed, ItemState, Outside, Phase, Pool, Rooms, Slot,
 };
 use micold_core::coordination::coordinator_pod::{Placement, PodState};
 use micold_core::coordination::kanban::KanbanDefaults;
@@ -19,6 +19,7 @@ use micold_core::coordination::pr_monitor::{
     CheckLink, Ci, CiReason, Mergeable, PrDetails, PrRead, PrState, Review, ReviewLink,
 };
 use micold_core::coordination::unit::{CoordinatorId, NewUnit, StoredUnit, UnitId, UnitState};
+use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{Accepted, WorkerRecord, WorkerState};
 use micold_core::fleet::facts::DaemonFacts;
 use micold_core::fleet::record::TenantId;
@@ -32,7 +33,7 @@ use micold_orchestrator::coordination::board::{
     advance, check_report, plan_invalid, record_plan, report_answer, reported, returned_before,
     task_state, tell_missed, wall_ms, PlanOf, Projects,
 };
-use micold_orchestrator::coordination::board_store::{DuePlan, Loaded, Reads};
+use micold_orchestrator::coordination::board_store::{DaemonLooks, DuePlan, Loaded, Reads};
 use micold_orchestrator::coordination::coordinator_runtime_store::{
     RuntimeRow, SqlCoordinatorRuntimeStore,
 };
@@ -57,10 +58,11 @@ use micold_orchestrator::coordination::pr_monitors_store::{Registered, SqlPrStor
 use micold_orchestrator::coordination::pr_watch::{apply_read, PrEnv, ProjectRepos};
 use micold_orchestrator::coordination::queue::{
     boot, close_coordinator, emit_capacity_free, kept_host_room, next_branch, serve, settle,
-    QueueEnv,
+    task_row, QueueEnv,
 };
 use micold_orchestrator::coordination::queue_store::{SqlQueueStore, StoredTask};
 use micold_orchestrator::coordination::task_flows_store::FixedFlow;
+use micold_orchestrator::coordination::units_store::SqlUnitStore;
 use micold_orchestrator::coordination::worker_pods_store::{Cluster, Inserted, SqlWorkerPodStore};
 use micold_orchestrator::platform::store::StoreHandle;
 use micold_orchestrator::workspaces::projects_store::SqlProjectStore;
@@ -107,32 +109,6 @@ fn limits(plan: u32, implement: u32, ci: u32, review_ship: u32) -> KanbanDefault
     (d.limits.plan, d.limits.implement) = (plan, implement);
     (d.limits.ci, d.limits.review_ship) = (ci, review_ship);
     d
-}
-
-/// The worker of `task`, which is in HANDOFF, reports that nothing is left; the task is done then.
-pub(super) fn hand_off(queue: &SqlQueueStore, units: &[StoredUnit], task: &str, now: i64) {
-    let phase = |queue: &SqlQueueStore| queue.get(task).unwrap().unwrap().phase_text().to_owned();
-    assert_eq!(phase(queue), "handoff");
-    let projects = Projects::default();
-    let reads = Reads {
-        units,
-        selections: &projects.selections,
-        registry: None,
-        removed: None,
-        lost: None,
-        fresh: false,
-        now,
-    };
-    let report = Handoff {
-        prs_merged: true,
-        changes_needed: Vec::new(),
-        issue: IssueAnswer::None,
-        remaining: Vec::new(),
-    };
-    queue
-        .change(reads, |board| board.hand_off(task, report))
-        .unwrap();
-    assert_eq!(phase(queue), "done");
 }
 
 /// The time of a report made now: later than any read before it, which would count as made for it.
@@ -278,10 +254,6 @@ impl World {
             .unwrap()
             .phase_text()
             .to_owned()
-    }
-
-    pub(super) fn hand_off(&self, task: &str) {
-        hand_off(&self.queue, &self.units.units().unwrap(), task, self.now);
     }
 
     pub(super) fn events(&self, kind: &str) -> Vec<(Option<String>, String)> {
@@ -541,8 +513,7 @@ fn an_item_goes_through_every_phase_to_done_and_each_move_is_kept() {
         w.read(&monitor, PrState::Open, Ci::Passing);
         assert_eq!(w.phase(&task), "review_ship");
         w.read(&monitor, PrState::Merged, Ci::Passing);
-        assert_eq!(w.events("handoff").len(), 1, "its worker is told");
-        w.hand_off(&task);
+        assert_eq!(w.phase(&task), "done");
         for (phase, entered) in [(Phase::Implement, 0), (Phase::ReviewShip, 0)] {
             assert_eq!(w.queue.entered(phase).unwrap().len(), entered, "it left");
         }
@@ -563,8 +534,7 @@ fn an_item_goes_through_every_phase_to_done_and_each_move_is_kept() {
             ("plan", "implement", "planned"),
             ("implement", "ci", "reported"),
             ("ci", "review_ship", "green"),
-            ("review_ship", "handoff", "merged"),
-            ("handoff", "done", "handed_off"),
+            ("review_ship", "done", "merged"),
         ];
         let path =
             path.map(|(from, to, cause)| [&*task, from, to, cause, "1000"].map(str::to_owned));
@@ -601,9 +571,8 @@ fn a_merge_read_in_ci_ends_the_item_and_it_waits_for_nothing() {
         let monitor = w.report(&task, 12);
         assert_eq!(w.phase(&task), "ci");
         w.read(&monitor, PrState::Merged, Ci::Pending);
-        assert_eq!(w.phase(&task), "handoff");
+        assert_eq!(w.phase(&task), "done");
         assert_eq!(w.row(&task)["waiting"], Value::Null);
-        w.hand_off(&task);
     });
 }
 
@@ -854,6 +823,8 @@ fn a_move_that_was_stored_and_not_told_is_told_at_the_next_boot() {
             registry: None,
             removed: None,
             lost: None,
+            back: None,
+            daemons: None,
             fresh: false,
             now: w.now,
         };
@@ -895,7 +866,7 @@ fn a_dependent_waits_without_a_place_until_its_dependency_is_in_review() {
         let listed = w.call("c1", "list_queue", json!({})).unwrap();
         assert_eq!(
             listed["boards"][0]["phases"]["ci"],
-            json!({"n": 1, "limit": 6, "on_hold": 0, "paused": 1})
+            json!({"n": 1, "limit": 6, "on_hold": 0, "paused": 1, "released": 0})
         );
         w.read(&one, PrState::Open, Ci::Passing);
         assert_eq!(
@@ -907,9 +878,8 @@ fn a_dependent_waits_without_a_place_until_its_dependency_is_in_review() {
         w.read(&one, PrState::Merged, Ci::Passing);
         assert_eq!(
             (w.phase(&first), w.phase(&second)),
-            ("handoff".into(), "review_ship".into())
+            ("done".into(), "review_ship".into())
         );
-        w.hand_off(&first);
     });
 }
 
@@ -1380,6 +1350,8 @@ fn a_move_inside_another_call_leaves_its_pointer_to_type() {
                 registry: None,
                 removed: None,
                 lost: None,
+                back: None,
+                daemons: None,
                 fresh: false,
                 now: w.now,
             };
@@ -2090,6 +2062,8 @@ fn two_edges_set_at_once_never_make_a_cycle() {
             registry: None,
             removed: None,
             lost: None,
+            back: None,
+            daemons: None,
             fresh: false,
             now: w.now,
         };
@@ -2175,7 +2149,8 @@ fn the_third_failure_asks_the_user_once_and_the_answer_starts_the_count_anew() {
         );
         assert!(listed["next"].as_str().unwrap().contains("Needs you"));
         let asked = ["c1".to_owned()];
-        answer_question::by_user(&menv, &asked, request, "jo", Some("go on"), None).unwrap();
+        answer_question::by_user(&w.queue, &menv, &asked, request, "jo", Some("go on"), None)
+            .unwrap();
         w.advance();
         let t = w.queue.get(&task).unwrap().unwrap();
         assert_eq!((t.bounces, t.blocks().len()), (0, 0));
@@ -2453,6 +2428,8 @@ fn a_question_closed_untold_is_told_at_the_next_boot() {
             registry: None,
             removed: None,
             lost: None,
+            back: None,
+            daemons: None,
             fresh: false,
             now: w.now,
         };
@@ -2472,12 +2449,12 @@ fn the_answer_to_a_report_of_merged_work_says_that_the_item_is_over() {
         // Merged on GitHub: the read made for the report ends the item.
         w.read_at(&monitor, "h3", "t1", PrState::Merged, Ci::Failing);
         reported(&w.env(), &unit, report_ms()).unwrap();
-        assert_eq!(w.phase(&task), "handoff");
+        assert_eq!(w.phase(&task), "done");
         let answer = w.answered(&unit);
-        assert_eq!(answer["phase"], "handoff");
+        assert_eq!(answer["phase"], "done");
         assert_eq!(answer["blocks"], json!([]));
         let next = answer["next"].as_str().unwrap();
-        assert!(next.contains("report_done with handoff"), "{next}");
+        assert!(next.contains("the item is over (done)"), "{next}");
         assert_eq!(w.events("bounce_question_closed").len(), 1);
     });
 }
@@ -2541,6 +2518,28 @@ pub(super) fn jaro() -> OrderedBy {
 }
 
 impl World {
+    /// The board's part of a tick after a resume. It sets the unit to run, parked, in the database, and
+    /// the units of these tests are not there.
+    fn advance_revived(&self, fresh: bool) {
+        let mut units = self.units.units().unwrap();
+        for unit in &mut units {
+            unit.record.state = UnitState::Running;
+            unit.parking.at = Some(self.now);
+        }
+        let reads = Reads {
+            units: &units,
+            selections: &BTreeMap::new(),
+            registry: None,
+            removed: None,
+            lost: None,
+            back: None,
+            daemons: None,
+            fresh,
+            now: self.now,
+        };
+        self.queue.change(reads, |_| ()).unwrap();
+    }
+
     pub(super) fn order<R>(&self, f: impl FnOnce(&mut Loaded) -> R) -> R {
         let units = self.units.units().unwrap();
         let reads = Reads {
@@ -2549,6 +2548,8 @@ impl World {
             registry: None,
             removed: None,
             lost: None,
+            back: None,
+            daemons: None,
             fresh: false,
             now: self.now,
         };
@@ -2617,6 +2618,66 @@ fn a_row_on_hold_with_a_slot_or_a_resume_is_refused() {
             let done = handle.block_on(async { sqlx::query(&sql).execute(handle.pool()).await });
             done.unwrap().unwrap();
             assert!(w.queue.get(&a).is_err(), "{broken}");
+        }
+    }
+}
+
+#[test]
+fn since_when_a_worker_is_dead_and_the_release_outlive_a_restart() {
+    for (_, handle, _keep) in dialect_handles() {
+        let w = on(&handle, Arc::default());
+        let a = w.add("a", "A", None);
+        w.start(&a);
+        w.order(|loaded| {
+            let item = loaded.board.items.iter_mut().find(|i| i.id == a).unwrap();
+            item.dead_since = Some(700);
+            item.open_mut().unwrap().slot = Slot::Released;
+        });
+        let again = on(&handle, Arc::default());
+        for w in [&w, &again] {
+            let t = w.stored(&a);
+            assert_eq!((slot(&t), t.dead_since), (Slot::Released, Some(700)));
+        }
+        w.order(|loaded| {
+            let item = loaded.board.items.iter_mut().find(|i| i.id == a).unwrap();
+            item.enter(Phase::Todo, 1_000);
+        });
+        let t = again.stored(&a);
+        assert_eq!((slot(&t), t.dead_since), (Slot::Taken, None));
+    }
+}
+
+#[test]
+fn the_slot_of_a_row_is_one_of_five_and_every_other_row_is_refused() {
+    for (_, handle, _keep) in dialect_handles() {
+        let w = on(&handle, Arc::default());
+        let a = w.add("a", "A", None);
+        for holds in [1, 0] {
+            for on_hold in ["NULL", "5"] {
+                for resumed in ["NULL", "6"] {
+                    for released in [0, 1] {
+                        let row = (holds, on_hold, resumed, released);
+                        let want = match row {
+                            (1, "NULL", "NULL", 0) => Some(Slot::Taken),
+                            (0, "NULL", "NULL", 0) => Some(Slot::Paused),
+                            (0, "5", "NULL", 0) => Some(Slot::OnHold),
+                            (0, "NULL", "6", 0) => Some(Slot::AfterHold { since: 6 }),
+                            (0, "NULL", "NULL", 1) => Some(Slot::Released),
+                            _ => None,
+                        };
+                        let sql = format!(
+                            "UPDATE queue_tasks SET holds_slot = {holds}, on_hold_at = {on_hold}, \
+                             on_hold_by = '{{\"coordinator\":\"c1\"}}', resumed_at = {resumed}, \
+                             slot_released = {released}"
+                        );
+                        let done = handle
+                            .block_on(async { sqlx::query(&sql).execute(handle.pool()).await });
+                        done.unwrap().unwrap();
+                        let read = w.queue.get(&a).ok().flatten().map(|t| slot(&t));
+                        assert_eq!(read, want, "{row:?}");
+                    }
+                }
+            }
         }
     }
 }
@@ -2771,6 +2832,10 @@ impl World {
     }
 
     fn pod(&self, unit: &str, task: Option<&str>, state: WorkerState) {
+        self.pod_at(unit, task, state, PodAt::Present);
+    }
+
+    fn pod_at(&self, unit: &str, task: Option<&str>, state: WorkerState, pod: PodAt) {
         let start = Accepted {
             unit: unit.to_owned(),
             coordinator: "c1".to_owned(),
@@ -2784,6 +2849,7 @@ impl World {
         };
         let row = WorkerRecord {
             state,
+            pod,
             ..WorkerRecord::accepted(start, 200)
         };
         let store = SqlWorkerPodStore::new(self.db.clone(), TenantId::default());
@@ -2901,20 +2967,13 @@ fn a_resumed_task_takes_its_slot_and_its_place_together_in_the_tick_alone() {
         w.order(|b| assert!(b.resume(&task, 2_000)));
         let waits = Slot::AfterHold { since: 2_000 };
         assert_eq!(slot(&w.stored(&task)), waits);
-        advance(&w.env(), &Projects::default()).unwrap();
+        w.advance_revived(false);
         assert_eq!(slot(&w.stored(&task)), waits, "the look is not of this run");
-        let fresh = || Projects {
-            fresh: true,
-            ..Projects::default()
-        };
         w.saw(1, 1, 0);
-        advance(&w.env(), &fresh()).unwrap();
+        w.advance_revived(true);
         assert_eq!(slot(&w.stored(&task)), waits, "the machine is full");
-        // The units of this test are not the store's: the look at the sessions is what marks it.
-        let id = &w.units.units().unwrap()[0].record.id;
-        w.units.set_state(id, UnitState::Running).unwrap();
         w.saw(1, 0, 0);
-        advance(&w.env(), &fresh()).unwrap();
+        w.advance_revived(true);
         assert_eq!(slot(&w.stored(&task)), Slot::Taken);
     });
 }
@@ -3435,53 +3494,314 @@ fn run_task_first_without_room_changes_nothing_and_asks_whom_to_hold() {
     });
 }
 
-/// #3159: a merged task is done only after the three answers; in-scope work returns it to
-/// IMPLEMENT, and the next merge asks again.
+// A dead worker (#2904).
+
+/// `d1` as the exit watch saw it.
+pub(super) fn d1_looks(away: bool) -> Projects {
+    let mut looks = DaemonLooks::default();
+    let set = if away {
+        &mut looks.away
+    } else {
+        &mut looks.online
+    };
+    set.insert("d1".to_owned());
+    Projects {
+        daemons: Some(looks),
+        ..Projects::default()
+    }
+}
+
+/// How many items of `phase` hold a place.
+fn taken(w: &World, phase: &str) -> usize {
+    let tasks = w.queue.list(None).unwrap();
+    tasks
+        .iter()
+        .filter(|t| t.phase_text() == phase && slot(t) == Slot::Taken)
+        .count()
+}
+
 #[test]
-fn a_merged_task_is_done_after_its_handoff_and_work_left_returns_it() {
+fn a_dead_worker_frees_its_place_after_fifteen_minutes_for_each_cause() {
+    for cause in BlockCause::DEAD {
+        each(|mut w| {
+            w.queue.set_kanban(limits(1, 2, 6, 10));
+            let (first, second) = (w.add("a", "one", None), w.add("a", "two", None));
+            let unit = w.start(&first);
+            let mut seen = Projects::default();
+            let ends = |state| w.units.set_state(&UnitId::new(&unit), state).unwrap();
+            match cause {
+                BlockCause::WorkerFailed => ends(UnitState::Failed),
+                BlockCause::WorkerStopped => ends(UnitState::Stopped),
+                BlockCause::WorkspaceLost => seen.lost = Some([unit.clone()].into()),
+                _ => seen = d1_looks(true),
+            }
+            let before = format!("{:?}", w.units.units().unwrap());
+            let (selection, running) = (["a".to_owned()], ["c1".to_owned()]);
+            claim(&w.env(), "c1", &selection, &second, false).unwrap_err();
+            advance(&w.env(), &seen).unwrap();
+            assert_eq!(w.blocks(&first), [cause.as_str()]);
+            w.now = 1_899;
+            advance(&w.env(), &seen).unwrap();
+            emit_capacity_free(&w.env(), &running, true).unwrap();
+            assert_eq!(slot(&w.stored(&first)), Slot::Taken, "{cause:?}");
+            assert!(w.events("capacity_free").is_empty());
+            // The mark alone opens no place; the release opens one, also for who was told before.
+            assert_eq!(w.queue.capacity_version().unwrap(), 0, "{cause:?}");
+            w.now = 1_900;
+            advance(&w.env(), &seen).unwrap();
+            assert_eq!(slot(&w.stored(&first)), Slot::Released, "{cause:?}");
+            assert_eq!(w.queue.capacity_version().unwrap(), 1, "{cause:?}");
+            emit_capacity_free(&w.env(), &running, true).unwrap();
+            emit_capacity_free(&w.env(), &running, true).unwrap();
+            assert_eq!(w.events("capacity_free").len(), 1, "{cause:?}");
+            // The worker and its work stay as they are.
+            assert_eq!(format!("{:?}", w.units.units().unwrap()), before);
+            assert_eq!(
+                (w.phase(&first), w.blocks(&first).len()),
+                ("plan".into(), 1)
+            );
+            claim(&w.env(), "c1", &selection, &second, false).unwrap();
+            let told = usize::from(cause != BlockCause::Unreachable);
+            assert_eq!(w.events("item_blocked").len(), told, "{cause:?}");
+        });
+    }
+}
+
+#[test]
+fn the_waiting_item_enters_when_a_dead_worker_frees_its_place_after_a_restart_too() {
+    each(|w| {
+        w.queue.set_kanban(limits(2, 1, 6, 10));
+        let (first, second) = (w.add("a", "one", None), w.add("a", "two", None));
+        let unit = w.planned(&first);
+        w.planned(&second);
+        w.units
+            .set_state(&UnitId::new(&unit), UnitState::Stopped)
+            .unwrap();
+        w.advance();
+        assert_eq!(w.phase(&second), "plan");
+        let mut again = on(&w.db, w.units.clone());
+        again.now = 1_900;
+        again.advance();
+        assert_eq!(slot(&again.stored(&first)), Slot::Released);
+        assert_eq!(again.phase(&second), "implement");
+        let told = again.events("phase_open");
+        let session = format!("s-{second}");
+        assert_eq!(told.last().unwrap().0.as_deref(), Some(session.as_str()));
+    });
+}
+
+#[test]
+fn a_worker_is_parked_only_while_its_item_needs_no_session() {
+    each(|w| {
+        let task = w.add("a", "one", None);
+        w.planned(&task);
+        let units = w.units.units().unwrap();
+        // Parking writes the row of the unit, which the units in memory do not have.
+        let rows = SqlUnitStore::new(w.db.clone(), TenantId::default());
+        let row = NewUnit::new("a", "one", "d1").unwrap();
+        let unit = rows.start_unit(row).unwrap().record.id;
+        let parked = || rows.units().unwrap().iter().any(StoredUnit::is_parked);
+        // The look that asks for it is older than the return of the item.
+        assert!(!w.queue.park(&units, &task, &unit, w.now).unwrap());
+        assert!(!parked());
+        w.call("c1", "hold_task", json!({"task": task})).unwrap();
+        assert!(w.queue.park(&units, &task, &unit, w.now).unwrap());
+        assert!(parked());
+    });
+}
+
+#[test]
+fn a_shared_daemon_that_is_away_marks_its_item_and_the_time_goes_on_when_its_worker_ends() {
+    each(|mut w| {
+        let task = w.add("a", "one", None);
+        let unit = w.planned(&task);
+        advance(&w.env(), &d1_looks(false)).unwrap();
+        assert!(w.blocks(&task).is_empty());
+        advance(&w.env(), &d1_looks(true)).unwrap();
+        assert_eq!(w.blocks(&task), ["unreachable"]);
+        assert!(w.events("item_blocked").is_empty());
+        // Nothing is known of the daemon: the mark stays.
+        w.advance();
+        assert_eq!(w.blocks(&task), ["unreachable"]);
+        w.now = 1_500;
+        w.units
+            .set_state(&UnitId::new(&unit), UnitState::Stopped)
+            .unwrap();
+        advance(&w.env(), &d1_looks(true)).unwrap();
+        assert_eq!(w.blocks(&task), ["worker_stopped"]);
+        assert_eq!(w.stored(&task).dead_since, Some(1_000));
+        w.now = 1_900;
+        advance(&w.env(), &d1_looks(true)).unwrap();
+        assert_eq!(slot(&w.stored(&task)), Slot::Released);
+    });
+}
+
+#[test]
+fn a_parked_worker_that_is_not_needed_is_not_marked_when_its_daemon_is_away() {
     each(|w| {
         let task = w.add("a", "one", None);
         let unit = w.planned(&task);
-        let monitor = w.report(&task, 12);
-        w.read(&monitor, PrState::Merged, Ci::Passing);
-        assert_eq!(w.phase(&task), "handoff");
-        check_report(&w.env(), &unit).unwrap();
-
-        let mut mine = w.units.units().unwrap().into_iter();
-        let mine = mine.find(|u| u.record.id.as_str() == unit).unwrap();
-        let caller = Caller::Worker {
-            unit: Box::new(mine),
-            session: format!("s-{task}"),
+        w.report(&task, 12);
+        let mut units = w.units.units().unwrap();
+        units
+            .iter_mut()
+            .find(|u| u.record.id.as_str() == unit)
+            .unwrap()
+            .parking
+            .at = Some(900);
+        let seen = d1_looks(true);
+        let reads = Reads {
+            units: &units,
+            selections: &seen.selections,
+            registry: None,
+            removed: None,
+            lost: None,
+            back: None,
+            daemons: seen.daemons.as_ref(),
+            fresh: false,
+            now: w.now,
         };
-        let done = |handoff: Value| {
-            let mut args = json!({"outcome": "succeeded", "body": "checked"});
-            if !handoff.is_null() {
-                args["handoff"] = handoff;
+        w.queue.advance(reads).unwrap();
+        assert!(w.blocks(&task).is_empty(), "{:?}", w.blocks(&task));
+    });
+}
+
+#[test]
+fn a_released_item_that_is_resumed_after_a_hold_runs_unless_its_machine_or_workspace_is_gone() {
+    for cause in BlockCause::DEAD {
+        each(|mut w| {
+            let task = w.add("a", "one", None);
+            let unit = w.planned(&task);
+            let id = UnitId::new(&unit);
+            let mut seen = Projects::default();
+            match cause {
+                BlockCause::WorkerFailed => w.units.set_state(&id, UnitState::Failed).unwrap(),
+                BlockCause::WorkerStopped => w.units.set_state(&id, UnitState::Stopped).unwrap(),
+                BlockCause::WorkspaceLost => seen.lost = Some([unit.clone()].into()),
+                _ => seen = d1_looks(true),
             }
-            serve_message(&w.env(), &caller, "report_done", &args.to_string())
-                .map_err(|refused| refused.code)
-        };
-        assert_eq!(done(Value::Null).unwrap_err(), "handoff_required");
-        let claims = json!({"prs_merged": false, "issue": "none"});
-        assert_eq!(done(claims).unwrap_err(), "handoff_contradicts");
-        assert_eq!(w.phase(&task), "handoff");
+            advance(&w.env(), &seen).unwrap();
+            w.now = 1_900;
+            advance(&w.env(), &seen).unwrap();
+            assert_eq!(slot(&w.stored(&task)), Slot::Released);
+            w.call("c1", "hold_task", json!({"task": task})).unwrap();
+            w.now = 2_000;
+            w.call("c1", "resume_task", json!({"task": task})).unwrap();
+            let t = w.stored(&task);
+            let waits = Slot::AfterHold { since: 2_000 };
+            if matches!(cause, BlockCause::WorkerFailed | BlockCause::WorkerStopped) {
+                assert_eq!((slot(&t), t.dead_since), (waits, None), "{cause:?}");
+                assert!(w.blocks(&task).is_empty());
+                // Its machine is looked at in the tick alone.
+                w.saw(1, 0, 0);
+                w.advance_revived(true);
+                let t = w.stored(&task);
+                assert_eq!((slot(&t), t.dead_since), (Slot::Taken, None), "{cause:?}");
+                assert!(w.blocks(&task).is_empty());
+            } else {
+                assert_eq!((slot(&t), t.dead_since), (waits, Some(1_000)), "{cause:?}");
+                assert_eq!(w.blocks(&task), [cause.as_str()]);
+            }
+        });
+    }
+}
 
-        let left = json!({"prs_merged": true, "issue": "open", "changes_needed": ["the docs"]});
-        done(left).unwrap();
-        assert_eq!(w.phase(&task), "implement", "the old merge keeps it there");
+/// The pod that was given back returns once its task asks for it (#2968), so only a mark makes its
+/// worker dead: a released task waits for its place again.
+#[test]
+fn a_worker_whose_pod_was_given_back_is_dead_only_while_a_mark_says_so() {
+    each(|mut w| {
+        w.projects.ensure("a", "d1", "/a").unwrap();
+        let task = w.add("a", "one", None);
+        let unit = w.planned(&task);
+        let id = UnitId::new(&unit);
+        w.pod_at(&unit, Some(&task), WorkerState::Running, PodAt::Away);
+        w.units.set_state(&id, UnitState::Failed).unwrap();
         w.advance();
-        assert_eq!(w.phase(&task), "implement");
-        assert_eq!(
-            w.row(&task)["handoff"]["changes_needed"],
-            json!(["the docs"])
-        );
+        w.now = 1_900;
+        w.advance();
+        let t = w.stored(&task);
+        assert_eq!((slot(&t), t.dead_since), (Slot::Released, Some(1_000)));
+        w.units.set_state(&id, UnitState::Running).unwrap();
+        w.now = 1_950;
+        w.advance();
+        let t = w.stored(&task);
+        assert_eq!(t.dead_since, None);
+        assert_ne!(slot(&t), Slot::Released);
+        assert!(w.blocks(&task).is_empty());
+    });
+}
 
-        let second = w.report(&task, 13);
-        w.read(&second, PrState::Merged, Ci::Passing);
-        assert_eq!(w.phase(&task), "handoff");
-        assert_eq!(w.row(&task)["handoff"], Value::Null, "it is asked anew");
-        done(json!({"prs_merged": true, "issue": "closed"})).unwrap();
-        assert_eq!(w.phase(&task), "done");
-        assert_eq!(w.row(&task)["handoff"]["issue"], "closed");
+#[test]
+fn a_return_at_the_moment_of_the_timeout_puts_no_phase_over_its_limit() {
+    each(|mut w| {
+        w.queue.set_kanban(limits(5, 2, 6, 10));
+        let dead: Vec<String> = ["one", "two"]
+            .map(|title| w.add("a", title, None))
+            .into_iter()
+            .collect();
+        let units: Vec<UnitId> = dead.iter().map(|t| UnitId::new(w.planned(t))).collect();
+        let waiting = ["three", "four", "five"].map(|title| w.add("a", title, None));
+        for task in &waiting {
+            w.planned(task);
+        }
+        for unit in &units {
+            w.units.set_state(unit, UnitState::Stopped).unwrap();
+        }
+        w.advance();
+        w.now = 1_900;
+        let back = |unit: &UnitId| Projects {
+            back: Some([unit.as_str().to_owned()].into()),
+            ..Projects::default()
+        };
+        w.units.set_state(&units[0], UnitState::Running).unwrap();
+        advance(&w.env(), &back(&units[0])).unwrap();
+        let first = w.stored(&dead[0]);
+        assert_eq!((slot(&first), first.dead_since), (Slot::Taken, None));
+        assert_eq!(slot(&w.stored(&dead[1])), Slot::Released);
+        assert_eq!(taken(&w, "implement"), 2);
+        w.units.set_state(&units[1], UnitState::Running).unwrap();
+        advance(&w.env(), &back(&units[1])).unwrap();
+        let second = w.stored(&dead[1]);
+        assert_eq!(slot(&second), Slot::AfterHold { since: 1_900 });
+        assert_eq!(second.dead_since, None);
+        assert_eq!(taken(&w, "implement"), 2);
+    });
+}
+
+#[test]
+fn a_released_item_is_shown_as_one_without_a_place() {
+    each(|mut w| {
+        let task = w.add("a", "one", None);
+        let unit = w.planned(&task);
+        let shown = |w: &World| {
+            let units = w.units.units().unwrap();
+            let board = w.queue.board(&units).unwrap();
+            let row = task_row(board.task(&task).unwrap(), &board, &Default::default());
+            let row = serde_json::to_value(row).unwrap();
+            let listed = w.call("c1", "list_queue", json!({})).unwrap();
+            let phase = listed["boards"][0]["phases"]["implement"].clone();
+            (
+                row["holds_slot"].clone(),
+                row.get("slot_released").cloned(),
+                w.row(&task)["slot_released"].clone(),
+                (phase["n"].clone(), phase["released"].clone()),
+            )
+        };
+        let holds = (json!(true), None, json!(false), (json!(1), json!(0)));
+        assert_eq!(shown(&w), holds);
+        w.units
+            .set_state(&UnitId::new(&unit), UnitState::Stopped)
+            .unwrap();
+        w.advance();
+        w.now = 1_900;
+        w.advance();
+        let released = (
+            json!(false),
+            Some(json!(true)),
+            json!(true),
+            (json!(0), json!(1)),
+        );
+        assert_eq!(shown(&w), released);
     });
 }

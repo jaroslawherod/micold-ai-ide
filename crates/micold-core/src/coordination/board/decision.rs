@@ -247,7 +247,7 @@ pub fn gate(board: &Board, item: &Item, facts: &Facts) -> Gate {
     if !seen.blocks.is_empty() {
         return Gate::Blocked;
     }
-    if matches!(open.slot, Slot::AfterHold { .. }) {
+    if matches!(open.slot, Slot::AfterHold { .. } | Slot::Released) {
         return Gate::NoSlot;
     }
     if facts.approval().is_none() && !facts.approval_off {

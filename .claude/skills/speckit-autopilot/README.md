@@ -38,8 +38,8 @@ what the run does.
 |---|---|
 | `flow:bug`, `flow:bugfix`, `flow:feature`, `flow:chore`, `flow:plan` | run that flow |
 | `plan:issue`, `plan:file` | where a plan lives: the epic body (default) or `specs/<epic>-<slug>/plan.md` |
-| `effort:low` | the cheaper model (Sonnet) for a bug, bugfix or chore unit; with `bug` alone, the bug flow |
-| `effort:high` | the session model; with `bug` alone, the bugfix flow; lets a chore pass the size cap |
+| `effort:low` | lower effort for a bug or chore unit, and Sonnet instead of Opus for the bugfix unit; with `bug` alone, the bug flow |
+| `effort:high` | higher effort, implementation still on Sonnet; with `bug` alone, the bugfix flow; lets a chore pass the size cap |
 | `bug` | without a `flow:*` label, broken behaviour: bug or bugfix flow |
 | `enhancement` | new behaviour: feature flow |
 | `documentation` | chore flow |

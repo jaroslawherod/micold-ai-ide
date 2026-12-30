@@ -1021,18 +1021,21 @@ async fn a_model_change_during_a_turn_reapplies_the_level_at_the_turns_end() {
 /// CLI and not yet handed on to the daemon, until [`hand_on`].
 async fn hold_turn_end(
     ends: &mut tokio::sync::mpsc::UnboundedReceiver<
-        micold_daemon::sessions::structured::TurnClosed,
+        micold_daemon::sessions::structured::InputReport,
     >,
     dir: &Path,
 ) -> Vec<micold_daemon::sessions::structured::TurnClosed> {
-    use micold_daemon::sessions::structured::ClosedBy;
+    use micold_daemon::sessions::structured::{ClosedBy, InputReport};
     std::fs::write(dir.join("turn-1"), "").unwrap();
     let mut held = Vec::new();
     loop {
-        let closed = tokio::time::timeout(Duration::from_secs(15), ends.recv())
+        let report = tokio::time::timeout(Duration::from_secs(15), ends.recv())
             .await
             .expect("the turn ends")
             .expect("the feed is open");
+        let InputReport::TurnClosed(closed) = report else {
+            panic!("nothing was sent now: {report:?}");
+        };
         let result = closed.by == ClosedBy::Result;
         held.push(closed);
         if result {

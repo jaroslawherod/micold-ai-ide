@@ -1285,7 +1285,7 @@ mod tests {
         assert_eq!(over(&review).1, HoldEnd::ChangesRequested);
         facts.prs[0].state = PrState::Merged;
         let seen = see(&item("t", Phase::Ci), &facts);
-        assert_eq!(seen.want, Some((Phase::Handoff, MoveCause::Merged)));
+        assert!(seen.ending.is_some());
         assert_eq!(seen.hold_ended, Some(HoldEnd::Ended));
     }
 

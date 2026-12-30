@@ -997,23 +997,25 @@ mod queue_kind {
     use super::*;
     use micold_core::sessions::structured::attachment::admit;
     use micold_core::sessions::structured::{
-        encode_queue, Message, MAX_QUEUE_FILE_BYTES, QUEUE_FORMAT_VERSION,
+        encode_queue, Message, SavedMessage, MAX_QUEUE_FILE_BYTES, QUEUE_FORMAT_VERSION,
     };
     use micold_core::sessions::terminal_history::{DamageReason, QueueLoad};
 
     const QUEUE_FILE: &str = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.queue";
 
-    fn queue() -> Vec<Message> {
+    fn queue() -> Vec<SavedMessage> {
         let picture = admit(&[], "shot.png", b"\x89PNG\r\n\x1a\nbytes".to_vec()).unwrap();
         vec![
             Message {
                 text: "first\nwith two lines".into(),
                 images: vec![picture],
-            },
+            }
+            .into(),
             Message {
                 text: "second".into(),
                 images: vec![],
-            },
+            }
+            .into(),
         ]
     }
 
@@ -1061,11 +1063,11 @@ mod queue_kind {
         let good = std::fs::read(&path).unwrap();
 
         let mut other_version = good.clone();
-        other_version[8..12].copy_from_slice(&2u32.to_le_bytes());
+        other_version[8..12].copy_from_slice(&3u32.to_le_bytes());
         std::fs::write(&path, &other_version).unwrap();
         assert!(matches!(
             store.load_queue(session()),
-            QueueLoad::Damaged(DamageReason::OtherVersion(2))
+            QueueLoad::Damaged(DamageReason::OtherVersion(3))
         ));
 
         std::fs::write(&path, &good[..good.len() - 5]).unwrap();

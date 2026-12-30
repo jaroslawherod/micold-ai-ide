@@ -10,7 +10,7 @@ Columns: [phases](../rules/phases.md). The plan itself uses the real Spec Kit sk
 
 | Phase (unit) | Executes | Model | Effort | Task files, in order |
 |---|---|---|---|---|
-| Plan | unit | omit (session model) | high | [plan-epic](../tasks/plan-epic.md), [split-milestones](../tasks/split-milestones.md), then [pr](../tasks/pr.md) in `file` mode only |
+| Plan | unit | `"opus"` | high | [plan-epic](../tasks/plan-epic.md), [split-milestones](../tasks/split-milestones.md), then [pr](../tasks/pr.md) in `file` mode only |
 | Review | unit | round 1 `"opus"`, re-review `"sonnet"` | session's | [review](../tasks/review.md) with the [epic-plan](../rubrics/epic-plan.md) rubric and the checks in [split-milestones](../tasks/split-milestones.md) |
 | Tasks | unit | `"sonnet"` | low | [create-tasks](../tasks/create-tasks.md) |
 | Dispatch, merge, handoff | self | session | session | the orchestrator's merge (`file` mode) and handoff |

@@ -66,7 +66,11 @@ use crate::ws_coordinators::register;
 use crate::ws_support::{fast, Api};
 
 mod away;
+#[path = "dead_worker_e2e.rs"]
+mod dead_worker_e2e;
 mod done;
+#[path = "flow_hand_off.rs"]
+mod flow_hand_off;
 #[path = "flow_refusal_e2e.rs"]
 mod flow_refusal_e2e;
 #[path = "flow_start.rs"]
@@ -416,6 +420,9 @@ impl PlayedListener {
         );
         catalog.set_daemon_id(id.parse().unwrap());
         let state = Arc::new(DaemonState::new(catalog));
+        // Room for a session that comes back, however busy the machine of the test is.
+        let room = format!("id = \"{id}\"\n[session.start_gate]\nmax_load = 1000000.0\n");
+        state.set_config(crate::mcp::host_config(&room));
         super::support::keeps_flows(&state, &data);
         state.set_pasted_data_dir(data);
         if let Some(wait) = self.unsaved_wait {
@@ -694,7 +701,7 @@ impl Stand {
     }
 
     /// [`Self::restart`] with `sql` run on the store in between.
-    async fn restart_after(self, sql: &'static str) -> Self {
+    async fn restart_after(self, sql: impl Into<String>) -> Self {
         let clock = Arc::clone(&self.clock);
         let (dir, listener, templates) = self.stop().await;
         run_sql(dir.path(), sql).await;
@@ -1275,9 +1282,10 @@ async fn a_worker_in_its_own_pod_pushes_asks_and_reports_with_its_own_projects_a
     }
 }
 
-async fn run_sql(dir: &Path, sql: &'static str) {
+async fn run_sql(dir: &Path, sql: impl Into<String>) {
+    let sql: &'static str = sql.into().leak();
     read(dir, move |db| {
-        let done = db.block_on(async { sqlx::query(sql).execute(db.pool()).await });
+        let done = db.block_on(async { sqlx::raw_sql(sql).execute(db.pool()).await });
         done.unwrap().unwrap();
     })
     .await;
@@ -1782,6 +1790,33 @@ impl Stand {
         daemon.is_some_and(|daemon| !daemon.state.sessions_in_turn().is_empty())
     }
 
+    /// The worker of `row` was asked for its hand-off (#3060) for the `times`th time: all it was told so far.
+    async fn is_asked(&self, row: &WorkerRecord, times: usize) -> String {
+        // One without a pod gets it back first (#2968).
+        until("its pod is there", async || {
+            let pods = self.listener.pods.lock().unwrap();
+            let pod = pods.get(row.instance.as_ref().unwrap());
+            pod.is_some_and(|pod| pod.daemon.is_some())
+        })
+        .await;
+        let at = self.worktree(row);
+        let told = || crate::structured::stdin_lines(&at).join("\n");
+        until("it is asked for its hand-off", async || {
+            told().matches("report_hand_off(").count() == times
+        })
+        .await;
+        told()
+    }
+
+    /// The worker of `row` is asked for its hand-off and reports it.
+    async fn hands_off(&self, row: &WorkerRecord) {
+        self.is_asked(row, 1).await;
+        let (daemon, session) = (row.instance.as_ref().unwrap(), self.session(row).await);
+        let report = json!({"outcome": "finished", "body": "each line holds"});
+        let said = self.call_from(daemon, &session, "report_hand_off", report);
+        assert_eq!(said.await.unwrap()["hand_off"], "ended");
+    }
+
     /// GitHub answers no more reads of pull requests: what a test writes of one into the store stands.
     fn github_reads_fail(&self) {
         self.listener.github.fail("/graphql", 503);
@@ -2192,7 +2227,11 @@ async fn the_worker_of_a_deleted_worktree_is_not_revived_by_its_session() {
     std::fs::write(at.join("draft"), "").unwrap();
     let args = json!({"session": row.unit});
     let kept = stand.call(&office, "delete_worktree", args).await.unwrap();
-    assert_eq!(kept["state"], "kept", "{kept}");
+    // What is unsaved may take longer to read than the call waits for it (FR-033).
+    let state = kept["state"].as_str().unwrap();
+    assert!(["kept", "checking"].contains(&state), "{kept}");
+    let is_kept = |w: &WorkerRecord| w.state == WorkerState::Kept && w.unsaved.is_some();
+    stand.worker_when("its work is kept", is_kept).await;
     stand.sql(COUNT_REVIVED).await;
     // At such a second every tick of the capacity watch looks at the sessions of ended workers.
     // The daemon is silent until it is asked after the leap.

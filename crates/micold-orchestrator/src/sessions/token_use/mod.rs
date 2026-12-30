@@ -3,9 +3,11 @@
 
 mod drain;
 mod ingest;
+mod marks;
 mod store;
 mod view;
 
 pub use drain::DRAIN_LIMIT;
 pub use ingest::{Stored, TokenUse, Touched};
+pub use marks::MarkError;
 pub use view::Listed;

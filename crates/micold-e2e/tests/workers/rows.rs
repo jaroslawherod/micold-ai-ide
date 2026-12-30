@@ -12,6 +12,7 @@ use micold_e2e::platform::mcp_tools::{binding_files_in, on_daemon};
 use serde_json::{json, Value};
 
 use crate::crew::{delete, kubectl, Crew, TOKEN};
+use crate::rig::hands_off;
 use crate::support::{claude_sessions_lock, ok, tools_in, Api, IDENTITY};
 
 /// How long a worker may take from its start until its session runs (US1.2).
@@ -126,7 +127,8 @@ fn w2_a_closed_worker_whose_work_is_pushed_gives_its_place_to_the_next_task() {
 }
 
 /// The worker of `task` on `daemon` reports a pull request: its pod goes while that waits for its review and its claim
-/// stays (#2968 US2). Once somebody merged it on GitHub the claim goes too, with no call of the coordinator.
+/// stays (#2968 US2). Once somebody merged it on GitHub the pod comes back for the worker's hand-off (#3060 FR-028),
+/// and after that both go, with no call of the coordinator.
 fn merged_on_github(crew: &Crew<'_>, task: &str, daemon: &str) {
     let api = crew.api;
     let is = |state: &str| {
@@ -162,22 +164,12 @@ fn merged_on_github(crew: &Crew<'_>, task: &str, daemon: &str) {
     );
     assert!(!of_worker("pvc").is_empty(), "its claim stays");
     is("MERGED");
-    // Its worker comes back to hand off (#3159).
-    reached("handoff");
-    api.until("its pod back to hand off", RELEASED, || {
-        (!of_worker("pods").is_empty()).then_some(())
-    });
-    let binding = api.until("its binding file", RELEASED, || {
-        binding_files_in(&api.cluster, daemon).into_iter().next()
-    });
-    let (worker, forward) = tools_in(&api.cluster, api, daemon, &binding);
-    let answers = json!({"prs_merged":true,"issue":"none"});
-    worker.call(
-        "report_done",
-        json!({"outcome":"succeeded","body":"handed off","handoff":answers}),
-    );
-    drop((worker, forward));
     reached("done");
+    hands_off(api, || {
+        crew.pod(daemon)?;
+        let file = binding_files_in(&api.cluster, daemon).into_iter().next()?;
+        Some((daemon.to_owned(), file))
+    });
     crew.gone(daemon, RELEASED);
 }
 
