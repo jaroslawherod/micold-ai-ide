@@ -61,6 +61,15 @@ pub enum InstanceError {
     Other(String),
 }
 
+/// Why `spec.keepLastSize` is not known to be set (#3079).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeepLastSizeError {
+    /// The API server did not take it: nothing changed.
+    Refused(String),
+    /// No answer says whether it did.
+    Unclear(String),
+}
+
 /// The orchestrator's rights on `DaemonInstance`s: create, get, list, patch, delete.
 pub trait InstanceApi: Send + Sync {
     /// Create `name` with `spec`.
@@ -83,6 +92,12 @@ pub trait InstanceApi: Send + Sync {
         name: &'a str,
         settings: &'a WorkerSettingsRef,
     ) -> BoxFuture<'a, Result<(), InstanceError>>;
+    /// Patch `spec.keepLastSize` (#3079).
+    fn set_keep_last_size<'a>(
+        &'a self,
+        name: &'a str,
+        keep: bool,
+    ) -> BoxFuture<'a, Result<(), KeepLastSizeError>>;
     /// Delete `name`.
     fn delete<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<(), InstanceError>>;
     /// Every instance, by name.
@@ -125,6 +140,14 @@ impl KubeInstances {
         name: &str,
         spec: serde_json::Value,
     ) -> Result<kube::api::DynamicObject, InstanceError> {
+        self.patch_spec(name, spec).await.map_err(instance_error)
+    }
+
+    async fn patch_spec(
+        &self,
+        name: &str,
+        spec: serde_json::Value,
+    ) -> Result<kube::api::DynamicObject, kube::Error> {
         let body = serde_json::json!({ "spec": spec });
         self.api
             .patch(
@@ -133,7 +156,6 @@ impl KubeInstances {
                 &kube::api::Patch::Merge(&body),
             )
             .await
-            .map_err(instance_error)
     }
 }
 
@@ -142,6 +164,18 @@ fn instance_error(error: kube::Error) -> InstanceError {
         kube::Error::Api(status) if status.code == 409 => InstanceError::AlreadyExists,
         kube::Error::Api(status) if status.code == 404 => InstanceError::NotFound,
         _ => InstanceError::Other(error.to_string()),
+    }
+}
+
+/// A 4xx other than a time-out or too many requests is the server's no; all else is unclear.
+fn keep_error(error: kube::Error) -> KeepLastSizeError {
+    match &error {
+        kube::Error::Api(status)
+            if (400..500).contains(&status.code) && ![408, 429].contains(&status.code) =>
+        {
+            KeepLastSizeError::Refused(error.to_string())
+        }
+        _ => KeepLastSizeError::Unclear(error.to_string()),
     }
 }
 
@@ -217,6 +251,29 @@ impl InstanceApi for KubeInstances {
             if patched.data["spec"]["workerSettingsRef"] != reference {
                 return Err(InstanceError::Other(
                     "the DaemonInstance CRD has no workerSettingsRef: apply the CRDs of this release"
+                        .to_owned(),
+                ));
+            }
+            Ok(())
+        })
+    }
+
+    fn set_keep_last_size<'a>(
+        &'a self,
+        name: &'a str,
+        keep: bool,
+    ) -> BoxFuture<'a, Result<(), KeepLastSizeError>> {
+        Box::pin(async move {
+            let spec = serde_json::json!({ "keepLastSize": keep });
+            let patched = self.patch_spec(name, spec).await.map_err(keep_error)?;
+            // As for `workerSettingsRef`; a field left out reads as false.
+            if patched.data["spec"]["keepLastSize"]
+                .as_bool()
+                .unwrap_or(false)
+                != keep
+            {
+                return Err(KeepLastSizeError::Refused(
+                    "the DaemonInstance CRD has no keepLastSize: apply the CRDs of this release"
                         .to_owned(),
                 ));
             }
