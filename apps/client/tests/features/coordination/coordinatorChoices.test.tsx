@@ -34,13 +34,17 @@ describe("shownChoice", () => {
 });
 
 const own = () => screen.getByTestId("coordinator-choices");
-const workers = () => screen.getByTestId("coordinator-worker-choices-shown");
+/** The new workers' model and effort, as the settings view's chips name them. */
+const workers = (model: string, effort: string) => {
+  expect(screen.getByTestId("coordinator-settings-worker-model")).toHaveAccessibleName(`Model: ${model}`);
+  expect(screen.getByTestId("coordinator-settings-worker-effort")).toHaveAccessibleName(`Effort: ${effort}`);
+};
 
-async function desk(width: number) {
+async function desk(width: number, params: Record<string, string> = {}) {
   mockWindow.width = width;
   const mock = createMockApi();
   const { id } = await mock.api.orchestrator.createCoordinator("payments", [PROJECT], { model: "opus", effort: "high" });
-  await openDesk(mock, { id });
+  await openDesk(mock, { id, ...params });
   return { mock, id };
 }
 
@@ -53,10 +57,10 @@ const save = () => press("new-coordinator-submit");
 
 describe("a coordinator's choices on the desk", () => {
   it.each([1440, 700, 390])("at %i shows them, and a change of the workers' default is sent alone and shown", async (width) => {
-    const { mock, id } = await desk(width);
+    const { mock, id } = await desk(width, { view: "settings" });
     await press("bar-details");
     expect(own()).toHaveTextContent("Coordinator: model Opus, effort High");
-    expect(workers()).toHaveTextContent("New workers: model Default, effort Default");
+    workers("Default", "Default");
 
     const projects = jest.spyOn(mock.api.orchestrator, "setCoordinatorProjects");
     const choices = jest.spyOn(mock.api.orchestrator, "setCoordinatorChoices");
@@ -69,7 +73,7 @@ describe("a coordinator's choices on the desk", () => {
     await save();
     expect(choices).toHaveBeenCalledWith(id, { model: "opus", effort: "high", worker_model: "sonnet" });
     expect(projects).not.toHaveBeenCalled();
-    await waitFor(() => expect(workers()).toHaveTextContent("New workers: model Sonnet, effort Default"));
+    await waitFor(() => workers("Sonnet", "Default"));
   });
 
   it.each([390, 700])("at %i, keeps them in the details panel also while a question waits", async (width) => {

@@ -27,3 +27,7 @@
 
 - Red: `npx jest tests/features/coordination/settings.test` -> every case failed, `Unable to find an element with testID: coordinator-approval-default` / `desk-open-settings`.
 - Green: same command -> `Tests: 14 passed, 14 total`; `npm run typecheck` clean.
+
+## T012 follow-up: tests of the old place
+- Red: 9 tests in coordinatorChoices, coordinatorModels and desk/autoFix looked for the worker line and switch in the details panel.
+- Green: they open the settings view (31/31). e2e specs moved too (not run).

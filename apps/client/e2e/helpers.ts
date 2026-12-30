@@ -242,6 +242,16 @@ export async function withDetails(page: Page, check: () => Promise<void>): Promi
   await expect(page.getByTestId("bar-details-panel")).toHaveCount(0);
 }
 
+/** The selected coordinator's settings view, opened from the desk menu and left by its back control. */
+export async function withCoordinatorSettings(page: Page, check: () => Promise<void>): Promise<void> {
+  await page.getByTestId("desk-menu").click();
+  await page.getByTestId("desk-open-settings").click();
+  await expect(page.getByTestId("coordinator-settings")).toBeVisible();
+  await check();
+  await page.getByTestId("desk-view-back").click();
+  await expect(page.getByTestId("coordinator-settings")).toHaveCount(0);
+}
+
 /** Opens a session from All sessions: the card of project-11's `worktree`, its line `session` (the first without it). */
 export async function openFromOverview(page: Page, worktree: string, session?: string): Promise<void> {
   const card = page.getByTestId("overview-card").and(page.locator(`[aria-label^="project-11: ${worktree}"]`));
