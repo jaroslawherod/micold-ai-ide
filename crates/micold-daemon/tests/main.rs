@@ -23,6 +23,7 @@ mod structured_support;
 mod test_wiring;
 
 mod additions;
+mod agy_controls;
 mod agy_structured;
 mod clone_restart;
 mod config_load;

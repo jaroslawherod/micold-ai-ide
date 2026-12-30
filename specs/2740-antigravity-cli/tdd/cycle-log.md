@@ -11,3 +11,4 @@ Red-then-green order is the commit pairs (test commit first, fails for the reaso
 | F1 Antigravity switch to Terminal refused (`Ok Ack` instead of Refused) | 868b7d048 | cc2c32a0a |
 | F3 not advertised/accepted by name (core enum+parser, orchestrator lookup) | 87dda7dca | 7fdba6d59 |
 | F5 string request id echoed by the fake | coverage gap on an existing branch: passed on first run | 7fdba6d59 |
+| T012-T017 M2a controls (capabilities, cancel, steer, setters, permissions) | not kept: tests and code written together in one pass (honest gap); each behaviour has a test in acp_controls.rs / agy_controls.rs | see the M2a commit |
