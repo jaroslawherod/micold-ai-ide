@@ -233,22 +233,29 @@ fn announce(
             CoordinatorEvent::CapacityFree.as_str(),
             env.now
         );
-        store(&Beside {
-            messages: vec![event(
-                &coordinator,
-                None,
-                &request,
-                CoordinatorEvent::CapacityFree,
-                "capacity free: you can start a queued task",
-                &json!({ "tasks": list }).to_string(),
-            )],
-            offered: vec![(
-                request,
-                list.iter().map(|t| (t.id.clone(), t.target)).collect(),
-            )],
-            told: list.into_iter().map(|t| t.id).collect(),
-            ..Beside::default()
-        })?;
+        let mut offered = offer(&coordinator, &request, &list);
+        offered.told = list.into_iter().map(|t| t.id).collect();
+        store(&offered)?;
     }
     Ok((pointers, withdrew))
+}
+
+/// The `capacity_free` that offers `list` to `coordinator` under `request`, with its rows in the
+/// memory of offers (#3230).
+pub(super) fn offer(coordinator: &str, request: &str, list: &[TaskSummary]) -> Beside {
+    Beside {
+        messages: vec![event(
+            coordinator,
+            None,
+            request,
+            CoordinatorEvent::CapacityFree,
+            "capacity free: you can start a queued task",
+            &json!({ "tasks": list }).to_string(),
+        )],
+        offered: vec![(
+            request.to_owned(),
+            list.iter().map(|t| (t.id.clone(), t.target)).collect(),
+        )],
+        ..Beside::default()
+    }
 }

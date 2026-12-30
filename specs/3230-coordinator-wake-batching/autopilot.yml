@@ -312,22 +312,9 @@ declined:
     finding: "F1 MINOR: record_parent_input stores its history row and acknowledges it in a second write, so a look between the two sees a due now event"
     why: "as on main in structure; the window is one write, the result one extra line, and the fix is a new method of the MessageStore trait; named in the PR"
 handover: |
-  M2, T017-T022 and T025 done and committed (nothing pushed, no PR). Seen green: micold-core
-  capacity_look, silence_is_over and coordination::queue; orchestrator capacity_offers, the offer
-  tests of worker_pods::room and the 3 tests there that failed before T025. Not yet run: clippy,
-  the whole worker_pods::room after T025, the postgres dialect (CI). Red not seen first for T017,
-  T019 and T021 (tests after the code); seen for T025 (3 existing tests of worker_pods::room).
-  The tests of T019 are in core tests/capacity_look.rs, those of T021 in tests/orchestrator/
-  worker_pods/room.rs.
-  Next: T023 and T024 (sender without pods, coordination/queue.rs emit_capacity_free and board_tick),
-  then T026, gate, reviews, PR. Design:
-  - use queue::judge with announce::open_offers and offers.rows(); Room per task = slot_free &&
-    host_room_for -> Free, else Unknown while a registry daemon was not online since start and is
-    younger than fleet::resume::RESUME_WINDOW, else Full.
-  - store through board::change_beside (Beside offers/offered) so rows are written with the message;
-    request id gets :w<n> after n>0 withdrawn offers; Looked.failed = t.held, auto = false there; a
-    withdrawal marks the coordinator refused for capacity again; covered list is not sent.
-  - e2e case for T023 in tests/orchestrator/coordinator_wake.rs (a module of worker_pods.rs).
+  M2 T017-T025 done. Left: the e2e case of T023 in tests/orchestrator/coordinator_wake.rs, T026,
+  gate, reviews, PR. Seen green: queue::service and the refused-again board tests (20). A first
+  run under load had pool timeouts that passed when run again.
 escalation: None.
 followups: []
 phase_times:

@@ -257,6 +257,8 @@ pub struct SqlQueueStore {
     pub(super) unstopped: RwLock<BTreeSet<String>>,
     /// What the last look saw of the daemons (#2956).
     pub(super) look: RwLock<Option<Arc<super::host_room::Look>>>,
+    /// Since when a daemon of the registry is waited for (#3230).
+    pub(super) waiting: RwLock<Option<i64>>,
     /// How often a look took the place of one that knew another cluster, counted under the lock of
     /// `look`.
     pub(super) cluster_changes: AtomicU64,
@@ -370,6 +372,7 @@ impl SqlQueueStore {
             tenant,
             kanban: RwLock::default(),
             look: RwLock::default(),
+            waiting: RwLock::default(),
             cluster_changes: AtomicU64::default(),
             unstopped: RwLock::default(),
         }
@@ -669,9 +672,16 @@ impl SqlQueueStore {
         .map(|_| ())
     }
 
-    /// Remember that a start of `coordinator` was refused for want of capacity (#2883): only such
-    /// a coordinator is told `capacity_free`.
+    /// Remember that a start of `coordinator` was refused for want of capacity (#2883): what it was
+    /// offered before is news again (#3230 FR-015).
     pub fn mark_capacity_refused(&self, coordinator: &str, now: i64) -> Result<(), StoreError> {
+        self.offers().remove_coordinator(coordinator)?;
+        self.wait_for_capacity(coordinator, now)
+    }
+
+    /// Only a coordinator that waits for capacity is told `capacity_free`: after a refused start,
+    /// or after an offer to it was withdrawn (#3230), which keeps what it acknowledged.
+    pub fn wait_for_capacity(&self, coordinator: &str, now: i64) -> Result<(), StoreError> {
         self.db.run(async {
             sqlx::query(
                 "INSERT INTO capacity_refusals (tenant_id, coordinator_id, refused_at) \

@@ -1072,6 +1072,9 @@ pub(crate) fn watch_worker_exits(
         let mut capacity: Option<crate::coordination::board_store::Capacity> = None;
         let mut watch = LostWatch::default();
         let mut announced = super::announce::Looks::default();
+        // The daemons online since this process started (#3230).
+        let started = coordination.now();
+        let mut linked = std::collections::BTreeSet::new();
         loop {
             every.tick().await;
             tick = tick.wrapping_add(1);
@@ -1080,13 +1083,18 @@ pub(crate) fn watch_worker_exits(
             };
             let online: Vec<String> = {
                 let registry = strong.registry();
-                let mut ids: Vec<String> = registry
-                    .list()
-                    .into_iter()
+                let records = registry.list();
+                let mut ids: Vec<String> = records
+                    .iter()
                     .filter(|d| d.health == micold_core::fleet::record::Health::Online)
                     .map(|d| d.id.as_str().to_owned())
                     .collect();
                 ids.sort();
+                linked.extend(ids.iter().cloned());
+                let waited = records.iter().any(|d| !linked.contains(d.id.as_str()));
+                coordination
+                    .queue
+                    .waits_for_daemons(waited.then_some(started));
                 ids
             };
             let services = strong.services().cloned();
