@@ -252,6 +252,9 @@ pub fn task_value(t: &StoredTask, loaded: &Loaded) -> Value {
             if matches!(o.slot, Slot::AfterHold { .. })),
         "first": super::holds::first_value(t, loaded),
         "auto_fix": super::auto_fix::auto_fix_value(t, loaded),
+        "refused_reports": loaded.refusals(&t.task.id).into_iter().map(|(pr, refusal)| json!({
+            "repository": pr.0, "number": pr.1, "commit": refusal.commit, "missing": refusal.missing,
+        })).collect::<Vec<_>>(),
     })
 }
 
@@ -348,6 +351,7 @@ pub(crate) fn about(
         ),
         needs_worker: task.is_some_and(|t| board.wants_session(&t.task.id)),
         awaits_report: task.is_some_and(|t| board.awaits_report(&t.task.id)),
+        refused: task.map(|t| super::board::refused_words(&board, &t.task.id)),
         task: task.map(|t| t.task.id.clone()),
         failure: health.as_ref().and_then(|h| h.of_cut_off().cloned()),
         started_again: health.is_some() && starts.is_some_and(|starts| starts > 1),

@@ -238,6 +238,10 @@ joined!(
     ToolHost: SendPrompt, ReadSession, PickModel, StartSession, EndSession, RemoveWorktree
 );
 joined!(
+    /// What a report of a pull request asks (#3061).
+    ReportHost: SendPrompt, ReadSteps
+);
+joined!(
     /// All of them: held by what serves every operation, never asked for by one.
-    Daemons: ToolHost, BoardHost, PodHost, StartHost, Provisioning, ReadSteps
+    Daemons: ToolHost, BoardHost, PodHost, StartHost, Provisioning, ReportHost
 );

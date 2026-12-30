@@ -2,12 +2,13 @@
 //! runs the task's worker, for the task's present start, and when they are later than what is stored.
 
 use micold_core::coordination::task_flow::{TaskContext, TaskFlow, Unusable};
-use micold_core::coordination::task_steps::{view, StepsReport};
+use micold_core::coordination::task_steps::{view, StepsReport, StepsView};
 use micold_core::coordination::unit::UnitState;
 use micold_core::platform::protocol::messages::TaskFlowRef;
 
 use crate::coordination::queue::QueueEnv;
-use crate::coordination::task_steps_store::SqlTaskStepsStore;
+use crate::coordination::task_flows_store::StoredFlow;
+use crate::coordination::task_steps_store::{SqlTaskStepsStore, Told};
 
 /// `daemon` tells `steps` of `flow`, a [`StepsReport`] as JSON. Whether they were stored: what is not
 /// from the daemon of the worker, not of the present start or no news is passed over. **Blocking.**
@@ -19,11 +20,7 @@ pub fn run(
     steps: &str,
 ) -> Result<bool, String> {
     let task = flow.task.as_str();
-    let unusable = |why: Unusable| format!("the steps cannot be read: {why}");
-    let report = StepsReport::read(steps).map_err(unusable)?;
-    let told = i64::try_from(report.began).ok();
-    let told = told.zip(i64::try_from(report.changes).ok());
-    let told = told.ok_or("the steps were told at no time there is")?;
+    let (report, told) = told_in(steps)?;
     if !runs_on(env, daemon, task)? {
         return Ok(false);
     }
@@ -38,11 +35,29 @@ pub fn run(
     let Some(stored) = stored.filter(|stored| stored.digest == flow.digest) else {
         return Ok(false);
     };
-    let bundle = TaskFlow::read(&stored.bundle).map_err(unusable)?;
-    let context = TaskContext::read(&stored.context).map_err(unusable)?;
-    let view = view(&bundle, &context, &report).map_err(unusable)?;
+    let view = view_of(&stored, &report)?;
     let written = store.put(task, &flow.digest, told, &view, env.now);
     written.map_err(|error| error.to_string())
+}
+
+fn unusable(why: Unusable) -> String {
+    format!("the steps cannot be read: {why}")
+}
+
+/// The report in `steps`, and which of a task's reports it is.
+pub(super) fn told_in(steps: &str) -> Result<(StepsReport, Told), String> {
+    let report = StepsReport::read(steps).map_err(unusable)?;
+    let told = i64::try_from(report.began).ok();
+    let told = told.zip(i64::try_from(report.changes).ok());
+    let told = told.ok_or("the steps were told at no time there is")?;
+    Ok((report, told))
+}
+
+/// The steps of `flow` as `report` has them.
+pub(super) fn view_of(flow: &StoredFlow, report: &StepsReport) -> Result<StepsView, String> {
+    let bundle = TaskFlow::read(&flow.bundle).map_err(unusable)?;
+    let context = TaskContext::read(&flow.context).map_err(unusable)?;
+    view(&bundle, &context, report).map_err(unusable)
 }
 
 /// Whether the live session of `task`'s worker is on `daemon`.

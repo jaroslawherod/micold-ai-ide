@@ -11,6 +11,7 @@ use micold_core::coordination::board::{
 };
 use micold_core::coordination::message::MAX_BODY_BYTES;
 use micold_core::coordination::pr_monitor::PrState;
+use micold_core::coordination::task_steps::lines;
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_pod::WorkerRecord;
 use micold_core::fleet::store::CoordinatorStore;
@@ -23,9 +24,10 @@ use super::messages::{ask_bounces, clipped, pointers_of, store_event, store_even
 use super::queue::{internal, refusal, task_value, waiting, QueueEnv};
 use super::worker_pods::cause_text;
 use crate::coordination::board_store::{
-    bounce_request, bounce_requests, Advanced, Loaded, PrReport, Reads,
+    bounce_request, bounce_requests, AcceptedPr, Advanced, Loaded, PrReport, Reads,
 };
 use crate::coordination::queue_store::StoredTask;
+use crate::coordination::task_steps_store::{pr_text, PrKey, StandingRefusal};
 
 /// The longest plan, in bytes (FR-021, `too_large`).
 pub const MAX_PLAN_BYTES: usize = 16 * 1024;
@@ -1448,7 +1450,7 @@ pub fn report_answer(
             "phase": row["phase"],
             "blocks": row["blocks"],
             "waiting": row["waiting"],
-            "next": report_next(task),
+            "next": report_next(task, &board),
             "rule": board.fix_rule(task),
         })
     }))
@@ -1467,7 +1469,7 @@ pub fn task_state(env: &QueueEnv<'_>, unit: &str) -> Result<Option<Value>, Coord
 }
 
 /// The next step of the worker that reported the pull requests of `task`.
-fn report_next(task: &StoredTask) -> String {
+fn report_next(task: &StoredTask, board: &Loaded) -> String {
     if !task.is_open() {
         return format!(
             "the item is over ({}): push nothing more for it. Call report_done if you did not yet, \
@@ -1476,6 +1478,17 @@ fn report_next(task: &StoredTask) -> String {
         );
     }
     let blocks = task.blocks();
+    let refused = refused_words(board, &task.task.id);
+    if task.place_in(Phase::Implement) && !refused.is_empty() {
+        let marks = match blocks.is_empty() {
+            true => String::new(),
+            false => format!(". The item is blocked too: {}", blocked_words(blocks)),
+        };
+        return format!(
+            "the report is kept, and the item stays in IMPLEMENT: {refused}. It goes to CI by itself once \
+             each of these is accepted or closed: run the steps, push, and report it again{marks}"
+        );
+    }
     if blocks.is_empty() {
         let now = match task.place_in(Phase::Implement) {
             true => "the item goes to CI by itself when its pull request is read and CI has room",
@@ -1487,6 +1500,29 @@ fn report_next(task: &StoredTask) -> String {
         );
     }
     format!("the item is blocked: {}", blocked_words(blocks))
+}
+
+/// The refused reports of the task `id` that stand, each with its commit and the steps that miss for it (#3061);
+/// empty without one.
+pub(super) fn refused_words(board: &Loaded, id: &str) -> String {
+    let of = board.refusals(id).into_iter();
+    of.map(|(pr, refusal)| refusal_words(pr, refusal))
+        .collect::<Vec<_>>()
+        .join(". ")
+}
+
+/// The same of one of them.
+pub(super) fn refusal_words(pr: &PrKey, refusal: &StandingRefusal) -> String {
+    let commit = refusal.commit.get(..12).unwrap_or(&refusal.commit);
+    let missing = lines(&refusal.missing).into_iter();
+    let missing: Vec<String> = missing
+        .map(|line| line.trim_start_matches("- ").to_owned())
+        .collect();
+    format!(
+        "{} was not accepted, steps have not passed for its commit {commit}: {}",
+        pr_text(pr),
+        missing.join("; ")
+    )
 }
 
 /// What a worker does about each of `blocks`.
@@ -1541,13 +1577,26 @@ pub fn reported(
     unit: &str,
     at: i64,
 ) -> Result<Vec<Pointer>, CoordinatorCallError> {
+    reported_with(env, unit, at, &[])
+}
+
+/// [`reported`] that also keeps that the steps of the task allowed `accepted` (#3061): the same look judges
+/// with them, so a refusal that they end does not hold it.
+pub fn reported_with(
+    env: &QueueEnv<'_>,
+    unit: &str,
+    at: i64,
+    accepted: &[AcceptedPr],
+) -> Result<Vec<Pointer>, CoordinatorCallError> {
     let (reported, pointers, _) = change(env, &Projects::default(), None, |board| {
         let mut open = board.tasks.iter().filter(|t| t.is_open());
         let task = open.find(|t| t.unit.as_deref() == Some(unit));
         let task = task.map(|t| (t.task.id.clone(), board.fix_rule(t)));
         task.map_or(Ok(()), |(id, rule)| {
             let reported = board.report(&id, at);
-            reported.map_err(|trouble| still_wrong(&trouble, rule))
+            reported.map_err(|trouble| still_wrong(&trouble, rule))?;
+            board.accept(&id, accepted);
+            Ok(())
         })
     })?;
     judged(env, reported, pointers).map(|((), pointers)| pointers)

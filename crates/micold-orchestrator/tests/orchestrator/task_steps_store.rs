@@ -17,7 +17,7 @@ use micold_orchestrator::coordination::task_steps_store::{SqlTaskStepsStore, Sto
 
 use super::board::{each, World};
 
-fn of_the_flow_program(name: &str) -> String {
+pub(super) fn of_the_flow_program(name: &str) -> String {
     let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../flow/tests");
     std::fs::read_to_string(tests.join(name)).unwrap()
 }
@@ -79,7 +79,7 @@ fn flow() -> FixedFlow {
 
 impl World {
     /// Starts `task` by `flow`; the id of its unit, on `d1`.
-    fn start_by(&self, task: &str, flow: FixedFlow) -> String {
+    pub(super) fn start_by(&self, task: &str, flow: FixedFlow) -> String {
         use micold_core::coordination::unit::{CoordinatorId, NewUnit};
         claim(&self.env(), "c1", &["a".to_owned()], task, false, flow).unwrap();
         let branch = format!("feat/{}", self.units.units().unwrap().len());

@@ -10,8 +10,10 @@ use micold_core::platform::protocol::messages::CoordinatorCallError;
 use crate::coordination::board::check_report;
 use crate::coordination::holds::worker_may_act;
 use crate::coordination::messages::{store, Pointer};
-use crate::coordination::pr_watch::internal;
+use crate::coordination::operations::judge_report::{self, Judgement, Refused};
+use crate::coordination::pr_watch::{internal, PrEnv};
 use crate::coordination::queue::QueueEnv;
+use crate::coordination::task_steps_store::pr_text;
 
 /// What is reported.
 pub struct Report<'a> {
@@ -55,6 +57,35 @@ pub fn run(
         env.queue.said_follows(unit, None).map_err(internal)?;
     }
     Ok(stored)
+}
+
+/// Judges the pull requests `named` by a report of `unit` before anything of it is stored (#3061): those of its own
+/// project, whose steps have to have passed. The refused ones are kept as that. Refused as a whole when one
+/// cannot be judged: then it can be made again. **Blocking.**
+pub fn judge(
+    prs: &PrEnv<'_>,
+    env: &QueueEnv<'_>,
+    unit: &StoredUnit,
+    named: &[PrRef],
+) -> Result<Judgement, CoordinatorCallError> {
+    worker_may_act(env.queue, unit.record.id.as_str())?;
+    check_report(env, unit.record.id.as_str())?;
+    let own = named.iter().filter(|pr| pr.project == unit.record.project);
+    let own: Vec<_> = own.map(|pr| (pr.repository.clone(), pr.number)).collect();
+    let mut judged = judge_report::run(prs, env, unit, &own)?;
+    judge_report::refuse(prs, env, unit, &mut judged.refused)?;
+    Ok(judged)
+}
+
+/// What the worker reads about `refused`, which its success named.
+pub fn next_of(refused: &Refused) -> String {
+    match &refused.holds_nothing {
+        Some(why) => why.text(&pr_text(&refused.pr)),
+        None => "your report is stored, and the task goes on once this pull request is accepted or closed: \
+                 run the steps with the flow program (`next`), push the commit they passed for, then call \
+                 report_pr"
+            .to_owned(),
+    }
 }
 
 /// The pull requests that the stored report `id` of `unit` names: what is linked once it is told.

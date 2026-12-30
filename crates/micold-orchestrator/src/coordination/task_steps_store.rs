@@ -1,9 +1,10 @@
 //! Which steps of each task's flow ran, and what became of the reports of its pull requests (#3061,
 //! migration 0050). A row counts only for the flow that the task has now.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use micold_core::coordination::task_steps::StepsView;
+use micold_core::coordination::task_steps::{MissingStep, StepsView};
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::StoreError;
 use sqlx::{AnyConnection, Row};
@@ -23,6 +24,37 @@ pub struct StoredSteps {
     /// When they were told, Unix seconds.
     pub told_at: i64,
 }
+
+/// A pull request by the label of its repository and its number.
+pub type PrKey = (String, u64);
+
+/// `key` as people and agents read it.
+pub fn pr_text((repository, number): &PrKey) -> String {
+    format!("{repository}#{number}")
+}
+
+/// The report of a pull request that was refused and stands (FR-016).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StandingRefusal {
+    /// The commit it was refused for.
+    pub commit: String,
+    /// The steps that did not pass for it.
+    pub missing: Vec<MissingStep>,
+    /// When GitHub was read for it, Unix milliseconds.
+    pub at: i64,
+}
+
+/// What became of the reports of one pull request in the present start of its task.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PrReports {
+    /// The commit of the last accepted one; empty when it was not read.
+    pub accepted: Option<String>,
+    /// The refusal that stands.
+    pub refusal: Option<StandingRefusal>,
+}
+
+/// The same of every pull request, by task.
+pub type StepReports = BTreeMap<String, BTreeMap<PrKey, PrReports>>;
 
 /// The steps of the tasks of one tenant.
 pub struct SqlTaskStepsStore {
@@ -59,6 +91,16 @@ impl SqlTaskStepsStore {
                 told_at: row.try_get("told_at")?,
             }))
         })
+    }
+
+    /// The commit of the last accepted report of `pr` in the present start of `task`.
+    pub(super) fn accepted(&self, task: &str, pr: &PrKey) -> Result<Option<String>, StoreError> {
+        let all = self.db.run(async {
+            let mut conn = self.db.pool().acquire().await?;
+            reports_in(&mut conn, self.tenant.as_str()).await
+        })?;
+        let of = all.get(task).and_then(|of| of.get(pr));
+        Ok(of.and_then(|of| of.accepted.clone()))
     }
 
     /// The digest of the present flow of `task`, and what its stored steps were read from: all that says
@@ -123,6 +165,113 @@ impl SqlTaskStepsStore {
             Ok(wrote.rows_affected() == 1)
         })
     }
+}
+
+/// What became of the reports of the present start of each task.
+pub(super) async fn reports_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+) -> Result<StepReports, sqlx::Error> {
+    let mut all = StepReports::new();
+    for row in &sqlx::query(
+        "SELECT r.task_id, r.repository, r.number, r.accepted_commit, r.refused_commit, r.missing, \
+         r.refused_at FROM step_reports r JOIN task_flows f ON f.tenant_id = r.tenant_id \
+         AND f.task_id = r.task_id AND f.digest = r.digest WHERE r.tenant_id = $1",
+    )
+    .bind(tenant.to_owned())
+    .fetch_all(&mut *conn)
+    .await?
+    {
+        let commit: Option<String> = row.try_get("refused_commit")?;
+        let missing: Option<String> = row.try_get("missing")?;
+        let at: Option<i64> = row.try_get("refused_at")?;
+        let refusal = match (commit, missing, at) {
+            (Some(commit), Some(missing), Some(at)) => Some(StandingRefusal {
+                commit,
+                missing: serde_json::from_str(&missing)
+                    .map_err(|e| sqlx::Error::Decode(e.into()))?,
+                at,
+            }),
+            _ => None,
+        };
+        let number = u64::try_from(row.try_get::<i64, _>("number")?).unwrap_or(0);
+        let reports = PrReports {
+            accepted: row.try_get("accepted_commit")?,
+            refusal,
+        };
+        let task: String = row.try_get("task_id")?;
+        let key = (row.try_get("repository")?, number);
+        all.entry(task).or_default().insert(key, reports);
+    }
+    Ok(all)
+}
+
+/// Stores what differs in `after` from `before`, for the flow that each task has now.
+pub(super) async fn write_reports_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+    before: &StepReports,
+    after: &StepReports,
+) -> Result<(), sqlx::Error> {
+    for (task, of) in after {
+        let old = before.get(task);
+        for (key, reports) in of {
+            if old.and_then(|old| old.get(key)) == Some(reports) {
+                continue;
+            }
+            let refusal = reports.refusal.as_ref();
+            let missing = refusal.map(|r| serde_json::to_string(&r.missing));
+            let missing = missing
+                .transpose()
+                .map_err(|e| sqlx::Error::Encode(e.into()))?;
+            sqlx::query(
+                "INSERT INTO step_reports (tenant_id, task_id, repository, number, digest, \
+                 accepted_commit, refused_commit, missing, refused_at) \
+                 SELECT tenant_id, task_id, $3, $4, digest, $5, $6, $7, $8 FROM task_flows \
+                 WHERE tenant_id = $1 AND task_id = $2 \
+                 ON CONFLICT (tenant_id, task_id, repository, number) DO UPDATE SET \
+                 digest = excluded.digest, accepted_commit = excluded.accepted_commit, \
+                 refused_commit = excluded.refused_commit, missing = excluded.missing, \
+                 refused_at = excluded.refused_at",
+            )
+            .bind(tenant.to_owned())
+            .bind(task.clone())
+            .bind(key.0.clone())
+            .bind(i64::try_from(key.1).unwrap_or(i64::MAX))
+            .bind(reports.accepted.clone())
+            .bind(refusal.map(|r| r.commit.clone()))
+            .bind(missing)
+            .bind(refusal.map(|r| r.at))
+            .execute(&mut *conn)
+            .await?;
+        }
+    }
+    Ok(())
+}
+
+/// When GitHub last said of a pull request of a unit that it is merged or closed, Unix milliseconds: by unit
+/// and pull request, the monitors included that only watch or that ended.
+pub(super) async fn over_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+) -> Result<BTreeMap<(String, PrKey), i64>, sqlx::Error> {
+    sqlx::query(
+        "SELECT u.unit_id, m.repository, m.number, MAX(m.facts_at) AS read_at \
+         FROM pr_monitor_units u JOIN pr_monitors m \
+         ON m.tenant_id = u.tenant_id AND m.id = u.monitor_id \
+         WHERE u.tenant_id = $1 AND m.state IN ('merged', 'closed') \
+         GROUP BY u.unit_id, m.repository, m.number",
+    )
+    .bind(tenant.to_owned())
+    .fetch_all(&mut *conn)
+    .await?
+    .iter()
+    .map(|row| {
+        let number = u64::try_from(row.try_get::<i64, _>("number")?).unwrap_or(0);
+        let key = (row.try_get("repository")?, number);
+        Ok(((row.try_get("unit_id")?, key), row.try_get("read_at")?))
+    })
+    .collect()
 }
 
 /// Forgets what an earlier start of `task` did and reported, in the caller's transaction.

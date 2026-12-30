@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-2xqk4c
 started: 2026-12-29
 phase: milestones
-next_step: "M1: phase 4 of tasks.md (T013-T023), a fresh unit on this branch"
+next_step: "M1: the rest of phase 4 (T014, T016, T022, T023), a fresh unit on this branch; see handover"
 prs: []
 milestones:
   - id: M1
@@ -87,6 +87,28 @@ tasks:
       - gate: "jest project protocol; tsc of the protocol package and of the client"
         status: run
         result: "516 passed; clean"
+      - gate: reviews A and B
+        status: excluded
+        reason: "once, on the whole diff of M1 after phase 5"
+  - id: T013-T023
+    unit: Milestone M1 3061, phase 4
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: "core: the tests of coordination"
+        status: run
+        result: "467 passed"
+      - gate: "orchestrator: the lib tests of coordination; judge_report, flow_steps, task_steps_store, pr_monitors, board, auto_fix of the target orchestrator"
+        status: run
+        result: "248 and 139 passed, on SQLite and PostgreSQL 16"
+      - gate: "clippy of the orchestrator with its tests, fmt"
+        status: run
+        result: clean
+      - gate: "the full runs of core, daemon, orchestrator and e2e; clippy of the workspace"
+        status: excluded
+        reason: "not yet: T022 is open, so tests that report pull requests with a real daemon are expected to fail; run at the end of phase 4"
       - gate: reviews A and B
         status: excluded
         reason: "once, on the whole diff of M1 after phase 5"
@@ -205,6 +227,12 @@ decisions:
     answer: "A foreign key to queue_tasks with ON DELETE CASCADE, on both tables of migration 0050"
     by: agent-resolved
     evidence: "specs/3061-visible-steps/data-model.md: deleted with the task; crates/micold-orchestrator/src has no DELETE of queue_tasks"
+  - id: D20
+    phase: milestones
+    question: "Plan design 4 drops the endings Merged and DoneWithoutPr at the end of observe. What of a task that would also end for another reason?"
+    answer: "They are left out where the ending is looked for, so a removed coordinator or a closed unit still ends it; the wish for CI is dropped at the end, as planned"
+    by: agent-resolved
+    evidence: "specs/3061-visible-steps/plan.md design 4: every other ending stays; crates/micold-core/src/coordination/board.rs ending looks for Merged first"
 reviews:
   - review: Spec review
     round: 1
@@ -249,7 +277,25 @@ reviews:
     head: 07c7f246bba5186babf1484b96fba83f5b69cb01
     verdict: "CLEAN: 1 MINOR, fixed (two files added to T022)"
 declined: []
-handover: None.
+handover: |
+  Phase 4 is half done; every commit builds, no PR is open. Do not run branch-start.sh.
+  Done and ticked: T013, T015, T017 to T021. The rule is in operations/judge_report.rs (trait ReportFacts; NoFacts accepts
+  no report of a task that needs steps; LiveFacts in pr_watch.rs is what serves calls), refusals and their end in
+  board_store.rs (accept, refuse, end_refusals) and task_steps_store.rs, the end time in pr_watch.rs (CALL_LIMIT).
+  Next, in this order:
+  1. T022: tests that report a pull request with a real daemon and walk no flow are refused now; not run yet. The shared
+     fixture review_skipped.rs, worker.md and the check of crates/micold-e2e/tests/workers/flow/rules.json are open.
+     The fake GitHub answers headRefName from the script key "branch"; without it a refusal says "of another branch".
+  2. T016, what orch-tests/judge_report.rs lacks: watch_pr with a task (NotLinked is covered in the judge only) and the
+     coordinator's text; a returned task with two repositories (checks_still_failed keeps report and refusal); next of
+     unreported_pr with a refusal and with another accepted one open; three pull requests with a slow GitHub within 18 s;
+     several one after the other; no client request changes a refusal.
+  3. T014, all of it, in orch-tests/flow_steps.rs with the helpers at_its_steps and tries. Holding the push back needs a
+     switch for tests in the daemon (fleet/orchestrator_link/task_steps.rs, send), and a daemon without task-steps/1 one
+     beside no_flows in worker_pods.rs. pull_steps before report_hand_off and report_not_ready has no test yet.
+  4. T023, the guide; then the full runs and clippy of the workspace.
+  PostgreSQL for the tests: a cluster of its own with trust, as /tmp/micold-pg on port 5439
+  (MICOLD_TEST_POSTGRES_URL=postgres://postgres@127.0.0.1:5439/postgres); a wrong password makes psql wait for ever.
 escalation: None.
 followups: []
 phase_times:

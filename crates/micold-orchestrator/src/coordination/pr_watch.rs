@@ -5,7 +5,9 @@
 //! rules are tested without GitHub.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::{Duration, Instant};
 
+use micold_core::access::scoped_credential::SecretToken;
 use micold_core::coordination::message::{MessageStore, PrRef, StatePatch};
 use micold_core::coordination::pr_monitor::{
     apply, event_key, parse_read, pr_transitions, read_query, ready_to_close, CiReason, LinkedPr,
@@ -13,14 +15,19 @@ use micold_core::coordination::pr_monitor::{
 };
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::fleet::store::UnitStore;
+use micold_core::platform::client_api::messages::ErrorCode;
 use micold_core::platform::process::RunOutcome;
-use micold_core::platform::protocol::messages::CoordinatorCallError;
+use micold_core::platform::protocol::messages::{CoordinatorCallError, TaskFlowRef};
 use micold_core::trackers::github::{GhRunner, GithubRepo};
 use serde_json::{json, Value};
 
+use super::board_store::AcceptedPr;
+use super::daemons::{ReadSteps, StepsAnswer};
 use super::messages::{store_event_for, Caller, MessageEnv, Pointer};
-use super::operations::{get_pr, list_prs, report_pr, watch_pr};
+use super::operations::judge_report::{Asked, NoFacts, Refused, ReportFacts};
+use super::operations::{get_pr, list_prs, report_done, report_pr, watch_pr};
 use super::queue::QueueEnv;
+use super::task_steps_store::PrKey;
 use crate::coordination::pr_monitors_store::{Link, Monitor, Registered, SqlPrStore};
 
 /// The PR tools (contracts/mcp-tools.md, *PR tools*): `report_pr` is a worker's, the rest a
@@ -36,15 +43,20 @@ pub struct PrEnv<'a> {
     pub messages: &'a dyn MessageStore,
     pub units: &'a dyn UnitStore,
     pub now: i64,
+    /// What a report is judged by (#3061).
+    pub facts: &'a dyn ReportFacts,
 }
 
 impl crate::coordination::service::CoordinationService {
+    /// A report of a task that needs steps is judged by nothing in it, so it is not accepted:
+    /// [`LiveFacts`] judges one.
     pub(crate) fn pr_env(&self, now: i64) -> PrEnv<'_> {
         PrEnv {
             prs: &self.prs,
             messages: &*self.messages,
             units: &*self.units,
             now,
+            facts: &NoFacts,
         }
     }
 }
@@ -246,6 +258,8 @@ fn record_value(m: &Monitor) -> Value {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Registration {
     pub unit: Option<String>,
+    /// What the steps of its task allow (#3061).
+    pub accepted: Vec<AcceptedPr>,
 }
 
 /// Serve PR `tool` for `caller` (FR-070, FR-071). `project_of` names a project's identity and
@@ -275,7 +289,7 @@ pub fn serve(
             let number = number_arg(&args)?;
             let repository = args.get("repository").and_then(Value::as_str);
             let more = more_arg(&args)?;
-            let (monitor, earlier) =
+            let (monitor, earlier, accepted) =
                 report_pr::run(env, queue, unit, project_of, repository, number, more)?;
             let mut value = record_value(&monitor);
             if earlier {
@@ -285,13 +299,15 @@ pub fn serve(
                 ));
             }
             let unit = (!earlier).then(|| unit.record.id.as_str().to_owned());
-            Ok((value, Some(Registration { unit })))
+            Ok((value, Some(Registration { unit, accepted })))
         }
         ("watch_pr", Caller::Coordinator { id, .. }) => {
             let pr = named_pr(&args)?;
             let task = args.get("task").and_then(Value::as_str);
-            let (monitor, unit) = watch_pr::run(env, queue, id, selection, project_of, &pr, task)?;
-            Ok((record_value(&monitor), Some(Registration { unit })))
+            let (monitor, unit, accepted) =
+                watch_pr::run(env, queue, id, selection, project_of, &pr, task)?;
+            let registration = Registration { unit, accepted };
+            Ok((record_value(&monitor), Some(registration)))
         }
         ("list_prs", Caller::Coordinator { id, .. }) => {
             let rows = list_prs::run(env, id, project_of)?;
@@ -358,6 +374,116 @@ pub(super) fn target(
     Ok((project.identity, repository))
 }
 
+/// How long one request to GitHub is waited for when nobody waits for its answer.
+const READ_LIMIT: Duration = Duration::from_secs(30);
+
+/// How long a report may take: the daemon that asks for it waits 20 s (#3061).
+pub(crate) const CALL_LIMIT: Duration = Duration::from_secs(18);
+
+/// What a report is judged by: GitHub, and the daemon of the worker (#3061).
+pub(crate) struct LiveFacts<'a> {
+    pub coordination: &'a crate::coordination::service::CoordinationService,
+    pub directory: &'a dyn ReadSteps,
+    pub handle: &'a tokio::runtime::Handle,
+    /// When the call has to end.
+    pub until: Instant,
+}
+
+impl ReportFacts for LiveFacts<'_> {
+    fn read(&self, project: &str, prs: &[PrKey], limit: Duration) -> Vec<PrRead> {
+        let rows = self.coordination.projects().rows.list().unwrap_or_default();
+        let base = self.coordination.github_api();
+        let limit = limit.min(self.until.saturating_duration_since(Instant::now()));
+        let mut reads = vec![PrRead::Unreadable(CiReason::NoToken); prs.len()];
+        let mut groups: Vec<(SecretToken, Vec<(usize, PrTarget)>)> = Vec::new();
+        for (at, (repository, number)) in prs.iter().enumerate() {
+            let source = source_in(self.coordination, &rows, project, repository);
+            let (Some(repo), Some(token)) = (source.repo, source.token) else {
+                continue;
+            };
+            let target = PrTarget {
+                owner: repo.owner().to_owned(),
+                name: repo.name().to_owned(),
+                number: *number,
+            };
+            let same = groups
+                .iter_mut()
+                .find(|(t, of)| t.expose() == token.expose() && of.len() < PRS_PER_REQUEST);
+            match same {
+                Some((_, of)) => of.push((at, target)),
+                None => groups.push((token, vec![(at, target)])),
+            }
+        }
+        // All at once: the time is that of the slowest.
+        let base = &base;
+        let read = std::thread::scope(|scope| {
+            let asked: Vec<_> = groups
+                .into_iter()
+                .map(|(token, of)| {
+                    scope.spawn(move || {
+                        let runner = micold_daemon::trackers::github_http::HttpGh::new(base, token);
+                        let targets: Vec<PrTarget> = of.iter().map(|(_, t)| t.clone()).collect();
+                        let read = read_batch(&runner, &targets, limit);
+                        let read =
+                            read.unwrap_or_else(|why| vec![PrRead::Unreadable(why); targets.len()]);
+                        let at = of.into_iter().map(|(at, _)| at);
+                        std::iter::zip(at, read).collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            let done = asked.into_iter().filter_map(|read| read.join().ok());
+            done.flatten().collect::<Vec<_>>()
+        });
+        for (at, read) in read {
+            reads[at] = read;
+        }
+        reads
+    }
+
+    fn steps(&self, daemon: &str, flow: &TaskFlowRef) -> Asked {
+        match self
+            .handle
+            .block_on(self.directory.read_steps(daemon, flow))
+        {
+            Ok(StepsAnswer::Steps(steps)) => {
+                self.coordination.steps_told(daemon, flow, &steps);
+                Asked::Steps(steps)
+            }
+            Ok(StepsAnswer::CannotTell) => Asked::CannotTell,
+            Ok(StepsAnswer::TooOld) => Asked::TooOld,
+            Err(error) => {
+                tracing::warn!(daemon, task = flow.task.as_str(), error = %error.message, "steps not read");
+                match error.code {
+                    ErrorCode::DaemonUnreachable | ErrorCode::NotFound => Asked::NotLinked,
+                    _ => Asked::NoAnswer,
+                }
+            }
+        }
+    }
+}
+
+/// Asks the daemon of `unit` which steps of its task ran before the task goes on without it (#3061 FR-010):
+/// what cannot be read stays as it was told last. **Blocking.**
+pub(crate) fn pull_steps(
+    coordination: &crate::coordination::service::CoordinationService,
+    directory: &dyn ReadSteps,
+    handle: &tokio::runtime::Handle,
+    unit: &StoredUnit,
+) {
+    let queue = &coordination.queue;
+    let task = queue.of_unit(unit.record.id.as_str()).ok().flatten();
+    let flow = task.and_then(|task| queue.flows().handed(&task.task.id).ok().flatten());
+    if let Some(handed) = flow {
+        let facts = LiveFacts {
+            coordination,
+            directory,
+            handle,
+            until: Instant::now() + CALL_LIMIT,
+        };
+        facts.steps(&unit.daemon, &handed.flow);
+    }
+}
+
 /// The repository a worker's PR is for (FR-070): one of its unit's stored set; a label of the
 /// project outside the set is `not_in_unit`, one the project lacks `unknown_repository`.
 pub(super) fn link_check(
@@ -414,11 +540,28 @@ pub(super) fn register(
     }
 }
 
-/// Link the PRs of `unit`'s `done` (FR-070): each its `pr_link`, `linked` or `not_linked` (another
-/// coordinator's, or a project other than the unit's). A done never fails for a PR.
-pub fn link_done(env: &PrEnv<'_>, unit: &StoredUnit, prs: &[PrRef]) -> Vec<Value> {
+/// Link the PRs of `unit`'s `done` (FR-070): each its `pr_link`, `linked`, `not_linked` (another
+/// coordinator's, or a project other than the unit's) or one of `refused` for its steps (#3061). A done never
+/// fails for a PR.
+pub fn link_done(
+    env: &PrEnv<'_>,
+    unit: &StoredUnit,
+    prs: &[PrRef],
+    refused: &[Refused],
+) -> Vec<Value> {
     prs.iter()
         .map(|pr| {
+            let of = |one: &&Refused| (&one.pr.0, one.pr.1) == (&pr.repository, pr.number);
+            let own = pr.project == unit.record.project;
+            if let Some(refused) = refused.iter().find(|one| own && of(one)) {
+                return json!({
+                    "repository": pr.repository,
+                    "number": pr.number,
+                    "pr_link": "refused",
+                    "missing": refused.lines(),
+                    "next": report_done::next_of(refused),
+                });
+            }
             let linked = pr.project == unit.record.project
                 && matches!(register(env, unit, &pr.repository, pr.number), Ok(Some(_)));
             json!({
@@ -615,8 +758,12 @@ pub fn end_done(env: &PrEnv<'_>) -> Result<bool, CoordinatorCallError> {
 }
 
 /// Read `targets` (at most [`PRS_PER_REQUEST`]) in one GraphQL request through `runner`: a read
-/// each, or the reason class when the request failed (FR-078).
-pub fn read_batch(runner: &dyn GhRunner, targets: &[PrTarget]) -> Result<Vec<PrRead>, CiReason> {
+/// each, or the reason class when the request failed (FR-078) or took longer than `limit`.
+pub fn read_batch(
+    runner: &dyn GhRunner,
+    targets: &[PrTarget],
+    limit: Duration,
+) -> Result<Vec<PrRead>, CiReason> {
     let args: Vec<String> = [
         "api".to_owned(),
         "graphql".to_owned(),
@@ -627,7 +774,7 @@ pub fn read_batch(runner: &dyn GhRunner, targets: &[PrTarget]) -> Result<Vec<PrR
         format!("query={}", read_query(targets)),
     ]
     .to_vec();
-    let outcome = runner.run(args, std::time::Duration::from_secs(30));
+    let outcome = runner.run(args, limit);
     let RunOutcome::Exited { stdout, .. } = &outcome else {
         return Err(CiReason::Unavailable);
     };
@@ -664,13 +811,14 @@ pub struct Source {
 
 /// One poll cycle over `monitors` (the open ones): group by token and repository source, read in
 /// batches of [`PRS_PER_REQUEST`], apply each read. `source_of` resolves a monitor's repository
-/// and token; `runner_of` makes the runner for a token. The pointers and whether any record
-/// changed.
+/// and token; `runner_of` makes the runner for a token. A call that has to end by `until` leaves what it
+/// has no time for as it is known. The pointers and whether any record changed.
 pub fn poll_once(
     env: &PrEnv<'_>,
     monitors: &[Monitor],
     source_of: &dyn Fn(&Monitor) -> Source,
     runner_of: &dyn Fn(micold_core::access::scoped_credential::SecretToken) -> Box<dyn GhRunner>,
+    until: Option<Instant>,
 ) -> Result<(Vec<Pointer>, bool), CoordinatorCallError> {
     let mut pointers = Vec::new();
     let mut changed = false;
@@ -703,9 +851,15 @@ pub fn poll_once(
     for (token, list) in groups {
         let runner = runner_of(token);
         for chunk in list.chunks(PRS_PER_REQUEST) {
+            let left = until.map_or(READ_LIMIT, |until| {
+                READ_LIMIT.min(until.saturating_duration_since(Instant::now()))
+            });
+            if left.is_zero() {
+                continue;
+            }
             let targets: Vec<PrTarget> = chunk.iter().map(|(_, t)| t.clone()).collect();
             let started = super::board::wall_ms();
-            let reads = read_batch(&*runner, &targets);
+            let reads = read_batch(&*runner, &targets, left);
             for (i, (m, _)) in chunk.iter().enumerate() {
                 let read = match &reads {
                     Ok(reads) => reads[i].clone(),
@@ -728,6 +882,7 @@ pub fn refresh(
     unit: &str,
     source_of: &dyn Fn(&Monitor) -> Source,
     runner_of: &dyn Fn(micold_core::access::scoped_credential::SecretToken) -> Box<dyn GhRunner>,
+    until: Instant,
 ) -> Result<Vec<Pointer>, CoordinatorCallError> {
     let links = env.prs.links().map_err(internal)?;
     let mine: Vec<Monitor> = env
@@ -737,7 +892,7 @@ pub fn refresh(
         .into_iter()
         .filter(|m| links.iter().any(|l| l.monitor == m.id && l.unit == unit))
         .collect();
-    Ok(poll_once(env, &mine, source_of, runner_of)?.0)
+    Ok(poll_once(env, &mine, source_of, runner_of, Some(until))?.0)
 }
 
 /// A monitor as the client sees it (#2778 M6, FR-071, FR-079): no token, no daemon; `head` short.
@@ -928,8 +1083,9 @@ fn cycle(
         messages: &*coordination.messages,
         units: &*coordination.units,
         now: coordination.now(),
+        facts: &NoFacts,
     };
-    match poll_once(&env, &open, &source_of, &runner_of) {
+    match poll_once(&env, &open, &source_of, &runner_of, None) {
         Ok((pointers, changed)) => {
             if changed || !pointers.is_empty() {
                 coordination.messages_changed();
@@ -948,11 +1104,14 @@ fn cycle(
 
 /// The pull requests of `unit`'s item are reported now. When something brought the item back before,
 /// GitHub is read first, so that a push the poller did not see yet counts and the failure that
-/// brought it back does not (#2814 FR-018). The pointers to type. **Blocking.**
+/// brought it back does not (#2814 FR-018). `accepted` are those that the steps of its task allow (#3061). The
+/// call ends by `until`. The pointers to type. **Blocking.**
 pub(crate) fn reported_fresh(
     coordination: &crate::coordination::service::CoordinationService,
     env: &PrEnv<'_>,
     unit: &str,
+    accepted: &[AcceptedPr],
+    until: Instant,
 ) -> Result<Vec<Pointer>, CoordinatorCallError> {
     let queue = coordination.queue_env();
     let at = super::board::wall_ms();
@@ -966,9 +1125,9 @@ pub(crate) fn reported_fresh(
                 &base, token,
             ))
         };
-        read = refresh(env, unit, &source_of, &runner_of)?;
+        read = refresh(env, unit, &source_of, &runner_of, until)?;
     }
-    let reported = super::board::reported(&queue, unit, at);
+    let reported = super::board::reported_with(&queue, unit, at, accepted);
     let (moved, mut pointers) = super::board::judged(&queue, reported, read)?;
     pointers.extend(moved);
     Ok(pointers)

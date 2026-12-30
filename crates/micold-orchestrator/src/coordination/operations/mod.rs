@@ -26,6 +26,7 @@ pub mod escalate_question;
 pub mod get_pr;
 pub mod get_session;
 pub mod hold_task;
+pub mod judge_report;
 pub mod list_prs;
 pub mod list_queue;
 pub mod list_sessions;

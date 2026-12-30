@@ -1,0 +1,591 @@
+//! Whether the pull requests of a report are taken as the task's (#3061, plan *Design* 4), on both dialects:
+//! what decides it, what a refusal leaves behind and what ends it.
+
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use micold_core::coordination::message::{Outcome, PrRef};
+use micold_core::coordination::pr_monitor::{Ci, CiReason, PrDetails, PrRead, PrState, Review};
+use micold_core::coordination::task_steps::{
+    FoundResult, HoldsNothing, Reader, StepKnown, StepOutcome, StepResult, StepsReport,
+};
+use micold_core::coordination::unit::StoredUnit;
+use micold_core::fleet::store::UnitStore as _;
+use micold_core::platform::protocol::messages::TaskFlowRef;
+use micold_orchestrator::coordination::board::{
+    record_plan, report_answer, reported_with, wall_ms,
+};
+use micold_orchestrator::coordination::board_store::AcceptedPr;
+use micold_orchestrator::coordination::operations::judge_report::{
+    one, refuse, run, Asked, Judgement, ReportFacts,
+};
+use micold_orchestrator::coordination::operations::{record_steps, report_done, report_not_ready};
+use micold_orchestrator::coordination::pr_monitors_store::Registered;
+use micold_orchestrator::coordination::pr_watch::{link_done, PrEnv};
+use micold_orchestrator::coordination::task_flows_store::{FixedFlow, SqlTaskFlowsStore};
+use micold_orchestrator::coordination::task_steps_store::{PrKey, SqlTaskStepsStore};
+use serde_json::{json, Value};
+
+use super::board::{each, report_ms, World};
+use super::task_steps_store::of_the_flow_program;
+
+const OLD: &str = "0ld0ld0ld0ld0ld0";
+const NEW: &str = "1a2b3c4d5e6f7a8b";
+const BOTH: [&str; 2] = ["check/1", "review/1"];
+
+/// A flow with a check of the project's own and the default review.
+fn flow() -> FixedFlow {
+    let step = |action: &str, part: &str| {
+        json!({"action": action, "column": "implement", "skipped": null, "steps": [
+            {"id": format!("{action}/1"), "name": action, "kind": "command", "part": part}]})
+    };
+    with(json!([step("check", "replace"), step("review", "default")]))
+}
+
+fn with(actions: Value) -> FixedFlow {
+    let mut bundle: Value =
+        serde_json::from_str(&of_the_flow_program("bundles/1/bundle.json")).unwrap();
+    bundle["actions"] = actions;
+    FixedFlow {
+        bundle: bundle.to_string(),
+        ..FixedFlow::of_a_test()
+    }
+}
+
+/// The report of a journal in which the steps `ids` passed for `commit` of both repositories.
+fn passed(changes: u64, commit: &str, ids: &[&str]) -> String {
+    let heads: BTreeMap<String, String> = ["repo", "site"]
+        .map(|label| (label.to_owned(), commit.to_owned()))
+        .into();
+    let result = || StepResult {
+        result: StepOutcome::Passed,
+        at: None,
+        code: None,
+        value: None,
+        reason: None,
+        cut: false,
+        heads: Some(heads.clone()),
+        clean: true,
+        found: vec![FoundResult {
+            result: StepOutcome::Passed,
+            at: None,
+            heads: heads.clone(),
+            reason: None,
+            cut: false,
+        }],
+    };
+    let report = StepsReport {
+        began: 1_000,
+        changes,
+        column: "implement".to_owned(),
+        results: ids.iter().map(|&id| (id.to_owned(), result())).collect(),
+        ..StepsReport::default()
+    };
+    report.write().unwrap()
+}
+
+/// What GitHub and the daemon say.
+struct Facts {
+    reads: Mutex<BTreeMap<PrKey, PrRead>>,
+    steps: Mutex<Asked>,
+    asked: AtomicUsize,
+}
+
+impl ReportFacts for Facts {
+    fn read(&self, _: &str, prs: &[PrKey], _: Duration) -> Vec<PrRead> {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        let reads = self.reads.lock().unwrap();
+        let none = PrRead::Unreadable(CiReason::NoAccess);
+        let read = |pr| reads.get(pr).cloned().unwrap_or(none.clone());
+        prs.iter().map(read).collect()
+    }
+
+    fn steps(&self, _: &str, _: &TaskFlowRef) -> Asked {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        self.steps.lock().unwrap().clone()
+    }
+}
+
+/// A task in IMPLEMENT whose worker runs on `d1` by [`flow`].
+struct Reporter {
+    w: World,
+    facts: Facts,
+    task: String,
+    unit: StoredUnit,
+}
+
+impl Reporter {
+    fn new(w: World) -> Self {
+        Self::by(w, flow())
+    }
+
+    fn by(w: World, flow: FixedFlow) -> Self {
+        let task = w.add("a", "one", None);
+        let unit = w.start_by(&task, flow);
+        record_plan(&w.env(), &unit, "do it").unwrap();
+        let unit = w.units.units().unwrap().remove(0);
+        let facts = Facts {
+            reads: Mutex::default(),
+            steps: Mutex::new(Asked::Steps(passed(1, NEW, &BOTH))),
+            asked: AtomicUsize::new(0),
+        };
+        Self {
+            w,
+            facts,
+            task,
+            unit,
+        }
+    }
+
+    fn prs(&self) -> PrEnv<'_> {
+        PrEnv {
+            prs: &self.w.prs,
+            messages: &self.w.messages,
+            units: &*self.w.units,
+            now: self.w.now,
+            facts: &self.facts,
+        }
+    }
+
+    /// The daemon says that `ids` passed for `commit`.
+    fn tells(&self, commit: &str, ids: &[&str]) {
+        self.says(Asked::Steps(passed(1, commit, ids)));
+    }
+
+    fn says(&self, asked: Asked) {
+        *self.facts.steps.lock().unwrap() = asked;
+    }
+
+    /// The steps that were told before are stored.
+    fn stored(&self, changes: u64, commit: &str, ids: &[&str]) {
+        let store = SqlTaskStepsStore::new(self.w.db.clone(), Default::default());
+        let flows = SqlTaskFlowsStore::new(self.w.db.clone(), Default::default());
+        let flow = flows.handed(&self.task).unwrap().unwrap().flow;
+        let steps = passed(changes, commit, ids);
+        assert!(record_steps::run(&self.w.env(), &store, "d1", &flow, &steps).unwrap());
+    }
+
+    /// GitHub has `pr` at `head`, in `state` and of `branch`, or of the task's one.
+    fn is(&self, pr: &PrKey, head: &str, state: PrState, branch: Option<&str>) {
+        let own = self.unit.record.worktree.as_str();
+        let read = PrRead::Read {
+            state,
+            ci: Ci::Pending,
+            failing_checks: vec![],
+            review: Review::None,
+            head: Some(head.to_owned()),
+            branch: Some(branch.unwrap_or(own).to_owned()),
+            url: None,
+            details: Box::<PrDetails>::default(),
+        };
+        self.facts.reads.lock().unwrap().insert(pr.clone(), read);
+    }
+
+    fn is_open(&self, pr: &PrKey, head: &str) {
+        self.is(pr, head, PrState::Open, None);
+    }
+
+    fn judged(&self, prs: &[PrKey]) -> Result<Judgement, String> {
+        run(&self.prs(), &self.w.env(), &self.unit, prs).map_err(|e| e.code)
+    }
+
+    /// The worker reports `pr` as `report_pr` does: the refusal, or that it was accepted.
+    fn reports(&self, pr: &PrKey) -> Result<(), (String, String)> {
+        let said = |e: micold_core::platform::protocol::messages::CoordinatorCallError| {
+            (e.code, e.message)
+        };
+        let env = self.w.env();
+        let accepted = one(&self.prs(), &env, &self.unit, pr, Reader::Worker).map_err(said)?;
+        self.takes(pr, &accepted).map_err(said)
+    }
+
+    fn takes(
+        &self,
+        pr: &PrKey,
+        accepted: &[AcceptedPr],
+    ) -> Result<(), micold_core::platform::protocol::messages::CoordinatorCallError> {
+        let id = self.unit.record.id.as_str();
+        let linked = self
+            .w
+            .prs
+            .register("c1", "a", &pr.0, pr.1, Some(id), self.w.now);
+        assert!(matches!(linked, Ok(Registered::Monitor(_))));
+        reported_with(&self.w.env(), id, report_ms(), accepted).map(drop)
+    }
+
+    /// The report of `pr` is refused; the text.
+    fn is_refused(&self, pr: &PrKey) -> String {
+        let (code, text) = self.reports(pr).unwrap_err();
+        assert_eq!(code, "steps_missing", "{text}");
+        text
+    }
+
+    /// The numbers of the refusals that stand, as `list_queue` has them.
+    fn standing(&self) -> Vec<u64> {
+        let listed = self.w.call("c1", "list_queue", json!({})).unwrap();
+        let refused = listed["tasks"][0]["refused_reports"].as_array().unwrap();
+        refused
+            .iter()
+            .map(|r| r["number"].as_u64().unwrap())
+            .collect()
+    }
+
+    fn phase(&self) -> String {
+        self.w.advance();
+        self.w.phase(&self.task)
+    }
+
+    fn links(&self) -> Vec<bool> {
+        let links = self.w.prs.links().unwrap();
+        links.iter().map(|l| l.only_monitored).collect()
+    }
+
+    /// The poller reads `number` now.
+    fn polled(&self, number: u64, state: PrState) {
+        let all = self.w.prs.list(None).unwrap();
+        let monitor = all.iter().find(|m| m.number == number).unwrap();
+        // Later than the read for the report.
+        report_ms();
+        self.w.read(&monitor.id, state, Ci::Pending);
+    }
+}
+
+fn repo(number: u64) -> PrKey {
+    ("repo".to_owned(), number)
+}
+
+fn site(number: u64) -> PrKey {
+    ("site".to_owned(), number)
+}
+
+/// The seven rules, the first that holds.
+#[test]
+fn what_decides_a_report() {
+    each(|w| {
+        let one = Reporter::new(w);
+        let pr = [repo(5)];
+        let verdict = || one.judged(&pr).map(|j| (j.accepted.len(), j.refused.len()));
+        let (accept, refuse) = (Ok((1, 0)), Ok((0, 1)));
+        let unread = |code: &str| Err(code.to_owned());
+
+        // GitHub does not say the commit.
+        one.tells(NEW, &[]);
+        assert_eq!(verdict(), unread("pr_commit_unread"));
+        for cannot in [Asked::TooOld, Asked::CannotTell] {
+            one.says(cannot.clone());
+            assert_eq!(verdict(), accept, "{cannot:?}");
+        }
+        one.is_open(&pr[0], NEW);
+        for cannot in [Asked::TooOld, Asked::CannotTell] {
+            one.says(cannot);
+            assert_eq!(one.judged(&pr).unwrap().accepted[0].commit, NEW);
+        }
+        one.tells(NEW, &["check/1"]);
+        assert_eq!(verdict(), refuse, "it is not stored yet, and counts");
+        one.tells(NEW, &BOTH);
+        assert_eq!(verdict(), accept);
+        one.tells(OLD, &BOTH);
+        let judged = one.judged(&pr).unwrap();
+        let missing = &judged.refused[0].missing;
+        assert_eq!(missing.len(), 2);
+        assert!(
+            matches!(&missing[0].known, StepKnown::OtherCommit { commit: Some(c), .. } if c == OLD)
+        );
+
+        // Without an answer nothing is known, and with no link what was told last can only accept.
+        for asked in [Asked::NoAnswer, Asked::NotLinked] {
+            one.says(asked.clone());
+            assert_eq!(verdict(), unread("steps_unread"), "{asked:?} without a row");
+        }
+        one.stored(1, NEW, &["check/1"]);
+        for asked in [Asked::NoAnswer, Asked::NotLinked] {
+            one.says(asked.clone());
+            assert_eq!(verdict(), unread("steps_unread"), "{asked:?}, one missing");
+        }
+        one.stored(2, NEW, &BOTH);
+        one.says(Asked::NoAnswer);
+        assert_eq!(verdict(), unread("steps_unread"));
+        one.says(Asked::NotLinked);
+        assert_eq!(verdict(), accept);
+
+        // An answer that a push overtook.
+        one.tells(NEW, &[]);
+        assert_eq!(verdict(), accept);
+    });
+}
+
+#[test]
+fn a_task_that_needs_no_step_is_not_asked_about() {
+    each(|w| {
+        let skipped =
+            json!([{"action": "review", "column": "implement", "skipped": "no", "steps": []}]);
+        let one = Reporter::by(w, with(skipped));
+        one.says(Asked::NoAnswer);
+        assert_eq!(one.judged(&[repo(5)]).unwrap().accepted.len(), 1);
+        assert_eq!(one.facts.asked.load(Ordering::SeqCst), 0);
+    });
+}
+
+#[test]
+fn a_repeated_report_of_the_same_commit_stays_accepted() {
+    each(|w| {
+        let one = Reporter::new(w);
+        one.is_open(&repo(5), NEW);
+        one.reports(&repo(5)).unwrap();
+        assert_eq!(one.phase(), "ci");
+        one.says(Asked::NoAnswer);
+        one.reports(&repo(5)).unwrap();
+        one.is_open(&repo(5), "another");
+        assert_eq!(one.reports(&repo(5)).unwrap_err().0, "steps_unread");
+        assert!(one.standing().is_empty());
+    });
+}
+
+/// FR-007: it is only monitored, and the task stays until the same report is accepted.
+#[test]
+fn a_refused_report_only_monitors_and_holds_its_task() {
+    each(|w| {
+        let one = Reporter::new(w);
+        one.is_open(&repo(5), NEW);
+        one.tells(NEW, &["check/1"]);
+        let text = one.is_refused(&repo(5));
+        for part in ["repo#5", "review/1", "stays in IMPLEMENT"] {
+            assert!(text.contains(part), "{part}: {text}");
+        }
+        assert_eq!((one.standing(), one.links()), (vec![5], vec![true]));
+        one.polled(5, PrState::Open);
+        assert_eq!(one.phase(), "implement");
+        one.tells(NEW, &BOTH);
+        one.reports(&repo(5)).unwrap();
+        assert_eq!((one.standing(), one.links()), (vec![], vec![false]));
+        assert_eq!(one.phase(), "ci");
+    });
+}
+
+/// Scenario 14: the other one is accepted and named what is still missing; it takes effect by itself.
+#[test]
+fn an_accepted_report_waits_for_the_refused_one_of_the_other_repository() {
+    each(|w| {
+        let one = Reporter::new(w);
+        one.is_open(&site(7), OLD);
+        one.is_open(&repo(5), NEW);
+        one.is_refused(&site(7));
+        one.reports(&repo(5)).unwrap();
+        assert_eq!(
+            (one.phase().as_str(), one.standing()),
+            ("implement", vec![7])
+        );
+        let id = one.unit.record.id.as_str();
+        let answer = report_answer(&one.w.env(), id).unwrap().unwrap();
+        let next = answer["next"].as_str().unwrap();
+        assert!(
+            next.contains("site#7") && next.contains("review/1"),
+            "{next}"
+        );
+        // The accepted one is merged on GitHub: that ends nothing past the refused one.
+        one.polled(5, PrState::Merged);
+        assert_eq!(one.phase(), "implement");
+        one.polled(7, PrState::Closed);
+        assert_eq!((one.phase().as_str(), one.standing()), ("done", vec![]));
+    });
+}
+
+/// FR-016: a newer accepted one of its repository ends it, whichever was reported first.
+#[test]
+fn a_newer_accepted_pull_request_of_the_repository_ends_a_refusal() {
+    each(|w| {
+        let one = Reporter::new(w);
+        for number in [5, 9] {
+            one.is_open(&repo(number), if number == 5 { OLD } else { NEW });
+        }
+        one.is_refused(&repo(5));
+        one.reports(&repo(9)).unwrap();
+        let id = one.unit.record.id.as_str();
+        let answer = report_answer(&one.w.env(), id).unwrap().unwrap();
+        assert!(
+            !answer["next"].as_str().unwrap().contains("repo#5"),
+            "{answer}"
+        );
+        assert!(one.standing().is_empty());
+        let text = one.is_refused(&repo(5));
+        assert!(text.contains("older than repo#9"), "{text}");
+        assert!(one.standing().is_empty());
+        assert_eq!(one.phase(), "ci");
+    });
+}
+
+/// FR-016: one that was closed before it was refused, and opened again, stands until a later read.
+#[test]
+fn only_a_later_read_of_the_end_of_a_pull_request_ends_its_refusal() {
+    each(|w| {
+        let one = Reporter::new(w);
+        let id = one.unit.record.id.as_str();
+        one.w.prs.monitor_only("c1", "a", "repo", 5, id, 1).unwrap();
+        one.polled(5, PrState::Closed);
+        let monitor = one.w.prs.list(None).unwrap().remove(0).id;
+        one.w.prs.end(&monitor, 2).unwrap();
+        report_ms();
+        one.is_open(&repo(5), OLD);
+        one.is_refused(&repo(5));
+        assert_eq!(
+            (one.phase().as_str(), one.standing()),
+            ("implement", vec![5])
+        );
+        // Its monitor ends with the read that says that it is closed.
+        report_ms();
+        let open = one.w.prs.open().unwrap().remove(0).id;
+        one.w.read(&open, PrState::Closed, Ci::None);
+        one.w.prs.end(&open, 3).unwrap();
+        one.phase();
+        assert!(one.standing().is_empty());
+    });
+}
+
+#[test]
+fn a_task_that_goes_back_to_todo_has_no_refusal() {
+    each(|w| {
+        // One without a plan yet: nothing judges its phase here.
+        let task = w.add("a", "one", None);
+        w.start_by(&task, flow());
+        let unit = w.units.units().unwrap().remove(0);
+        let facts = Facts {
+            reads: Mutex::default(),
+            steps: Mutex::new(Asked::Steps(passed(1, NEW, &BOTH))),
+            asked: AtomicUsize::new(0),
+        };
+        let two = Reporter {
+            w,
+            facts,
+            task,
+            unit,
+        };
+        two.is_open(&repo(5), OLD);
+        let mut judged = two.judged(&[repo(5)]).unwrap();
+        let env = two.w.env();
+        refuse(&two.prs(), &env, &two.unit, &mut judged.refused).unwrap();
+        assert_eq!(judged.refused[0].holds_nothing, None);
+        report_not_ready::run(&env, &two.unit, vec!["a goal".to_owned()]).unwrap();
+        let listed = two.w.call("c1", "list_queue", json!({})).unwrap();
+        let tasks = listed["tasks"].as_array().unwrap().iter();
+        assert!(
+            tasks.clone().all(|t| t["refused_reports"] == json!([])),
+            "{listed}"
+        );
+    });
+}
+
+/// The edge case *A wrong number*: nothing of a pull request that is not the task's is kept.
+#[test]
+fn a_pull_request_that_is_not_the_tasks_leaves_nothing() {
+    each(|w| {
+        let one = Reporter::new(w);
+        one.is(&repo(8), OLD, PrState::Open, Some("somebody-elses"));
+        let text = one.is_refused(&repo(8));
+        assert!(text.contains("If the number is wrong"), "{text}");
+        assert!(one.w.prs.list(None).unwrap().is_empty());
+        assert!(one.standing().is_empty());
+
+        // One that another coordinator watches is not judged.
+        one.w.prs.register("c2", "a", "repo", 9, None, 1).unwrap();
+        one.is_open(&repo(9), OLD);
+        assert_eq!(one.judged(&[repo(9)]), Ok(Judgement::default()));
+
+        // Accepted once, it is the task's whatever its branch is.
+        one.is(&repo(8), NEW, PrState::Open, Some("somebody-elses"));
+        one.reports(&repo(8)).unwrap();
+        one.is(&repo(8), OLD, PrState::Open, Some("somebody-elses"));
+        assert!(!one.is_refused(&repo(8)).contains("holds up nothing"));
+        assert_eq!((one.standing(), one.links()), (vec![8], vec![false]));
+    });
+}
+
+#[test]
+fn a_merged_or_closed_one_is_monitored_and_holds_nothing() {
+    each(|w| {
+        let one = Reporter::new(w);
+        for (number, state, word) in [
+            (5, PrState::Merged, "is merged"),
+            (6, PrState::Closed, "is closed"),
+        ] {
+            one.is(&repo(number), OLD, state, None);
+            let text = one.is_refused(&repo(number));
+            assert!(
+                text.contains(word) && text.contains("holds up nothing"),
+                "{text}"
+            );
+        }
+        assert_eq!((one.standing(), one.links()), (vec![], vec![true, true]));
+    });
+}
+
+/// `report_done`: the accepted ones are linked, the refused ones named; one that is unread stores nothing.
+#[test]
+fn a_success_is_stored_with_its_refused_pull_requests_named() {
+    each(|w| {
+        let one = Reporter::new(w);
+        let named = |project: &str, pr: PrKey| PrRef {
+            project: project.to_owned(),
+            repository: pr.0,
+            number: pr.1,
+        };
+        let all = [
+            named("a", repo(5)),
+            named("a", site(7)),
+            named("b", repo(5)),
+            named("a", site(8)),
+        ];
+        one.is_open(&repo(5), NEW);
+        one.is_open(&site(7), OLD);
+        let (prs, env) = (one.prs(), one.w.env());
+        let judge = || report_done::judge(&prs, &env, &one.unit, &all);
+        assert_eq!(judge().unwrap_err().code, "pr_commit_unread");
+        assert!(
+            one.standing().is_empty() && one.links().is_empty(),
+            "nothing is stored"
+        );
+
+        one.is(&site(8), OLD, PrState::Open, Some("another"));
+        let judged = judge().unwrap();
+        let links = link_done(&prs, &one.unit, &all, &judged.refused);
+        let said: Vec<&str> = links
+            .iter()
+            .map(|l| l["pr_link"].as_str().unwrap())
+            .collect();
+        assert_eq!(said, ["linked", "refused", "not_linked", "refused"]);
+        assert_eq!(links[1]["missing"].as_array().unwrap().len(), 2);
+        assert!(links[1]["next"].as_str().unwrap().contains("report_pr"));
+        assert!(links[3]["next"]
+            .as_str()
+            .unwrap()
+            .contains("holds up nothing"));
+        assert_eq!(one.standing(), [7]);
+
+        let report = report_done::Report {
+            request_id: "r1".to_owned(),
+            outcome: Outcome::Succeeded,
+            body: "",
+            prs: all.to_vec(),
+        };
+        report_done::run(&env, &one.unit, "s", report).unwrap();
+        let id = one.unit.record.id.as_str();
+        reported_with(&env, id, wall_ms(), &judged.accepted).unwrap();
+        assert_eq!(
+            one.phase(),
+            "implement",
+            "it does not end past the refused one"
+        );
+        one.is_open(&site(7), NEW);
+        one.reports(&site(7)).unwrap();
+        assert_eq!(one.phase(), "ci");
+        assert_eq!(judge().unwrap().refused.len(), 1, "the same call again");
+        assert!(one.standing().is_empty());
+        assert_eq!(
+            judged.refused[1].holds_nothing,
+            Some(HoldsNothing::OtherBranch {
+                branches: vec![one.unit.record.worktree.clone()],
+            })
+        );
+    });
+}

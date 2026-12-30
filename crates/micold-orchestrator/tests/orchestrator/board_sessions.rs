@@ -494,6 +494,7 @@ impl World {
             messages: &self.messages,
             units: &self.units,
             now: self.now,
+            facts: &micold_orchestrator::coordination::operations::judge_report::NoFacts,
         };
         apply_read(&env, &m, &read).unwrap();
         advance(&self.env(), &Projects::default()).unwrap();
@@ -2296,6 +2297,7 @@ fn a_conflict_during_a_hold_is_named_by_the_resume_alone() {
             messages: &w.messages,
             units: &w.units,
             now: w.now,
+            facts: &micold_orchestrator::coordination::operations::judge_report::NoFacts,
         };
         apply_read(&env, &m, &read).unwrap();
         advance(&w.env(), &Projects::default()).unwrap();

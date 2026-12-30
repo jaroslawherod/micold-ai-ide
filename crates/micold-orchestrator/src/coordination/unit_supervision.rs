@@ -70,6 +70,8 @@ pub struct About {
     pub needs_worker: bool,
     /// Whether it is in IMPLEMENT with no open pull request reported (#2900).
     pub awaits_report: bool,
+    /// Which of its pull request reports were refused and stand, with the steps that miss (#3061 FR-013).
+    pub refused: Option<String>,
     /// What its pod failed of, while only the message of the turn that this cut off tells it (#2996
     /// FR-005).
     pub failure: Option<WorkerFailure>,
@@ -862,6 +864,14 @@ fn tell(
     if let Some(question) = question {
         body["question"] = json!(question);
     }
+    let refused = about.refused.as_ref().filter(|refused| !refused.is_empty());
+    if let Some(refused) = refused.filter(|_| e.event_type == IDLE_EVENT) {
+        body["refused"] = json!(refused);
+        body["next"] = json!(format!(
+            "{refused}. Its worker runs these steps and reports again: send it on with send_session_input; a \
+             step that cannot pass is corrected in the project's flow files, and the work queued again"
+        ));
+    }
     let failure = about.failure.as_ref();
     if let Some(failure) = failure.filter(|_| e.event_type == INTERRUPTED_EVENT) {
         name_failure(&mut body, failure);
@@ -1147,6 +1157,13 @@ mod tests {
                 events.collect()
             }
 
+            /// Their bodies.
+            pub(super) fn bodies(&self) -> Vec<serde_json::Value> {
+                let all = self.messages.list_all().unwrap().into_iter();
+                all.map(|(m, _)| serde_json::from_str(&m.message.body).unwrap())
+                    .collect()
+            }
+
             pub(super) fn unit(&self) -> StoredUnit {
                 self.units.units().unwrap().remove(0)
             }
@@ -1402,6 +1419,29 @@ mod tests {
             assert_eq!(r.told(), [IDLE_EVENT]);
         }
 
+        /// #3061 FR-013: what the coordinator reads names the steps, and it is told as often as before.
+        #[test]
+        fn the_idle_notice_names_the_steps_that_a_refused_report_lacks() {
+            const REFUSED: &str = "a#5 was not accepted, step review/1 (review): never ran";
+            let mut r = at_work();
+            let refused = |text: &str| Some(text.to_owned());
+            r.about.as_mut().unwrap().refused = refused(REFUSED);
+            r.seen(100, idle(100));
+            for at in [130, 160, 190] {
+                r.seen(at, idle(100));
+            }
+            assert_eq!(r.told(), [IDLE_EVENT]);
+            let body = r.bodies()[0].clone();
+            assert_eq!(body["refused"], REFUSED);
+            assert!(body["next"].as_str().unwrap().contains(REFUSED), "{body}");
+            r.about.as_mut().unwrap().refused = refused("");
+            r.seen(300, idle(300));
+            r.seen(330, idle(300));
+            let body = r.bodies()[1].clone();
+            assert_eq!(body.get("refused"), None);
+            assert_eq!(body["next"], next_of(IDLE_EVENT));
+        }
+
         #[test]
         fn a_lookup_that_does_not_end_holds_the_notice_back_no_longer_than_its_limit() {
             let mut r = at_work();
@@ -1585,10 +1625,7 @@ mod tests {
             r.seen(130, back);
             assert!(!r.sup.cuts_off_a_turn(&id), "it is told");
             r.seen(200, idle(160));
-            let all = r.messages.list_all().unwrap().into_iter();
-            let bodies: Vec<serde_json::Value> = all
-                .map(|(m, _)| serde_json::from_str(&m.message.body).unwrap())
-                .collect();
+            let bodies = r.bodies();
             assert_eq!(r.told(), [INTERRUPTED_EVENT, IDLE_EVENT]);
             assert_eq!(
                 (

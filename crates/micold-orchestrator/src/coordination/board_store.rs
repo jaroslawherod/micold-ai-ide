@@ -32,6 +32,9 @@ use super::holds::HoldNote;
 use super::messages::BOUNCE_QUESTION;
 use super::queue_store::{json_of, Failure, SqlQueueStore, StoredTask, COLUMNS};
 use super::task_flows_store::FixedFlow;
+use super::task_steps_store::{
+    over_in, pr_text, reports_in, write_reports_in, PrKey, StandingRefusal, StepReports,
+};
 use super::worker_pods_store::{rows_in, PodWrite};
 use crate::fleet::provisioning::PROVISIONED_ID_PREFIX;
 
@@ -185,9 +188,88 @@ pub struct Loaded {
     pub(super) pods: Vec<PodWrite>,
     /// The rows of the workers' pods, once the host was looked at.
     pub(super) workers: Vec<WorkerRecord>,
+    /// What became of the reports of each task's pull requests (#3061).
+    pub(super) step_reports: StepReports,
+    /// When a pull request of a unit was last read as merged or closed, once a refusal stands.
+    prs_over: BTreeMap<(String, PrKey), i64>,
+}
+
+/// A report that the steps of its task allow (#3061).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AcceptedPr {
+    /// The pull request.
+    pub pr: PrKey,
+    /// Its commit; empty when it was not read.
+    pub commit: String,
 }
 
 impl Loaded {
+    /// The refused reports of the task `id` that stand (#3061 FR-016).
+    pub fn refusals(&self, id: &str) -> Vec<(&PrKey, &StandingRefusal)> {
+        let of = self.step_reports.get(id).into_iter().flatten();
+        of.filter_map(|(pr, reports)| Some((pr, reports.refusal.as_ref()?)))
+            .collect()
+    }
+
+    /// The newest accepted pull request of the repository of `pr` that is newer than it.
+    fn newer_accepted(&self, id: &str, (repository, number): &PrKey) -> Option<PrKey> {
+        let of = self.step_reports.get(id)?.iter().rev();
+        let mut newer = of.filter(|((of, at), reports)| {
+            of == repository && at > number && reports.accepted.is_some()
+        });
+        newer.next().map(|(pr, _)| pr.clone())
+    }
+
+    /// Keeps that the reports of `accepted` were accepted for the task `id`: their refusals are over.
+    pub fn accept(&mut self, id: &str, accepted: &[AcceptedPr]) {
+        for one in accepted {
+            let of = self.step_reports.entry(id.to_owned()).or_default();
+            let reports = of.entry(one.pr.clone()).or_default();
+            (reports.accepted, reports.refusal) = (Some(one.commit.clone()), None);
+        }
+    }
+
+    /// Keeps that the report of `pr` of the task `id` is refused. Not when it would be over at once, as a newer
+    /// one of its repository is accepted: then that one.
+    pub fn refuse(&mut self, id: &str, pr: &PrKey, refusal: StandingRefusal) -> Option<PrKey> {
+        let newer = self.newer_accepted(id, pr);
+        if newer.is_none() {
+            let of = self.step_reports.entry(id.to_owned()).or_default();
+            of.entry(pr.clone()).or_default().refusal = Some(refusal);
+        }
+        newer
+    }
+
+    /// Ends each refusal that a fact ended (#3061 FR-016), and puts those that stand into the facts.
+    fn end_refusals(&mut self) {
+        let ids: Vec<String> = self.step_reports.keys().cloned().collect();
+        for id in ids {
+            let task = self.task(&id);
+            let works = task.filter(|t| t.is_open() && !t.place_in(Phase::Todo));
+            let unit = works.and_then(|t| t.unit.clone());
+            let ended = |(pr, refusal): &(&PrKey, &StandingRefusal)| {
+                let read = |unit: &String| self.prs_over.get(&(unit.clone(), (*pr).clone()));
+                works.is_none()
+                    || self.newer_accepted(&id, pr).is_some()
+                    || unit
+                        .as_ref()
+                        .and_then(read)
+                        .is_some_and(|at| *at >= refusal.at)
+            };
+            let (over, stand): (Vec<_>, Vec<_>) = self.refusals(&id).into_iter().partition(ended);
+            let over: Vec<PrKey> = over.into_iter().map(|(pr, _)| pr.clone()).collect();
+            let stand = stand.into_iter().map(|(pr, _)| pr_text(pr)).collect();
+            for reports in self.step_reports.get_mut(&id).into_iter().flatten() {
+                if over.contains(reports.0) {
+                    reports.1.refusal = None;
+                }
+            }
+            if let Some(facts) = self.facts.get_mut(&id) {
+                facts.refused = stand;
+            }
+        }
+    }
+
     /// The stored task `id`.
     pub fn task(&self, id: &str) -> Option<&StoredTask> {
         self.tasks.iter().find(|t| t.task.id == id)
@@ -223,17 +305,17 @@ impl Loaded {
     }
 
     /// Whether the item `id` is in IMPLEMENT, needs its worker and has no open pull request that was
-    /// reported: the end of a turn then looks for one that was not (#2900 FR-001).
+    /// reported: the end of a turn then looks for one that was not (#2900 FR-001). So it does beside a refused
+    /// report (#3061 FR-013).
     pub fn awaits_report(&self, id: &str) -> bool {
         self.wants_session(id)
             && self
                 .board
                 .item(id)
                 .is_some_and(|i| i.open().is_some_and(|o| o.phase == Phase::Implement))
-            && !self
-                .facts
-                .get(id)
-                .is_some_and(|f| f.prs.iter().any(|p| p.state == PrState::Open))
+            && self.facts.get(id).is_none_or(|f| {
+                !f.refused.is_empty() || f.prs.iter().all(|p| p.state != PrState::Open)
+            })
     }
 
     /// [`Self::wants_session`] once its worker, which failed or was stopped, runs again: then its
@@ -492,6 +574,7 @@ impl Loaded {
         let mut changes = std::mem::take(&mut self.moves);
         self.end_auto(reads.now);
         self.refresh_facts(reads.now);
+        self.end_refusals();
         for id in std::mem::take(&mut self.let_go) {
             // Its mark holds while it has bounces (FR-035).
             if let Some(item) = self.item_mut(&id) {
@@ -565,6 +648,8 @@ impl Loaded {
                 self.left_review(item, *cause, reads.now);
             }
         }
+        // What moved to TODO or ended has no refusal any more.
+        self.end_refusals();
         if reads.fresh {
             self.pods_wanted(reads.now);
         }
@@ -1174,7 +1259,15 @@ impl SqlQueueStore {
         }
         let unstopped = self.unstopped.read();
         let unstopped = unstopped.unwrap_or_else(|e| e.into_inner()).clone();
+        let step_reports = reports_in(&mut *conn, &self.tenant()).await?;
+        let refused = step_reports.values().flat_map(BTreeMap::values);
+        let prs_over = match refused.into_iter().any(|one| one.refusal.is_some()) {
+            true => over_in(&mut *conn, &self.tenant()).await?,
+            false => BTreeMap::new(),
+        };
         let mut loaded = Loaded {
+            step_reports,
+            prs_over,
             unstopped,
             starting,
             workers: workers.unwrap_or_default(),
@@ -1507,6 +1600,7 @@ impl SqlQueueStore {
                     .await?;
             }
             let mut loaded = self.load(&mut conn, reads).await?;
+            loaded.end_refusals();
             for item in &loaded.board.items {
                 let facts = loaded.facts.get(&item.id).cloned().unwrap_or_default();
                 if let Some(seen) = observe(&loaded.board, item, &facts) {
@@ -1530,9 +1624,11 @@ impl SqlQueueStore {
             let mut conn = self.db.pool().acquire().await?;
             let mut loaded = self.load(&mut conn, reads).await?;
             let (before, decided) = (loaded.tasks.clone(), loaded.decisions.clone());
+            let reports = loaded.step_reports.clone();
             loaded.step(reads);
             let still = loaded.write_back(&before, reads.now).is_empty() && loaded.pods.is_empty();
-            Ok((still && loaded.decisions == decided).then_some(loaded))
+            let same = loaded.decisions == decided && loaded.step_reports == reports;
+            Ok((still && same).then_some(loaded))
         })?;
         match still {
             Some(after) => Ok(Advanced {
@@ -1583,11 +1679,14 @@ impl SqlQueueStore {
             }
             let (before, decided) = (loaded.tasks.clone(), loaded.decisions.clone());
             let auto_fix = loaded.auto_fix.clone();
+            let reports = loaded.step_reports.clone();
             let out = f(&mut loaded);
             let changes = loaded.step(reads);
             let ids = loaded.write_back(&before, reads.now);
             let plan = loaded.plan_write.take();
-            let same = loaded.decisions == decided && loaded.auto_fix == auto_fix;
+            let same = loaded.decisions == decided
+                && loaded.auto_fix == auto_fix
+                && loaded.step_reports == reports;
             if ids.is_empty() && plan.is_none() && same && loaded.pods.is_empty() {
                 if !beside.is_empty() {
                     tx.commit().await?;
@@ -1654,6 +1753,7 @@ impl SqlQueueStore {
                     done.no_checks.push(t.task.id.clone());
                 }
             }
+            write_reports_in(&mut tx, &tenant, &reports, &loaded.step_reports).await?;
             for unit in std::mem::take(&mut loaded.closed_units) {
                 super::units_store::close_in(&mut tx, &tenant, &unit).await?;
             }

@@ -30,6 +30,11 @@ pub struct FixedFlow {
     pub context: TaskContext,
 }
 
+/// A flow without a step, whose worker follows the text of the project alone, for tests.
+#[cfg(any(test, feature = "test-env"))]
+pub const EMPTY_FLOW: &str = r#"{"format":1,"framework":1,"release":"0.0.0","commit":null,"preset":"light",
+"worker_prompt":{"form":"replacement","text":"Work."},"index":"","actions":[],"agents":"{}","mcp":{},"files":{},"warnings":[]}"#;
+
 #[cfg(any(test, feature = "test-env"))]
 impl FixedFlow {
     /// A flow for a test of the board, which reads nothing of it.
@@ -40,7 +45,7 @@ impl FixedFlow {
             commit: "c0".to_owned(),
             framework: 1,
             release: "0.0.0".to_owned(),
-            bundle: "{}".to_owned(),
+            bundle: EMPTY_FLOW.to_owned(),
             context: TaskContext {
                 format: 1,
                 task: "t".to_owned(),

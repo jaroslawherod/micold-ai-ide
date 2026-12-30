@@ -126,3 +126,117 @@ async fn steps_that_are_not_known_are_an_error() {
         assert!(asked(&mut ws, task).await.is_err(), "{task}");
     }
 }
+
+/// The branch and the commit of the worktree `at`.
+fn head_of(at: &Path) -> (String, String) {
+    let branch = git(at, &["rev-parse", "--abbrev-ref", "HEAD"]);
+    (branch, git(at, &["rev-parse", "HEAD"]))
+}
+
+impl Stand {
+    /// The worker of `row` pushes its commit and reports pull request `number` of the repository `a`, which is of
+    /// its branch and reads as `state` says beside that. The answer, and the commit.
+    async fn tries(
+        &self,
+        row: &WorkerRecord,
+        number: u64,
+        state: Value,
+    ) -> (Result<Value, CoordinatorCallError>, String) {
+        let at = self.worktree(row);
+        self.push(&at);
+        let (branch, head) = head_of(&at);
+        let mut script =
+            json!({"repo": "acme/a", "number": number, "branch": branch, "head": head});
+        for (name, value) in state.as_object().unwrap() {
+            script[name] = value.clone();
+        }
+        self.listener.github.pull("acme/a", number, script);
+        let report = json!({ "number": number });
+        (self.worker_says(row, "report_pr", report).await, head)
+    }
+
+    /// A worker in IMPLEMENT by a flow with `own` after the light preset, before its first step there.
+    async fn at_its_steps(&self, office: &Office, own: &str) -> (WorkerRecord, Launched) {
+        let flow = format!("{LIGHT}{own}");
+        let (row, _) = self.by_flow(office, &[(FLOW, flow)], None).await;
+        let launched = Launched::last_in(&self.worktree(&row));
+        launched.walks(&["next"]);
+        let plan = json!({"plan": "do it"});
+        self.worker_says(&row, "record_plan", plan).await.unwrap();
+        launched.asks(&["at", "implement"]);
+        (row, launched)
+    }
+
+    async fn phase(&self, office: &Office, row: &WorkerRecord) -> Value {
+        self.task(office, row.task.as_ref().unwrap()).await["phase"].clone()
+    }
+}
+
+/// The refusal of a report for a missing step.
+fn missing(said: Result<Value, CoordinatorCallError>) -> String {
+    let refused = said.unwrap_err();
+    assert_eq!(refused.code, "steps_missing", "{}", refused.message);
+    refused.message
+}
+
+/// FR-026, the acceptance line of the issue: a skipped review holds the task in IMPLEMENT and is named; once it
+/// passed, the report is accepted and the task goes to CI.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pull_request_without_its_review_is_refused_until_the_review_passed() {
+    const PULL: u64 = 3061;
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let own = "[actions.check]\nreplace = { run = \"echo it is fine\" }\n";
+    let (row, launched) = stand.at_its_steps(&office, own).await;
+    let at = stand.worktree(&row);
+    commits(&at, "blue.txt", "blue\n");
+    let (build, _) = launched.step();
+    launched.asks(&["done", &build]);
+    let (check, _) = launched.step();
+    launched.asks(&["run", &check]);
+    assert_eq!(check, "check/1");
+
+    // The worker leaves its flow here.
+    let pending = json!({"checks": [{"name": "test", "status": "IN_PROGRESS"}]});
+    let (said, head) = stand.tries(&row, PULL, pending.clone()).await;
+    let said = missing(said);
+    for part in [
+        "a#3061",
+        &head[..12],
+        "review/1 (review): never ran",
+        "stays in IMPLEMENT",
+    ] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
+    assert!(!said.contains("check/1"), "it passed: {said}");
+    let task = stand.task(&office, row.task.as_ref().unwrap()).await;
+    assert_eq!(task["phase"], "implement");
+    let refused = &task["refused_reports"][0];
+    assert_eq!(
+        (&refused["number"], &refused["commit"]),
+        (&json!(PULL), &json!(head))
+    );
+    assert_eq!(refused["missing"][0]["id"], "review/1");
+
+    // Green checks change nothing, also after some looks at GitHub.
+    let green = json!({"checks": [{"name": "test", "conclusion": "SUCCESS"}]});
+    let (said, _) = stand.tries(&row, PULL, green).await;
+    missing(said);
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert_eq!(stand.phase(&office, &row).await, "implement");
+    let changed = stand.listener.github.requests().into_iter();
+    let changed = changed.filter(|r| r.method == "PUT" && r.path.contains("/pulls/3061"));
+    assert_eq!(changed.count(), 0);
+
+    let (review, _) = launched.step();
+    assert_eq!(review, "review/1");
+    launched.asks(&["begin", &review]);
+    launched.asks(&["verdict", &review, "clean"]);
+    let (said, _) = stand.tries(&row, PULL, pending).await;
+    said.unwrap();
+    until("it is in CI", async || {
+        stand.phase(&office, &row).await == "ci"
+    })
+    .await;
+    let task = stand.task(&office, row.task.as_ref().unwrap()).await;
+    assert_eq!(task["refused_reports"], json!([]));
+}

@@ -79,3 +79,37 @@ missing one. `steps_that_are_not_known_are_an_error` is green without the push b
 
 `a_card_reads_the_standing_step_and_how_many_passed`, `a_client_does_not_get_what_was_found_for_earlier_commits` and
 `a_report_over_the_limit_is_neither_written_nor_read` were written with their code and first ran with it.
+
+## Phase 4: the report of a pull request
+
+### T015, `crates/micold-core/src/coordination/board/refused.rs`
+
+With `Facts.refused` there and nothing that reads it: `3 passed; 4 failed`.
+
+| Test | Red |
+|---|---|
+| `no_report_takes_a_task_to_ci_beside_a_refused_one` | `left: Some((Ci, Reported))`, `right: None` |
+| `a_task_does_not_end_by_itself_past_a_refused_report` | `left: Some((Done, Merged))`, `right: None` |
+| `every_other_ending_and_every_other_move_stays` | `left: Merged`, `right: CoordinatorRemoved` |
+| `a_held_task_leaves_the_place_in_ci_to_another_one` | `left: Some(Ci)`, `right: Some(Implement)` |
+
+The other three say what a refusal does not change; they are green by nature.
+
+### T013 and T016, `flow_steps.rs` and `judge_report.rs`
+
+With all types and calls there and a judge that accepts every report: `1 passed; 11 failed`, on SQLite.
+
+| Test | Red |
+|---|---|
+| `a_pull_request_without_its_review_is_refused_until_the_review_passed` (T013) | the report is accepted: `called Result::unwrap_err() on an Ok value`, `"phase": String("ci")` |
+| `what_decides_a_report` | `left: Ok((1, 0))`, `right: Err("pr_commit_unread")` |
+| the other nine of `judge_report.rs` | nothing is refused: `unwrap_err() on an Ok value`, or no refusal in the list |
+
+- `a_task_that_needs_no_step_is_not_asked_about` is green by nature.
+- T013 was red once more with the judge: the test had asked the flow for the review before it reported, so the review was *under way* and not
+  *never ran*. The test was corrected.
+
+### Without a red run
+
+T017 (the words, the three codes), `the_idle_notice_names_the_steps_that_a_refused_report_lacks` and the `next` of `unreported_pr` (T021)
+were written with their code.

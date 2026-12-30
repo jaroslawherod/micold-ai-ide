@@ -1314,6 +1314,7 @@ fn scripted_pr(repo: &str, number: u64) -> Value {
         "state": state, "merged": state == "MERGED",
         "url": format!("https://github.com/{repo}/pull/{number}"),
         "headRefOid": script["head"].as_str().unwrap_or("h0"),
+        "headRefName": script["branch"],
         "baseRefName": script["base"].as_str().unwrap_or("main"),
         "reviewDecision": script["review"],
         "latestOpinionatedReviews": {"nodes": script["reviews"].as_array().cloned().unwrap_or_default()},

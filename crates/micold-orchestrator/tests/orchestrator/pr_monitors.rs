@@ -207,6 +207,7 @@ fn env(w: &World) -> PrEnv<'_> {
         messages: &w.messages,
         units: &w.units,
         now: 100,
+        facts: &micold_orchestrator::coordination::operations::judge_report::NoFacts,
     }
 }
 
@@ -389,7 +390,10 @@ fn the_tools_refuse_by_role_and_repository() {
         repository: "p".into(),
         number: 40,
     };
-    assert_eq!(link_done(&env(&w), &u, &[pr])[0]["pr_link"], "not_linked");
+    assert_eq!(
+        link_done(&env(&w), &u, &[pr], &[])[0]["pr_link"],
+        "not_linked"
+    );
 }
 
 #[test]
@@ -707,7 +711,7 @@ fn one_cycle_reads_every_pr_of_a_token_in_one_request_and_a_missing_token_is_one
         })
     };
     let open = w.prs.open().unwrap();
-    poll_once(&env(&w), &open, &source_of, &runner_of).unwrap();
+    poll_once(&env(&w), &open, &source_of, &runner_of, None).unwrap();
     let after = w.prs.list(None).unwrap();
     let q = after.iter().find(|m| m.project == "q").unwrap();
     assert_eq!(
@@ -720,7 +724,7 @@ fn one_cycle_reads_every_pr_of_a_token_in_one_request_and_a_missing_token_is_one
     );
     // The same reason again: no second notice (FR-078).
     let open = w.prs.open().unwrap();
-    poll_once(&env(&w), &open, &source_of, &runner_of).unwrap();
+    poll_once(&env(&w), &open, &source_of, &runner_of, None).unwrap();
     let notices = events(&w)
         .into_iter()
         .filter(|(k, _, _)| k.starts_with("pr_unreadable:"))
@@ -826,7 +830,7 @@ fn the_kind_prs_flow_names_the_unit_by_its_create_worktree_ref_and_a_merge_is_re
     let cycle = |state: &str, conclusion: &str, head: &str| {
         *answer.lock().unwrap() = scripted(state, conclusion, head);
         let open = w.prs.open().unwrap();
-        poll_once(&env(&w), &open, &source_of, &runner_of).unwrap();
+        poll_once(&env(&w), &open, &source_of, &runner_of, None).unwrap();
     };
     cycle("OPEN", "SUCCESS", "h1");
     assert_eq!(get_pr()["ci"], "passing", "{}", get_pr());

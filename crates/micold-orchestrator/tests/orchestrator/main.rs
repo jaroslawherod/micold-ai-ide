@@ -42,6 +42,7 @@ mod go_on;
 mod go_on_e2e;
 mod heartbeat;
 mod issues;
+mod judge_report;
 mod link;
 mod link_and_list;
 mod link_bandwidth;
