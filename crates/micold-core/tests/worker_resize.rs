@@ -2,6 +2,7 @@
 //! gets a pod of another size (FR-028 to FR-030, research R4 and R5).
 
 use micold_core::coordination::last_size::Stage;
+use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{
     step, Accepted, Bounds, Change, Effect, Ended, InstanceSeen, Seen, SessionSeen, StartStep,
     Stepped, WorkerCause, WorkerRecord, WorkerState,
@@ -1204,4 +1205,26 @@ fn a_second_waiting_worker_is_not_touched_by_the_choice() {
     let same = run(&other, &no_room(T0 + 600));
     assert_eq!(same.record, other);
     assert_eq!(same.effects, []);
+}
+
+#[test]
+fn a_kept_worker_still_has_its_flag_taken_back() {
+    let kept = WorkerRecord {
+        pod: PodAt::Away,
+        ..chosen()
+    };
+    let first = run(&kept, &with(killed(T0 + 510), |s| s.keeps_last = Some(true)));
+    assert_eq!(stage(&first.record), Stage::Over);
+    assert!(first.effects.contains(&Effect::DropLastSize));
+    // Refused: asked again on the next look, until the flag is seen gone.
+    let again = run(
+        &first.record,
+        &with(killed(T0 + 520), |s| s.keeps_last = Some(true)),
+    );
+    assert!(again.effects.contains(&Effect::DropLastSize));
+    let gone = run(
+        &again.record,
+        &with(killed(T0 + 530), |s| s.keeps_last = Some(false)),
+    );
+    assert!(!gone.record.flag_may_be_set());
 }
