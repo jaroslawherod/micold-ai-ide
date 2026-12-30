@@ -126,7 +126,11 @@ that rewrites tags, and a project's CI would change without a commit.
 **Decision.** The orchestrator reads through GitHub's REST API with the project's token, by the sender it
 already uses (`GhRest`, `trackers/github_writes.rs`): the default branch, its head commit, then the trees of
 that commit down to `.micold` and `.claude/skills`, then the blobs of `.micold/flow/**`,
-`.micold/prompts/worker.md`, `.mcp.json` and of the skills that steps name, at most eight at once. A tree entry
+`.micold/prompts/worker.md`, `.mcp.json` and of the skills that steps name, at most eight at once. The branch's head
+is read at every start; a tree or a blob that was read before is not asked for again, since what stands under an id
+never changes (kept in memory up to 8 MiB, #3228). So a start that GitHub's slowness refused gets further the next
+time. All requests share their connections, and in a pod the default branch is the one the access check's answer
+named. A refused start logs how long each phase took. A tree entry
 that is a link or a submodule is passed on as such, and the check refuses it. In the same 10 s it reads the
 issue's labels and the default branch of each repository that has none of its own set in the project. A worker with a
 pod is answered within 8 s, so there GitHub has 5 s, and the check and the place in the cluster keep 1 s and 2 s. A
