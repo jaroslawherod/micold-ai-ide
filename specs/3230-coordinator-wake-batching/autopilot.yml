@@ -1,0 +1,52 @@
+flow: feature
+issue: 3230
+slug: coordinator-wake-batching
+input: "Issue #3230: Wake a coordinator only when it can act, and group inbox events (title and body as on GitHub). Decided by the coordinator: grouping window 60 s, maximum age of quiet events 30 min, both fixed constants, not settings. Out: compaction threshold (#3229), stuck detection (#3157)."
+labels:
+  - enhancement
+  - "flow:feature"
+  - "area:coordinator"
+effort: high
+model: opus
+supervised: false
+worktree_branch: task-62c77695
+started: 2026-12-30
+phase: spec
+next_step: "Spec review round 1 (opus, rubrics/spec.md), then fixes, verdict, push; then clarify"
+prs: []
+milestones: []
+tasks: []
+decisions:
+  - id: D1
+    phase: spec
+    question: "How long are the grouping window and the maximum age of a quiet event, and are they settings?"
+    answer: "60 seconds and 30 minutes, fixed constants, not settings"
+    by: supervisor
+    evidence: "unit prompt of the spec unit, 2026-12-30"
+  - id: D2
+    phase: spec
+    question: "Which class has each message a coordinator can get?"
+    answer: "The table in spec.md, Which message has which class; an unknown type is now; stuck is grouped"
+    by: agent-resolved
+    evidence: "issue #3230 scope list; the next hints in crates/micold-orchestrator/src/coordination"
+  - id: D3
+    phase: spec
+    question: "Does a quiet event that read_inbox returned and nobody acknowledged wake the coordinator after 30 minutes?"
+    answer: "No: returned counts as delivered; it stays listed until acknowledged"
+    by: agent-resolved
+    evidence: "issue #3230 acceptance: a quiet event must not wait for ever; spec.md FR-008"
+  - id: D4
+    phase: spec
+    question: "When does a capacity_free offer nothing new?"
+    answer: "Same or fewer tasks and phases as one acknowledged while it held, and only the room went away and came back since; a start or a refused start makes it new"
+    by: agent-resolved
+    evidence: "coordination/announce.rs and queue.rs look() forget and tell again on each return of room; spec.md FR-015"
+reviews: []
+declined: []
+handover: |
+  Done: spec.md, checklists/requirements.md and .specify/feature.json written; #3157 is merged (99fd9cb3a) and in the base. Nothing pushed, no review dispatched.
+  Next: 1. Check one fact: whether the coordinator's own worker-setting proposal types a line today (worker_proposals.rs, propose and pointers_to); the spec has it as quiet. 2. Spec review round 1 (tasks/review.md, model opus, rubrics/spec.md, snapshot first), handle findings (tasks/review-rounds.md), record the verdict. 3. Commit, git push -u origin HEAD, no PR, return DONE, next unit clarify.
+  Facts for the plan: a line is typed only through Pointer and Outbox; pointer_pending marks only the first message of a line, so after a partial acknowledgement later messages are never told today (FR-012); coordinator_wakes unread() reminds of all unread messages after 30 s idle while a line is outstanding (FR-009); the stuck request id already holds the last activity, so the same silence is stored once (FR-013); the board tick is every 2 s, announce looks every 10 s; the go-ahead question is stored without a pointer (go_ahead_store.rs) and must not become due before its item_blocked.
+  Open findings: none.
+escalation: None.
+followups: []
