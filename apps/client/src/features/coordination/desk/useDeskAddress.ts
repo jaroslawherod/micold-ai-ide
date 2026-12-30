@@ -7,12 +7,12 @@ import { useGlobalSearchParams, useRouter } from "expo-router";
 type Params = Record<string, string | string[]>;
 
 /** The parameters that say what is open on one coordinator: a pick drops them. */
-const OPENED = ["view", "question", "worker", "drawer"] as const;
+const OPENED = ["view", "question", "worker", "drawer", "file"] as const;
 
 const without = (params: Params, ...keys: readonly string[]): Params => Object.fromEntries(Object.entries(params).filter(([k]) => !keys.includes(k)));
 
-/** What the phone's and the compact desk show in the chat's place. */
-export const DESK_VIEWS = ["needs", "board", "workers", "queue"] as const;
+/** What the desk shows in the chat's place; the full desk only `state`, the rest being beside it. */
+export const DESK_VIEWS = ["needs", "board", "workers", "queue", "state"] as const;
 export type DeskViewId = (typeof DESK_VIEWS)[number];
 
 export interface DeskAddress {
@@ -35,6 +35,10 @@ export interface DeskAddress {
   /** Shows a view, at `question` if named; in place of an open one, so that one Back is the chat. */
   openView(view: DeskViewId, question?: string): void;
   closeView(): void;
+  /** The file of the state area that is open in the view `state` (#3160). */
+  file: string | undefined;
+  openFile(path: string): void;
+  closeFile(): void;
   /** Leaves the view alone: a worker over it stays. */
   dropView(): void;
   /** Leaves the view and the worker, as a tab does. */
@@ -54,17 +58,20 @@ export function useDeskAddress(): DeskAddress {
   };
   const go = useCallback((how: "push" | "replace", next: Params) => router[how]({ pathname: "/coordinator", params: next } as never), [router]);
   const at = useCallback((id: string) => ({ ...without(now.current, ...OPENED), id }), []);
-  const leave = useCallback((key: string) => (router.canGoBack() ? router.back() : go("replace", without(now.current, key, ...(key === "view" ? ["question"] : [])))), [router, go]);
+  const leave = useCallback((key: string) => (router.canGoBack() ? router.back() : go("replace", without(now.current, key, ...(key === "view" ? ["question", "file"] : [])))), [router, go]);
   const view = one("view");
   return {
     id: one("id"),
     view: DESK_VIEWS.find((v) => v === view),
     question: one("question"),
     openView: useCallback(
-      (next, question) => go(now.current.view || now.current.worker ? "replace" : "push", { ...without(now.current, "worker", "question"), view: next, ...(question ? { question } : {}) }),
+      (next, question) => go(now.current.view || now.current.worker ? "replace" : "push", { ...without(now.current, "worker", "question", "file"), view: next, ...(question ? { question } : {}) }),
       [go],
     ),
     closeView: useCallback(() => leave("view"), [leave]),
+    file: one("file"),
+    openFile: useCallback((path) => go(now.current.file ? "replace" : "push", { ...now.current, file: path }), [go]),
+    closeFile: useCallback(() => leave("file"), [leave]),
     dropView: useCallback(() => {
       if (now.current.worker) go("replace", without(now.current, "view", "question"));
       else leave("view");

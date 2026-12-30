@@ -157,6 +157,11 @@ pub struct DaemonState {
     /// What each task's order said of its worker's failed checks and conflicts (#3072).
     held_fix_rules:
         crate::platform::held_fix_rule::HeldFixRules<micold_core::coordination::work_order::TaskId>,
+    /// The implementation rules of the tasks here (#3160), held as `held_fix_rules`.
+    held_rules: crate::platform::held_fix_rule::HeldFixRules<
+        micold_core::coordination::work_order::TaskId,
+        String,
+    >,
     /// The one-time upgrade notice of the explicit session environment, once the data directory
     /// is known (#2175, FR-046).
     env_notice: std::sync::OnceLock<crate::sessions::env_notice::EnvNotice>,
@@ -1536,6 +1541,7 @@ impl DaemonState {
             secrets: Arc::default(),
             held_trackers: crate::trackers::held_trackers::HeldTrackers::default(),
             held_fix_rules: crate::platform::held_fix_rule::HeldFixRules::default(),
+            held_rules: crate::platform::held_fix_rule::HeldFixRules::default(),
             env_notice: std::sync::OnceLock::new(),
             memory: crate::platform::memory::MemoryHub::default(),
             loadavg_path: std::sync::OnceLock::new(),
@@ -2069,6 +2075,34 @@ impl DaemonState {
             self.refresh_worktrees(area.repo());
         }
         Ok(restore)
+    }
+
+    /// List, read or write the files of `coordinator`'s area (`CoordinatorAreaFiles`, #3160). A
+    /// write marks the area for its backup: it commits itself, so the watcher sees nothing left.
+    /// `NotFound` `area_missing` when the area is not there. **Blocking**.
+    pub fn coordinator_area_files(
+        &self,
+        coordinator: &str,
+        ask: micold_core::platform::area_files::AreaFilesAsk,
+    ) -> io::Result<micold_core::platform::area_files::AreaFilesAnswer> {
+        use micold_core::platform::area_files::AreaFilesAsk;
+        let missing = || {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                crate::platform::server::AREA_MISSING,
+            )
+        };
+        let data = self.data_dir().ok_or_else(missing)?;
+        let area = crate::coordination::state_area::StateArea::at(data, coordinator)?;
+        if !area.exists_once_shaped() {
+            return Err(missing());
+        }
+        let writes = matches!(ask, AreaFilesAsk::Write { .. });
+        let answer = area.files(ask);
+        if writes {
+            self.dirty_areas.mark(coordinator);
+        }
+        answer
     }
 
     /// Replace the area's `ledger.md` and commit it (`CoordinatorLedgerWrite`). `NotFound` when
@@ -3173,6 +3207,7 @@ impl DaemonState {
         let launch = uuid::Uuid::new_v4().to_string();
         let project = self.project_name_of(id);
         let worktrees = self.worktrees_of(id);
+        let rules = self.task_at(cwd).and_then(|task| self.held_rules.of(&task));
         let launch = FlowLaunch {
             id: &launch,
             workspace: cwd,
@@ -3181,6 +3216,7 @@ impl DaemonState {
             auto_fix: self
                 .task_at(cwd)
                 .and_then(|task| self.held_fix_rules.of(&task)),
+            rules: rules.as_deref(),
         };
         self.task_flows()?.launch(&flow, &launch).map(Some)
     }
@@ -3216,6 +3252,7 @@ impl DaemonState {
         let facts = RoleFacts {
             project: self.project_name_of(id),
             auto_fix: task.as_ref().and_then(|task| self.held_fix_rules.of(task)),
+            rules: task.as_ref().and_then(|task| self.held_rules.of(task)),
             task: task.map(|task| task.as_str().to_owned()),
         };
         let extension_path = spec
@@ -4174,6 +4211,7 @@ impl DaemonState {
                 self.task_env_with(held, any, author, missing, true)
             })?;
         self.held_fix_rules.hold(&access.task_id, access.auto_fix);
+        self.held_rules.hold(&access.task_id, access.rules.clone());
         Ok(())
     }
 
@@ -4496,6 +4534,7 @@ impl DaemonState {
     fn end_held(&self, task: &micold_core::coordination::work_order::TaskId) {
         self.held_trackers.end(task);
         self.held_fix_rules.end(task);
+        self.held_rules.end(task);
     }
 
     /// BUG-2222: the session an agent starts with the MCP tools in `cwd` gets the task of the
@@ -5434,6 +5473,16 @@ impl DaemonState {
     /// The issue tracker handed to this daemon for `project` with a work order, if any (#2341).
     pub fn held_trackers(&self) -> &crate::trackers::held_trackers::HeldTrackers {
         &self.held_trackers
+    }
+
+    /// The implementation rules held for each task's worker (#3160).
+    pub fn held_rules(
+        &self,
+    ) -> &crate::platform::held_fix_rule::HeldFixRules<
+        micold_core::coordination::work_order::TaskId,
+        String,
+    > {
+        &self.held_rules
     }
 
     /// The rule each task's order gave its worker (#3072).

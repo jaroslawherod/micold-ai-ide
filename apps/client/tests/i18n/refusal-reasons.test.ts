@@ -7,6 +7,8 @@ import { errorKeyOf, jiraErrorKeyOf, JIRA_REFUSAL_REASONS, REFUSAL_REASONS, refu
 // The daemon's `ErrorKind`, snake_case (crates/micold-core/src/platform/protocol/messages.rs), plus the
 // orchestrator's own reasons (contracts/terminal-ws.md).
 const REASONS = [
+  // A coordinator's state area (#3160).
+  "area_missing", "file_missing", "invalid_area_path", "daemon_offline", "daemon_too_old",
   // Workers in pods of their own (#2915).
   "worker_daemon",
   "not_kept",

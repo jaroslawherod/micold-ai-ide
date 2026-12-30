@@ -246,6 +246,7 @@ fn the_worker_prompt_is_at_most_16_kib_once_it_is_filled() {
 /// What the runtime adds around the flow's table and the project's text.
 fn with_a_flow(project: &str, program: &str) -> String {
     let facts = RoleFacts {
+        rules: None,
         project: Some(project.to_owned()),
         task: Some("0198a7e4-8a5f-7cc3-9d1e-2f3a4b5c6d7e".to_owned()),
         // The longer rule.
