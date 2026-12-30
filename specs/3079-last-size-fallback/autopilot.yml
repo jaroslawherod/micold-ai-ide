@@ -12,8 +12,8 @@ model: opus
 supervised: false
 worktree_branch: task-1f5e7c99
 started: 2026-12-30
-phase: plan
-next_step: "plan unit, continued: plan review round 1 (opus), fixes, then tasks unit"
+phase: tasks
+next_step: "tasks unit"
 prs: []
 milestones: []
 tasks:
@@ -42,7 +42,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: handover
+    state: done
     gates:
       - gate: none
         status: excluded
@@ -90,6 +90,12 @@ decisions:
     answer: "No new cluster right; only what is readable today, otherwise not known. So there is room is never said for now"
     by: supervisor
     evidence: "Coordinator's answer, 2026-12-30, in the plan unit's prompt; research.md R5"
+  - id: D9
+    phase: plan
+    question: "What does an unclear answer to storing the choice (a time-out) do?"
+    answer: "The choice stays and the driver carries it out; only a definite refusal takes it back and is told"
+    by: agent-resolved
+    evidence: "Plan review round 1 F2; research.md R2"
   - id: D8
     phase: plan
     question: "How does the choice reach the pod?"
@@ -109,8 +115,20 @@ reviews:
     snapshot: "26f24d43a8506a243ab59e9e4966067ee67c8c72:a4bd117e6310e5f09b9e8077728ebefbfb7f47e8"
     head: 2958a1b0a886f0890597f77c450333543fbf1049
     verdict: "MINOR-ONLY: 2 MINOR, both fixed"
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "8a552ad776ea8557ac786b45914803a2b27b2bb7:c7b56e6f4d1b7121f00a40f0bad6115b1d65a6fc"
+    head: 55dcfd11713308662ae8832ba0c09805acb6a17a
+    verdict: "CHANGES: 5 MAJOR, 2 MINOR, all fixed"
+  - review: Plan review
+    round: 2
+    scope: design
+    snapshot: "811f11ed45c36c738769ee55eca76c95b60d6b9a:55dcfd11713308662ae8832ba0c09805acb6a17a"
+    head: df80065b5cc489a3c56d16781ee83f44ab2a119b
+    verdict: "MINOR-ONLY: 3 MINOR, all fixed"
 declined: []
-handover: "Plan 3079: FR-021 and checklist are done; plan, research, data-model, contracts and quickstart are written and committed, ui-design is applied. Next: review round 1 with rubrics/plan.md (opus), act on it, record the verdict, set next_step to tasks unit. branch-start.sh ran for this unit. No review was run yet, no PR."
+handover: None.
 escalation: None.
 followups: []
 phase_times:
@@ -124,6 +142,11 @@ phase_times:
     started_at: "2026-12-30T10:46:56Z"
     ended_at: "2026-12-30T11:23:31Z"
     wall_seconds: 2195
+  - phase: plan
+    kind: work
+    started_at: "2026-12-30T11:23:31Z"
+    ended_at: "2026-12-30T11:34:31Z"
+    wall_seconds: 660
 tokens:
   - phase: spec
     kind: unit
@@ -364,4 +387,169 @@ tokens:
     wall_s: 2968
     tool_calls: 30
     rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: self
+    input: 10
+    cache_read: 236314
+    cache_write: 4276
+    output: 1856
+    cost_eq: 41473
+    wall_s: 399
+    tool_calls: 6
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan review 3079 round 2 [a09be9]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 10
+    cache_read: 167231
+    cache_write: 67391
+    output: 8150
+    cost_eq: 141722
+    wall_s: 3256
+    tool_calls: 10
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Clarify 3079 [a21063]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 4
+    cache_read: 136146
+    cache_write: 3086
+    output: 687
+    cost_eq: 20911
+    wall_s: 9
+    tool_calls: 2
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan 3079 part 2 [a488a0]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 22
+    cache_read: 451973
+    cache_write: 70617
+    output: 11637
+    cost_eq: 191676
+    wall_s: 3273
+    tool_calls: 13
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan 3079 [a7c74f]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 24
+    cache_read: 1321767
+    cache_write: 187043
+    output: 32558
+    cost_eq: 528794
+    wall_s: 2956
+    tool_calls: 27
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "general-purpose [aacb97]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 12
+    cache_read: 166466
+    cache_write: 39968
+    output: 4524
+    cost_eq: 89239
+    wall_s: 2823
+    tool_calls: 6
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan review 3079 [ad100a]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 14
+    cache_read: 439363
+    cache_write: 132213
+    output: 17333
+    cost_eq: 295882
+    wall_s: 3133
+    tool_calls: 25
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 218
+    cache_read: 5716271
+    cache_write: 895885
+    output: 136846
+    cost_eq: 2427059
+    wall_s: 22330
+    tool_calls: 173
+    rebuilds: 3
+    review_rounds: "4"
+  - phase: plan
+    kind: model
+    unit: "model:haiku-5-5"
+    model_name: haiku-5-5
+    effort_level: -
+    executes: -
+    input: 22
+    cache_read: 406442
+    cache_write: 55200
+    output: 11767
+    cost_eq: 168501
+    wall_s: 113
+    tool_calls: 12
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 118
+    cache_read: 3777727
+    cache_write: 640790
+    output: 99808
+    cost_eq: 1677919
+    wall_s: 12771
+    tool_calls: 109
+    rebuilds: 2
+    review_rounds: -
+  - phase: plan
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 78
+    cache_read: 1532102
+    cache_write: 199895
+    output: 25271
+    cost_eq: 580639
+    wall_s: 9446
+    tool_calls: 52
+    rebuilds: 1
     review_rounds: -
