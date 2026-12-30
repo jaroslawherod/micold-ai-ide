@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-62c77695
 started: 2026-12-30
 phase: spec
-next_step: "Spec review round 1 (opus, rubrics/spec.md), then fixes, verdict, push; then clarify"
+next_step: "Answer to the escalation (one more scoped spec review, or accept), then clarify"
 prs: []
 milestones: []
 tasks:
@@ -21,7 +21,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: handover
+    state: escalated
     gates:
       - gate: scoped-gate
         status: excluded
@@ -48,21 +48,44 @@ decisions:
   - id: D5
     phase: spec
     question: "Which unacknowledged messages can cause a line to be typed again?"
-    answer: "Every class until read_inbox returned it, when a line told of it; after that only now and grouped, also when no line told of it"
+    answer: "Every class until read_inbox returned it, when a line told of it; the same for one that became due while a line was outstanding; after that only now and grouped, also when no line told of it; a repeated line tells of nothing new"
     by: agent-resolved
-    evidence: "spec review round 1 F1 and F2; coordinator_wakes.rs unread(); spec.md FR-009"
+    evidence: "spec review round 1 F1 and F2, round 2 F1, round 3 F1; coordinator_wakes.rs unread(); spec.md FR-009"
   - id: D4
     phase: spec
     question: "When does a capacity_free offer nothing new?"
     answer: "Same or fewer tasks and phases as one acknowledged while it held, and only the room went away and came back since; a start or a refused start makes it new"
     by: agent-resolved
     evidence: "coordination/announce.rs and queue.rs look() forget and tell again on each return of room; spec.md FR-015"
-reviews: []
+reviews:
+  - review: Spec review
+    round: 1
+    scope: design
+    snapshot: "c7d5adffc175d2e7735e3494800a2f4be8383e07:e1c28a37d75c4e08fd3f8f1347a3fa81e99b2046"
+    head: b8b169336a24a68d660d6de9f824bea6f3cffefd
+    verdict: "CHANGES: 3 MAJOR, 3 MINOR, all fixed"
+  - review: Spec review
+    round: 2
+    scope: design
+    snapshot: "1366eeb68727e90c3881d87882f6d332934d2107:b8b169336a24a68d660d6de9f824bea6f3cffefd"
+    head: 8840cbaa1dc4a3d11c2cebd5aa5bf9308f4c0ba2
+    verdict: "CHANGES: 1 MAJOR, 2 MINOR, all fixed"
+  - review: Spec review
+    round: 3
+    scope: design
+    snapshot: "9ea6b4e13c80465ced8d50afb80245a3e3f9c188:8840cbaa1dc4a3d11c2cebd5aa5bf9308f4c0ba2"
+    head: c07059b8bb02ad450fa977661444cd3a246bb641
+    verdict: "CHANGES: 1 MAJOR, 3 MINOR, all fixed, fix not reviewed"
 declined: []
 handover: |
-  Done: spec.md, checklists/requirements.md and .specify/feature.json written; #3157 is merged (99fd9cb3a) and in the base. Nothing pushed, no review dispatched.
-  Next: 1. Check one fact: whether the coordinator's own worker-setting proposal types a line today (worker_proposals.rs, propose and pointers_to); the spec has it as quiet. 2. Spec review round 1 (tasks/review.md, model opus, rubrics/spec.md, snapshot first), handle findings (tasks/review-rounds.md), record the verdict. 3. Commit, git push -u origin HEAD, no PR, return DONE, next unit clarify.
-  Facts for the plan: a line is typed only through Pointer and Outbox; pointer_pending marks only the first message of a line, so after a partial acknowledgement later messages are never told today (FR-012); coordinator_wakes unread() reminds of all unread messages after 30 s idle while a line is outstanding (FR-009); the stuck request id already holds the last activity, so the same silence is stored once (FR-013); the board tick is every 2 s, announce looks every 10 s; the go-ahead question is stored without a pointer (go_ahead_store.rs) and must not become due before its item_blocked.
-  Open findings: none.
-escalation: None.
+  Done: spec.md with the fixes of three review rounds (c07059b8b), verdicts recorded, branch pushed, no PR. The open fact is checked: the coordinator's own worker-setting proposal and the go-ahead question are stored acknowledged, never enter its inbox and type no line; the spec has them outside the classes.
+  Next: apply the answer to the escalation. Option 1: one more scoped spec review (sonnet, snapshot 9ea6b4e13c80465ced8d50afb80245a3e3f9c188:8840cbaa1dc4a3d11c2cebd5aa5bf9308f4c0ba2), record its verdict, return DONE, next unit clarify. Option 2: record the user's acceptance in decisions, return DONE, next unit clarify.
+  Facts for the plan: a line is typed only through Pointer and Outbox; pointer_pending marks only the first message of a line, so after a partial acknowledgement later messages are never told today (FR-012); coordinator_wakes unread() reminds of all unread messages after 30 s idle while a line is outstanding, once for each message (FR-009); a message needs a state for returned by read_inbox and one for told of by a line, which a repeated line does not set; the stuck request id already holds the last activity, so the same silence is stored once (FR-013); the board tick is every 2 s, announce looks every 10 s.
+  Open findings: none unfixed; the fix of round 3 F1 is not reviewed.
+escalation: |
+  Category: 5, non-convergence. The spec review of #3230 found a MAJOR in its third and last round.
+  Question: May the spec get one more review round for the last fix, or does it go on to clarify as it is?
+  Option 1 (Recommended): one more scoped review of the last fix. Because the fix changes a rule for when a line is typed again, and each of the last two rounds found a gap in exactly that rule; the round costs about 2 minutes on Sonnet.
+  Option 2: accept the spec as it is and go on to clarify. The clarify and plan reviews would have to find a gap that is left.
+  Evidence: findings fell from 3 MAJOR to 1 to 1. All are fixed. Rounds 2 and 3 both concern FR-009: a quiet event that arrives behind a line that was not read must not wake the coordinator before its 30 minutes. Last fix, c07059b8b: a line that is typed again tells of nothing new, so such an event stays waiting. No finding was declined and no requirement is in dispute.
 followups: []
