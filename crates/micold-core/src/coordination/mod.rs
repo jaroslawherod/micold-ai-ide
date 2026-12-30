@@ -18,6 +18,7 @@ pub mod task_flow;
 pub mod turn_lookup;
 pub mod unit;
 pub mod unit_ladder;
+pub mod wake;
 pub mod work_order;
 pub mod worker_place;
 pub mod worker_pod;

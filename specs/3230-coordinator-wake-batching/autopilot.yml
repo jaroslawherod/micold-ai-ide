@@ -12,17 +12,18 @@ supervised: false
 worktree_branch: task-62c77695
 started: 2026-12-30
 phase: milestones
-next_step: "design PR merge, then milestone M1"
+next_step: "milestone M1: T003 (see handover)"
 prs:
   - pr: 3242
     purpose: design
-    state: open
+    state: merged
+    sha: da6e95099fa12eafed1249292bcdf10b46386b6b
 milestones:
   - id: M1
     tasks: "T001-T016"
     tier: full
     deliverable: "Coordinator woken at once for now events, once after a minute for grouped, after 30 minutes for quiet; guide lists classes (US1, US2, US3, US5)"
-    state: queued
+    state: running
   - id: M2
     tasks: "T017-T026"
     tier: full
@@ -55,6 +56,28 @@ tasks:
       - gate: scoped-gate
         status: excluded
         reason: specs only, no code
+  - id: M1
+    unit: Milestone M1 3230
+    model: opus
+    effort: high
+    executes: unit
+    state: handover
+    gates:
+      - gate: "scoped-gate.sh (fmt, clippy, tests of micold-core and micold-orchestrator)"
+        status: run
+        result: "pending; so far only: cargo test -p micold-core --lib coordination::wake, 5 passed"
+      - gate: "scripts/tests/documentation-set.test.sh (T015)"
+        status: run
+        result: pending
+      - gate: "client e2e, ui-review, visual pass"
+        status: excluded
+        reason: no client change
+      - gate: "kind stack, quickstart B"
+        status: excluded
+        reason: "changes no code; the close unit takes it (tasks.md)"
+      - gate: full gate
+        status: excluded
+        reason: CI on the PR runs it
 decisions:
   - id: D1
     phase: spec
@@ -110,6 +133,12 @@ decisions:
     answer: "Yes, that one line; by the last look, and an offer whose room was unknown then covers nothing. Spec FR-011, FR-015, FR-017 and SC-005 say so"
     by: agent-resolved
     evidence: "plan review round 1 F3, F5, F6; research.md R5 and R10"
+  - id: D10
+    phase: milestones
+    question: "The mandatory tdd.run hook needs tdd/test-list.md, which the tasks unit did not make. Run it?"
+    answer: "No: the test tasks of tasks.md drive red, green, refactor; the red of each is recorded in the commit message"
+    by: agent-resolved
+    evidence: "tasks.md header: tests mandatory and test-first; speckit-tdd-run stops without a list"
 reviews:
   - review: Spec review
     round: 1
@@ -194,7 +223,37 @@ declined:
     review: speckit-analyze
     finding: "C2: split M1 (16 tasks) into foundation and behaviour"
     why: "phase 2 has no observable deliverable (milestones.md rule 1) and US1 to US3 are one rule; reason recorded under tasks.md Milestones"
-handover: None.
+handover: |
+  Milestone M1. Done and committed: T001, T002 (C/wake.rs: WakeClass, CoordinatorEvent by the macro
+  coordinator_events!, class_of). No PR yet, nothing pushed. Next: T003. Do T003 to T006, commit, check the context.
+  The first unit read most of messages.rs, coordinator_wakes.rs, outbox.rs and messages_store.rs; what it found
+  (C, O, T as in tasks.md), not implemented yet:
+  Setup: `mise exec -- cargo --version` installed cargo; then export PATH as CLAUDE.md says. No LSP tool here, use grep.
+  T003: event() is called in announce.rs:181, auto_fix.rs:168, holds.rs:332,395, hand_offs.rs:714,
+  worker_pods.rs:1625,1706,1764,1938, worker_proposals.rs:360 (user-only question, text form),416,
+  unit_supervision.rs:931, operations/report_not_ready.rs:50. store_event(_for) in board.rs (8 places), pr_watch.rs:509,539,
+  queue.rs:568,906, hand_offs.rs:584, messages.rs#tell_away_or_back, unit_supervision.rs:942, operations/auto_start.rs:102,
+  operations/monitor_unreported.rs:130, operations/send_session_input.rs:82. For workers only (stay text): phase_open,
+  returned, resumed, unreported_pr, session_input. C/queue.rs has TASK_BLOCKED_EVENT, a second constant for item_blocked.
+  tell_away_or_back in messages.rs also makes a worker_back body: it needs "resumed": true too (contract), beside
+  worker_pods.rs.
+  T004: MessageState and StatePatch are built with all fields only in messages_store.rs#decode. Planned
+  `fn mark(&self, ids: &[String], patch: &StatePatch) -> Result<(), StoreError>`; SQL in one db.begin_write()
+  transaction that shares the UPDATE with patch; an id that is not there is passed over.
+  T005, T006: extract from C/message.rs#inbox one `listed(m, s, reader)` test and use it in wake.rs. Planned:
+  outstanding(all) -> bool, first_line(all, now) -> bool, can_be_repeated(all, now) -> set of ids,
+  line(reason, all, now) -> Option of the messages the line counts; reason First or Repeat, and Repeat counts as First when
+  first_line holds. Only a First line marks (a repetition tells of nothing new, spec Terms). A told message with
+  listed_at null from before the update counts as outstanding.
+  T007 to T009: messages.rs#pointer_of (also used by pointer_again) gets the coordinator branch; Insert::Replay returns no
+  pointer already. Outbox::parked() is a test helper that tests in queue.rs, unit_supervision.rs and
+  board_sessions use to see a coordinator pointer: give the asked coordinators a test helper too. messages_store.rs#tell_in
+  sets pointer_pending for every reader; its callers are beside_store, worker_evidence_store, worker_proposals_store and
+  hand_offs_store. queue.rs#untyped (666) and retry_parked (947), coordinator_calls.rs#deliver_or_skip (903),
+  get_session.rs:58,109 use outstanding or park.
+  T010 to T014: watch_worker_exits in messages.rs selects over two futures at its end; watch joins them as a third. The look
+  is called in queue.rs:987. Row, is_back and reminds in coordinator_wakes.rs keep their rules.
+  Then: verify.md (scoped gate, review A high, review B sonnet), PR as a draft, do not merge and no auto-merge.
 escalation: None.
 followups: []
 phase_times:
