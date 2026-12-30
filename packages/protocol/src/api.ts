@@ -301,7 +301,7 @@ export interface OrchestratorApi {
   setCoordinatorProjects(coordinator: string, projects: string[], confirm?: ApprovalConfirmation): Promise<CoordinatorSaveResult>;
   /** Sets or removes (`value: null`) one value of a coordinator (#3247, FR-005). The approval is the owner's (`owner_only`); where merges would go without it, `confirm` names what the preview named. Refused `not_found`; `forbidden` for a viewer. */
   setCoordinatorSetting(coordinator: string, change: CoordinatorSettingChange, confirm?: ApprovalConfirmation): Promise<CoordinatorSaveResult>;
-  /** What a change of the approval reaches (#3247, FR-014); changes nothing. Owner only: `owner_only`. */
+  /** What a change of the approval reaches (#3247, FR-014); changes nothing. Owner only: `forbidden` otherwise. */
   previewApproval(change: ApprovalChange): Promise<ApprovalPreview>;
   /** Starts a coordinator's session (its state arrives by the feed); with no daemon the orchestrator chooses one, refused `no_capacity` when none is eligible (#2778, R5). */
   startCoordinatorSession(coordinator: string, daemon?: string): Promise<void>;

@@ -97,8 +97,11 @@ export const headsOf = (prs: readonly PrRow[]): DecidedHead[] => prs.map((p) => 
 
 /** What holds for `coordinator` in `project`: its own value, else the project's (#3247, FR-016). */
 export function approvalFor(snapshot: Pick<Snapshot, "coordinators" | "projectBoards"> | null | undefined, coordinator: string, project: string): SettingInForce {
-  const own = snapshot?.coordinators?.find((c) => c.id === coordinator)?.settings?.approval.projects.find((p) => p.project === project);
+  const set = snapshot?.coordinators?.find((c) => c.id === coordinator)?.settings?.approval;
+  const own = set?.projects.find((p) => p.project === project);
   if (own) return own;
+  // Its value also holds for a project it no longer selects and still has tasks in.
+  if (set?.value) return { in_force: set.value, source: { level: "coordinator" } };
   const required = snapshot?.projectBoards?.find((b) => b.project === project)?.require_approval !== false;
   return { in_force: required ? "required" : "not_required", source: { level: "project", id: project } };
 }
