@@ -4,7 +4,8 @@
 
 **Created**: 2026-12-27
 
-**Status**: Draft
+**Status**: Closed 2026-12-29 — shipped in PRs #3077, #3134, #3188 and the close PR (tdd-verify FAIL for the order of tests and code
+alone, which history cannot repair: decision D110; its one vacuous assertion is removed)
 
 **Input**: Issue #3060, "M1: Other projects can use the flow" (parent epic #3059), quoted in full in
 `autopilot.yml`; the approved design of the epic; and #2947, "A message to the parked worker of a DONE

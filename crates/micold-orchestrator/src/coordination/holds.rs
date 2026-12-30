@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use micold_core::coordination::board::{
     self, FirstMark, Gate, Item, Kind, Lacks, MoveCause, Obstacle, Phase, Pool, Slot, StartState,
-    WaitCause,
+    WaitCause, Worker,
 };
 use micold_core::coordination::briefing::{orders_paragraph, HeldTask};
 use micold_core::coordination::hand_off::{message_to_finished, Message};
@@ -228,6 +228,15 @@ impl Loaded {
     pub fn resume(&mut self, id: &str, now: i64) -> bool {
         if !self.item_mut(id).is_some_and(|i| i.resume(now)) {
             return false;
+        }
+        // A worker that was stopped or failed starts with this change, so its mark goes with it (#2904).
+        let facts = self.facts.get_mut(id);
+        if let Some(facts) = facts.filter(|f| matches!(f.worker, Worker::Stopped | Worker::Failed))
+        {
+            facts.worker = Worker::Running;
+            if let Some(item) = self.item_mut(id) {
+                item.dead_since = None;
+            }
         }
         self.ordered(id, |t| {
             t.hold = None;

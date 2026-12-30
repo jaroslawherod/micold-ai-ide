@@ -55,6 +55,9 @@ pub struct CoordinationService {
     pub(crate) outbox: crate::coordination::outbox::Outbox,
     /// The sessions of `running` units found lost, as the exit watch last saw it (#2823).
     pub(crate) lost: std::sync::Mutex<std::collections::BTreeSet<String>>,
+    /// The daemons as the exit watch last saw them (#2904); none before its first look.
+    pub(crate) daemon_looks:
+        std::sync::Mutex<Option<crate::coordination::board_store::DaemonLooks>>,
     /// Held by the run that posts plans (#2814): one at a time in this process.
     pub(crate) posting: std::sync::Mutex<()>,
     /// Held by the run of the merge gate (#2814 M3): one at a time.
@@ -156,6 +159,7 @@ impl CoordinationService {
             ),
             outbox: Default::default(),
             lost: Default::default(),
+            daemon_looks: Default::default(),
             posting: Default::default(),
             merging: Default::default(),
             looks: Default::default(),

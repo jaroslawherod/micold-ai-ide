@@ -6096,6 +6096,10 @@ export interface TaskRow {
    */
   session?: string | null;
   /**
+   * It gave its place up because its worker is dead, and holds none until that runs again (#2904).
+   */
+  slot_released?: boolean;
+  /**
    * How its last start ended, while it waits in TODO after one without a worker (#2915).
    */
   start_cause?: StartEnd | null;

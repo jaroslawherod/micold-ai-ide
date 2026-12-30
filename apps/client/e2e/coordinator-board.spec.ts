@@ -101,6 +101,47 @@ test("a start refused for the project's access says what is missing and where to
   await expect(page.getByTestId("task-refusal-a")).toHaveCount(0);
 });
 
+test("a dead worker is restarted from its card, by pointer and by keyboard, on a desktop and a phone (#2904)", async ({ page }) => {
+  await open(page);
+  const worker = { unit: "u1", coordinator: "coord-1", project: BOARD_PROJECT, session: "s1", state: "stopped", last_activity: 1, prs: [], ready_to_close: false, workspace: [] };
+  await pushChange(page, { kind: "upsert", entity: { type: "child", value: worker } });
+  const dies = (unit = "u1") => pushChange(page, boardTask("a", "implement", 0, { unit, holds_slot: false, slot_released: true, blocks: [{ cause: "worker_stopped" }] }));
+  // The mark goes with the look that finds the session running, which the feed tells.
+  const comesBack = async () => {
+    await expect(page.getByTestId("task-restarting-a")).toHaveCount(0);
+    await expect(page.getByTestId("task-restart-failure-a")).toHaveCount(0);
+    await pushChange(page, boardTask("a", "implement", 0, { unit: "u1" }));
+    await expect(page.getByTestId("task-block-a-worker_stopped")).toHaveCount(0);
+    await expect(page.getByTestId("task-released-a")).toHaveCount(0);
+    await (await taskAction(page, "a", "hold")).waitFor();
+    await expect(page.getByTestId("task-restart-a")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("task-hold-a")).toHaveCount(0);
+  };
+  for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await dies();
+    if (viewport.width < 600) {
+      // A phone has no tabs: the narrowed desk shows the chat until its board view is opened.
+      await openDeskPart(page, "kanban");
+      await page.getByTestId(`board-${BOARD_PROJECT}-show-implement`).click();
+    }
+    await expect(page.getByTestId("task-released-a")).toContainText("Holds no place");
+    await expect(page.getByTestId(`${boardColumn("implement")}-released`)).toHaveText("1 without a place");
+    const card = await new AxeBuilder({ page }).include('[data-testid="task-a"]').withRules(["color-contrast"]).analyze();
+    expect(card.violations.map((v) => v.id)).toEqual([]);
+    for (const press of [async () => (await taskAction(page, "a", "restart")).click(), () => enterTaskAction(page, "a", "restart")]) {
+      // Refused for a worker that is not there: only a next restart that goes through takes the reason away.
+      await dies("gone");
+      await press();
+      await expect(page.getByTestId("task-restart-failure-a")).toBeVisible();
+      await dies();
+      await press();
+      await comesBack();
+    }
+  }
+});
+
 test("on a phone one column shows at a time, behind a selector with the counts", async ({ page }) => {
   await open(page);
   await page.setViewportSize({ width: 390, height: 844 });
