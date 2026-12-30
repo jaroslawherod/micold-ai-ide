@@ -606,6 +606,38 @@ async fn a_mark_of_a_later_day_an_unknown_rule_or_a_task_is_invalid() {
     assert_eq!(said["type"], "suggestion_marked", "{said}");
 }
 
+/// What a view answers `not_found` for is not marked; a removed one with history still is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mark_of_an_unknown_project_or_coordinator_is_not_found() {
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let dir = api.orchestrator.dir.path();
+    an_office(dir).await;
+    let mut ws = api.client().await;
+    for kind in ["project", "coordinator"] {
+        let said = mark(
+            &mut ws,
+            kind,
+            "nobody",
+            "oversized_output",
+            json!("not_useful"),
+        )
+        .await;
+        assert_eq!(said["code"], "not_found", "{said}");
+    }
+    run(
+        dir,
+        vec![
+            "DELETE FROM project_registry".into(),
+            "UPDATE coordinator_runtime SET state = 'removed', session_id = NULL".into(),
+        ],
+    )
+    .await;
+    for (kind, id) in [("project", APP), ("coordinator", "c1")] {
+        let said = mark(&mut ws, kind, id, "oversized_output", json!("not_useful")).await;
+        assert_eq!(said["type"], "suggestion_marked", "{kind}: {said}");
+    }
+}
+
 /// The last write counts; open takes a mark back.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_mark_is_replaced_by_the_next_and_taken_back() {

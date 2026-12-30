@@ -37,7 +37,7 @@ later milestone are added with it.
 
 ## 2. `mark_suggestion { subject, rule, key, state }` → `suggestion_marked`
 
-`state`: `{done: day}`, `not_useful`, `open`. Only a project or coordinator. Another subject, a day after today or an unknown rule: `refused` with reason `invalid` (the API has no code `invalid`). The key need not be found now. The last write counts.
+`state`: `{done: day}`, `not_useful`, `open`. Only a project or coordinator. Another subject, a day after today or an unknown rule: `refused` with reason `invalid` (the API has no code `invalid`). A project or coordinator that `get_token_use` answers `not_found` (never known, or removed with no record left): `not_found`; a removed one with history is still marked. The key need not be found now. The last write counts.
 
 ## 3. Feed: change `token_use { session, task, project, coordinator, handed_by }`
 

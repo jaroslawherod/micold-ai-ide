@@ -18,6 +18,8 @@ const DAY_MS: i64 = 86_400_000;
 pub enum MarkError {
     /// The request says something no mark can.
     Invalid(&'static str),
+    /// Nothing is known of the subject: its view is not found either.
+    NotFound,
     Store(String),
 }
 
@@ -58,6 +60,13 @@ impl TokenUse {
             MarkState::Open => (None, None),
         };
         let tenant = TenantId::default();
+        let found = self.db.run(async {
+            let mut conn = self.db.pool().acquire().await?;
+            known(&mut conn, tenant.as_str(), kind, &subject.id).await
+        });
+        if !found.map_err(|e| MarkError::Store(e.to_string()))? {
+            return Err(MarkError::NotFound);
+        }
         let written = self.db.run(async {
             let mut tx = self.db.begin_write().await?;
             let sql = match state {
@@ -101,6 +110,34 @@ impl TokenUse {
         });
         Ok(())
     }
+}
+
+/// Whether there is a view of the project or coordinator `id`: it is registered, or a record of a
+/// session of its own is left (contracts/client-api.md §1 and §2).
+async fn known(
+    conn: &mut AnyConnection,
+    tenant: &str,
+    kind: &str,
+    id: &str,
+) -> Result<bool, sqlx::Error> {
+    let sql = match kind {
+        "project" => {
+            "SELECT COUNT(*) FROM (SELECT 1 AS x FROM project_registry \
+             WHERE tenant_id = $1 AND identity = $2 UNION ALL SELECT 1 FROM token_use_sessions \
+             WHERE tenant_id = $1 AND project = $2 AND coordinator_id IS NULL) f"
+        }
+        _ => {
+            "SELECT COUNT(*) FROM (SELECT 1 AS x FROM coordinators \
+             WHERE tenant_id = $1 AND id = $2 UNION ALL SELECT 1 FROM token_use_sessions \
+             WHERE tenant_id = $1 AND coordinator_id = $2) f"
+        }
+    };
+    let count: i64 = sqlx::query_scalar(sql)
+        .bind(tenant.to_owned())
+        .bind(id.to_owned())
+        .fetch_one(&mut *conn)
+        .await?;
+    Ok(count > 0)
 }
 
 /// The marks of `subject`; none for a task or a session.

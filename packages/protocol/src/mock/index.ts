@@ -1943,6 +1943,11 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (role === "viewer") throw new ApiError("forbidden");
         const late = typeof state === "object" && state.done > Math.floor(Date.now() / 86_400_000);
         if ((subject.kind !== "project" && subject.kind !== "coordinator") || late || !MOCK_RULES.includes(rule)) throw new ApiError("refused", "invalid");
+        const known =
+          subject.kind === "project"
+            ? registry.some((p) => p.identity === subject.id)
+            : subject.id === MOCK_REMOVED_COORDINATOR || (snap.coordinators ?? []).some((c) => c.id === subject.id);
+        if (!known) throw new ApiError("not_found");
         const of = `${subject.kind}:${subject.id}`;
         const marked: MockMarks = tokenMarks.get(of) ?? new Map();
         tokenMarks.set(of, marked.set(markKey(rule, key), { rule, key, state }));

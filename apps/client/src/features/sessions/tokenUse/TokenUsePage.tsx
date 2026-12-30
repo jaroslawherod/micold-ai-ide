@@ -72,7 +72,16 @@ function Content({ view, periodic, sort, onSort, onOpen, onMarked }: { view: Tok
   const showTasks = () => (handedOut.current as unknown as { scrollIntoView?(): void } | null)?.scrollIntoView?.();
   const { kind } = view.subject;
   const coordinator = kind === "coordinator" || view.parts.some((p) => COORDINATOR_PARTS.includes(p.part));
-  if (view.nothing) return <EmptyState testID={`token-use-empty-${view.nothing}`} icon="chart-box-outline" title={t(wireMessage("empty", view.nothing))} text={t(wireMessage("emptyText", view.nothing))} />;
+  if (view.nothing) {
+    // What was marked outlives the period: it stays where a mark is taken back.
+    const marked = view.nothing === "none_in_period" && view.done.length + view.not_useful.length > 0;
+    return (
+      <>
+        <EmptyState testID={`token-use-empty-${view.nothing}`} icon="chart-box-outline" title={t(wireMessage("empty", view.nothing))} text={t(wireMessage("emptyText", view.nothing))} />
+        {marked ? <SuggestionsCard view={view} onMarked={onMarked} /> : null}
+      </>
+    );
+  }
   return (
     <>
       {view.incomplete.map((i) => (

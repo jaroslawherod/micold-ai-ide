@@ -54,7 +54,7 @@ New in the kit: **`ShareBar`** (`apps/client/src/ui/ShareBar.tsx`): `{ share: nu
 | `before_recording` | No token use was recorded: its worker was gone before recording began. |
 | `other_cli` | Token use is recorded for Claude Code only. |
 | `old_daemon` | Its daemon is of an older version. The figures come once it is updated. |
-| `none_in_period` | No requests in this period. |
+| `none_in_period` | No requests in this period. Under it *Done* and *Not useful*, when they have entries. |
 
 Never a zero or an empty table in their place. A section without rows says so in one line. A part without tokens has no row.
 

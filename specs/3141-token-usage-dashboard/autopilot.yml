@@ -439,6 +439,12 @@ decisions:
     answer: "The kit's AppTextField scrolls a focused multiline field into view: a browser scrolls only a textarea's caret into view"
     by: agent-resolved
     evidence: "focus-ring.spec.ts red before, 22 passed after"
+  - id: D66
+    phase: milestones
+    question: "M3 review round 1: what do a mark of an unknown subject, a period without requests and the largest rebuild say?"
+    answer: "A mark of a project or coordinator that get_token_use does not find is not_found (mock too); with none_in_period the marked lists stay under the empty state; a rebuild's case is sized by its weighted tokens in the day record (client-api.md §2, ui.md, data-model.md amended)"
+    by: agent-resolved
+    evidence: "ws_token_use, suggest.rs and suggestions.test.tsx cases, red before"
 reviews:
   - review: spec
     round: 1

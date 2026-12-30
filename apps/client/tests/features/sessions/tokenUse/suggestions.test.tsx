@@ -164,4 +164,16 @@ describe("Token use: done and not useful", () => {
     await press(screen.getByRole("button", { name: "Done (2)" }));
     expect(screen.queryByTestId(/^token-use-mark-menu-/)).toBeNull();
   });
+
+  it("keeps the done and not useful lists where the period has no requests", async () => {
+    await show(PROJECT, {}, (v) => ({ ...v, nothing: "none_in_period", suggestions: [] }));
+    expect(screen.getByTestId("token-use-empty-none_in_period")).toBeTruthy();
+    expect(screen.queryByText("Nothing stands out.")).toBeNull();
+    await press(screen.getByRole("button", { name: "Done (2)" }));
+    expect(screen.getByTestId("token-use-done-oversized_output-grep")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Not useful \(\d+\)/ })).toBeTruthy();
+    await cleanup();
+    await show(PROJECT, {}, (v) => ({ ...v, nothing: "none_in_period", suggestions: [], done: [], not_useful: [] }));
+    expect(screen.queryByTestId("token-use-suggestions")).toBeNull();
+  });
 });

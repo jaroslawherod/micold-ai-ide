@@ -320,6 +320,9 @@ describe("the mock's default models (#2992)", () => {
     await expect(o.markSuggestion({ kind: "task", id: "use-task-1" }, "ci_fixes", "ci_fixes", "not_useful")).rejects.toMatchObject(invalid);
     await expect(o.markSuggestion(project, "ci_fixes", "ci_fixes", { done: today() + 1 })).rejects.toMatchObject(invalid);
     await expect(o.markSuggestion(project, "other" as never, "ci_fixes", "not_useful")).rejects.toMatchObject(invalid);
+    for (const kind of ["project", "coordinator"] as const) {
+      await expect(o.markSuggestion({ kind, id: "nobody" }, "ci_fixes", "ci_fixes", "not_useful")).rejects.toMatchObject({ code: "not_found" });
+    }
     mock.control.setRole("viewer");
     await expect(o.markSuggestion(project, "ci_fixes", "ci_fixes", "not_useful")).rejects.toMatchObject({ code: "forbidden" });
   });

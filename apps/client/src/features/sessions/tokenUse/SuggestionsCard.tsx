@@ -80,7 +80,8 @@ export function SuggestionsCard({ view, onMarked }: { view: TokenUseView; onMark
   return (
     <Section title={t("tokenUse.suggest.title")} help={t("tokenUse.help.suggestions")} testID="token-use-suggestions">
       {failed ? <AppBanner tone="error" testID="token-use-mark-failed" text={t("tokenUse.suggest.failed")} /> : null}
-      {view.suggestions.length === 0 ? <Nothing text={t("tokenUse.suggest.none")} /> : <AppText role="caption">{t("tokenUse.suggest.overlap")}</AppText>}
+      {/* Without requests there is nothing to say of them, only of what was marked. */}
+      {view.nothing ? null : view.suggestions.length === 0 ? <Nothing text={t("tokenUse.suggest.none")} /> : <AppText role="caption">{t("tokenUse.suggest.overlap")}</AppText>}
       {rows.map((row) => (
         <Suggestion key={`${row.rule}/${row.key}`} view={view} row={row} may={may} onDone={() => setDating(row)} onNotUseful={() => mark(row.rule, row.key, "not_useful")} />
       ))}

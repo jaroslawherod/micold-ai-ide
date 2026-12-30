@@ -1618,6 +1618,10 @@ impl InProcess {
         match marked {
             Ok(Ok(())) => Ok(()),
             Ok(Err(MarkError::Invalid(why))) => Err(ApiError::refused("invalid", why)),
+            Ok(Err(MarkError::NotFound)) => Err(ApiError::new(
+                ErrorCode::NotFound,
+                "nothing is known of this project or coordinator",
+            )),
             Ok(Err(MarkError::Store(error))) => {
                 tracing::warn!(%error, "a suggestion was not marked");
                 Err(ApiError::new(
