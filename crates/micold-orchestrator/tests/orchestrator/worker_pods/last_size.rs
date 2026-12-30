@@ -315,7 +315,7 @@ async fn a_worker_brought_back_gets_no_choice() {
     assert_eq!(stand.audited("worker.last_size_chosen").await, Vec::new());
 }
 
-/// FR-007: the choice of a second user finds the first one's and changes nothing.
+/// FR-010: the choice of a second user finds the first one's and changes nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_second_users_choice_leaves_the_first_ones() {
     let (stand, _office, row, _) = waiting().await;
