@@ -18,3 +18,12 @@
 - Green: `T` -> `test result: ok. 23 passed; 0 failed`.
 - `mise run api-types` -> schema, TypeScript and vectors written.
 - `mise run check` -> failed in `micold-orchestrator` (two matches over `RequestBody`). Both fixed; **not re-run**: free disk fell under 3 GB.
+
+## 4. Client API of the approval (T011, T012)
+
+- `npx jest packages/protocol` (in apps/client) with the mock filling settings -> 10 failed (board contract rows, coordinators save shape); tests adapted to the new save result and to mock-only `settings` -> `535 passed`.
+
+## 5. Coordinator settings view (T011, T012)
+
+- Red: `npx jest tests/features/coordination/settings.test` -> every case failed, `Unable to find an element with testID: coordinator-approval-default` / `desk-open-settings`.
+- Green: same command -> `Tests: 14 passed, 14 total`; `npm run typecheck` clean.
