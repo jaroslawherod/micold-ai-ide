@@ -11,7 +11,7 @@ pub mod backend;
 
 use std::collections::HashMap;
 use std::ffi::OsString;
-use std::io::{self, BufRead, Read, Write};
+use std::io::{self, BufRead, Write};
 use std::process::{ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -25,15 +25,18 @@ use micold_core::sessions::structured::control::{
     encode_apply_effort, encode_set_mode, encode_set_model, next_request_id, parse_set_model,
 };
 use micold_core::sessions::structured::effort::{EffortChoice, EffortLevel};
-use micold_core::sessions::structured::input::Message;
+use micold_core::sessions::structured::input::{Message, QueueEntryId};
 use micold_core::sessions::structured::model::ModelChoice;
+use micold_core::sessions::structured::Receipt;
 use micold_core::sessions::structured::{
     ControlOutcome, EventHistory, InterruptAsk, LineSplitter, NoticeKind, SequencedEvent,
     StructuredEvent, Turn, TurnId, TurnState, UserMessageRefusal,
 };
+use micold_core::sessions::structured::{HandOverEnd, ReceiptSeen};
 use micold_core::sessions::terminal::{launch_args, LaunchSpec};
 use tokio::sync::{broadcast, oneshot};
 
+use crate::platform::write_order::{WriteOrder, WritePlace};
 use crate::sessions::stream_activity::StreamActivity;
 use crate::sessions::supervision::ExitOutcome;
 use crate::sessions::supervisor::{
@@ -481,6 +484,33 @@ impl std::fmt::Debug for TurnClosed {
     }
 }
 
+/// What a process's stdout said of messages sent now (#3218), on its way to the input driver: which
+/// one the agent has or may not have got, or that the CLI reports what it receives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HandOverReport {
+    pub session: SessionId,
+    /// The process's [`StructuredSession::serial`].
+    pub process: u64,
+    pub ended: Option<Handed>,
+    /// Another turn is open than before the line it was read from, or none, and that line was no
+    /// `result`, which is reported by itself.
+    pub turn_changed: bool,
+}
+
+/// Where a message sent now went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Handed {
+    Received(QueueEntryId),
+    Returned(QueueEntryId),
+}
+
+/// What a structured session's stdout reader reports to the input driver, in the order it read it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InputReport {
+    TurnClosed(TurnClosed),
+    HandOver(HandOverReport),
+}
+
 /// The serial of the next structured process this daemon run spawns.
 static NEXT_SERIAL: AtomicU64 = AtomicU64::new(1);
 
@@ -523,9 +553,9 @@ pub struct StructuredSession {
     /// R6). Behind a mutex so a write takes `&self` and two writes never interleave; `None` once
     /// teardown closed it.
     stdin: Arc<Mutex<Option<ChildStdin>>>,
-    /// The last turn whose user message was written to stdin. Set and read only under the stdin
-    /// mutex, so an interrupt sees whether its turn's message is out yet (#941 R4).
-    written: Mutex<Option<TurnId>>,
+    /// The user messages still to be written: an interrupt waits for its turn's own (#941 R4), and
+    /// a message for those before it (#3218 R5).
+    unwritten: WriteOrder<TurnId>,
     /// Control requests waiting for the CLI's answer, shared with the stdout reader.
     control: Arc<ControlWaiters>,
     /// The `set_model` requests not answered yet, shared with the stdout reader, which turns each
@@ -591,8 +621,9 @@ impl StructuredSession {
     /// the CLI writes to stdout reaches `on_event` as one event, in order, and a trailing partial
     /// line at end-of-file as one more (FR-014). A `result` ends the turn; at end-of-file a turn
     /// still in progress ends with a `TurnEndedWithoutResult` note, after the last line (R7), and
-    /// then `on_end` runs: the process's output is over (#942 FR-011). `on_turn_end` is told of each
-    /// `result`, after the event, and of the output's end, before `on_end` (#941 R2).
+    /// then `on_end` runs: the process's output is over (#942 FR-011). `on_report` is told of each
+    /// `result`, after the event, and of the output's end, before `on_end` (#941 R2), and of what
+    /// became of each message sent now, before the `result` that told it (#3218).
     ///
     /// The first line written to the CLI's stdin is an `initialize` control request (#943 R1); its
     /// answer reaches `on_event` as a [`StructuredEvent::CommandsReported`] note in the answer's
@@ -607,10 +638,10 @@ impl StructuredSession {
         spec: &LaunchSpec,
         extra_args: &[OsString],
         on_event: impl FnMut(StructuredEvent) + Send + 'static,
-        on_turn_end: impl FnMut(TurnClosed) + Send + 'static,
+        on_report: impl FnMut(InputReport) + Send + 'static,
         on_end: impl FnOnce() + Send + 'static,
     ) -> io::Result<Self> {
-        Self::spawn_resuming(id, spec, extra_args, None, on_event, on_turn_end, on_end)
+        Self::spawn_resuming(id, spec, extra_args, None, on_event, on_report, on_end)
     }
 
     /// [`Self::spawn`] that resumes the provider's own conversation `resume` (an ACP `sessionId`,
@@ -622,7 +653,7 @@ impl StructuredSession {
         extra_args: &[OsString],
         resume: Option<String>,
         on_event: impl FnMut(StructuredEvent) + Send + 'static,
-        on_turn_end: impl FnMut(TurnClosed) + Send + 'static,
+        on_report: impl FnMut(InputReport) + Send + 'static,
         on_end: impl FnOnce() + Send + 'static,
     ) -> io::Result<Self> {
         ensure_cwd_exists(&spec.cwd)?;
@@ -779,7 +810,7 @@ impl StructuredSession {
                 format!("stream-out-{id}"),
                 Arc::clone(&output_ended),
                 move || {
-                    let mut on_turn_end = on_turn_end;
+                    let mut on_report = on_report;
                     let idle_note = read_events(
                         stdout,
                         &*reader_backend,
@@ -799,17 +830,35 @@ impl StructuredSession {
                                 });
                             }
                         },
-                        |turn, by, interrupted, closing_text| {
-                            if by == ClosedBy::Exit {
-                                reader_ended.store(true, Ordering::Release);
-                            }
-                            on_turn_end(TurnClosed {
-                                session: id,
-                                process: serial,
-                                turn,
-                                by,
-                                interrupted,
-                                closing_text,
+                        |read| {
+                            on_report(match read {
+                                Read::TurnClosed {
+                                    turn,
+                                    by,
+                                    interrupted,
+                                    closing_text,
+                                } => {
+                                    if by == ClosedBy::Exit {
+                                        reader_ended.store(true, Ordering::Release);
+                                    }
+                                    InputReport::TurnClosed(TurnClosed {
+                                        session: id,
+                                        process: serial,
+                                        turn,
+                                        by,
+                                        interrupted,
+                                        closing_text,
+                                    })
+                                }
+                                Read::HandOver {
+                                    ended,
+                                    turn_changed,
+                                } => InputReport::HandOver(HandOverReport {
+                                    session: id,
+                                    process: serial,
+                                    ended,
+                                    turn_changed,
+                                }),
                             });
                         },
                     );
@@ -843,7 +892,7 @@ impl StructuredSession {
             activity,
             last_stderr,
             stdin,
-            written: Mutex::new(None),
+            unwritten: WriteOrder::default(),
             control,
             model_asks,
             effort_asks,
@@ -949,35 +998,20 @@ impl StructuredSession {
         }
     }
 
+    /// The place of `turn`'s message in the order of the writes. Taken in the lock section that
+    /// decided the message, and dropped once it was written or its failure was handled.
+    pub fn will_write(&self, turn: TurnId) -> WritePlace<TurnId> {
+        self.unwritten.place(turn)
+    }
+
     /// Write `message`, for which the daemon opened `turn`, to the CLI as one stream-json user
     /// message (#941 FR-003, FR-027), and note it as [`StructuredEvent::UserSent`] with its
     /// pictures' names before any line of its turn (R3). On a failed write nothing was delivered:
     /// the note is dropped and the turn closed again. Never logs the text or the pictures.
     pub fn write_user_message(&self, turn: TurnId, message: &Message) -> io::Result<()> {
-        lock(&self.emit).sending = Some(StructuredEvent::UserSent {
-            text: message.text.clone(),
-            attachments: message
-                .images
-                .iter()
-                .map(|image| image.name().to_owned())
-                .collect(),
-        });
-        let line = self
-            .backend
-            .encode_user_message(&message.text, &message.images);
-        let written = {
-            let mut stdin = lock(&self.stdin);
-            // A model chosen during the turn before goes first (#943 FR-015), then the effort
-            // (#1554 R1).
-            self.write_deferred(&mut stdin);
-            let written = write_whole(&mut stdin, &line);
-            if written.is_ok() {
-                // `turn`, not the turn open now: the CLI may already have ended it and a later
-                // one opened, whose message is not written yet.
-                *lock(&self.written) = Some(turn);
-            }
-            written
-        };
+        self.unwritten.wait_before(turn);
+        lock(&self.emit).sending = Some(message.sent_note());
+        let written = self.write_message(message, uuid::Uuid::new_v4(), true);
         {
             let mut emit = lock(&self.emit);
             if written.is_ok() {
@@ -987,9 +1021,40 @@ impl StructuredSession {
             }
         }
         if written.is_err() {
-            lock(&self.turn).abandon();
+            let mut state = lock(&self.turn);
+            if state.is_open(turn) {
+                state.abandon();
+            }
         }
         written
+    }
+
+    /// Write `message`, sent now, as `turn`'s and named `uuid` (#3218), after every message decided
+    /// before it. Its note waits until the agent has it. `opens`: it opened `turn`; one that goes
+    /// into the open turn leaves a deferred model and effort for the turn's end. After a failure the
+    /// caller tells the turn ([`TurnState::write_failed`]).
+    pub fn write_hand_over(
+        &self,
+        turn: TurnId,
+        uuid: uuid::Uuid,
+        message: &Message,
+        opens: bool,
+    ) -> io::Result<()> {
+        self.unwritten.wait_before(turn);
+        self.write_message(message, uuid, opens)
+    }
+
+    /// One user message's line. `opens`: a model chosen during the turn before goes first (#943
+    /// FR-015), then the effort (#1554 R1).
+    fn write_message(&self, message: &Message, uuid: uuid::Uuid, opens: bool) -> io::Result<()> {
+        let line = self
+            .backend
+            .encode_user_message(&message.text, &message.images, uuid);
+        let mut stdin = lock(&self.stdin);
+        if opens {
+            self.write_deferred(&mut stdin);
+        }
+        write_whole(&mut stdin, &line)
     }
 
     /// Ask the CLI to interrupt `turn` with an `interrupt` control request (#941 R4, P-4), when
@@ -1004,14 +1069,10 @@ impl StructuredSession {
             let mut stdin = lock(&self.stdin);
             {
                 let mut emit = lock(&self.emit);
-                let open = matches!(
-                    lock(&self.turn).now(),
-                    Turn::InTurn { turn: open, .. } if open == turn
-                );
-                if !open {
+                if !lock(&self.turn).is_open(turn) {
                     return Ok(false);
                 }
-                if *lock(&self.written) != Some(turn) {
+                if self.unwritten.up_to(turn) {
                     // The turn is open but its own message is not written yet (its write is
                     // spawned after the turn opens): let it go first, so the request follows the
                     // message it interrupts. A failed write closes the turn, which ends this wait.
@@ -1395,45 +1456,104 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// What [`read_events`] reports while it reads.
+enum Read {
+    TurnClosed {
+        turn: Option<TurnId>,
+        by: ClosedBy,
+        interrupted: bool,
+        closing_text: Option<String>,
+    },
+    /// A message sent now ended its way; `None`: the CLI reports what it receives (#3218).
+    HandOver {
+        ended: Option<Handed>,
+        turn_changed: bool,
+    },
+}
+
+/// Put the note of a message sent now, when the agent has it, in the history here.
+fn note_hand_over(emit: &mut Emit, ended: HandOverEnd) -> Handed {
+    match ended {
+        HandOverEnd::Received(entry, note) => {
+            emit.emit(*note);
+            Handed::Received(entry)
+        }
+        HandOverEnd::Returned(entry) => Handed::Returned(entry),
+    }
+}
+
 /// Read `stdout` to its end, one event per line in order, the trailing partial line last (R4,
 /// FR-014), each followed by `turn` (R7) under `emit`'s lock, so a message written meanwhile is
 /// noted after the event that ended the turn before it (#941 R3). No line, however unreadable,
-/// stops the reading. Each `result` is reported to `on_turn_end` after its event, with the turn it
-/// ended; none for a turn that the CLI began itself, as when a background command ended (#2995). At
+/// stops the reading. A message sent now is noted where the agent got it: at its receipt, or before
+/// the first event of its answer, and reported (#3218). Each `result` is reported after its event,
+/// with the turn it ended; none for a turn that the CLI began itself, as when a background command
+/// ended (#2995). At
 /// the end, a turn still in progress ends with its note, the last event of this process, and the
 /// end is reported with the turn it cut off. An idle exit the daemon did not ask for
 /// (`stop_asked`) returns its note instead, for the caller to emit after the process end.
 fn read_events(
-    stdout: impl Read,
+    stdout: impl io::Read,
     backend: &dyn StructuredBackend,
     turn: &Mutex<TurnState>,
     emit: &Mutex<Emit>,
     stop_asked: &AtomicBool,
     reply: impl FnMut(&str),
-    mut on_turn_end: impl FnMut(Option<TurnId>, ClosedBy, bool, Option<String>),
+    mut on_read: impl FnMut(Read),
 ) -> Option<StructuredEvent> {
-    read_lines(stdout, backend, reply, |event| {
+    read_lines(stdout, backend, reply, |line| {
+        let event = match line {
+            FromCli::Event(event) => *event,
+            FromCli::Receipt(receipt) => {
+                let mut emit = lock(emit);
+                // The turn's lock is released before the note goes on, which takes the history's.
+                let ReceiptSeen {
+                    first,
+                    ended,
+                    turn_changed,
+                } = lock(turn).on_receipt(&receipt);
+                let handed = ended.map(|ended| note_hand_over(&mut emit, ended));
+                drop(emit);
+                if first || handed.is_some() {
+                    on_read(Read::HandOver {
+                        ended: handed,
+                        turn_changed,
+                    });
+                }
+                return;
+            }
+        };
         let (result, closing_text) = match &event {
             StructuredEvent::Result {
                 is_error, result, ..
             } => (true, result.clone().filter(|_| !is_error)),
             _ => (false, None),
         };
-        let ended = {
+        let (handed, ended) = {
             let mut emit = lock(emit);
             // The turn's lock is released before the event goes on, which takes the history's.
-            let ended = lock(turn).on_event(&event);
+            let (handed, ended) = {
+                let mut turn = lock(turn);
+                (turn.before_event(&event), turn.on_event(&event))
+            };
+            let handed = handed.map(|ended| note_hand_over(&mut emit, ended));
             emit.emit(event);
-            ended
+            (handed, ended)
         };
+        if handed.is_some() {
+            on_read(Read::HandOver {
+                ended: handed,
+                turn_changed: false,
+            });
+        }
         if result {
             let interrupted = ended.is_some_and(|ended| ended.interrupted);
-            on_turn_end(
-                ended.map(|ended| ended.turn),
-                ClosedBy::Result,
+            on_read(Read::TurnClosed {
+                turn: ended.map(|ended| ended.turn),
+                by: ClosedBy::Result,
                 interrupted,
-                closing_text.filter(|_| !interrupted),
-            );
+                closing_text: closing_text.filter(|_| !interrupted),
+            });
         }
     });
     let (cut_off, idle_note) = {
@@ -1459,29 +1579,38 @@ fn read_events(
         };
         (cut_off, idle_note)
     };
-    on_turn_end(
-        cut_off.map(|(turn, _)| turn),
-        ClosedBy::Exit,
-        cut_off.is_some_and(|(_, interrupted)| interrupted),
-        None,
-    );
+    on_read(Read::TurnClosed {
+        turn: cut_off.map(|(turn, _)| turn),
+        by: ClosedBy::Exit,
+        interrupted: cut_off.is_some_and(|(_, interrupted)| interrupted),
+        closing_text: None,
+    });
     idle_note
 }
 
-/// Read `stdout` to its end, one event per line in order, the trailing partial line last.
+/// What one line of the CLI's stdout is to the daemon.
+enum FromCli {
+    Event(Box<StructuredEvent>),
+    Receipt(Receipt),
+}
+
+/// Read `stdout` to its end, each line's events and receipt in order, the trailing partial line last.
 fn read_lines(
-    mut stdout: impl Read,
+    mut stdout: impl io::Read,
     backend: &dyn StructuredBackend,
     mut reply: impl FnMut(&str),
-    mut on_event: impl FnMut(StructuredEvent),
+    mut on_line: impl FnMut(FromCli),
 ) {
     let mut one = |line: &str| {
         let outcome = backend.on_line(line);
         for write in &outcome.writes {
             reply(write);
         }
+        if let Some(receipt) = outcome.receipt {
+            on_line(FromCli::Receipt(receipt));
+        }
         for event in outcome.events {
-            on_event(event);
+            on_line(FromCli::Event(Box::new(event)));
         }
     };
     let mut splitter = LineSplitter::default();
@@ -1505,7 +1634,7 @@ fn read_lines(
 
 /// Log each line the CLI writes to stderr with its session, never as an event (FR-010), and keep
 /// the last non-blank one for the exit's account (#2205).
-fn log_stderr(id: SessionId, stderr: impl Read, last: &Mutex<Option<String>>) {
+fn log_stderr(id: SessionId, stderr: impl io::Read, last: &Mutex<Option<String>>) {
     for line in io::BufReader::new(stderr).lines() {
         let Ok(line) = line else { break };
         tracing::warn!(session = %id.0, "claude stderr: {line}");
@@ -1670,7 +1799,10 @@ mod tests {
             bytes,
             &backend::ClaudeBackend,
             |_| {},
-            |event| got.push(event),
+            |line| match line {
+                FromCli::Event(event) => got.push(*event),
+                FromCli::Receipt(receipt) => panic!("no receipt expected: {receipt:?}"),
+            },
         );
         got
     }

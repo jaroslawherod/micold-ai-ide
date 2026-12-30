@@ -9,7 +9,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::messages::PromptImage;
-use crate::platform::protocol::messages::{InterruptAsk, QueuedSummary, TurnPhase};
+use crate::platform::protocol::messages::{
+    AttachmentMeta, HandOverTime, HandedSummary, InterruptAsk, QueuedSummary, TurnPhase,
+};
 
 /// What a structured session's windows show of its input.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -20,6 +22,10 @@ pub struct SessionInputView {
     pub hold: bool,
     /// The messages that wait, in delivery order.
     pub queue: Vec<QueuedView>,
+    /// The messages sent now that the agent has not received, in the order it receives them. Absent
+    /// from a daemon that does not know `send_now`, which is then not offered (#3218).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handed: Option<Vec<HandedView>>,
 }
 
 /// One change of a session's waiting messages (#3001).
@@ -43,6 +49,8 @@ pub enum QueueChange {
     Take(u64),
     /// Send the messages of a queue on hold.
     Release,
+    /// Hand messages to the agent at its next pause (#3218).
+    SendNow(Vec<u64>),
 }
 
 /// Where a session's turn stands.
@@ -83,6 +91,37 @@ pub struct QueuedView {
     pub text: String,
     /// Its pictures, in order, without their bytes.
     pub pictures: Vec<QueuedPicture>,
+    /// It was sent now, and the agent may not have received it (#3218).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unsure: bool,
+    /// The agent takes it only between turns: `send_now` refuses it during one (#3218).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub between_turns: bool,
+}
+
+/// One message sent now that the agent has not received (#3218): not editable, not removable.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct HandedView {
+    /// The entry it was in the queue.
+    pub id: u64,
+    /// Its whole text.
+    pub text: String,
+    /// Its pictures, in order, without their bytes.
+    pub pictures: Vec<QueuedPicture>,
+    /// When the agent receives it.
+    pub when: HandedWhen,
+}
+
+/// When the agent receives a message sent now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum HandedWhen {
+    /// Next: the open turn is its own.
+    Next,
+    /// At its next pause between commands, in this turn.
+    NextPause,
+    /// After this turn.
+    TurnEnd,
 }
 
 /// A picture of a message that waits.
@@ -142,6 +181,19 @@ impl fmt::Debug for QueuedView {
             .field("id", &self.id)
             .field("text_len", &self.text.len())
             .field("pictures", &self.pictures)
+            .field("unsure", &self.unsure)
+            .field("between_turns", &self.between_turns)
+            .finish()
+    }
+}
+
+impl fmt::Debug for HandedView {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HandedView")
+            .field("id", &self.id)
+            .field("text_len", &self.text.len())
+            .field("pictures", &self.pictures)
+            .field("when", &self.when)
             .finish()
     }
 }
@@ -157,11 +209,17 @@ impl fmt::Debug for QueuedPicture {
 
 impl SessionInputView {
     /// The view of a daemon's `StructuredInput`.
-    pub fn new(phase: TurnPhase, hold: bool, queue: &[QueuedSummary]) -> Self {
+    pub fn new(
+        phase: TurnPhase,
+        hold: bool,
+        queue: &[QueuedSummary],
+        handed: Option<&[HandedSummary]>,
+    ) -> Self {
         Self {
             turn: phase.into(),
             hold,
             queue: queue.iter().map(QueuedView::from).collect(),
+            handed: handed.map(|handed| handed.iter().map(HandedView::from).collect()),
         }
     }
 }
@@ -183,21 +241,30 @@ impl From<TurnPhase> for TurnView {
     }
 }
 
-impl From<&QueuedSummary> for QueuedView {
-    fn from(queued: &QueuedSummary) -> Self {
+impl From<&HandedSummary> for HandedView {
+    fn from(handed: &HandedSummary) -> Self {
         Self {
-            id: queued.id.0,
-            text: queued.text.clone(),
-            pictures: queued
-                .attachments
-                .iter()
-                .map(|picture| QueuedPicture {
-                    name: picture.name.clone(),
-                    size: picture.size,
-                })
-                .collect(),
+            id: handed.id.0,
+            text: handed.text.clone(),
+            pictures: pictures(&handed.attachments),
+            when: match handed.when {
+                HandOverTime::Next => HandedWhen::Next,
+                HandOverTime::NextPause => HandedWhen::NextPause,
+                HandOverTime::TurnEnd => HandedWhen::TurnEnd,
+            },
         }
     }
+}
+
+/// The pictures of a message, as the view shows them.
+pub(crate) fn pictures(attachments: &[AttachmentMeta]) -> Vec<QueuedPicture> {
+    attachments
+        .iter()
+        .map(|picture| QueuedPicture {
+            name: picture.name.clone(),
+            size: picture.size,
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -205,7 +272,7 @@ mod tests {
     use super::*;
     use crate::platform::client_api::messages::ServerBody;
     use crate::platform::protocol::messages::TurnId;
-    use crate::platform::protocol::messages::{AttachmentMeta, ImageMedia, QueueEntryId};
+    use crate::platform::protocol::messages::{ImageMedia, QueueEntryId};
     use serde_json::json;
 
     fn waiting() -> SessionInputView {
@@ -217,12 +284,13 @@ mod tests {
                 media: ImageMedia::Png,
                 size: 12,
             }],
+            unsure: false,
         };
         let phase = TurnPhase::Busy {
             turn: TurnId(3),
             interrupt: InterruptAsk::Overdue,
         };
-        SessionInputView::new(phase, true, &[queued])
+        SessionInputView::new(phase, true, &[queued], None)
     }
 
     #[test]
@@ -250,12 +318,68 @@ mod tests {
         }
     }
 
+    /// #3218: what was sent now is a list of its own, there only when the daemon knows it; the two
+    /// marks of a waiting message are left out when false.
+    #[test]
+    fn a_message_sent_now_is_apart_and_says_when_it_is_received() {
+        let queued = |id, text: &str, unsure| QueuedSummary {
+            id: QueueEntryId(id),
+            text: text.into(),
+            attachments: Vec::new(),
+            unsure,
+        };
+        for (when, name) in [
+            (HandOverTime::Next, "next"),
+            (HandOverTime::NextPause, "next_pause"),
+            (HandOverTime::TurnEnd, "turn_end"),
+        ] {
+            let view = SessionInputView::new(
+                TurnPhase::Idle,
+                true,
+                &[queued(1, " /compact", false), queued(2, "b", true)],
+                Some(&[HandedSummary {
+                    id: QueueEntryId(3),
+                    text: "secret plan".into(),
+                    attachments: vec![AttachmentMeta {
+                        name: "private.png".into(),
+                        media: ImageMedia::Png,
+                        size: 12,
+                    }],
+                    when,
+                }]),
+            );
+            assert_eq!(
+                serde_json::to_value(&view).unwrap(),
+                json!({
+                    "turn": { "phase": "idle" },
+                    "hold": true,
+                    "queue": [
+                        { "id": 1, "text": " /compact", "pictures": [], "between_turns": true },
+                        { "id": 2, "text": "b", "pictures": [], "unsure": true },
+                    ],
+                    "handed": [{
+                        "id": 3,
+                        "text": "secret plan",
+                        "pictures": [{ "name": "private.png", "size": 12 }],
+                        "when": name,
+                    }],
+                })
+            );
+            let printed = format!("{view:?}");
+            assert!(!printed.contains("secret"), "{printed}");
+            assert!(!printed.contains("private"), "{printed}");
+            assert!(printed.contains("text_len: 11"), "{printed}");
+        }
+        let none = SessionInputView::new(TurnPhase::Idle, false, &[], Some(&[]));
+        assert_eq!(serde_json::to_value(none).unwrap()["handed"], json!([]));
+    }
+
     #[test]
     fn a_push_names_its_session_and_stream() {
         let push = ServerBody::SessionInput {
             session: "s".into(),
             stream: 4,
-            input: SessionInputView::new(TurnPhase::Idle, false, &[]),
+            input: SessionInputView::new(TurnPhase::Idle, false, &[], None),
         };
         assert_eq!(
             serde_json::to_value(push).unwrap(),

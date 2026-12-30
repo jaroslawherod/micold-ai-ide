@@ -63,6 +63,17 @@ const STAND_IN: &str = "claude";
 /// - `on-message-stoppable <file>\t<interrupted>`: a turn per later stdin `user` line that ends either
 ///   way: with `<file>` once `turn-<n>` exists, or as `on-interrupt <interrupted>` once an interrupt
 ///   came, so one process is stopped and then answers (#3001);
+/// - `receipting <file>\t<interrupted>` takes messages during a turn and tells of each by its `uuid`
+///   with a `command_lifecycle` line, as #3218's research recorded (S-1, S-5, S-6, S-8). A message
+///   is `queued` at once. A turn begins with `started` for its message and runs a command; the k-th
+///   command of the process returns once `pause-<k>` exists, and each message queued then is
+///   `started`, but for a slash command, and another command runs. `turn-<n>` ends the n-th turn with
+///   `<file>`, and what is still queued begins the next: the plain messages up to a slash command
+///   together, a slash command alone. An interrupt ends the turn as `on-interrupt <interrupted>`.
+///   Every text `started` is appended to `received-record`. While `receipts-late` exists no line is
+///   written; when `cancel-queued` exists the next pause `cancelled`s what is queued. While
+///   `own-turn` exists and no other turn is open, the CLI is in a turn it began itself, which ends
+///   with `<file>`;
 /// - `initialize` waits for the daemon's `initialize` control request and answers it with
 ///   `command-initialize.jsonl`'s recorded answer for its `request_id` (#943 R12);
 ///   `initialize error <code> <text>` refuses it instead. Without the directive it is never answered
@@ -481,6 +492,11 @@ fn main() {
                     on_message_stoppable(&lines_rx, &mut out, file, interrupted);
                 }
             }
+            "receipting" => {
+                if let Some((file, interrupted)) = arg.split_once('\t') {
+                    receipting(&lines_rx, &mut out, file, interrupted);
+                }
+            }
             "prompt" => prompt(&args, arg),
             "prompt-async" => {
                 let (args, file) = (args.clone(), arg.to_string());
@@ -608,6 +624,120 @@ fn on_message_stoppable(
                 Ok(_) | Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => return,
             }
+        }
+    }
+}
+
+/// One `command_lifecycle` line of `message`, its uuid and its text.
+fn lifecycle(out: &mut impl Write, message: &(String, String), state: &str) {
+    let _ = writeln!(
+        out,
+        "{{\"type\":\"command_lifecycle\",\"command_uuid\":\"{}\",\"state\":\"{state}\"}}",
+        message.0
+    );
+    let _ = out.flush();
+    if state == "started" {
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("received-record") {
+            let _ = f.write_all(format!("{}\n", message.1).as_bytes());
+        }
+    }
+}
+
+/// The agent starts its `k`-th command.
+fn command(out: &mut impl Write, k: usize) {
+    let _ = writeln!(
+        out,
+        "{{\"type\":\"assistant\",\"message\":{{\"id\":\"msg_c{k}\",\"role\":\"assistant\",\"content\":[{{\"type\":\"tool_use\",\"id\":\"toolu_c{k}\",\"name\":\"Bash\",\"input\":{{}}}}]}},\"parent_tool_use_id\":null}}"
+    );
+    let _ = out.flush();
+}
+
+/// The `receipting` directive.
+fn receipting(lines: &mpsc::Receiver<String>, out: &mut impl Write, file: &str, stopped: &str) {
+    let exists = |name: &str| std::path::Path::new(name).exists();
+    let slash = |message: &(String, String)| message.1.trim_start().starts_with('/');
+    let mut queued: Vec<(String, String)> = Vec::new();
+    let mut open: Vec<(String, String)> = Vec::new();
+    let (mut turn, mut commands, mut own) = (0, 1, false);
+    loop {
+        let mut wait = std::time::Duration::from_millis(5);
+        // A message written just before the command returns is in the CLI's queue when it does.
+        let pause = !open.is_empty() && exists(&format!("pause-{commands}"));
+        if pause {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            wait = std::time::Duration::ZERO;
+        }
+        loop {
+            let line = match lines.recv_timeout(wait) {
+                Ok(line) => line,
+                Err(mpsc::RecvTimeoutError::Timeout) => break,
+                Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            };
+            wait = std::time::Duration::ZERO;
+            if line.contains("\"type\":\"user\"") {
+                while exists("receipts-late") {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                let text = line
+                    .find("\"text\":\"")
+                    .map(|at| json_string(&line[at + 8..]))
+                    .unwrap_or_default();
+                let message = (string_after(&line, "uuid").unwrap_or_default(), text);
+                lifecycle(out, &message, "queued");
+                queued.push(message);
+                if open.is_empty() {
+                    // The first message starts its turn, and what follows finds it running.
+                    break;
+                }
+            } else if !open.is_empty() && interrupted(&line, out, stopped) {
+                for message in open.drain(..) {
+                    lifecycle(out, &message, "cancelled");
+                }
+                commands += 1;
+            }
+        }
+        if own || (open.is_empty() && exists("own-turn")) {
+            own = exists("own-turn");
+            if !own {
+                let _ = out.write_all(&std::fs::read(file).expect("read the fixture"));
+                let _ = out.flush();
+            }
+            continue;
+        }
+        if open.is_empty() {
+            let plain = queued.iter().take_while(|m| !slash(m)).count();
+            open = queued.drain(..plain.max(1).min(queued.len())).collect();
+            if !open.is_empty() {
+                turn += 1;
+                open.iter().for_each(|m| lifecycle(out, m, "started"));
+                command(out, commands);
+            }
+            continue;
+        }
+        if pause {
+            let _ = writeln!(
+                out,
+                "{{\"type\":\"user\",\"message\":{{\"role\":\"user\",\"content\":[{{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_c{commands}\",\"content\":\"done\"}}]}},\"parent_tool_use_id\":null}}"
+            );
+            let (stay, now): (Vec<_>, Vec<_>) = queued.drain(..).partition(slash);
+            queued = stay;
+            let cancel = exists("cancel-queued");
+            for message in now {
+                lifecycle(out, &message, if cancel { "cancelled" } else { "started" });
+                if !cancel {
+                    open.push(message);
+                }
+            }
+            commands += 1;
+            command(out, commands);
+        }
+        if exists(&format!("turn-{turn}")) {
+            for message in open.drain(..) {
+                lifecycle(out, &message, "completed");
+            }
+            let _ = out.write_all(&std::fs::read(file).expect("read the fixture"));
+            let _ = out.flush();
+            commands += 1;
         }
     }
 }
@@ -804,6 +934,24 @@ pub fn stdin_lines(dir: &Path) -> Vec<String> {
         .unwrap_or_default()
         .lines()
         .filter(|line| !is_initialize(line))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The `receipting` directive with the recorded text turn and interrupted turn.
+pub fn receipting() -> String {
+    format!(
+        "receipting {}\t{}\n",
+        fixture("text-turn.jsonl").display(),
+        fixture("interrupt-turn.jsonl").display()
+    )
+}
+
+/// The texts the stand-in in `dir` gave to its agent, in order ([`receipting`]).
+pub fn received_texts(dir: &Path) -> Vec<String> {
+    std::fs::read_to_string(dir.join("received-record"))
+        .unwrap_or_default()
+        .lines()
         .map(str::to_owned)
         .collect()
 }
