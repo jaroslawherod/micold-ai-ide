@@ -25,6 +25,7 @@ function stubApi(): Api {
     removeQueued: async () => undefined,
     takeQueued: async () => ({ text: "", images: [] }),
     releaseQueue: async () => undefined,
+    sendNow: async () => undefined,
     readPermissionInput: async () => "",
     openTranscript: () => ({ close: () => undefined, onEvent: () => () => undefined }),
     sendPrompt: async () => undefined,
