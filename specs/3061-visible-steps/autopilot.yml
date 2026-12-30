@@ -367,6 +367,9 @@ tasks:
       - gate: ui-review
         status: run
         result: "CLEAN with 5 MINOR; four fixed or half fixed, then tsc, eslint, jest (3738 passed), the settings' browser cases and the real one again. Open: focus leaves Read again while it reads, as with every busy button of the kit; an action's heading looks as the group's"
+      - gate: plan-drift
+        status: run
+        result: "paths outside the task lines are in drift-M2.md"
       - gate: reviews A and B
         status: excluded
         reason: "no Agent tool in this unit: the orchestrator runs them"
