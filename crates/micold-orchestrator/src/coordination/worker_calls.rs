@@ -2,6 +2,7 @@
 //! is judged, takes its place and is answered at once; the driver ([`super::worker_pods`]) does the
 //! rest. A start that is under way is cancelled here.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -93,7 +94,8 @@ pub(super) fn unreadable() -> CoordinatorCallError {
 }
 
 /// Whether work on `row` may start in a pod of its own for `coordinator` (plan *Design* 2, 1 and
-/// 2). **Blocking**, as long as GitHub takes, but not past `until`.
+/// 2); the default branches that GitHub named meanwhile. **Blocking**, as long as GitHub takes, but
+/// not past `until`.
 pub(super) fn judge(
     shared: &Shared,
     coordination: &CoordinationService,
@@ -102,20 +104,24 @@ pub(super) fn judge(
     coordinator: &str,
     template: TemplateSeen,
     until: Until,
-) -> Result<(), CoordinatorCallError> {
+) -> Result<BTreeMap<String, String>, CoordinatorCallError> {
     one_of_its_own(row)?;
+    let branches = project_access::Branches::default();
     let repositories: Vec<RepositoryAccess> = project_access::repositories_within(
         &coordination.github_api(),
         coordination.tokens(),
         rows,
         row,
         until.at_most(ACCESS_LIMIT),
+        &branches,
     )?;
     startable(
         row,
         &access(shared, coordination, row, coordinator, repositories),
         template,
-    )
+    )?;
+    let named = branches.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    Ok(named)
 }
 
 /// Refuses `row` unless its one repository is the project's own: a pod is made for work on one

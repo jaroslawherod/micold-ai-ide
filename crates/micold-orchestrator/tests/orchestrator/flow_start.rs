@@ -586,6 +586,77 @@ async fn a_silent_github_refuses_a_start_in_time() {
     assert!(silent(&kept), "{kept:?}");
 }
 
+/// A flow with a step, a skill, a prompt and a server of its own: every folder a start reads.
+const RICH: &[(&str, &str)] = &[
+    (FLOW, REVIEW),
+    (
+        ".micold/flow/steps/mine/step.toml",
+        "kind = \"review\"\nrubric = \"texts/rubric.md\"\n[harness]\nskills = [\"house\"]\nmcp = [\"tracker\"]\n",
+    ),
+    (".micold/flow/steps/mine/texts/rubric.md", "Look.\n"),
+    (WORKER, "Speak plainly.\n"),
+    (
+        ".claude/skills/house/SKILL.md",
+        "---\nname: house\ndescription: The style.\n---\nTabs.\n",
+    ),
+    (".mcp.json", r#"{"mcpServers": {"tracker": {"command": "tracker"}}}"#),
+];
+
+/// #3228: with a GitHub that answers each request late, a start gets through, at the latest on the
+/// second try: what the first one read of the commit is not asked for again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_github_lets_a_start_through_by_the_second_try() {
+    let (stand, office) = Stand::with_office().await;
+    stand.has_flow(RICH);
+    stand.listener.github.label("acme/a", 41, &["docs"]);
+    let task = stand.for_issue(&office, "one", 41).await;
+    stand.listener.github.slow(Duration::from_millis(500));
+    if let Err(first) = stand.begins(&office, &task).await {
+        assert_eq!(first.code, "flow_unreadable", "{first:?}");
+        stand.begins(&office, &task).await.unwrap();
+    }
+    assert!(flow_of(stand.dir(), &task).await.is_some());
+}
+
+/// #3228: a start asks for the repository once, and a later one for no tree or file that it has read of
+/// the commit; a change of the default branch counts at once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_later_start_reads_only_what_changed_on_the_default_branch() {
+    let (stand, office) = Stand::with_office().await;
+    let github = &stand.listener.github;
+    let mistaken = "framework = 1\npreset = \"none-such\"\n";
+    stand.has_flow(&[(FLOW, mistaken), (WORKER, "Speak plainly.\n")]);
+    let task = stand.enqueue(&office, "one").await;
+    let asked = |before: usize| -> Vec<String> {
+        let seen = github.requests().split_off(before);
+        seen.into_iter().map(|r| r.path).collect()
+    };
+    let objects = |paths: &[String]| -> usize {
+        let object = |p: &&String| p.contains("/git/trees/") || p.contains("/git/blobs/");
+        paths.iter().filter(object).count()
+    };
+
+    let before = github.requests().len();
+    let (_, kept) = stand.refused(&office, &task).await;
+    let first = asked(before);
+    assert!(objects(&first) > 0, "{first:?}");
+    let repository = first.iter().filter(|p| *p == "/repos/acme/a").count();
+    assert_eq!(repository, 1, "{first:?}");
+
+    let before = github.requests().len();
+    assert_eq!(stand.refused(&office, &task).await.1, kept);
+    assert_eq!(objects(&asked(before)), 0);
+
+    let commit = stand.has_flow(&[(FLOW, LIGHT), (WORKER, "Speak plainly.\n")]);
+    let before = github.requests().len();
+    stand.begins(&office, &task).await.unwrap();
+    assert_eq!(flow_of(stand.dir(), &task).await.unwrap().commit, commit);
+    // The prompt is the file it was.
+    let changed = asked(before);
+    let blobs = changed.iter().filter(|p| p.contains("/git/blobs/")).count();
+    assert_eq!(blobs, 1, "{changed:?}");
+}
+
 /// Contract flow-files.md, *Limits*: a flow whose two long texts are as long as they may be is accepted
 /// and stored as it is; one byte more is a mistake.
 #[tokio::test(flavor = "multi_thread")]
