@@ -82,10 +82,26 @@ one-time token and keeps its certificate on its volume.
 1. Turn on `link.enabled` and `orchestrator.enroll.enabled`.
 2. Make one token per replica with the client API request `create_enrollment_token` (owner only) and store
    them in a Secret, one key `token-<ordinal>` each.
-3. Set `daemonExample.caSha256` to `openssl x509 -in ca.crt -outform DER | sha256sum`.
+3. Set `daemonExample.caSha256` to `openssl x509 -in ca.crt -outform DER | sha256sum`, where `ca.crt` is the
+   one you put in the `orchestrator.ca.secret` Secret.
 4. Replace `REPLACE-TAG` with your release and `kubectl apply` the file.
 
 `revoke_daemon` takes a daemon away again.
+
+To make a token, sign in to the web client as the owner and run this in the browser's developer console on
+that page:
+
+```js
+const api = location.origin;
+const reply = await fetch(`${api}/auth/refresh`, { method: "POST", credentials: "include" });
+const { access_token } = await reply.json();
+const socket = new WebSocket(`${api.replace("http", "ws")}/api/ws`);
+socket.onopen = () => {
+  socket.send(JSON.stringify({ type: "auth", token: access_token }));
+  socket.send(JSON.stringify({ id: 1, type: "create_enrollment_token", ttl_seconds: 3600, label: "build box" }));
+};
+socket.onmessage = ({ data }) => console.log(data);
+```
 
 ## Database
 
