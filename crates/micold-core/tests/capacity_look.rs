@@ -413,7 +413,11 @@ fn a_row_goes_when_its_task_cannot_be_started_for_another_reason_than_room() {
         .spent
     };
     let gone = ("m1".to_owned(), "gone".to_owned());
-    assert_eq!(spent(&tasks, 0), [gone.clone()], "want of room keeps them");
+    assert_eq!(
+        spent(&tasks, 0),
+        std::slice::from_ref(&gone),
+        "want of room keeps them"
+    );
     tasks[0].failed = true;
     assert_eq!(spent(&tasks, 3), [("m1".to_owned(), "t0".to_owned()), gone]);
 }
