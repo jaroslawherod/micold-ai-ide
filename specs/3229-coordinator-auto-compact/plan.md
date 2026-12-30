@@ -121,7 +121,7 @@ again after your context was compacted." (FR-014).
 
 - `daemon-configuration.md`: a row in the `[session]` table and a section *Auto-compact of coordinator sessions* after the workers' one: modes, the
   limit, the default and why, about 33K between threshold and compaction point, effect at the next start or resume, the table per CLI, what wins
-  over it (a variable of the user's; not what is in Claude Code's own settings, which combines with it), `mode = "default"` as the way back, and the two differences from the workers' setting.
+  over it (a variable of the user's; not what is in Claude Code's own settings: its size option there loses to this setting while it is on, another compaction variable there combines with it), `mode = "default"` as the way back, and the two differences from the workers' setting.
   Ways to override it are `[[ai.cli]].env`, `session.env_allowlist` and the environment-include script. The page says elsewhere that `[session.env]`
   reaches every session, so the section says that a compaction variable in `[session.env]` or `[session.secret_env]` does not reach a session
   today and does not override this setting (research R5).
@@ -133,11 +133,11 @@ again after your context was compacted." (FR-014).
 |---|---|---|
 | FR-002 to FR-006, FR-010 to FR-012 | core unit | `auto_compact.rs`: both tables read from TOML and what they mean, default, limits 99,999 and 100,000, `env` per CLI and mode, each of the four variables alone puts the setting aside, also when empty or `0` |
 | FR-001, FR-006, SC-005 | core unit | `daemon_config/tests.rs`: V21 for each bad value, message names the setting; unknown keys; a good value of each table is accepted beside the other |
-| FR-001, FR-007, FR-009 to FR-011, SC-003 | daemon, stand-in CLI that records its environment | `mcp_binding_spawn.rs`, in a terminal, with both tables set to different values: coordinator, worker, ordinary session, coordinator in a task's worktree, each with its own setting only; fresh, resume, crash respawn; `[[ai.cli]].env` and an allowlisted variable win; Copilot, which the sandbox has, gets nothing. `install_recording_cli` and `launched_env` are extended by the four variables |
+| FR-001, FR-007, FR-009 to FR-011, SC-003 | daemon, stand-in CLI that records its environment | `mcp_binding_spawn.rs`, in a terminal, with both tables set to different values: coordinator, worker, ordinary session, coordinator in a task's worktree, each with its own setting only; fresh, resume, crash respawn; `[[ai.cli]].env` and an allowlisted variable win, the former also at the crash respawn; Copilot, which the sandbox has, gets nothing. `install_recording_cli` and `launched_env` are extended by the four variables |
 | FR-007 in the structured view | daemon, structured stand-in | `respawn_backoff_ladder.rs`: a coordinator, started and then respawned after a crash, has the setting at both launches. The stand-in's `env-record` is extended by the four variables |
 | FR-008 | daemon | `mcp_binding_spawn.rs`: the configuration changes, the process is the same, the next launch has the new value |
 | FR-013, FR-014 | core contract | `role_prompt_contract.rs`; the launch tests of #2894 already show the prompt at start, resume and respawn |
-| US1.1, US1.3 end to end | real orchestrator and daemon over sockets, stand-in CLI | `ws_coordinator_runtime.rs`: a coordinator started over `/api/ws`, in the structured view, has the default window |
+| US1.1 end to end | real orchestrator and daemon over sockets, stand-in CLI | `ws_coordinator_runtime.rs`: a coordinator started over `/api/ws`, in the structured view, has the default window |
 | SC-001, SC-002, SC-004 | real Claude Code, by hand | [quickstart.md](quickstart.md) B |
 | FR-015 | docs build in CI, review | |
 

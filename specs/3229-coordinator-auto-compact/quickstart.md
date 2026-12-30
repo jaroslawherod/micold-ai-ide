@@ -25,3 +25,4 @@ All pass. The first one covers both the setting and its validation (`v21_…auto
 4. Set `mode = "default"`. The running coordinator still says 180K; after a stop and a resume it says the model's own window.
 5. Set `mode = "off"` and resume: no autocompact buffer, and `/compact` still works.
 6. Set `window_tokens = 50000`: `micold-daemon config check` refuses it and names `session.coordinator_auto_compact`.
+7. Set `window_tokens = 500000` on a model with a 200K window: the coordinator starts without an error, and `/context` says 200K.
