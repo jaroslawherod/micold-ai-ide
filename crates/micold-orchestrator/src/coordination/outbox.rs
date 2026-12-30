@@ -11,14 +11,18 @@ use micold_core::coordination::message::{MessageState, MessageStore, StatePatch,
 use super::messages::Pointer;
 
 /// How long a worker's parked pointer waits for its session to be placed, in seconds. Its message
-/// stays in the reader's inbox after that. A coordinator's waits as long as it is away (#2995).
+/// stays in the reader's inbox after that.
 const PARKED_SECS: i64 = 600;
 
 /// What is left to tell.
 #[derive(Debug, Default)]
 pub struct Outbox {
     untold: AtomicBool,
+    /// The pointers of workers.
     parked: Mutex<Vec<(i64, Pointer)>>,
+    /// The coordinators that a line may be due for: `coordinator_wakes::watch` judges each on its next
+    /// tick (#3230). No line is kept, as its count would be out of date.
+    asked: Mutex<BTreeSet<String>>,
     /// The moves into IMPLEMENT, by task and number, that the plan's own call made: the worker did not
     /// wait, and `go_on` leaves them alone (#2903).
     at_once: Mutex<BTreeSet<(String, i64)>>,
@@ -57,29 +61,44 @@ impl Outbox {
         parked.iter().map(|(_, p)| p.clone()).collect()
     }
 
+    /// The coordinators that were asked for and not taken yet.
+    #[cfg(test)]
+    pub(crate) fn asked(&self) -> Vec<String> {
+        let asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.iter().cloned().collect()
+    }
+
+    /// Notes that a line may be due for `coordinator`.
+    pub(crate) fn ask(&self, coordinator: &str) {
+        let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.insert(coordinator.to_owned());
+    }
+
+    /// Takes the coordinators that were asked for.
+    pub(crate) fn take_asked(&self) -> BTreeSet<String> {
+        std::mem::take(&mut *self.asked.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
     /// Whether some event was not stored since the last call.
     pub(crate) fn take_missed(&self) -> bool {
         self.untold.swap(false, Ordering::AcqRel)
     }
 
-    /// Keeps `pointers` for the next tick. `since` is when they were made, in Unix seconds.
+    /// Keeps `pointers` for the next tick. `since` is when they were made, in Unix seconds. Of a
+    /// coordinator's only its coordinator is noted ([`Self::ask`]).
     pub fn park(&self, since: i64, pointers: impl IntoIterator<Item = Pointer>) {
         let mut parked = self.parked.lock().unwrap_or_else(PoisonError::into_inner);
         for pointer in pointers {
+            if pointer.session.is_none() {
+                self.ask(&pointer.coordinator);
+                continue;
+            }
             let same =
                 |p: &Pointer| p.coordinator == pointer.coordinator && p.session == pointer.session;
             if !parked.iter().any(|(_, p)| same(p)) {
                 parked.push((since, pointer));
             }
         }
-    }
-
-    /// Whether a pointer for the coordinator's own session is parked.
-    pub(crate) fn holds_one_of(&self, coordinator: &str) -> bool {
-        let parked = self.parked.lock().unwrap_or_else(PoisonError::into_inner);
-        parked
-            .iter()
-            .any(|(_, p)| p.coordinator == coordinator && p.session.is_none())
     }
 
     /// Whether a pointer for the worker's `session` is parked.
@@ -114,7 +133,7 @@ impl Outbox {
                     return true;
                 };
                 let outstanding = outstanding(&all, p.session.as_deref());
-                if p.session.is_none() || now - since < PARKED_SECS {
+                if now - since < PARKED_SECS {
                     return !outstanding.is_empty();
                 }
                 let dropped = StatePatch {

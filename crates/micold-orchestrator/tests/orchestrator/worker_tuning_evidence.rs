@@ -327,8 +327,10 @@ async fn two_failures_of_one_look_type_one_pointer() {
         stand.failed_told(&office).await.len() == 2
     })
     .await;
+    stand.sql(A_MINUTE_AGO).await;
     until("a pointer is typed", async || typed() > before).await;
-    tokio::time::sleep(LOOK * 20).await;
+    // Longer than two looks at the coordinators.
+    tokio::time::sleep(Duration::from_secs(5)).await;
     assert_eq!(typed(), before + 1);
 }
 

@@ -5,6 +5,7 @@
 use micold_core::coordination::message::{
     MessageState, MessageStore as _, NewMessage, StoredMessage,
 };
+use micold_core::coordination::wake::CoordinatorEvent;
 use micold_core::coordination::worker_pod::{step, Change, Seen, WorkerRecord, WorkerState};
 use micold_core::coordination::worker_settings_view::Setting;
 use micold_core::coordination::worker_tuning::{
@@ -17,12 +18,9 @@ use micold_core::fleet::worker_report::WorkerReport;
 use micold_core::platform::protocol::hashing::sha256_hex;
 use serde_json::{json, Value};
 
-use super::unit_supervision::INTERRUPTED_EVENT;
 use super::worker_diagnostics::Cluster;
 use super::worker_evidence_store::{SettingReport, Tell, Unless};
-use super::worker_pods::{
-    of_worker, ref_of, text, told, Memory, WorkerPods, FAILED_EVENT, SCRIPT_FAILED_EVENT,
-};
+use super::worker_pods::{of_worker, ref_of, text, told, Memory, WorkerPods};
 use crate::coordination::service::CoordinationService;
 use crate::fleet::edge_controller::parse_rfc3339;
 
@@ -210,7 +208,9 @@ fn is_told_as_cut_off(
     all.iter().any(|(stored, state)| {
         let message = &stored.message;
         let of_unit = message.unit.as_deref() == Some(unit);
-        if !of_unit || message.event_type.as_deref() != Some(INTERRUPTED_EVENT) {
+        if !of_unit
+            || message.event_type.as_deref() != Some(CoordinatorEvent::WorkerInterrupted.as_str())
+        {
             return false;
         }
         let body: Value = serde_json::from_str(&message.body).unwrap_or_default();
@@ -243,7 +243,12 @@ pub(super) fn name_failure(body: &mut Value, failure: &WorkerFailure) {
 
 /// `worker_failed` for `failure` of `row`'s worker.
 fn tell(coordination: &CoordinationService, row: &WorkerRecord, failure: &WorkerFailure) -> Tell {
-    let same = format!("{FAILED_EVENT}:{}:{}:", row.unit, failure.kind.reason());
+    let same = format!(
+        "{}:{}:{}:",
+        CoordinatorEvent::WorkerFailed.as_str(),
+        row.unit,
+        failure.kind.reason()
+    );
     let mut body = json!({
         "unit": row.unit,
         "task": row.task,
@@ -254,7 +259,7 @@ fn tell(coordination: &CoordinationService, row: &WorkerRecord, failure: &Worker
     name_failure(&mut body, failure);
     let subject = format!("a worker {}", failure.kind.words());
     let key = format!("{same}{}", failure.source);
-    let message: NewMessage = of_worker(row, &key, FAILED_EVENT, &subject, &body);
+    let message: NewMessage = of_worker(row, &key, CoordinatorEvent::WorkerFailed, &subject, &body);
     Tell {
         message,
         unless: Unless::Unread(same),
@@ -287,10 +292,21 @@ fn tell_script(
     if let Some(code) = script.exit_code {
         body["exit_code"] = json!(code);
     }
-    let key = format!("{SCRIPT_FAILED_EVENT}:{}:{}", row.unit, failure.source);
+    let key = format!(
+        "{}:{}:{}",
+        CoordinatorEvent::WorkerScriptFailed.as_str(),
+        row.unit,
+        failure.source
+    );
     let subject = "the start-up script of a worker failed";
     Some(Tell {
-        message: of_worker(row, &key, SCRIPT_FAILED_EVENT, subject, &body),
+        message: of_worker(
+            row,
+            &key,
+            CoordinatorEvent::WorkerScriptFailed,
+            subject,
+            &body,
+        ),
         unless: Unless::ScriptTold(script.hash.clone()),
     })
 }

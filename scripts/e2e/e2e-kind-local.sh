@@ -256,7 +256,8 @@ coordinator_runs() {
   role="$(k -n "$NS" get daemoninstance "$inst" -o jsonpath='{.spec.role}' 2>/dev/null)"
   session="$(e2e_client_call "{\"id\": 4, \"type\": \"get_coordinator_runtime\", \"coordinator\": \"$c\"}" | jq -r '.runtime.session // empty')"
   [ "$state" = running ] || { k -n "$NS" get daemoninstances -o yaml >&2 || true; [ -z "$d" ] || k -n "$NS" logs "pod/$(k -n "$NS" get daemoninstance "$inst" -o jsonpath='{.status.podName}')" -c daemon --tail 60 >&2 || true; }
-  e2e_client_call "{\"id\": 5, \"type\": \"remove_coordinator\", \"coordinator\": \"$c\"}" >/dev/null || true
+  local removal
+  removal="$(e2e_client_call "{\"id\": 5, \"type\": \"remove_coordinator\", \"coordinator\": \"$c\"}")" || removal=""
   kill "$E2E_PF_PID" 2>/dev/null || true
   # #2460 M3: removing the coordinator releases its pod.
   local released=0
@@ -265,7 +266,7 @@ coordinator_runs() {
       k -n "$NS" get daemoninstance "$inst" >/dev/null 2>&1 || { released=1; break; }
       sleep 2
     done
-    [ "$released" = 1 ] || { say "coordinator local-c1's instance $inst is still there 120 s after remove_coordinator" >&2; return 1; }
+    [ "$released" = 1 ] || { say "coordinator local-c1's instance $inst is still there 120 s after remove_coordinator, which answered: ${removal:-nothing}" >&2; return 1; }
   fi
   [ "$state" = running ] || { say "coordinator local-c1 is '$state', not running within 240 s" >&2; return 1; }
   [ -n "$d" ] && [ "$role" = coordinator ] || { say "coordinator local-c1 has no own pod (daemon '$d', instance role '$role')" >&2; return 1; }

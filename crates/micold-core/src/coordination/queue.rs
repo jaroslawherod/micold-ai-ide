@@ -16,10 +16,6 @@ pub const MAX_UNFINISHED_TASKS: usize = 200;
 pub const MAX_BRIEF_BYTES: usize = 16 * 1024;
 /// The longest title, in bytes.
 pub const MAX_TITLE_BYTES: usize = 200;
-/// The event type of a free-capacity notice (FR-062).
-pub const CAPACITY_FREE_EVENT: &str = "capacity_free";
-/// The event type of a task that became blocked (FR-061).
-pub const TASK_BLOCKED_EVENT: &str = "item_blocked";
 
 /// A task's state (FR-060).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -318,7 +314,7 @@ pub struct Announced {
 /// The look at what can be started where every worker gets a pod of its own (#2915 research R7,
 /// FR-014): it compares states, so nothing that made room has to say so. `room` is whether a worker
 /// gets a place now, `quiet` whether nothing is announced yet, and `unread` the coordinators with a
-/// [`CAPACITY_FREE_EVENT`] that they did not acknowledge.
+/// [`CoordinatorEvent::CapacityFree`](super::wake::CoordinatorEvent) that they did not acknowledge.
 pub fn look(
     running_coordinators: &[String],
     board: &Board,

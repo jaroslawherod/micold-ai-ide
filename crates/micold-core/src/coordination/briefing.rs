@@ -116,6 +116,7 @@ impl Briefing {
             }
         }
         text.push_str(&projects_paragraph(projects));
+        text.push_str(LATE_EVENTS);
         text.push_str(STATE_AREA);
         text
     }
@@ -180,7 +181,7 @@ they start by themselves:\n";
 
 /// The fixed sentences Micold writes into a user turn, so that the token analysis counts them as
 /// Micold's (#3141). Each is the constant the message is built from.
-pub const RUNTIME_TEXTS: [&str; 16] = [
+pub const RUNTIME_TEXTS: [&str; 17] = [
     OPENING,
     NO_PROJECTS,
     GONE,
@@ -188,6 +189,7 @@ pub const RUNTIME_TEXTS: [&str; 16] = [
     RUNNING,
     ENDED,
     CUT_OFF,
+    LATE_EVENTS,
     STATE_AREA,
     INTERRUPTED,
     LIVE,
@@ -313,6 +315,10 @@ pub fn orders_paragraph(hold: &[HeldTask], first: &[(String, String)]) -> String
     text
 }
 
+/// How events reach a coordinator that has nothing to do about them (#3230 FR-020).
+const LATE_EVENTS: &str = "An event that needs nothing from you can reach your inbox late and \
+together with others: the time in it says when it happened.\n";
+
 /// Where the session keeps what it must remember (FR-017, FR-019).
 const STATE_AREA: &str = "You work in your state area. Keep what you learn in memory.md, your \
 decisions in decisions.md and anything else under notes/; each change is committed for you. \
@@ -379,6 +385,20 @@ mod tests {
             !text.contains("gone"),
             "a first start loses nothing: {text}"
         );
+    }
+
+    /// #3230 FR-020.
+    #[test]
+    fn every_briefing_says_that_an_event_can_come_late() {
+        let (name, projects) = ("Release".to_owned(), vec!["p".to_owned()]);
+        for briefing in [
+            Briefing::first(name.clone(), projects.clone()),
+            Briefing::after_loss(name.clone(), projects.clone(), vec![], vec![]),
+            Briefing::after_session_end(name, projects, vec![]),
+        ] {
+            let text = briefing.render();
+            assert!(text.contains("late and together with others"), "{text}");
+        }
     }
 
     #[test]

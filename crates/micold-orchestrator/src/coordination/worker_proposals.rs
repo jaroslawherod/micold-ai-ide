@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use micold_core::access::audit::NewAuditEntry;
 use micold_core::coordination::message::{MessageKind, NewMessage, StoredMessage, RUNTIME_SENDER};
+use micold_core::coordination::wake::CoordinatorEvent;
 use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
 use micold_core::coordination::worker_resize::restarts_for;
 use micold_core::coordination::worker_settings_view::{Setting, CLI_DEFAULT};
@@ -43,9 +44,6 @@ use crate::workspaces::projects_store::ProjectRow;
 
 /// The tools that this file serves.
 pub(super) const TOOLS: &[&str] = &["propose_worker_setting", "withdraw_worker_proposal"];
-
-/// The event that tells a coordinator what became of its proposal (FR-015).
-pub const ANSWERED_EVENT: &str = "worker_proposal_answered";
 
 /// The options of the question; `answer_worker_proposal` takes the answer, not these.
 const OPTIONS: [&str; 2] = ["Confirm", "Decline"];
@@ -357,7 +355,8 @@ impl Asked {
             kind: MessageKind::Question,
             from_session: self.session.clone(),
             options,
-            ..super::messages::event(
+            // A question for the user alone, no event of the coordinator's inbox.
+            ..super::messages::worker_event(
                 &new.coordinator,
                 None,
                 None,
@@ -416,9 +415,12 @@ fn told(proposal: &Proposal, project: &str, said: Value) -> NewMessage {
     let message = super::messages::event(
         &proposal.coordinator,
         None,
-        None,
-        &format!("{ANSWERED_EVENT}:{}", proposal.id),
-        ANSWERED_EVENT,
+        &format!(
+            "{}:{}",
+            CoordinatorEvent::WorkerProposalAnswered.as_str(),
+            proposal.id
+        ),
+        CoordinatorEvent::WorkerProposalAnswered,
         &subject,
         &body.to_string(),
     );

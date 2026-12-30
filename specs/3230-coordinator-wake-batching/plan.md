@@ -14,7 +14,7 @@ Each message for a coordinator gets a class: *now*, *grouped* (60 seconds) or *q
 
 **Primary Dependencies**: those of the workspace (`tokio`, `sqlx`, `serde_json`); none is added
 
-**Storage**: the orchestrator's store, SQLite or PostgreSQL. Migration 0051: two columns on `message_state`, one table `capacity_offers`
+**Storage**: the orchestrator's store, SQLite or PostgreSQL. Migration 0054: two columns on `message_state`, one table `capacity_offers`
 
 **Testing**: `cargo test`: unit tests in `micold-core` and `micold-orchestrator`, store tests on both dialects, end to end with a real orchestrator and a real daemon over sockets
 
@@ -139,7 +139,7 @@ crates/micold-core/src/coordination/
 ├── pr_monitor.rs, briefing.rs    # typed events; the sentence
 crates/micold-core/src/platform/mcp/tools.rs
 crates/micold-orchestrator/
-├── migrations/{sqlite,postgres}/0051_wake_classes.sql   # new
+├── migrations/{sqlite,postgres}/0054_wake_classes.sql   # new
 ├── src/coordination/
 │   ├── coordinator_wakes.rs      # type_line, watch, look, repetitions
 │   ├── capacity_offers_store.rs  # new

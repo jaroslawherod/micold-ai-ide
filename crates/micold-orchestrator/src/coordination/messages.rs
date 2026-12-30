@@ -14,6 +14,7 @@ use micold_core::coordination::message::{
     StoredMessage,
 };
 use micold_core::coordination::unit::{StoredUnit, UnitState};
+use micold_core::coordination::wake::{self, CoordinatorEvent};
 use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
 use micold_core::fleet::store::{CoordinatorStore, UnitStore};
 use micold_core::platform::client_api::messages::{
@@ -183,8 +184,8 @@ pub(super) fn new_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
-/// Store `message` and, when it is new and its reader has no pointer outstanding, mark it pointed
-/// and return the pointer (FR-034, FR-035).
+/// Store `message` and, when it is new and its reader has to be told now, return the pointer (FR-034,
+/// FR-035; for a coordinator #3230 FR-006).
 pub(super) fn store(
     env: &MessageEnv<'_>,
     message: NewMessage,
@@ -204,18 +205,10 @@ pub(super) fn store(
     Ok((stored, pointer))
 }
 
-/// Stores `event`, which asks for no reaction: it is in the inbox, and no pointer tells of it.
-pub(super) fn store_quiet(
-    env: &MessageEnv<'_>,
-    event: NewMessage,
-) -> Result<(), CoordinatorCallError> {
-    validate(&event).map_err(message_error)?;
-    env.messages.insert(event, env.now).map_err(internal)?;
-    Ok(())
-}
-
 /// The pointers that tell of the messages `new`, which one transaction stored: one for each reader,
-/// marked outstanding, and none for a reader that has one outstanding for an earlier message.
+/// and none for a reader that has one outstanding for an earlier message. A worker's is marked
+/// outstanding. A coordinator's is one when a line is due (`wake::first_line`), and nothing is marked
+/// before `coordinator_wakes::type_line` typed it.
 pub(super) fn pointers_of(
     env: &MessageEnv<'_>,
     new: &[StoredMessage],
@@ -239,6 +232,13 @@ fn pointer_of(
     let coordinator = stored.message.coordinator.clone();
     let reader = stored.message.to_session.clone();
     let all = env.messages.list(&coordinator).map_err(internal)?;
+    if reader.is_none() {
+        return Ok(wake::first_line(&all, env.now).then(|| Pointer {
+            text: pointer_text(inbox(&all, None).len()),
+            coordinator,
+            session: None,
+        }));
+    }
     let others: Vec<&MessageState> = all
         .iter()
         .filter(|(m, _)| m.message.to_session == reader && new.iter().all(|n| n.id != m.id))
@@ -272,21 +272,20 @@ pub(super) fn pointer_again(
     pointer_of(env, stored, std::slice::from_ref(stored))
 }
 
-/// Store a runtime `event` of `event_type` for `coordinator`'s own session under `request_id` (its
+/// Store a runtime event of `event_type` for `coordinator`'s own session under `request_id` (its
 /// transition key, so a replay stores nothing twice; #2778 M5, M6), and the pointer to type when it
 /// is new and the coordinator has none outstanding.
 pub fn store_event(
     env: &MessageEnv<'_>,
     coordinator: &str,
     request_id: &str,
-    event_type: &str,
+    event_type: CoordinatorEvent,
     subject: &str,
     body: &str,
 ) -> Result<Option<Pointer>, CoordinatorCallError> {
-    Ok(store_event_for(
+    Ok(store_event_about(
         env,
         coordinator,
-        None,
         None,
         request_id,
         event_type,
@@ -296,22 +295,35 @@ pub fn store_event(
     .1)
 }
 
-/// [`store_event`] for reader `to_session` (a worker's; `None` the coordinator's) about `unit`
-/// (#2778 M6, FR-073): the stored event and its pointer.
-#[allow(clippy::too_many_arguments)]
-pub fn store_event_for(
+/// [`store_event`] about `unit` (#2778 M6, FR-073): the stored event and its pointer.
+pub fn store_event_about(
     env: &MessageEnv<'_>,
     coordinator: &str,
-    to_session: Option<&str>,
+    unit: Option<&str>,
+    request_id: &str,
+    event_type: CoordinatorEvent,
+    subject: &str,
+    body: &str,
+) -> Result<(StoredMessage, Option<Pointer>), CoordinatorCallError> {
+    let event = event(coordinator, unit, request_id, event_type, subject, body);
+    store(env, event)
+}
+
+/// [`store_event_about`] for the session `to_session` of a worker.
+#[allow(clippy::too_many_arguments)]
+pub fn store_worker_event(
+    env: &MessageEnv<'_>,
+    coordinator: &str,
+    to_session: &str,
     unit: Option<&str>,
     request_id: &str,
     event_type: &str,
     subject: &str,
     body: &str,
 ) -> Result<(StoredMessage, Option<Pointer>), CoordinatorCallError> {
-    let event = event(
+    let event = worker_event(
         coordinator,
-        to_session,
+        Some(to_session),
         unit,
         request_id,
         event_type,
@@ -321,8 +333,50 @@ pub fn store_event_for(
     store(env, event)
 }
 
-/// A runtime event, as [`store_event_for`] stores it.
+/// A runtime event for a coordinator's inbox, as [`store_event_about`] stores it.
 pub(super) fn event(
+    coordinator: &str,
+    unit: Option<&str>,
+    request_id: &str,
+    event_type: CoordinatorEvent,
+    subject: &str,
+    body: &str,
+) -> NewMessage {
+    runtime_message(
+        coordinator,
+        None,
+        unit,
+        request_id,
+        event_type.as_str(),
+        subject,
+        body,
+    )
+}
+
+/// A runtime event that is none of a coordinator's inbox, and so has no class: one for a worker's
+/// session, or what the question to the user about a worker setting is built on.
+pub(super) fn worker_event(
+    coordinator: &str,
+    to_session: Option<&str>,
+    unit: Option<&str>,
+    request_id: &str,
+    event_type: &str,
+    subject: &str,
+    body: &str,
+) -> NewMessage {
+    runtime_message(
+        coordinator,
+        to_session,
+        unit,
+        request_id,
+        event_type,
+        subject,
+        body,
+    )
+}
+
+/// What both forms of a runtime event are built with.
+fn runtime_message(
     coordinator: &str,
     to_session: Option<&str>,
     unit: Option<&str>,
@@ -639,7 +693,7 @@ pub fn settle_ended(
 /// running again, a daemon coming or going, a selection changing. Within SC-009's 5 s.
 const CAPACITY_WATCH: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// How often the pointers that were not typed are tried again.
+/// How often the pointers that were not typed are tried again, and the coordinators looked at.
 const PARKED_RETRY: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Every how many [`CAPACITY_WATCH`] ticks the exit watch lists the directory, while a worker runs.
@@ -653,9 +707,6 @@ const AWAY_SECS: i64 = micold_core::fleet::resume::RESUME_WINDOW.as_secs() as i6
 /// How long an offline daemon that holds several workers may stay away before their coordinator is
 /// told, in seconds (#2995 FR-038): as long as a worker in a pod of its own.
 const UNREACHABLE_SECS: i64 = 180;
-
-/// For how long after such a message its pointer is made again when that failed, in seconds.
-const POINT_AGAIN_SECS: i64 = 60;
 
 /// The sessions each daemon that was asked and answered holds, by daemon id.
 pub type Answers = std::collections::BTreeMap<String, std::collections::BTreeSet<String>>;
@@ -840,7 +891,6 @@ fn tell_away_or_back(
     away: Option<i64>,
     about: &dyn Fn(&StoredUnit) -> Option<super::unit_supervision::About>,
 ) -> Result<Option<Pointer>, CoordinatorCallError> {
-    use super::worker_pods::{BACK_EVENT, UNREACHABLE_EVENT};
     let coordinator = unit.record.coordinator.as_str();
     let id = unit.record.id.as_str();
     let all = env.messages.list(coordinator).map_err(internal)?;
@@ -849,31 +899,27 @@ fn tell_away_or_back(
         .filter(|(m, _)| m.message.unit.as_deref() == Some(id))
         .rfind(|(m, _)| {
             matches!(
-                m.message.event_type.as_deref(),
-                Some(UNREACHABLE_EVENT | BACK_EVENT)
+                m.message
+                    .event_type
+                    .as_deref()
+                    .and_then(CoordinatorEvent::parse),
+                Some(CoordinatorEvent::WorkerUnreachable | CoordinatorEvent::WorkerBack)
             )
         });
-    if let Some(told) =
-        last.filter(|(m, _)| env.now.saturating_sub(m.created_at) < POINT_AGAIN_SECS)
-    {
-        if let Some(pointer) = pointer_again(env, told)? {
-            return Ok(Some(pointer));
-        }
-    }
-    let last = last
-        .map(|(m, _)| m)
-        .filter(|m| m.message.event_type.as_deref() == Some(UNREACHABLE_EVENT));
+    let last = last.map(|(m, _)| m).filter(|m| {
+        m.message.event_type.as_deref() == Some(CoordinatorEvent::WorkerUnreachable.as_str())
+    });
     let (key, kind, subject, cause, next) = match (last, away) {
         (None, Some(since)) => (
             format!("{id}:away:{since}"),
-            UNREACHABLE_EVENT,
+            CoordinatorEvent::WorkerUnreachable,
             "a worker cannot be reached",
             "the machine it runs on does not answer",
             "wait: you are told when it is back, or that it stopped. Do not start its work again",
         ),
         (Some(told), None) => (
             format!("{}:back", told.message.request_id),
-            BACK_EVENT,
+            CoordinatorEvent::WorkerBack,
             "a worker is back",
             "the machine it runs on answers again",
             "its conversation goes on where it was; you are told when its turn was cut off",
@@ -884,12 +930,15 @@ fn tell_away_or_back(
     let Some(about) = about(unit) else {
         return Ok(None);
     };
-    let body = json!({
+    let mut body = json!({
         "task": about.task, "ref": about.reference, "cause": cause, "next": next,
     });
+    // Its session ran all the time: only its machine was away.
+    if kind == CoordinatorEvent::WorkerBack {
+        body["resumed"] = json!(true);
+    }
     let body = body.to_string();
-    let (_, pointer) =
-        store_event_for(env, coordinator, None, Some(id), &key, kind, subject, &body)?;
+    let (_, pointer) = store_event_about(env, coordinator, Some(id), &key, kind, subject, &body)?;
     Ok(pointer)
 }
 
@@ -992,16 +1041,24 @@ pub(crate) fn watch_worker_exits(
     coordination: std::sync::Arc<crate::coordination::service::CoordinationService>,
     keeping: Option<std::sync::Weak<crate::fleet::provisioning::ProvisioningService>>,
 ) -> tokio::task::JoinHandle<()> {
-    let typing_from = shared.clone();
-    let retry = super::queue::retry_parked(
-        std::sync::Arc::clone(&coordination),
-        PARKED_RETRY,
+    let directory = || {
+        let typing_from = shared.clone();
         move || {
             let strong = typing_from.upgrade()?;
             let services = strong.services().cloned();
             let directory = crate::fleet::directory::InProcess::new(strong).with_services(services);
             Some(std::sync::Arc::new(directory) as std::sync::Arc<dyn super::daemons::SendPrompt>)
-        },
+        }
+    };
+    let retry = super::queue::retry_parked(
+        std::sync::Arc::clone(&coordination),
+        PARKED_RETRY,
+        directory(),
+    );
+    let wakes = super::coordinator_wakes::watch(
+        std::sync::Arc::clone(&coordination),
+        PARKED_RETRY,
+        directory(),
     );
     let looks = async move {
         let mut every = tokio::time::interval(CAPACITY_WATCH);
@@ -1187,6 +1244,7 @@ pub(crate) fn watch_worker_exits(
         tokio::select! {
             () = looks => {}
             () = retry => {}
+            () = wakes => {}
         }
     })
 }
@@ -1821,5 +1879,40 @@ impl crate::coordination::service::CoordinationService {
     /// a `Question` upsert on store, escalate, answer, ack, asker-gone, dismiss).
     pub fn messages_changed(&self) {
         self.coordinator_runtime.changes().notify_waiters();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                sources(&path, out);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                out.push(path);
+            }
+        }
+    }
+
+    /// An event built by hand would reach a coordinator without a class (#3230 FR-021).
+    #[test]
+    fn a_runtime_event_is_built_here_alone() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/coordination");
+        let mut files = Vec::new();
+        sources(&root, &mut files);
+        assert!(files.len() > 50, "the sources are found");
+        let by_hand = concat!("kind: MessageKind", "::Event");
+        let mut built: Vec<PathBuf> = files
+            .into_iter()
+            .filter(|path| std::fs::read_to_string(path).unwrap().contains(by_hand))
+            .map(|path| path.strip_prefix(&root).unwrap().to_owned())
+            .collect();
+        built.sort();
+        // `parent_input` is history: it has no class.
+        let here = ["messages.rs", "operations/record_parent_input.rs"];
+        assert_eq!(built, here.map(PathBuf::from));
     }
 }
