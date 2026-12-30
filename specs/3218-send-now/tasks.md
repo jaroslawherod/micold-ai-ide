@@ -57,7 +57,7 @@ No Setup phase: no new dependency, crate or directory.
 **Goal**: **Send now**, **Send all now**, the handed-over group and the "may not have received" mark, per contracts/ui.md.
 **Independent test**: `send_now_e2e.rs` with `send-now.spec.ts`.
 
-- [ ] T021 [US1] Mockups of the queue card's states (wide, 390 px, light, dark) in `specs/3218-send-now/mockups/`, planned with the `ui-design` skill against contracts/ui.md
+- [x] T021 [US1] Mockups of the queue card's states (wide, 390 px, light, dark) in `specs/3218-send-now/mockups/`, planned with the `ui-design` skill against contracts/ui.md
 - [x] T022 [P] [US1] Jest tests in `packages/protocol/tests/queue.test.ts` for `send_now`, its refusals and `handed` absent and present; then `sendNow` in `packages/protocol/src/api.ts`, `real/RealOrchestratorApi.ts` and `mock/index.ts`
 - [x] T023 [P] [US1] Jest tests in `apps/client/tests/ui/kit.test.tsx` for `disabledReason` and an item `divider`; then add both to `apps/client/src/ui/OverflowMenu.tsx` and `AppMenu.tsx`
 - [ ] T024 [US1] Jest tests in `apps/client/tests/features/sessions/transcript/queue.test.ts`: which controls a row offers (turn open or on hold; reader, disconnected, older daemon, open edit, slash command) and which sentence a handed-over message shows (current command, next pause, stop asked or no turn, `turn_end`); then implement in `apps/client/src/features/sessions/transcript/queue.ts` and the new refusal reasons in `apps/client/src/platform/api/errors.ts`
