@@ -604,7 +604,7 @@ reviews:
     verdict: pending
 declined: []
 handover: |
-  M3: T079-T091 ticked, pushed, no PR. Left for M3: verify.md, reviews (none of M3 run yet), gate.md, pr.md (PR text in /tmp/s/pr-title and pr-body.md). T064 still waits for real-sizes.json.
+  M3: T079-T091 ticked, pushed, no PR. Left for M3: verify.md, reviews (none of M3 run yet), gate.md, pr.md (write M3's PR title and body; those in /tmp/s are M2's). T064 still waits for real-sizes.json.
 escalation: None.
 followups:
   - "Possible coordination bug, seen in T065, not ours: after answer_question of a question the coordinator never acknowledged, later coordinator events type no pointer (messages.rs pointer_of / core needs_pointer: the answered question keeps pointer_pending with acked_at null, and read_inbox no longer lists it). The e2e reads and acknowledges before answering."
