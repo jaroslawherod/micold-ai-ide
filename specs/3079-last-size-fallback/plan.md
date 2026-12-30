@@ -106,7 +106,8 @@ its stage ([data-model.md](data-model.md)). In `worker_resize.rs`:
 
 `coordination/last_size.rs`, called by `ws.rs` for `continue_at_last_size {unit}`:
 
-1. The row waits for room (`waits_for_room`, pod present). A choice already asked is answered `ok`. Else refused `not_waiting_for_room`.
+1. The row waits for room (`waits_for_room`, pod present). A choice already asked is answered `ok`. Else refused `not_waiting_for_room`, also when the value in force no longer asks
+   for more than the last size.
 2. The instance is read: a bound pod is refused `has_room`; no `applied`: `last_size_unknown`; not readable: `cluster_unavailable`.
 3. One transaction with the row's compare-and-set: choice asked, state running, `resize = starting`, no cause, and the audit entry
    `worker.last_size_chosen`. A lost compare-and-set begins again at 1, so a discard counts.
@@ -215,4 +216,6 @@ is not a milestone: nothing to observe.
 
 ## Complexity Tracking
 
-No violation to justify.
+Principle I, the real path for M2: the web client has no test suite against a real orchestrator (#1954), so M2's
+Playwright runs on the mock, as for the other client features. The same request is proved end to end by M1's socket tests
+and by `t10` on kind.

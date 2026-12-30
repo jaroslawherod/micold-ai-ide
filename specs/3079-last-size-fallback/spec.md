@@ -115,7 +115,8 @@ what it says.
 **Acceptance Scenarios**:
 
 1. **Given** an open proposal for a larger size and a cluster that is known to have room, **When** the user reads the
-   proposal, **Then** it says that there is room now.
+   proposal, **Then** it says that there is room now. (No cluster is
+   known to have room until a later change makes the free size readable, FR-021.)
 2. **Given** a cluster that is known to have no room for it, **When** the user reads it, **Then** it says so, and that a
    worker that starts again for it would wait and can be let go on at its last size.
 3. **Given** it cannot be told whether there is room, **When** the user reads it, **Then** it says that this is not known.
@@ -199,7 +200,7 @@ what it says.
   go on by itself. No failed attempt is counted.
 - **FR-008**: The project's values, their list of changes and every other worker MUST stay as they are.
 - **FR-009**: The choice MUST survive a restart of the orchestrator and of the listener, and MUST hold until the
-  worker is back in a pod of the last size. It ends before that when the value in force no longer asks for more than the last size, or when the
+  worker is back in a pod of the last size. It ends before that when a larger pod was already placed (FR-010), when the cluster refuses to store it, when the value in force no longer asks for more than the last size, or when the
   worker is held, parked, discarded or over.
 - **FR-010**: The choice MUST be carried out at most once, also when it is made twice or by two users. It MUST NOT take
   away a larger pod that is already placed; the user is then told that the worker has its room.
@@ -234,8 +235,8 @@ what it says.
   anything about room.
 - **FR-019**: When workers would start again for the proposal, the answer MUST be about those workers together, with the
   room that their old pods give back counted as free. Otherwise it MUST be about one more worker.
-- **FR-020**: "There is room" and "there is no room" MUST be said only when it is known for the nodes and for each quota that
-  applies: the requests against the nodes, and each quota against what it counts, requests or limits. What is missing or cannot be read MUST give "not known". The answer MUST be at most 60 seconds old when the
+- **FR-020**: "There is room" MUST be said only when it is known for the nodes and for each quota that applies, and "there
+  is no room" only when one of them is known to lack it: the requests against the nodes, and each quota against what it counts, requests or limits. What is missing or cannot be read MUST give "not known". The answer MUST be at most 60 seconds old when the
   proposal is opened, and MUST say that it holds for now: it reserves nothing.
 - **FR-021**: The answer MUST be read only from what the installation may read today. It MUST NOT add a right on the cluster, no
   ClusterRole and no other one (#2689 FR-011). What these sources do not show MUST give "not known". A worker pod of the
@@ -286,7 +287,7 @@ what it says.
 - **SC-003**: In every test, the project's value and its list of changes are the same before and after the choice.
 - **SC-004**: In every test without a choice, 0 workers go on at their last size.
 - **SC-005**: While no memory limit above the one at the choice is confirmed, the worker is started again 0 times for a kill from
-  before the choice, and 100% of its pods after it is back ask for the value in force.
+  before the choice, and 100% of its pods after it is back ask for the value in force (but for the case in FR-012).
 - **SC-006**: The coordinator gets exactly one message for a choice after which the worker is back within the relink bound.
 - **SC-007**: In tests with a known free size and known quotas, 0 answers say that there is room when there is none, or the
   reverse.
