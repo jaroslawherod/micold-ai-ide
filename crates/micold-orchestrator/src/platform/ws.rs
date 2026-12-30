@@ -2128,9 +2128,16 @@ impl Connection {
                 })
                 .await?
             }
+            // #3247: not served yet.
+            RequestBody::SetCoordinatorSetting { .. } | RequestBody::PreviewApproval { .. } => {
+                let why = "coordinator settings are not offered yet";
+                return Err(Box::new(ServerMessage::refused(id, "unsupported", why)));
+            }
             RequestBody::SetCoordinatorProjects {
                 coordinator,
                 projects,
+                // No coordinator can be set to "not required" yet, so nothing needs it (#3247).
+                confirm: _,
             } => {
                 let actor = self.actor();
                 self.token_store(id, move |s| {

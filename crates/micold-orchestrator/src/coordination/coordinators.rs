@@ -230,6 +230,7 @@ impl CoordinationService {
                     projects: record.projects.clone(),
                     choices: (&record.choices).into(),
                     auto_fix: record.auto_fix,
+                    settings: None,
                     runtime: micold_core::platform::client_api::messages::CoordinatorRuntime::of(
                         &crate::coordination::coordinator_runtime::view(&record, row.as_ref()),
                     ),

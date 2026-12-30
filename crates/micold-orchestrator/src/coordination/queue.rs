@@ -1253,6 +1253,7 @@ pub fn task_row(
         first: super::holds::first_row(t, loaded, sessions).map(Box::new),
         auto_fix: loaded.auto_fix_of(t),
         go_ahead: super::auto_fix::go_ahead_row(t).map(Box::new),
+        settings: None,
     }
 }
 
@@ -1389,6 +1390,7 @@ impl crate::coordination::service::CoordinationService {
                         .unwrap_or_default(),
                     global_cap: loaded.board.global_cap,
                     require_approval: !loaded.approval_off.contains(&row.identity),
+                    overridden_by: Default::default(),
                     project: row.identity,
                 }
             })

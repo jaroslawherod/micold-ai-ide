@@ -383,3 +383,199 @@ mod approval {
         }
     }
 }
+
+/// The requests, replies and rows of the settings (contracts/client-api.md).
+mod api {
+    use micold_core::coordination::settings::{Approval, CoordinatorSetting, Source};
+    use micold_core::platform::client_api::classify::{classify, Access};
+    use micold_core::platform::client_api::messages::{
+        ApprovalChange, ApprovalConfirmation, ApprovalPreview, ClientRequest, CoordinatorRow,
+        CoordinatorSettingChange, OverriddenBy, RequestBody, ServerBody, SettingCoordinator,
+        SettingInForce, TaskSettingsRow,
+    };
+    use serde_json::{json, Value};
+
+    fn request(body: Value) -> ClientRequest {
+        let text = body.to_string();
+        serde_json::from_str(&text).unwrap_or_else(|e| panic!("{text}: {e}"))
+    }
+
+    fn set_approval(
+        value: Option<&str>,
+    ) -> (CoordinatorSettingChange, Option<ApprovalConfirmation>) {
+        let mut body = json!({"id": 1, "type": "set_coordinator_setting", "coordinator": "c1",
+            "setting": "approval"});
+        if let Some(value) = value {
+            body["value"] = value.into();
+            body["confirm"] = json!({"projects": ["a"]});
+        }
+        match request(body).body {
+            RequestBody::SetCoordinatorSetting {
+                coordinator,
+                change,
+                confirm,
+            } => {
+                assert_eq!(coordinator, "c1");
+                (change, confirm)
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_coordinator_value_is_set_and_removed() {
+        let (change, confirm) = set_approval(Some("not_required"));
+        assert_eq!(
+            change.value(),
+            Ok(Some(CoordinatorSetting::Approval(Approval::NotRequired)))
+        );
+        assert_eq!(change.name(), "approval");
+        assert_eq!(confirm.unwrap().projects, ["a"]);
+
+        let (change, confirm) = set_approval(None);
+        assert_eq!(change.value(), Ok(None));
+        assert_eq!(confirm, None);
+    }
+
+    /// FR-005: refused with the choices, so the value must reach the handler. FR-001: a setting
+    /// without the level does not.
+    #[test]
+    fn another_choice_is_answered_with_the_choices_and_another_setting_is_not_a_request() {
+        let (change, _) = set_approval(Some("maybe"));
+        assert_eq!(change.value(), Err(vec!["required", "not_required"]));
+
+        let memory = json!({"id": 1, "type": "set_coordinator_setting", "coordinator": "c1",
+            "setting": "memory", "value": "1Gi"});
+        assert!(serde_json::from_value::<ClientRequest>(memory).is_err());
+    }
+
+    #[test]
+    fn a_preview_names_the_change() {
+        for (change, expected) in [
+            (
+                json!({"kind": "coordinator", "coordinator": "c1", "value": "not_required"}),
+                ApprovalChange::Coordinator {
+                    coordinator: "c1".into(),
+                    value: Some(Approval::NotRequired),
+                },
+            ),
+            (
+                json!({"kind": "coordinator", "coordinator": "c1"}),
+                ApprovalChange::Coordinator {
+                    coordinator: "c1".into(),
+                    value: None,
+                },
+            ),
+            (
+                json!({"kind": "projects", "coordinator": "c1", "projects": ["a"]}),
+                ApprovalChange::Projects {
+                    coordinator: "c1".into(),
+                    projects: vec!["a".into()],
+                },
+            ),
+            (
+                json!({"kind": "project", "project": "a", "required": false}),
+                ApprovalChange::Project {
+                    project: "a".into(),
+                    required: false,
+                },
+            ),
+        ] {
+            let body = request(json!({"id": 1, "type": "preview_approval", "change": change})).body;
+            assert_eq!(body, RequestBody::PreviewApproval { change: expected });
+        }
+    }
+
+    #[test]
+    fn a_selection_carries_the_confirmation_and_an_older_client_none() {
+        let mut body = json!({"id": 1, "type": "set_coordinator_projects", "coordinator": "c1",
+            "projects": ["a"]});
+        let older = request(body.clone()).body;
+        assert!(matches!(
+            older,
+            RequestBody::SetCoordinatorProjects { confirm: None, .. }
+        ));
+        body["confirm"] = json!({"projects": ["a"], "tasks": []});
+        assert!(matches!(
+            request(body).body,
+            RequestBody::SetCoordinatorProjects {
+                confirm: Some(_),
+                ..
+            }
+        ));
+    }
+
+    /// Setting is an operator's write (the approval's owner check is the handler's); the preview
+    /// is the owner's.
+    #[test]
+    fn the_setter_is_a_write_and_the_preview_is_the_owners() {
+        let set = request(
+            json!({"id": 1, "type": "set_coordinator_setting", "coordinator": "c1",
+            "setting": "approval"}),
+        );
+        assert_eq!(classify(&set), Access::Write);
+        let preview = request(json!({"id": 1, "type": "preview_approval",
+            "change": {"kind": "project", "project": "a", "required": true}}));
+        assert_eq!(classify(&preview), Access::SettingsWrite);
+        assert_eq!(set.body.daemon(), None);
+        assert_eq!(preview.body.daemon(), None);
+    }
+
+    #[test]
+    fn a_refusal_carries_what_the_client_shows_next() {
+        let preview = ApprovalPreview {
+            projects: vec!["a".into()],
+            tasks: vec!["t".into()],
+            no_checks_green: vec![],
+            needs_confirm: true,
+        };
+        assert_eq!(
+            serde_json::to_value(ServerBody::ConfirmationOutdated { preview }).unwrap(),
+            json!({"type": "confirmation_outdated", "preview": {"projects": ["a"], "tasks": ["t"],
+                "no_checks_green": [], "needs_confirm": true}})
+        );
+        let refused = ServerBody::InvalidSetting {
+            setting: "approval".into(),
+            choices: vec!["required".into()],
+        };
+        assert_eq!(
+            serde_json::to_value(refused).unwrap(),
+            json!({"type": "invalid_setting", "setting": "approval", "choices": ["required"]})
+        );
+    }
+
+    #[test]
+    fn the_rows_say_the_value_and_its_source() {
+        let task = TaskSettingsRow {
+            approval: SettingInForce {
+                in_force: Approval::Required,
+                source: Source::Coordinator,
+            },
+        };
+        assert_eq!(
+            serde_json::to_value(task).unwrap(),
+            json!({"approval": {"in_force": "required", "source": {"level": "coordinator"}}})
+        );
+
+        let overridden = OverriddenBy {
+            approval: vec![SettingCoordinator {
+                id: "c1".into(),
+                name: "api".into(),
+            }],
+        };
+        assert_eq!(
+            serde_json::to_value(overridden).unwrap(),
+            json!({"approval": [{"id": "c1", "name": "api"}]})
+        );
+
+        let wire = json!({"id": "c1", "name": "api", "projects": ["a"], "choices": {"model": null,
+            "effort": null, "worker_model": null, "worker_effort": null}, "auto_fix": true,
+            "settings": {
+                "approval": {"value": "not_required", "projects": [{"project": "a",
+                    "in_force": "not_required", "source": {"level": "coordinator"}}]},
+                "auto_fix": {"projects": [{"project": "a", "in_force": true,
+                    "source": {"level": "installation"}}]}}});
+        let row: CoordinatorRow = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(serde_json::to_value(row).unwrap(), wire);
+    }
+}

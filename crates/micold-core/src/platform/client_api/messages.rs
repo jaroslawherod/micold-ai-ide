@@ -4,6 +4,8 @@
 
 pub use crate::coordination::child_state::ChildState;
 pub use crate::coordination::message::QuestionStatus;
+pub use crate::coordination::settings::approval::{ApprovalChange, ApprovalPreview};
+pub use crate::coordination::settings::{Approval, CoordinatorSetting, Source as SettingSource};
 use crate::platform::client_api::worker_tuning::{
     Cited, Mark, PodMemoryChange, ProposalState, ScriptRun, SettingView, SizeRange, Source,
 };
@@ -1170,6 +1172,11 @@ pub enum RequestBody {
         coordinator: String,
         /// The projects it may use: registry identities, each once.
         projects: Vec<String>,
+        /// What the owner confirmed, needed when the coordinator merges without approval and a
+        /// project is added (#3247, FR-012): only an owner may then; refused `owner_only`, or
+        /// answered `confirmation_outdated`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        confirm: Option<ApprovalConfirmation>,
     },
     /// Replace what a coordinator's session and its workers start on, all four values in one step
     /// (#2811); answered `coordinator`. A running session is not changed. User-only, as
@@ -1189,6 +1196,27 @@ pub enum RequestBody {
         coordinator: String,
         /// Whether they do.
         on: bool,
+    },
+    /// Set or remove one value of a coordinator (#3247, FR-005); answered `coordinator`, or
+    /// `invalid_setting` or `confirmation_outdated` with nothing changed. It holds for every task
+    /// of the coordinator without an override. The same value succeeds and is not audited. Owner
+    /// and operator; the approval only an owner, refused `owner_only` (FR-011). Refused
+    /// `not_found`.
+    SetCoordinatorSetting {
+        /// The coordinator's id.
+        coordinator: String,
+        /// The setting and its value.
+        #[serde(flatten)]
+        change: CoordinatorSettingChange,
+        /// What the preview named, needed where the change lets merges go without approval.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        confirm: Option<ApprovalConfirmation>,
+    },
+    /// What a change of the approval reaches (#3247, FR-014); answered `approval_preview`.
+    /// Nothing is changed. Owner only.
+    PreviewApproval {
+        /// The change about to be made.
+        change: ApprovalChange,
     },
     /// Change one of the two default models of Settings (#2992, FR-002): what sessions started
     /// afterwards run on when nothing closer names a model. No running session is changed. Answered
@@ -2255,6 +2283,8 @@ impl RequestBody {
             | Self::SetCoordinatorProjects { .. }
             | Self::SetCoordinatorChoices { .. }
             | Self::SetCoordinatorAutoFix { .. }
+            | Self::SetCoordinatorSetting { .. }
+            | Self::PreviewApproval { .. }
             | Self::SetDefaultModel { .. }
             | Self::StartCoordinator { .. }
             | Self::RemoveCoordinator { .. }
@@ -2850,6 +2880,24 @@ pub enum ServerBody {
         /// The coordinator as stored.
         coordinator: CoordinatorRow,
     },
+    /// The answer to `preview_approval` (#3247).
+    ApprovalPreview {
+        /// What the change reaches.
+        preview: ApprovalPreview,
+    },
+    /// A change of the approval whose confirmation is missing or names something else than it
+    /// reaches now (#3247, FR-014): nothing was changed.
+    ConfirmationOutdated {
+        /// What it reaches now.
+        preview: ApprovalPreview,
+    },
+    /// A value outside its setting's choices (#3247, FR-005): nothing was changed.
+    InvalidSetting {
+        /// The setting.
+        setting: String,
+        /// What it can be.
+        choices: Vec<String>,
+    },
     /// The answer to `set_default_model` (#2992).
     DefaultModels {
         /// The pair as stored.
@@ -3213,11 +3261,133 @@ pub struct CoordinatorRow {
     /// set nothing of their own (#3072). Absent: they do.
     #[serde(default = "fixes_itself")]
     pub auto_fix: bool,
+    /// Its values of the settings, and what its tasks get per project (#3247, FR-017).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<CoordinatorSettingsRow>,
 }
 
 /// What `auto_fix` is where nobody said.
 fn fixes_itself() -> bool {
     true
+}
+
+/// What an owner confirmed, as the preview named it (#3247, FR-014).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ApprovalConfirmation {
+    /// The identities of the projects reached.
+    #[serde(default)]
+    pub projects: Vec<String>,
+    /// The ids of the tasks named; compared only where a "required" of linked tasks is lifted.
+    #[serde(default)]
+    pub tasks: Vec<String>,
+}
+
+/// The setting and value of a `set_coordinator_setting`; an absent value removes it. One variant
+/// per setting with a coordinator level, so another one is not a request (#3247, FR-001).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "setting", content = "value", rename_all = "snake_case")]
+pub enum CoordinatorSettingChange {
+    /// Whether merges need the owner's approval. Text, so that another choice is answered
+    /// `invalid_setting` with the choices.
+    Approval(
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(with = "Option<Approval>")]
+        Option<String>,
+    ),
+}
+
+impl CoordinatorSettingChange {
+    /// The setting's name.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Approval(_) => "approval",
+        }
+    }
+
+    /// The value to store, `None` to remove the stored one; the error is what it can be.
+    pub fn value(&self) -> Result<Option<CoordinatorSetting>, Vec<&'static str>> {
+        match self {
+            Self::Approval(None) => Ok(None),
+            Self::Approval(Some(text)) => match Approval::parse(text) {
+                Some(value) => Ok(Some(CoordinatorSetting::Approval(value))),
+                None => Err(vec![
+                    Approval::Required.as_str(),
+                    Approval::NotRequired.as_str(),
+                ]),
+            },
+        }
+    }
+}
+
+/// A value in force and where it comes from (#3247, FR-019).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SettingInForce<T> {
+    /// The value.
+    pub in_force: T,
+    /// Its level.
+    pub source: SettingSource,
+}
+
+/// What a coordinator's tasks of one project get.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SettingInProject<T> {
+    /// The project's registry identity.
+    pub project: String,
+    /// The value.
+    pub in_force: T,
+    /// Its level.
+    pub source: SettingSource,
+}
+
+/// One setting of a coordinator.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CoordinatorSettingRow<T> {
+    /// The coordinator's own value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<T>,
+    /// What its tasks get per project it may use.
+    pub projects: Vec<SettingInProject<T>>,
+}
+
+/// See [`CoordinatorRow::settings`]: one field per setting with a coordinator level.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CoordinatorSettingsRow {
+    /// Whether merges need the owner's approval.
+    pub approval: CoordinatorSettingRow<Approval>,
+    /// Whether workers fix failed checks and conflicts without being asked; `value` is absent
+    /// while on.
+    pub auto_fix: CoordinatorSettingRow<bool>,
+}
+
+/// See [`TaskRow::settings`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TaskSettingsRow {
+    /// Whether its merge needs the owner's approval.
+    pub approval: SettingInForce<Approval>,
+}
+
+/// A coordinator that has a value of its own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SettingCoordinator {
+    /// Its id.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+}
+
+/// See [`ProjectBoard::overridden_by`]: per project setting, who goes before the project.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct OverriddenBy {
+    /// Coordinators of the project with their own approval.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub approval: Vec<SettingCoordinator>,
+}
+
+impl OverriddenBy {
+    /// Nobody goes before the project.
+    pub fn is_empty(&self) -> bool {
+        self.approval.is_empty()
+    }
 }
 
 /// A coordinator in the client's list and feed (#2778, FR-001, FR-007): its row and runtime, and no
@@ -3237,6 +3407,9 @@ pub struct CoordinatorView {
     /// set nothing of their own (#3072). Absent: they do.
     #[serde(default = "fixes_itself")]
     pub auto_fix: bool,
+    /// Its values of the settings, and what its tasks get per project (#3247, FR-017).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<CoordinatorSettingsRow>,
     /// Its runtime, daemon-free.
     pub runtime: CoordinatorRuntime,
 }
@@ -4003,6 +4176,9 @@ pub struct TaskRow {
     /// It waits for the user's go-ahead to fix failed checks or a conflict (#3072).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub go_ahead: Option<Box<TaskGoAhead>>,
+    /// The values in force for this task and their sources (#3247); absent once it ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<Box<TaskSettingsRow>>,
 }
 
 /// A failing check and its page.
@@ -4373,8 +4549,12 @@ pub struct ProjectBoard {
     pub own: crate::coordination::kanban::KanbanOverride,
     /// The most items in PLAN and IMPLEMENT over all projects.
     pub global_cap: u32,
-    /// Whether a merge needs the owner's approval (FR-049).
+    /// Whether a merge needs the owner's approval (FR-049). The project's own value: a
+    /// coordinator or a task may say otherwise.
     pub require_approval: bool,
+    /// The coordinators whose own value goes before the project's (#3247, FR-020).
+    #[serde(default, skip_serializing_if = "OverriddenBy::is_empty")]
+    pub overridden_by: OverriddenBy,
 }
 
 /// A monitored pull request as the client sees it (#2778 M6, FR-071, FR-079): keyed by `key`
@@ -6703,6 +6883,7 @@ mod coordinator_wire_tests {
                     projects: vec!["a".into(), "b".into()],
                     choices: Default::default(),
                     auto_fix: true,
+                    settings: None,
                 },
             },
         );
