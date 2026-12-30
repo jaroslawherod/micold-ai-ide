@@ -223,11 +223,27 @@ reviews:
     snapshot: "f4ff94c4781410b4738f6b36fb283ab7ab6d78b3:992ddc9a0e184c681534179751f3f3bb65e091c6"
     head: 992ddc9a0e184c681534179751f3f3bb65e091c6
     verdict: CLEAN
-declined: []
+  - review: Review A
+    round: 1
+    scope: M1
+    snapshot: "8c1d91db1082433f843e0478dac360b44205b042:762c03eaaff7739f749eafe2ba3cb966e7613236"
+    head: 90c87f6148e86c39893cf22016f4d1a82a6ce032
+    verdict: "CHANGES: 1 MAJOR, 3 MINOR; F1 F3 F4 fixed, F2 declined"
+  - review: Review A
+    round: 2
+    scope: M1
+    snapshot: "21adddd8c96defe8ee18d9ea639b815fc933e6f2:90c87f6148e86c39893cf22016f4d1a82a6ce032"
+    head: 90c87f6148e86c39893cf22016f4d1a82a6ce032
+    verdict: CLEAN
+declined:
+  - milestone: M1
+    review: Review A
+    finding: "F2 MINOR: without a template the gate keeps a kept-stamped pod closed once the flag is dropped"
+    why: "intended: the test without_a_template_the_gate_tells_a_kept_pod_from_the_larger_one asserts it; the values in force ask for the larger size"
 handover: |
   M1 code done: T001-T024 ticked and pushed; origin/main merged earlier (our migration is 0054).
   Last local runs green: orchestrator `--test orchestrator worker_`, core role_prompt, cargo fmt.
-  next: verify.md (scoped gate), reviews, PR. Set tasks row M1 to done with its gate results then.
+  Review A done (round 2 CLEAN). next: scoped gate on 90c87f614, review B, PR. Set tasks row M1 to done with its gate results then.
   Builds: CARGO_BUILD_JOBS=4 CARGO_INCREMENTAL=0, one at a time, detached + scripts/autopilot/hold.sh.
 escalation: None.
 followups: []
