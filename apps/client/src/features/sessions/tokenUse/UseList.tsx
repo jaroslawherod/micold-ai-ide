@@ -11,7 +11,7 @@ import { useTranslator } from "../../../i18n/IntlProvider";
 import { useLayout } from "../../../theme/layout";
 import { spacing } from "../../../theme/tokens.generated";
 import { Figure } from "./Figure";
-import { Nothing, Section } from "./Section";
+import { Heading, Nothing, Section } from "./Section";
 import { partName } from "./format";
 
 const partTotal = (row: UseRow, part: string) => row.parts.filter((p) => p.part === part).reduce((n, p) => n + p.figures.total, 0);
@@ -49,9 +49,7 @@ export function UseList({ of, rows, unlisted, sort, onSort, onOpen, handedOutRef
       <Rows {...table} label={title} rows={coordinator ? rows.filter((r) => r.kind === "session") : rows} empty={empty} sortID="token-use-sort" />
       {coordinator ? (
         <View ref={handedOutRef} testID="token-use-handed-out" style={{ gap: spacing.md }}>
-          <AppText role="heading" level={3} heading>
-            {t("tokenUse.handedOut")}
-          </AppText>
+          <Heading>{t("tokenUse.handedOut")}</Heading>
           <Rows {...table} label={t("tokenUse.handedOut")} rows={rows.filter((r) => r.kind === "task")} empty={t("tokenUse.noHandedOut")} sortID="token-use-sort-tasks" />
         </View>
       ) : null}
@@ -69,14 +67,16 @@ function Rows({ of, label, rows, empty, sort, onSort, onOpen, sortID }: Pick<Use
   const { wide } = useLayout();
   if (rows.length === 0) return <Nothing text={empty} />;
   const parts = [...new Set(rows.flatMap((r) => r.parts.map((p) => p.part)))];
-  const sorted = [...rows].sort((a, b) => sortValue(b, sort) - sortValue(a, sort));
+  // A coordinator's two tables share the sorting; one without that column goes by total.
+  const by = sort === "started" || sort === "total" || parts.includes(sort) ? sort : "total";
+  const sorted = [...rows].sort((a, b) => sortValue(b, by) - sortValue(a, by));
   const sortable = (id: string, name: string, flex: number): AppTableColumn => ({
     id,
     label: name,
     flex,
     named: true,
     numeric: id !== "started",
-    sort: { label: t("tokenUse.sortByColumn", { column: name }), direction: sort === id ? "descending" : undefined, onPress: () => onSort(id) },
+    sort: { label: t("tokenUse.sortByColumn", { column: name }), direction: by === id ? "descending" : undefined, onPress: () => onSort(id) },
   });
   const tasks = rows.every((r) => r.kind === "task");
   const columns: AppTableColumn[] = [
@@ -87,7 +87,7 @@ function Rows({ of, label, rows, empty, sort, onSort, onOpen, sortID }: Pick<Use
   ];
   return (
     <>
-      {wide ? null : <SelectField testID={sortID} label={t("tokenUse.sortBy")} value={sort} onChange={onSort} options={columns.slice(1).map((c) => ({ value: c.id, label: c.label }))} />}
+      {wide ? null : <SelectField testID={sortID} label={t("tokenUse.sortBy")} value={by} onChange={onSort} options={columns.slice(1).map((c) => ({ value: c.id, label: c.label }))} />}
       <AppTable
         label={label}
         columns={columns}

@@ -1,5 +1,5 @@
 // The measurements of the page Token use (#3141, US6, contracts/ui.md 8).
-import { act, fireEvent, screen, within } from "@testing-library/react-native";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react-native";
 import type { TokenUseView } from "@micold/protocol";
 import { COORDINATOR, PROJECT, settle, show } from "./render";
 
@@ -7,7 +7,7 @@ const card = (part: string) => within(screen.getByTestId(`token-use-${part}`));
 
 const none = (view: TokenUseView): TokenUseView => ({
   ...view,
-  measures: { startup: [], peak: null, rebuilds: [], rebuild_causes: [], compactions: [], agents: [], failed: [], ci_rounds: [], more_rebuilds: false, more_compactions: false, more_agents: false },
+  measures: { startup: [], peak: null, rebuilds: [], rebuild_causes: [], causes_at_least: false, compactions: [], agents: [], failed: [], ci_rounds: [], more_rebuilds: false, more_compactions: false, more_agents: false },
 });
 
 describe("Token use: measurements", () => {
@@ -65,5 +65,20 @@ describe("Token use: measurements", () => {
     await act(async () => void fireEvent.press(screen.getByRole("button", { name: "About: Measurements" })));
     await settle();
     expect(screen.getByText(/not used means/i)).toBeTruthy();
+  });
+});
+
+describe("Token use: figures that stand for more", () => {
+  it("says that the sums by cause are lower bounds when rebuilds were not kept", async () => {
+    await show(PROJECT);
+    expect(screen.queryByText(/counts and sizes by cause are at least these/)).toBeNull();
+    await cleanup();
+    await show(PROJECT, {}, (v) => ({ ...v, measures: { ...v.measures, causes_at_least: true } }));
+    expect(card("rebuilds").getByText(/counts and sizes by cause are at least these/)).toBeTruthy();
+  });
+
+  it("reads a compact largest context by its whole number", async () => {
+    await show(PROJECT, {}, (v) => ({ ...v, measures: { ...v.measures, peak: { tokens: 1_480_000, at: 1 } } }));
+    expect(card("context").getByText(/Largest context: 1\.5M/).props.accessibilityLabel).toContain("1,480,000");
   });
 });

@@ -40,7 +40,7 @@ export function EntryLine() {
 
 /** A list inside a section. */
 export const Heading = ({ children }: { children: string }) => (
-  <AppText role="heading" level={3} heading>
+  <AppText role="bodyStrong" level={3} heading>
     {children}
   </AppText>
 );

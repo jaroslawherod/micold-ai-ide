@@ -9,6 +9,7 @@ import { localeStore } from "../../../src/i18n/localeStore";
 import { SnapshotProvider } from "../../../src/features/platform/sidebar/SnapshotProvider";
 import { ViewerProjectRepositories } from "../../../src/features/workspaces/OrchestratorProjects";
 import { expectFailed, expectLoading, holdFirst } from "../../support/reads";
+import { routerCalls } from "../../support/mockRouter";
 import { renderWithApi } from "../../support/renderWithApi";
 import { openPanels, openSettings as openSections } from "../../support/settings";
 
@@ -336,6 +337,18 @@ describe("the wait for the project list", () => {
       await act(async () => {});
       return mock;
     }
+
+    it("leads to a project's token use, by a link after its repositories", async () => {
+      await openViewer();
+      const card = screen.getByTestId(`project-group-repositories-${APP}`);
+      const link = within(card).getByTestId(`project-token-use-${APP}`);
+      const order = within(card)
+        .getAllByTestId(new RegExp(`^(project-repositories|project-token-use)`))
+        .map((n) => n.props.testID as string);
+      expect(order[order.length - 1]).toBe(`project-token-use-${APP}`);
+      await press(link);
+      expect(routerCalls.push).toHaveBeenLastCalledWith({ pathname: "/token-use", params: { of: "project", id: APP } });
+    });
 
     it("shows an indicator, then the projects", async () => {
       const mock = createMockApi();

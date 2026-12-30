@@ -453,7 +453,8 @@ async fn a_coordinator_is_its_sessions_with_its_tasks_beside_them() {
     let got = &said["view"];
     assert_eq!(got["name"], "release", "{said}");
     assert_eq!(got["total"]["total"], 120);
-    assert_eq!(got["beside"]["total"], 1_045, "{said}");
+    // Its workers without a task are not among the tasks it handed out: the rows add up to it.
+    assert_eq!(got["beside"]["total"], 40, "{said}");
     assert_eq!(
         rows_of(&said),
         [

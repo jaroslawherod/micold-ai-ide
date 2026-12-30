@@ -7,9 +7,9 @@ import { AppTable, AppText, type AppTableColumn } from "../../../ui";
 import type { MessageId } from "../../../i18n/catalog";
 import { useTranslator } from "../../../i18n/IntlProvider";
 import { spacing } from "../../../theme/tokens.generated";
-import { Figure } from "./Figure";
+import { Figure, TokensSentence } from "./Figure";
 import { EntryLine, Heading, Nothing, Section } from "./Section";
-import { formatTokens, kindName, sourceName, wireMessage } from "./format";
+import { kindName, sourceName, wireMessage } from "./format";
 
 const column = (id: string, label: string, flex: number, named = true): AppTableColumn => ({ id, label, flex, named });
 const numbers = (id: string, label: string, flex: number): AppTableColumn => ({ ...column(id, label, flex), numeric: true });
@@ -38,7 +38,7 @@ function Part({ part, title, empty, columns, rows, more, children }: { part: str
 }
 
 export function MeasuresCard({ measures: m, periodic, coordinator }: { measures: Measures; periodic: boolean; coordinator: boolean }) {
-  const { locale, t, formatDateTime } = useTranslator();
+  const { t, formatDateTime } = useTranslator();
   const when = (key: string, at: number) => text(key, formatDateTime(new Date(at)));
   const estimated = (id: MessageId) => t("tokenUse.estimatedColumn", { column: t(id) });
   const cause = (name: string) => t(wireMessage("cause", name));
@@ -68,7 +68,7 @@ export function MeasuresCard({ measures: m, periodic, coordinator }: { measures:
         rows={m.compactions.map((c) => [when("when", c.at), figure("before", c.before), figure("after", c.after), text("trigger", TRIGGERS[c.trigger] ? t(TRIGGERS[c.trigger]!) : c.trigger)])}
         more={m.more_compactions ? "tokenUse.onlyLatest" : undefined}
       >
-        {m.peak ? <AppText>{t("tokenUse.peak", { tokens: formatTokens(locale, m.peak.tokens).shown, at: formatDateTime(new Date(m.peak.at)) })}</AppText> : <Nothing text={t("tokenUse.noContext")} />}
+        {m.peak ? <TokensSentence id="tokenUse.peak" tokens={m.peak.tokens} values={{ at: formatDateTime(new Date(m.peak.at)) }} /> : <Nothing text={t("tokenUse.noContext")} />}
       </Part>
       <Part
         part="rebuilds"
@@ -84,6 +84,11 @@ export function MeasuresCard({ measures: m, periodic, coordinator }: { measures:
             columns={[column("cause", t("tokenUse.cause"), 4, false), numbers("count", t("tokenUse.count"), 1), numbers("written", t("tokenUse.writtenAgain"), 2)]}
             rows={m.rebuild_causes.map((c) => ({ key: c.cause, cells: [text("cause", cause(c.cause)), figure("count", c.count), figure("written", c.tokens)] }))}
           />
+        ) : null}
+        {m.causes_at_least ? (
+          <AppText role="caption" tone="muted">
+            {t("tokenUse.causesAtLeast")}
+          </AppText>
         ) : null}
       </Part>
       <Part

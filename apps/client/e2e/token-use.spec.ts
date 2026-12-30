@@ -175,6 +175,8 @@ for (const [width, locale, scheme] of [
       if (await signIn.isVisible()) await signIn.click();
       await expect(page.getByTestId("token-use-measures")).toBeVisible();
       if (width < 600) await expect(page.getByTestId("token-use-sort")).toBeVisible();
+      // The bar's title is read whole, beside the period.
+      expect(await page.getByTestId("token-use-title").evaluate((n) => n.scrollWidth <= n.clientWidth && n.scrollHeight <= n.clientHeight + 1)).toBe(true);
       const overflow = await page.getByTestId("token-use-page").evaluate((n) => [n, ...Array.from(n.querySelectorAll("*"))].some((e) => e.getBoundingClientRect().right > window.innerWidth + 1));
       expect(overflow).toBe(false);
       // As rtl.spec.ts: that one rule is left out, which reads a SelectField's "Label: value" as other words

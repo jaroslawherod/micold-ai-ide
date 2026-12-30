@@ -8570,6 +8570,10 @@
           },
           "type": "array"
         },
+        "causes_at_least": {
+          "description": "A day's list of rebuilds was cut: the figures of `rebuild_causes` are lower bounds.",
+          "type": "boolean"
+        },
         "ci_rounds": {
           "description": "A task's or project's CI fix rounds.",
           "items": {
@@ -8640,6 +8644,7 @@
         "startup",
         "rebuilds",
         "rebuild_causes",
+        "causes_at_least",
         "compactions",
         "agents",
         "failed",

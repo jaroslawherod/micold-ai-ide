@@ -11,7 +11,7 @@ const PERIODS = Object.keys(NAMES) as Period[];
 /** The period of an address: 30 days unless it names another. */
 export const periodOf = (value: string | undefined): Period => PERIODS.find((p) => p === value) ?? "d30";
 
-export function PeriodField({ period, onPeriod }: { period: Period; onPeriod(period: Period): void }) {
+export function PeriodField({ period, onPeriod, compact }: { period: Period; onPeriod(period: Period): void; compact?: boolean }) {
   const t = useT();
-  return <SelectField testID="token-use-period" label={t("tokenUse.period")} value={period} onChange={onPeriod} options={PERIODS.map((value) => ({ value, label: t(NAMES[value]) }))} />;
+  return <SelectField testID="token-use-period" label={t("tokenUse.period")} compact={compact} value={period} onChange={onPeriod} options={PERIODS.map((value) => ({ value, label: t(NAMES[value]) }))} />;
 }

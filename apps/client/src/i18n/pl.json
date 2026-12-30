@@ -1785,6 +1785,7 @@
   "tokenUse.noStartup": "Na starcie nic nie zarejestrowano.",
   "tokenUse.context": "Kontekst",
   "tokenUse.peak": "Największy kontekst: {tokens} tokenów, {at}",
+  "tokenUse.causesAtLeast": "Części przebudów nie zachowano: liczby i rozmiary według przyczyn są co najmniej takie.",
   "tokenUse.noContext": "Nie zmierzono kontekstu.",
   "tokenUse.noCompactions": "Kontekst nigdy nie był kompaktowany.",
   "tokenUse.onlyLatest": "Wymieniono tylko 20 najnowszych.",

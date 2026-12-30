@@ -1785,6 +1785,7 @@
   "tokenUse.noStartup": "Nothing was recorded at the start.",
   "tokenUse.context": "Context",
   "tokenUse.peak": "Largest context: {tokens} tokens, {at}",
+  "tokenUse.causesAtLeast": "Some rebuilds were not kept: the counts and sizes by cause are at least these.",
   "tokenUse.noContext": "No context was measured.",
   "tokenUse.noCompactions": "The context was never compacted.",
   "tokenUse.onlyLatest": "Only the 20 latest are listed.",

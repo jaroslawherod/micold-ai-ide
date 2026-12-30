@@ -7,12 +7,12 @@ import { AppText } from "../../../ui";
 import { TextLink } from "../../../ui/TextLink";
 import { useTranslator } from "../../../i18n/IntlProvider";
 import { spacing } from "../../../theme/tokens.generated";
-import { formatTokens } from "./format";
+import { TokensSentence } from "./Figure";
 
 const rowStyle = { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm } as const;
 
 export function Beside({ view, onOpen, onShowTasks }: { view: TokenUseView; onOpen(subject: TokenSubject): void; onShowTasks(): void }) {
-  const { locale, t } = useTranslator();
+  const { t } = useTranslator();
   const kind = view.subject.kind;
   const coordinators = view.coordinators.map((c) => (
     <TextLink key={c.id} label={c.name ?? t("tokenUse.removedCoordinator")} href={`/token-use?of=coordinator&id=${encodeURIComponent(c.id)}`} onPress={() => onOpen({ kind: "coordinator", id: c.id })} />
@@ -26,10 +26,9 @@ export function Beside({ view, onOpen, onShowTasks }: { view: TokenUseView; onOp
     ) : null;
   }
   if (!view.beside) return null;
-  const tokens = formatTokens(locale, view.beside.total).shown;
   return (
     <View testID="token-use-beside" style={rowStyle}>
-      <AppText>{t(kind === "project" ? "tokenUse.besideProject" : "tokenUse.besideCoordinator", { tokens })}</AppText>
+      <TokensSentence id={kind === "project" ? "tokenUse.besideProject" : "tokenUse.besideCoordinator"} tokens={view.beside.total} />
       {kind === "project" ? coordinators : <TextLink label={t("tokenUse.showThem")} href="#token-use-handed-out" onPress={onShowTasks} />}
     </View>
   );

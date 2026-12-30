@@ -1,7 +1,7 @@
 //! From the days of the sessions of a task or a session to what a client reads
 //! (contracts/client-api.md §1). Pure.
 
-use super::day::DayUse;
+use super::day::{DayUse, OTHER};
 use super::kinds::Kinds;
 use super::owner::{Owner, Part, PartKind, Source, Thing};
 use super::record::{Entry, EntryKind, Extra, Incomplete, ToolUse};
@@ -13,6 +13,7 @@ use crate::platform::client_api::token_use::{
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
+const DAY_MS: i64 = 86_400_000;
 /// The entries of a list, and the sessions of a task, that a view names.
 const LISTED: usize = 20;
 const ROWS: usize = 500;
@@ -77,6 +78,7 @@ pub fn view(subject: SubjectUse) -> TokenUseView {
     let mut reads = Vec::new();
     let mut cut = Vec::new();
     let mut measured = Measured::default();
+    let mut at_least = false;
     for session in &subject.sessions {
         let mut own = Sum::default();
         let (mut large, mut again) = (BTreeMap::new(), BTreeMap::new());
@@ -96,7 +98,16 @@ pub fn view(subject: SubjectUse) -> TokenUseView {
         measured.add(&session.id, lists);
         outputs.extend(large.into_values().map(|e| entry_row(&session.id, e)));
         reads.extend(again.into_values().map(|e| entry_row(&session.id, e)));
-        if let Some((reason, at)) = &session.incomplete {
+        // What is missing of a session with nothing in the period says nothing of the period.
+        let touched = |at: i64| at.div_euclid(DAY_MS) >= first;
+        let in_period = session.days.iter().any(|(on, _)| *on >= first)
+            || touched(session.last_at)
+            || session
+                .incomplete
+                .as_ref()
+                .is_some_and(|(_, at)| at.is_some_and(touched));
+        at_least |= in_period && session.at_least;
+        if let Some((reason, at)) = session.incomplete.as_ref().filter(|_| in_period) {
             incomplete.push(IncompleteNote {
                 session: session.id.clone(),
                 reason: reason.clone(),
@@ -133,7 +144,9 @@ pub fn view(subject: SubjectUse) -> TokenUseView {
         .sessions
         .iter()
         .any(|s| s.days.iter().any(|(_, day)| !day.parts.is_empty()));
-    let nothing = (all.total == Kinds::default() && !lost).then_some(if recorded {
+    // What stands beside is shown also where the subject has no request of its own (FR-018).
+    let empty = all.total == Kinds::default() && beside == Kinds::default();
+    let nothing = (empty && !lost).then_some(if recorded {
         Nothing::NoneInPeriod
     } else {
         subject.nothing_if_empty
@@ -153,7 +166,7 @@ pub fn view(subject: SubjectUse) -> TokenUseView {
         removed: subject.removed,
         nothing,
         incomplete,
-        at_least: subject.sessions.iter().any(|s| s.at_least),
+        at_least,
         total: figures(&all.total, all.excess.total()),
         subagents: figures(&all.subagents, 0),
         parts: all.part_rows(),
@@ -373,7 +386,9 @@ impl Measured {
                 name: owner.name.clone(),
                 tokens: *tokens,
                 // Only of what can be seen to be used (FR-016): never of instructions.
+                // Nor of the names folded into *other*, which may hold used ones.
                 not_used: *uses == 0
+                    && owner.name != OTHER
                     && matches!(
                         owner.thing,
                         Thing::Tool | Thing::Server | Thing::Skill | Thing::Agent
@@ -417,6 +432,7 @@ impl Measured {
             peak,
             rebuilds: self.rebuilds,
             rebuild_causes,
+            causes_at_least: cut.contains(&EntryKind::Rebuild),
             compactions: self.compactions,
             agents: self.agents,
             failed,
@@ -702,7 +718,7 @@ fn thing_name(thing: Thing) -> &'static str {
 mod tests {
     use super::*;
     use crate::platform::client_api::token_use::{Figures, SubjectKind};
-    use crate::sessions::token_use::day::{Cell, CellUse, SourceUse, OTHER};
+    use crate::sessions::token_use::day::{Cell, CellUse, SourceUse};
     use crate::sessions::token_use::{
         Entry, EntryKind, Extra, Kinds, Owner, Part, PartKind, Source, Thing, ToolUse,
     };
@@ -1557,5 +1573,77 @@ mod tests {
             })
         );
         assert_eq!(view.measures.ci_rounds, []);
+    }
+
+    #[test]
+    fn a_session_lost_before_the_period_says_nothing_of_the_period() {
+        let mut old = of_task("old", Some("t1"), vec![(DAY - 100, used_day(5))]);
+        old.incomplete = Some(("lost".into(), Some((DAY - 100) * 86_400_000)));
+        old.at_least = true;
+        old.last_at = (DAY - 100) * 86_400_000;
+        let new = of_task("new", Some("t2"), vec![(DAY, used_day(7))]);
+        let sessions = vec![old, new];
+        let month = view(kind_of(SubjectKind::Project, Period::D30, sessions.clone()));
+        assert!(month.incomplete.is_empty() && !month.at_least);
+        let all = view(kind_of(SubjectKind::Project, Period::All, sessions));
+        assert_eq!(all.incomplete.len(), 1);
+        assert!(all.at_least);
+    }
+
+    #[test]
+    fn a_session_lost_in_the_period_without_a_day_is_said() {
+        let mut lost = of_task("s", Some("t1"), Vec::new());
+        lost.incomplete = Some(("lost".into(), Some(DAY * 86_400_000)));
+        lost.last_at = DAY * 86_400_000;
+        let view = view(kind_of(SubjectKind::Project, Period::D7, vec![lost]));
+        assert_eq!(view.incomplete.len(), 1);
+        assert_eq!(view.nothing, None);
+    }
+
+    #[test]
+    fn what_stands_beside_is_shown_also_without_requests_of_its_own() {
+        for kind in [SubjectKind::Coordinator, SubjectKind::Project] {
+            let mut subject = kind_of(kind, Period::D30, Vec::new());
+            subject.beside = vec![of_task("w", Some("t1"), vec![(DAY, used_day(7))])];
+            let view = view(subject);
+            assert_eq!(view.nothing, None, "{kind:?}");
+            assert_eq!(view.beside.map(|f| f.total), Some(7));
+        }
+    }
+
+    #[test]
+    fn folded_names_are_never_said_to_be_unused() {
+        let mut day = used_day(1);
+        day.sources.insert(
+            owner(Source::Harness, PartKind::McpServer, Thing::Server, OTHER),
+            SourceUse {
+                startup: 900,
+                ..SourceUse::default()
+            },
+        );
+        let mut two = session("s1", 9, day.clone());
+        two.days.push((DAY - 1, day));
+        let view = view(subject(vec![two]));
+        assert_eq!(view.measures.startup[0].name, OTHER);
+        assert!(!view.measures.startup[0].not_used);
+    }
+
+    #[test]
+    fn causes_of_a_cut_list_of_rebuilds_are_at_least() {
+        let mut day = day();
+        day.rebuilds.push(listed(
+            "r",
+            1,
+            10,
+            Extra::Rebuild {
+                cause: "pause".into(),
+                owner: "harness".into(),
+            },
+        ));
+        let whole = view(subject(vec![session("s1", 9, day.clone())]));
+        assert!(!whole.measures.causes_at_least);
+        day.cut.push(EntryKind::Rebuild);
+        let cut = view(subject(vec![session("s1", 9, day)]));
+        assert!(cut.measures.causes_at_least);
     }
 }

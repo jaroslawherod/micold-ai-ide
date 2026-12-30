@@ -7078,6 +7078,10 @@ export interface Measures {
    */
   agents: AgentRow2[];
   /**
+   * A day's list of rebuilds was cut: the figures of `rebuild_causes` are lower bounds.
+   */
+  causes_at_least: boolean;
+  /**
    * A task's or project's CI fix rounds.
    */
   ci_rounds: CiRoundRow[];

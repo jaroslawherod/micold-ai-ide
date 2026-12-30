@@ -115,6 +115,40 @@ describe("Token use: a task and a session", () => {
   });
 });
 
+const asCoordinators = (v: import("@micold/protocol").TokenUseView) => ({ ...v, parts: v.parts.map((p, i) => ({ ...p, part: i === 0 ? "user" : "worker_reports", round: null })) });
+
+describe("Token use: a coordinator's session", () => {
+  it("is shown as a coordinator's, with its turns and no CI rounds", async () => {
+    await show({ kind: "session", id: "use-coordinator-1" }, {}, asCoordinators);
+    expect(within(screen.getByTestId("token-use-parts")).getAllByText("Turns").length).toBeGreaterThan(0);
+    expect(within(screen.getByTestId("token-use-source-harness")).getByText("Harness")).toBeTruthy();
+    expect(screen.queryByTestId("token-use-rounds")).toBeNull();
+  });
+});
+
+describe("Token use: a sorting that a table lacks", () => {
+  it("orders that table by total", async () => {
+    // The two sessions, the smaller first: neither has the part "plan" of the tasks' table.
+    await show(COORDINATOR, { sort: "plan" }, (v) => ({ ...v, rows: [...v.rows].sort((a, b) => a.figures.total - b.figures.total) }));
+    const sessions = rows().filter((r) => r.startsWith("token-use-session-"));
+    expect(sessions).toEqual(["token-use-session-use-coordinator-1", "token-use-session-use-coordinator-2"]);
+  });
+});
+
+describe("Token use: what stands beside", () => {
+  it("is shown where the subject used nothing itself", async () => {
+    await show(COORDINATOR, {}, (v) => ({ ...v, total: { ...v.total, total: 0 }, parts: [], rows: v.rows.filter((r) => r.kind === "task"), nothing: null }));
+    expect(screen.getByTestId("token-use-beside")).toBeTruthy();
+    expect(rows()).toEqual(["token-use-task-use-task-1", "token-use-task-use-task-2"]);
+  });
+
+  it("is read by its whole number where it is written compact", async () => {
+    await show(PROJECT, {}, (v) => ({ ...v, beside: { ...v.total, total: 12_400_000 } }));
+    const line = within(screen.getByTestId("token-use-beside")).getByText(/12\.4M/);
+    expect(line.props.accessibilityLabel).toContain("12,400,000");
+  });
+});
+
 it("the period and the list have their words in both catalogues", () => {
   for (const key of ["tokenUse.period.week", "tokenUse.period.all", "tokenUse.tasksAndSessions", "tokenUse.withoutTask", "tokenUse.showThem", "tokenUse.entryLine", "tokenUse.measures"]) {
     expect(Object.keys(en)).toContain(key);

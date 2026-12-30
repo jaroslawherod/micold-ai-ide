@@ -178,8 +178,8 @@ export function ViewerProjectRepositories() {
       {projects?.map((p) => (
         <React.Fragment key={p.identity}>
           <SettingsCard testID={`project-group-repositories-${p.identity}`} title={p.name} subtitle={p.identity} description={t("settings.project.repositories.title")}>
-            <ProjectTokenUseLink project={p} />
             <ProjectRepositories project={p} beginSave={beginSave} />
+            <ProjectTokenUseLink project={p} />
           </SettingsCard>
           <SettingsCard testID={`project-group-workers-${p.identity}`} title={t("workerSettings.title")} label={t("settings.card.inSection", { title: t("workerSettings.title"), section: p.name })} subtitle={p.name} description={t("workerSettings.hint")}>
             <WorkerSettingsGroup project={p.identity} />

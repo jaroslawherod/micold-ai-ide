@@ -11,6 +11,11 @@ import { formatTokens } from "../../../../src/features/sessions/tokenUse/format"
 import { TokenUsePage, type TokenUsePageProps } from "../../../../src/features/sessions/tokenUse/TokenUsePage";
 import { renderWithApi } from "../../../support/renderWithApi";
 
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({ __esModule: true, default: jest.fn() }));
+const dims = require("react-native/Libraries/Utilities/useWindowDimensions").default as jest.Mock;
+const WIDE = { width: 1280, height: 900, scale: 1, fontScale: 1 };
+dims.mockReturnValue(WIDE);
+
 const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
 
 async function show(props: Partial<TokenUsePageProps> = {}, mock = createMockApi()) {
@@ -144,6 +149,18 @@ describe("Token use: what a task's page shows", () => {
   });
 });
 
+describe("Token use: at phone width", () => {
+  afterEach(() => dims.mockReturnValue(WIDE));
+
+  it("gives the bar's title to the name alone and keeps the period's name for a screen reader", async () => {
+    dims.mockReturnValue({ ...WIDE, width: 360 });
+    await show({ subject: { kind: "project", id: "remote:github.com/acme-org/app" } });
+    expect(screen.getByTestId("token-use-title")).toHaveTextContent(/^app$/);
+    expect(screen.getByRole("button", { name: "Period: Last 30 days" })).toBeTruthy();
+    expect(within(screen.getByTestId("token-use-period")).queryByText("Period")).toBeNull();
+  });
+});
+
 describe("Token use: states", () => {
   it.each([
     ["not_yet", /Nothing recorded yet.*when the first turn ends/],
@@ -255,4 +272,27 @@ describe("Token use: live", () => {
     await tick(5000);
     expect(asked).toHaveBeenCalledTimes(2);
   });
+
+  it.each([
+    ["project", "remote:github.com/acme-org/app", { project: "remote:github.com/acme-org/app" }],
+    ["coordinator", "use-removed", { coordinator: "use-removed" }],
+    ["coordinator", "use-removed", { handedBy: "use-removed" }],
+  ] as const)("reloads a %s's page on a change that names it (%#)", async (kind, id, named) => {
+    jest.useFakeTimers();
+    const mock = createMockApi();
+    const asked = jest.fn(mock.api.orchestrator.getTokenUse.bind(mock.api.orchestrator));
+    mock.api.orchestrator.getTokenUse = asked;
+    await renderWithApi(
+      <SnapshotProvider>
+        <TokenUsePage subject={{ kind, id }} onBack={() => undefined} onOpen={() => undefined} sort="total" onSort={() => undefined} period="d30" onPeriod={() => undefined} />
+      </SnapshotProvider>,
+      mock,
+    ).view;
+    const tick = (ms: number) => act(async () => void (await jest.advanceTimersByTimeAsync(ms)));
+    await tick(0);
+    await act(async () => mock.control.pushChange({ kind: "token-use", session: "x", ...named } as never));
+    await tick(5000);
+    expect(asked).toHaveBeenCalledTimes(2);
+  });
 });
+

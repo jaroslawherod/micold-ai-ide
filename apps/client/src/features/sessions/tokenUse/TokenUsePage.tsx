@@ -20,6 +20,9 @@ import { TotalCard } from "./TotalCard";
 import { UseList } from "./UseList";
 import { useTokenUse } from "./useTokenUse";
 
+/** The parts that only a coordinator's turns have: its session's page is known by them. */
+const COORDINATOR_PARTS = ["user", "worker_questions", "worker_reports", "returned_work", "other_events", "start"];
+
 export interface TokenUsePageProps {
   subject: TokenSubject;
   /** Of a project or a coordinator; the others show all. */
@@ -39,18 +42,19 @@ export function TokenUsePage({ subject, period, onPeriod, sort, onSort, onBack, 
   const periodic = subject.kind === "project" || subject.kind === "coordinator";
   const read = useTokenUse(subject, periodic ? period : "all");
   const view = read.value;
-  const title = view?.name ? t("tokenUse.titleOf", { name: view.name }) : t("tokenUse.title");
+  // At phone width beside the period there is room for the name alone.
+  const title = !view?.name ? t("tokenUse.title") : periodic && !wide ? view.name : t("tokenUse.titleOf", { name: view.name });
   const gutter = wide ? spacing.xl : spacing.md;
   return (
     <View testID="token-use-page" style={{ flex: 1, backgroundColor: theme.colors.background }}>
       <View role="banner" style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs, paddingHorizontal: spacing.xs, minHeight: 64 }}>
         <IconAction icon={BACK_ICON} mirrored label={t("tokenUse.back")} onPress={onBack} testID="token-use-back" />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <AppText role="title" level={1} numberOfLines={1} testID="token-use-title">
+          <AppText role="title" level={1} numberOfLines={wide ? 1 : 2} testID="token-use-title">
             {title}
           </AppText>
         </View>
-        {periodic ? <PeriodField period={period} onPeriod={onPeriod} /> : null}
+        {periodic ? <PeriodField period={period} onPeriod={onPeriod} compact={!wide} /> : null}
       </View>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: gutter, gap: spacing.lg }}>
         <ReadNote read={read} name={t("tokenUse.title")} testID="token-use" onRetry={read.reload} />
@@ -66,6 +70,7 @@ function Content({ view, periodic, sort, onSort, onOpen }: { view: TokenUseView;
   // The DOM's own, which React Native's types do not name.
   const showTasks = () => (handedOut.current as unknown as { scrollIntoView?(): void } | null)?.scrollIntoView?.();
   const { kind } = view.subject;
+  const coordinator = kind === "coordinator" || view.parts.some((p) => COORDINATOR_PARTS.includes(p.part));
   if (view.nothing) return <EmptyState testID={`token-use-empty-${view.nothing}`} icon="chart-box-outline" title={t(wireMessage("empty", view.nothing))} text={t(wireMessage("emptyText", view.nothing))} />;
   return (
     <>
@@ -77,10 +82,10 @@ function Content({ view, periodic, sort, onSort, onOpen }: { view: TokenUseView;
       <TotalCard total={view.total} subagents={view.subagents}>
         <Beside view={view} onOpen={onOpen} onShowTasks={showTasks} />
       </TotalCard>
-      <PartsCard parts={view.parts} total={view.total.total} coordinator={kind === "coordinator"} />
-      <SourcesCard sources={view.sources} total={view.total.total} micoldOutputs={view.micold_tool_outputs} coordinator={kind === "coordinator"} />
+      <PartsCard parts={view.parts} total={view.total.total} coordinator={coordinator} />
+      <SourcesCard sources={view.sources} total={view.total.total} micoldOutputs={view.micold_tool_outputs} coordinator={coordinator} />
       <ToolsCard tools={view.tools} outputs={view.outputs} reads={view.reads} moreOutputs={view.more_outputs} moreReads={view.more_reads} periodic={periodic} />
-      <MeasuresCard measures={view.measures} periodic={periodic} coordinator={kind === "coordinator"} />
+      <MeasuresCard measures={view.measures} periodic={periodic} coordinator={coordinator} />
       {kind === "session" ? null : <UseList of={kind} rows={view.rows} unlisted={view.rows_left} sort={sort} onSort={onSort} onOpen={onOpen} handedOutRef={handedOut} />}
     </>
   );

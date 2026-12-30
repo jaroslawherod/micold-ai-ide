@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-duu3a2
 started: 2026-12-28
 phase: milestones
-next_step: "M2: reviews A, B and ui (prompts /tmp/s/m2-{reviewA,reviewB,ui}-prompt.txt), fix findings, then the PR from /tmp/s/pr-title and pr-body.md. T064 waits for the owner's real-sizes.json; its constants and test follow in M3."
+next_step: "M2: review round 1 findings fixed; round 2 on the fix diff, then the PR from /tmp/s/pr-title and pr-body.md. T064 waits for the owner's real-sizes.json; its constants and test follow in M3."
 prs:
   - pr: 3148
     purpose: design
@@ -336,6 +336,18 @@ decisions:
     answer: "Records, owners, kinds and the launch note are in micold_core::platform::token_use (re-exported by sessions::token_use); the daemon's handle, taps and outbox are in platform/token_use.rs, and sessions/token_use fills them; no baseline entry. A launch is noted only where a collector is set"
     by: agent-resolved
     evidence: "scripts/checks/check-platform-imports.py; docs/development/session-operations.md"
+  - id: D63
+    phase: milestones
+    question: "Which sessions make a view's notes, `nothing` and `beside` (review A2, A3, A6)?"
+    answer: "`incomplete` and `at_least` only of sessions with a day, last request or loss in the period; `nothing` unset while `beside` is non-zero; a coordinator's `beside` leaves out its workers without a task (contracts/client-api.md §1 updated)"
+    by: agent-resolved
+    evidence: "US5.3, FR-018, US4.1"
+  - id: D64
+    phase: milestones
+    question: "Rebuilds by cause count only the entries a day kept (review A5)"
+    answer: "New field `measures.causes_at_least`, said under the table; the day's savings hold no tokens and only two of the four causes"
+    by: agent-resolved
+    evidence: "contracts/analysis.md: CacheRebuilt savings, tokens 0, by pause or changed only"
   - id: CI-3164-1
     phase: milestones
     question: "PR #3164 CI failed worker_pods::done::the_first_task_goes_before_a_come_back on afc608a7a: ours?"

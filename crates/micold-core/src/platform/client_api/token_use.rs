@@ -333,6 +333,8 @@ pub struct Measures {
     pub rebuilds: Vec<RebuildRow>,
     /// All kept rebuilds by cause, the largest first.
     pub rebuild_causes: Vec<CauseRow>,
+    /// A day's list of rebuilds was cut: the figures of `rebuild_causes` are lower bounds.
+    pub causes_at_least: bool,
     /// The 20 latest compactions.
     pub compactions: Vec<CompactionRow>,
     /// The 20 largest subagent runs.

@@ -176,16 +176,55 @@ enum By {
 }
 
 impl By {
-    fn condition(self) -> &'static str {
+    /// The statements that read these sessions, their days and the titles of their tasks.
+    fn statements(self) -> Statements {
         match self {
-            By::Task => "s.task_id = $2",
-            By::Session => "s.session_id = $2",
-            By::Project => "s.project = $2 AND s.coordinator_id IS NULL",
-            By::Coordinator => "s.coordinator_id = $2",
-            By::Handed => "s.handed_by = $2 AND s.coordinator_id IS NULL",
+            By::Task => statements!("s.task_id = $2"),
+            By::Session => statements!("s.session_id = $2"),
+            By::Project => statements!("s.project = $2 AND s.coordinator_id IS NULL"),
+            By::Coordinator => statements!("s.coordinator_id = $2"),
+            By::Handed => statements!(
+                "s.handed_by = $2 AND s.coordinator_id IS NULL AND s.task_id IS NOT NULL"
+            ),
         }
     }
 }
+
+struct Statements {
+    sessions: &'static str,
+    days: &'static str,
+    titles: &'static str,
+}
+
+/// Built at compile time: a view is read often, and SQL made at run time would have to be leaked.
+macro_rules! statements {
+    ($of:literal) => {
+        Statements {
+            sessions: concat!(
+                "SELECT s.session_id, s.task_id, s.first_at, s.last_at, s.at_least, \
+                 s.incomplete, s.incomplete_at, s.handed_by FROM token_use_sessions s \
+                 WHERE s.tenant_id = $1 AND ",
+                $of,
+                " ORDER BY s.first_at, s.session_id"
+            ),
+            days: concat!(
+                "SELECT d.session_id, d.day, d.body FROM token_use_days d \
+                 JOIN token_use_sessions s \
+                 ON s.tenant_id = d.tenant_id AND s.session_id = d.session_id \
+                 WHERE s.tenant_id = $1 AND ",
+                $of,
+                " ORDER BY d.session_id, d.day"
+            ),
+            titles: concat!(
+                "SELECT t.id, t.title FROM queue_tasks t WHERE t.tenant_id = $1 AND t.id IN \
+                 (SELECT s.task_id FROM token_use_sessions s WHERE s.tenant_id = $1 AND ",
+                $of,
+                ")"
+            ),
+        }
+    };
+}
+use statements;
 
 /// The sessions selected `by`, with their days and the titles of their tasks.
 async fn sessions(
@@ -195,26 +234,14 @@ async fn sessions(
     id: &str,
     tasks: &mut BTreeMap<String, String>,
 ) -> Result<Vec<Recorded>, sqlx::Error> {
-    let of = by.condition();
-    let sql: &'static str = format!(
-        "SELECT s.session_id, s.task_id, s.first_at, s.last_at, s.at_least, s.incomplete, \
-         s.incomplete_at, s.handed_by FROM token_use_sessions s \
-         WHERE s.tenant_id = $1 AND {of} ORDER BY s.first_at, s.session_id"
-    )
-    .leak();
-    let rows = sqlx::query(sql)
+    let sql = by.statements();
+    let rows = sqlx::query(sql.sessions)
         .bind(tenant.to_owned())
         .bind(id.to_owned())
         .fetch_all(&mut *conn)
         .await?;
-    let sql: &'static str = format!(
-        "SELECT d.session_id, d.day, d.body FROM token_use_days d \
-         JOIN token_use_sessions s ON s.tenant_id = d.tenant_id AND s.session_id = d.session_id \
-         WHERE s.tenant_id = $1 AND {of} ORDER BY d.session_id, d.day"
-    )
-    .leak();
     let mut days: BTreeMap<String, Vec<(i64, DayUse)>> = BTreeMap::new();
-    for row in sqlx::query(sql)
+    for row in sqlx::query(sql.days)
         .bind(tenant.to_owned())
         .bind(id.to_owned())
         .fetch_all(&mut *conn)
@@ -229,12 +256,7 @@ async fn sessions(
             .or_default()
             .push((row.try_get("day")?, day));
     }
-    let sql: &'static str = format!(
-        "SELECT t.id, t.title FROM queue_tasks t WHERE t.tenant_id = $1 AND t.id IN \
-         (SELECT s.task_id FROM token_use_sessions s WHERE s.tenant_id = $1 AND {of})"
-    )
-    .leak();
-    for row in sqlx::query(sql)
+    for row in sqlx::query(sql.titles)
         .bind(tenant.to_owned())
         .bind(id.to_owned())
         .fetch_all(&mut *conn)
