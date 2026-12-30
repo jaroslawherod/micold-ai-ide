@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-62c77695
 started: 2026-12-30
 phase: plan
-next_step: "Plan unit"
+next_step: "Plan unit, continued: plan review round 1"
 prs: []
 milestones: []
 tasks:
@@ -102,8 +102,11 @@ reviews:
     verdict: "MINOR-ONLY: 1 MINOR, fixed"
 declined: []
 handover: |
-  Done: the spec and clarify units (clarify: 2 rounds, the second found no open doubt). Next unit: plan.
-  Facts for the plan: a line is typed only through Pointer and Outbox; pointer_pending marks only the first message of a line, so after a partial acknowledgement later messages are never told today (FR-012); coordinator_wakes unread() reminds of all unread messages after 30 s idle while a line is outstanding, once for each message (FR-009); a message needs a state for returned by read_inbox and one for told of by a line, which a repeated line does not set; the stuck request id already holds the last activity, so the same silence is stored once (FR-013); the board tick is every 2 s, announce looks every 10 s; needs_pointer and outstanding() look only at pointer_pending and acked_at, so a question that was answered or closed with its line typed blocks every later line today (FR-012); release_answer can open an answered question again.
+  Done: plan.md, research.md, data-model.md, contracts/inbox-wake.md and quickstart.md are written and committed. No review round has run yet.
+  Next step: tasks/plan.md step 2, plan review round 1 (rubrics/plan.md, model opus, description "Plan review 3230"), then its fixes, the verdict, next_step "tasks unit". No PR: the plan ships in the design PR.
+  Not verified yet: that crates/micold-orchestrator/tests/orchestrator/coordinator_wake.rs runs as "--test main coordinator_wake" (quickstart A; see how tests/orchestrator/messages.rs is wired and tests/every_test_file_is_wired.rs), and that orchestrator.replicas of deploy/helm/micold is 1 by default (research R5 relies on one process).
+  Weigh in the review: research R10 judges "acknowledged while it could be started" (FR-015) by the last look, at most 10 s old; research R5 types a line once more when the process stops between typing and marking (FR-011).
+  The LSP tool was not available in this unit.
 escalation: None.
 followups: []
 phase_times:

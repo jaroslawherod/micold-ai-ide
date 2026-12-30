@@ -1,0 +1,104 @@
+# Research: Wake a coordinator only when it can act, and group inbox events
+
+Paths are below `crates/`. `C` = `micold-core/src/coordination`, `O` = `micold-orchestrator/src/coordination`.
+
+## What the code does today
+
+| Fact | Where |
+|---|---|
+| Every sender stores through `messages::store` or `messages_store::tell_in`, then `pointers_of` makes a `Pointer` when no unacknowledged message has `pointer_pending` | `O/messages.rs`, `O/messages_store.rs` |
+| `pointer_pending` is set on one message of a line only, before the line is typed, and cleared by the acknowledgement. A question that was answered or closed keeps it, and so blocks later lines | `O/messages.rs#pointer_of`, `C/message.rs#needs_pointer` |
+| A line that could not be typed is parked in `Outbox`, and a loop types it every second (`PARKED_RETRY`), beside the capacity watch, whose tick of 2 seconds can wait for worker starts | `O/outbox.rs`, `O/queue.rs#retry_parked`, `O/messages.rs#watch_worker_exits` |
+| The repetitions (session back, 30 seconds at rest) are found by `coordinator_wakes::look`, called from `board_tick` | `O/coordinator_wakes.rs`, `O/queue.rs#board_tick` |
+| `capacity_free` has two senders: `announce` where workers have pods of their own (every 10 seconds, memory `queue_tasks.told_at`), and `emit_capacity_free` otherwise (on a capacity transition, memory `capacity_refusals`) | `O/announce.rs`, `O/queue.rs` |
+| `stuck` has the request id `<unit>:stuck:<last activity>`. Its body holds the seconds of silence, so a second one is no replay but a mismatch | `O/unit_supervision.rs#on_report` |
+
+## R1: Where the class is defined
+
+**Decision**: a new enum `CoordinatorEvent` with one variant for each type of event, and `class_of(&NewMessage) -> WakeClass`, both in the new `C/wake.rs`. The functions that make an event for a coordinator take the enum. Those for a worker keep taking text. A question, a `done` and an answer are *now* by their kind. A stored type that the enum does not know is *now*.
+
+**Rationale**: a new type cannot be sent to a coordinator without a variant, and the `match` that gives the class has no wildcard, so the build fails and names it. `CoordinatorEvent::ALL` is what the test compares the guide with.
+
+**Rejected**: a table of strings beside today's constants, with a test that scans the sources: it misses a type written in place, as `stuck` and `context_full` are. A class passed by each sender: FR-002 wants one place.
+
+## R2: The class of `worker_back` and `worker_no_room`
+
+**Decision**: read it from the JSON body. `worker_no_room` has `task` today (null: *grouped*). `worker_back` gets the new field `resumed`. A message without the field was stored before the update: it is *grouped* when its `next` starts with "its session did not resume", else *quiet*. A body that cannot be read makes the event *grouped*.
+
+**Rejected**: a column for the class: it would freeze the class at the time of storing, and older rows have none.
+
+## R3: When an event is due
+
+**Decision**: computed, not stored. *Now*: at once. The others: when `now - created_at` is **more than** 60 or 1800 whole seconds.
+
+**Rationale**: `created_at` is stored, so no restart moves the time (FR-011), later events cannot move it (FR-004), and old messages need no migration. Times are whole seconds; "more than" makes sure that no line comes in the 60th second, at the cost of at most one second of the ten in FR-006.
+
+**Rejected**: a `due_at` column (a second truth). Timers in memory (lost on a restart).
+
+## R4: What a message has to remember
+
+**Decision**: for the coordinator's inbox `pointer_pending` now means "a typed line told of it" and is set on every message in the inbox. Two new columns: `listed_at` (when `read_inbox` last returned it) and `withdrawn_at`. "A line is outstanding" is derived: some message **in the inbox** was told of and not returned. For a worker's inbox nothing changes.
+
+**Rationale**: one call of `read_inbox` ends the outstanding line even when nothing is acknowledged (FR-012). A withdrawn event and a closed question are not in the inbox, so they hold nothing back, without any code at the places that close a question. A question that `release_answer` opens again is in the inbox again with its marks.
+
+**Rejected**: a new `told_at` column (one more, with the meaning `pointer_pending` nearly has). A row for each coordinator with "line outstanding" (has to be cleared in every place that closes, withdraws or acknowledges).
+
+## R5: Who types a coordinator's line, and when it is marked
+
+**Decision**: one function, `coordinator_wakes::type_line`, types every line of a coordinator. It reads the inbox again, asks the pure `wake::line`, types, and marks **after** the line was typed. It is called right after a message is stored (through `deliver_or_park`) and by the look. A coordinator's pointer is never parked: what is due stays due, and the next look tries again. A set of coordinators "being typed for" lets a second caller step back instead of typing twice.
+
+**Rationale**: today the mark is set first, so a parked line has an old count and tells of messages that came later without marking them. Marking after typing makes the spec's *Told of* literally true. After a stop between the two, the line is typed once more after the start, which today's boot does for every outstanding line anyway; the boot then needs no line for coordinators (`untyped` keeps the workers).
+
+**Rejected**: mark first and park (today): needs a kind of line in `Pointer`, a refresh of the count and a rule for when a parked line is still wanted. A claim in a database transaction: the orchestrator is one process (`Outbox` and `Wakes` depend on that already), and a claim cannot span the typing.
+
+## R6: Where the look runs
+
+**Decision**: `coordinator_wakes::look` moves from `board_tick` into the loop of `retry_parked`, on every second tick (2 seconds, as today).
+
+**Rationale**: the capacity watch waits for worker starts and slow daemons, which can take longer than the 10 seconds of FR-006.
+
+**Rejected**: staying in `board_tick` (no bound). A timer for each event (nothing is saved: the look is needed for the repetitions).
+
+## R7: The repetitions of FR-009
+
+**Decision**: the messages that can cause a repetition are, in the inbox: not returned and (told of or due), or returned and not *quiet*. `Row` keeps today's rules (back; 30 seconds at rest; once for each message) over this set, with three changes:
+
+- `owed`: a repetition that could not be typed stays owed until a line is typed or the set is empty.
+- A line typed into the same session after the last look that showed it away settles "back", so that a line typed as soon as the session answers is not followed by a second one. For a turn that was cut off, a line typed after the cut does. A typing gets a number, and a look only judges by those from before its list of sessions.
+- The mark "reminded" outlives a line for another message. Today a parked pointer clears it, which was harmless while only one line could be outstanding.
+
+A first line (R4) wins over a repetition in the same look, and is the only one that marks. While the session is not up, the look types nothing.
+
+## R8: When a `stuck` is out of date
+
+**Decision**: the look withdraws an unacknowledged `stuck` before it judges lines, by a pure rule over the start of the silence (from the request id) and what `UnitSupervisor` knows: the unit does not run or is parked, or its session ended or was restarted after that, or its last activity is later. `Row` of the supervisor gets `active_at` and `ended_at`. A new `stuck` is not told while an earlier one of the unit began at or after the worker's last activity.
+
+**Rationale**: a look compares states, so it also withdraws after a restart of the orchestrator, as soon as the daemon reports. The second rule covers the start of silence that moves back when `unparked_at` is lost with the process. `stuck_sent_at` is set as today, so the restart of a stuck worker stays the same (FR-019).
+
+**Rejected**: withdrawing where the activity is reported: every report would read the messages.
+
+## R9: When a `capacity_free` offers nothing new
+
+**Decision**: a table `capacity_offers` with one row for each task of an offer that still counts: message, coordinator, task, phase. An offer "covers" a list when it is acknowledged, not withdrawn, and has every task of the list with its phase. Rows go away when
+
+- the coordinator starts a task or is refused a start: all of its rows;
+- a look finds the task not startable for another reason than room: the rows of that task. Room is `StartRefusal::NoCapacity`, `KeptForFirst` and no place for a pod; every other refusal, a failed start, a task that starts by itself and a changed phase are other reasons;
+- the offer is withdrawn, or the coordinator is removed.
+
+Both senders keep their conditions of today and skip a list that is covered. `announce` then sets `told_at` as if it had told.
+
+**Rationale**: the rows are written in the transaction of the message and survive a restart. An offer is compared as a whole, so the union of two offers covers nothing, as FR-015 says. Setting `told_at` keeps today's rule that lasting room is not told twice.
+
+**Rejected**: `told_at` alone (no phase, no offer). Reading earlier offers from the history (nothing says what happened since).
+
+## R10: When a `capacity_free` is out of date
+
+**Decision**: `announce` (every 10 seconds) and, without pods of their own, `board_tick` withdraw an unacknowledged offer when none of its tasks passes `start_check` with the room of that look. While nothing is known (template or cluster not read, quiet time after a start without room) nothing is withdrawn. Without pods of their own the coordinator is marked as refused for capacity again in the same step, and the request id gets the number of withdrawn offers, so that the next room is told.
+
+"Acknowledged while it could be started" is judged by the last look: an offer that is acknowledged before a look withdrew it counts as acknowledged while it held. The runtime knows room only from its looks, and an acknowledgement cannot wait for the cluster.
+
+**Rejected**: judging room inside `read_inbox`: it would read the cluster on each call.
+
+## R11: The guide and the instructions
+
+**Decision**: a table in `docs/user-guide/agent-tools.md`, *Being told a message is waiting*, one row for each type with its class; a test in `micold-core` compares it with `CoordinatorEvent::ALL` in both directions. The coordinator's instructions are its briefings (`C/briefing.rs`) and the description of `read_inbox` (`micold-core/src/platform/mcp/tools.rs`): both get the sentence of FR-020.
