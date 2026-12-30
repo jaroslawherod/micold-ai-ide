@@ -4,10 +4,9 @@ This page describes release **{{MICOLD_VERSION}}**. Micold runs on Linux, in Kub
 
 Pick one:
 
-- **On your computer** (recommended). `mise run local-stack` makes a local Kubernetes cluster with
-  everything in it: [run Micold on your computer](user-guide/web-client.md).
-- **In your own cluster.** Install the Helm chart:
-  [install in a cluster](user-guide/kubernetes-install.md).
+- **On one computer.** `mise run local-stack` makes a local cluster with everything in it:
+  [run on one computer](admin-guide/local.md).
+- **In your own cluster.** Install the Helm chart: [install in a cluster](admin-guide/kubernetes-install.md).
 
 You need a checkout of the repository for both:
 
@@ -17,8 +16,4 @@ cd micold-ai-ide
 mise trust
 ```
 
-The container images are built from the repository, or pulled by the chart from the release. To build the
-daemon binary yourself (for example for `micold-daemon config check`), install
-[Rust](https://www.rust-lang.org/tools/install) and run
-`cargo build --release -p micold-orchestrator --bin micold-daemon`. The binary lands in
-`target-shared/release/`.
+Then read the [user guide](user-guide/coordinators.md).

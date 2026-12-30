@@ -1,60 +1,86 @@
 # Coordinators
 
-A coordinator is an agent session that plans and supervises work in the projects you select for it. You
-give it goals, it creates tasks, starts workers and reports what needs you. It writes no code itself.
+A coordinator is an AI session that runs a team of workers for you. You tell it what you want. It splits the
+work into tasks, starts workers, answers what it can and asks you the rest. It writes no code and never
+merges without your approval.
+
+Open the web client at the address your administrator gave you (or your own [local install](../admin-guide/local.md)) and
+sign in. It opens on the coordinator desk.
+
+## Before the first one
+
+The coordinator works on **projects**. Add one with **All sessions → Add project** (a GitHub URL, or a path
+the daemon already has). Then check it under **Settings › Projects**:
+
+- a **GitHub token** (kept under **Settings › Tokens**) and a **Git author**, so workers can push and commit;
+- **Implementation rules**: how tasks are to be done. Workers and coordinators get them.
 
 ## Create one
 
-The app opens on the **coordinator desk**.
+1. Press **New coordinator**.
+2. Give it a **Name** and tick the **Projects it may use**.
+3. Optionally choose model and effort for the coordinator and for its **Workers**.
+4. Press **Create**.
 
-1. Press **New coordinator**, give it a name and tick its projects.
-2. It starts in a pod of its own (in the local stack). Give it a goal in **Chat**.
+The desk has **Chat**, **Board** and **Workers**, and beside them **Needs you**, the workers and the
+**Queue**. On a narrow screen these are in the coordinator's **⋮** menu.
 
-The top bar holds **Chat**, **Board** and **Workers**. Its **⋮** menu has **Token use**, **Edit projects
-and models**, **Remove** and restart or end of the session. The **details** button (ⓘ) shows the models it and
-its workers use.
+## Tell it what you want
 
-## Projects and repositories
+Write in **Chat**, as to a colleague. Say what the result must be, and what is out of scope.
 
-**Settings › Projects** shows each project. A project has one or more repositories; one is marked
-**Harness** and holds the project's [flow](project-flows.md). Add or remove repositories there. A project
-also holds its GitHub token, its git author and its **Implementation rules** (how its tasks are to be done).
+- "Add issues 17 and 21 to the queue and start them."
+- "Report that the export times out as an issue, then fix it."
+- "Do the database change first; the page comes after it."
+- "Put the export task on hold."
 
-The coordinator reads and writes the issues of its projects ("add issue 1737 to the queue", "report this
-as an issue"). The first time it writes to a repository, you confirm the exact text.
+It makes a **task** for each piece of work: a project, a title and a brief. A new task waits in **To do**
+until the coordinator starts it. Each running task has its own **worker**, with its own pod and branch.
 
-## The board
+The coordinator can read, file and comment on your projects' GitHub issues. Its first write to a repository
+asks you.
 
-Each worker has its own pod. A task moves through these columns:
+A worker plans, changes the code, opens a pull request and fixes what the checks find, in the steps of the
+project's [flow](project-flows.md). Watch it under **Workers**, or follow the [board](board.md).
 
-| Column | What happens there |
+## Answer it
+
+**Needs you** lists what waits for you. **Allow notifications** tells you when something new arrives.
+
+| Card | What to do |
 |---|---|
-| **To do** | The task waits until the coordinator starts it. |
-| **Plan** | The worker reads the code and records a plan. |
-| **Implement** | The worker changes the code and opens a pull request. |
-| **CI** | The checks of the pull request run. |
-| **Review and ship** | Checks are green. The task waits for approval and merge. |
-| **Done** | Merged, or ended as failed, cancelled or rejected. |
+| A question | Pick an answer, or **Answer in your own words** and **Send answer** |
+| **Let the worker fix …?** (failed checks or a conflict) | **Go on** or **Leave it** |
+| A change to worker settings (memory, CPU, model, script ...) | **Confirm** or **Decline** (a note goes with a decline) |
+| A task long in review | **Open the Board** and decide there |
 
-A task's actions are in the **⋮** menu of its card:
+Answer these on the card. A reply in chat does not count for a fix or a settings change.
 
-- **Put on hold** stops the worker and keeps its files. **Resume** continues.
-- **Run first** gives the task the next free place.
-- **Fix automatically** lets the worker fix failed checks and merge conflicts without asking. The default is
-  set in the coordinator's details.
+## Approve the work
 
-**Approval.** By default you approve each pull request before it merges. You can ask for changes (with a
-note) or reject. A new commit cancels an approval. The merge only happens while every check is green.
+A green pull request waits in **Review and ship**. In the card's **⋮** menu on the board:
 
-**After the merge** the worker checks the acceptance lines on the default branch, comments on the issue and
-closes it.
+- **Approve**: merges the commits shown, once checks are green and GitHub allows it. Only an owner can. A new
+  commit needs a new approval.
+- **Ask for changes**: write a note; the task goes back to **Implement**.
+- **Reject**: closes the pull request; end the task or put it back in **To do**.
 
-## Needs you
+A project can be set to merge without approval (**Settings › Projects**).
 
-**Needs you** lists what waits for your answer: questions, proposals to change how a project's workers run
-(for example more memory), and tasks that wait for your approval or review too long.
+## Models and settings
 
-## Memory and removal
+| What | Where |
+|---|---|
+| Model and effort of this coordinator and its new workers | **⋮ → Edit projects and models** |
+| Default models for all | **Settings › Coordinators** |
+| Fix failed checks and conflicts without asking | The coordinator's **Details**; per task, **Fix automatically** on its card |
+| Memory, CPU, start-up script, extra instructions of a project's workers | Ask the coordinator, or see **Worker settings** in the project's settings, where you can **Revert** a change |
+| Board limits and approval | **Settings › Projects** |
 
-The coordinator keeps notes in its state area (`memory.md`, `decisions.md`, `notes/`), so it remembers
-decisions after a restart. **Remove** stops it, deletes its pod and its state.
+## Its memory
+
+The coordinator writes notes and decisions, and reads them again after a restart. Read or edit them under
+**⋮ → Memory and decisions**.
+
+**⋮ → Remove** stops the coordinator and deletes it. It first names any unsaved work that would be lost.
+**⋮ → Token use** shows what it cost.

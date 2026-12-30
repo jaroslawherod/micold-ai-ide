@@ -1,7 +1,8 @@
 # Project flows
 
 A worker takes a task from the issue to the pull request in fixed **actions**. Micold has default steps for
-them (the *light preset*). A project can keep them or add its own, in files in its harness repository.
+them (the *light preset*), so you need nothing here to start. A project can add its own steps, in files in its
+**harness** repository (marked under **Settings › Projects**).
 
 ## The actions
 

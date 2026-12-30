@@ -16,7 +16,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-GUIDE="${MICOLD_GUIDE:-$ROOT/docs/user-guide/kubernetes-daemons.md}"
+GUIDE="${MICOLD_GUIDE:-$ROOT/docs/admin-guide/kubernetes-daemons.md}"
 
 # A daemon image that is published. 0.18.0 is enough for the build, though the page asks for a later release
 # to run (it cannot enrol). Raise it to a later release once there is one.

@@ -1,6 +1,6 @@
-# Run Micold on your computer
+# Run on one computer
 
-This page takes you from an empty computer to a first session.
+`mise run local-stack` runs all of Micold in a local Kubernetes (kind) cluster.
 
 ## Before you start
 
@@ -23,53 +23,21 @@ The first run takes several minutes. It creates a cluster named `micold-local` a
 The command returns when the stack is up. The stack keeps running. Run the command again to rebuild and
 restart it: your projects and sessions stay.
 
-## Your first session
+## Sign in
 
 1. Open `http://127.0.0.1:8731` and choose **Sign in with Local orchestrator**. `mise run local-stack-link`
-   prints a new one-time sign-in link if you need one.
-2. Choose **Add project**. Paste a GitHub URL (`https://github.com/owner/repo`), or use **Path on the
-   daemon** for a repository the daemon already has. The daemon is made for you; give it a moment to come
-   online. A private repository needs a GitHub token (see [Settings](#settings)).
-3. Sign Claude Code in, once per daemon. Find the pod and log in:
+   prints a new one-time sign-in link.
+2. Add a project and a GitHub token as in the [user guide](../user-guide/coordinators.md#before-the-first-one).
+3. Sign Claude Code in, once per daemon:
 
    ```sh
    kubectl --context kind-micold-local -n micold get pods
    kubectl --context kind-micold-local -n micold exec -it pod/micold-<id> -c daemon -- claude auth login
    ```
 
-4. On the project row, choose **New worktree**: a new branch, an existing branch, or a GitHub issue.
-5. On the worktree row, choose **New session in** (the plus). Pick the agent (or **Terminal**), add an
-   optional first prompt and press **Start**.
-
-Coordinator and worker pods have no shell for you to log in from. Give them a long-lived token: run
-`claude setup-token`, save the token in `~/.local/share/micold/local-stack/secrets/claude-token` (mode 600)
-and run `mise run local-stack` again.
-
-## Working with sessions
-
-- A terminal session shows a live terminal. Paste with Ctrl+V or Ctrl+Shift+V. Links open in a new tab.
-  **Side by side** (top bar) shows two terminals.
-- A structured session shows messages and tool cards. You pick its permission mode when you start it.
-- Closing the browser does not stop a session. Reopen the page to reconnect. The daemon keeps the last
-  4 MiB of each terminal's output.
-- **Needs you** marks a session that waits for you (a permission prompt, a question, a finished turn).
-  Choose **Allow notifications** to get browser notifications.
-- **Rename worktree** and **End session** are in the top bar's ⋮ menu.
-- **Show changes** on a worktree row shows its diff. You can comment on lines and send the comments to the
-  session.
-- A red line under a daemon name means its memory is nearly full: stop sessions or builds you do not need.
-
-## The coordinator desk
-
-The app opens on the coordinator desk. See [coordinators](coordinators.md). **All sessions**, at the foot of
-the coordinator list, opens the overview of every project, worktree and session.
-
-## Settings
-
-**Settings** (top bar) has tabs for your account, appearance and language (English or Polish), projects,
-coordinators, integrations and tokens. **Tokens** holds named GitHub tokens: paste a fine-grained token with
-contents read and write on your repositories, so the daemon can clone and push. **Projects** sets each
-project's git author for the commits made in sessions.
+Coordinator and worker pods have no shell to log in from. Give them a long-lived token: run
+`claude setup-token`, save it in `~/.local/share/micold/local-stack/secrets/claude-token` (mode 600) and run
+`mise run local-stack` again.
 
 ## Check it is healthy
 
@@ -123,16 +91,10 @@ mise run local-stack-policy   # check again at any time
 The full rules are in
 [limit coordinator and worker pods](kubernetes-install.md#limit-coordinator-and-worker-pods).
 
-## Bigger or smaller agent pods
+## Agent pod size
 
-The `default` daemon template sets the CPU and memory of coordinator and worker pods and how many may run:
-
-```sh
-kubectl --context kind-micold-local -n micold edit daemontemplate default
-```
-
-A pod that goes over its memory limit is restarted, and its sessions are lost. Raise the limit for large
-builds.
+`kubectl --context kind-micold-local -n micold edit daemontemplate default` sets the CPU, memory and number
+of agent pods. A pod over its memory limit is restarted and loses its sessions.
 
 ## Problems
 

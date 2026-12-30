@@ -2,7 +2,7 @@
 
 `ghcr.io/jaroslawherod/micold-daemon:<version>`: the session daemon, the AI command-line tools and the tools a
 session calls. A daemon you run in the cluster yourself uses it (`deploy/examples/daemon-statefulset.yaml`),
-and an image of your own starts `FROM` it ([user guide](../../docs/user-guide/kubernetes-daemons.md#building-your-own-daemon-image)).
+and an image of your own starts `FROM` it ([user guide](../../docs/admin-guide/kubernetes-daemons.md#building-your-own-daemon-image)).
 The directory keeps the name of the removed container sandbox (#2492).
 
 The local stack and the kind jobs build another image, `packaging/orchestrator/Dockerfile --target daemon`,

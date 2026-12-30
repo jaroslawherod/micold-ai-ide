@@ -1,4 +1,4 @@
-# Contributing
+# Contributor guide
 
 Bug reports, ideas and pull requests are welcome. Open an issue first for anything larger than a small fix.
 
@@ -11,7 +11,7 @@ mise tasks          # every task, with a description
 ```
 
 The kind tasks also need `docker` or `podman`. In a container daemon, use `mise trust && mise install` as the
-project's setup command ([daemon images](docs/user-guide/kubernetes-daemons.md#building-your-own-daemon-image)).
+project's setup command ([daemon images](docs/admin-guide/kubernetes-daemons.md#building-your-own-daemon-image)).
 
 ## Build and test
 
@@ -32,7 +32,8 @@ Builds share one target directory, one build at a time ([shared build](docs/deve
   ([which test a fix needs](docs/development/kube-e2e.md#which-test-a-fix-needs)).
 - Use [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:` ...); the
   changelog is generated from them.
-- A user-facing feature updates the user guide in the same PR.
+- A user-facing feature updates the [user guide](docs/user-guide/coordinators.md) or the
+  [admin guide](docs/install.md) in the same PR.
 - Search for an existing helper before writing a new one; duplication is budgeted
   (`mise run duplication`).
 - What CI runs and skips: [CI pipeline](docs/development/ci-pipeline.md).
@@ -52,4 +53,10 @@ Builds share one target directory, one build at a time ([shared build](docs/deve
 | `specs/` | Feature specs |
 | `docs/`, `site/` | Documentation and the site built from it |
 
-More for developers: [`docs/development/`](docs/development/).
+## More
+
+- [Web client](docs/development/client.md) and [UI design rules](docs/development/ui-design-rules.md)
+- [Use cases](docs/development/session-operations.md), [daemon locks](docs/development/daemon-state-locks.md)
+- [Diff guardrails](docs/development/diff-guardrails.md)
+- The documentation site: `mise run site-build`, `mise run site-check`
+  ([`site/README.md`](site/README.md)); published from release tags.

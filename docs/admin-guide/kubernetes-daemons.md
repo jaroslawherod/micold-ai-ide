@@ -1,4 +1,4 @@
-# Running daemons in Kubernetes
+# Daemons and their images
 
 A **daemon** is the service that runs your sessions. It runs in a pod. The orchestrator makes daemon pods
 for you: one for your own sessions (made by itself on a new install), one for each coordinator and one for
@@ -8,8 +8,7 @@ replaced.
 ## The image
 
 The published image is `ghcr.io/jaroslawherod/micold-daemon:<version>`. It holds the daemon, the AI CLIs,
-`git`, `gh`, `curl`, `jq`, `python3` and `mise`. It has no compiler and no project libraries. Use a release
-after 0.18.0.
+`git`, `gh`, `curl`, `jq`, `python3` and `mise`. It has no compiler and no project libraries.
 
 A project that declares its tools in `mise.toml` gets them by setting its **Setup command** (Settings ›
 Projects) to:
@@ -53,12 +52,6 @@ against libraries (use an image of your own for that).
 The `DaemonTemplate` objects of the chart set CPU, memory, volume and how many pods may run
 (`maxInstances`). A project can ask for more memory or CPU for its workers; you confirm it in the web
 client. A pod that passes its memory limit is restarted and loses its running sessions.
-
-## Daemons you run yourself
-
-`deploy/examples/daemon-statefulset.yaml` runs daemons apart from the chart. See
-[daemons you run yourself](kubernetes-install.md#daemons-you-run-yourself). Their configuration is
-[here](daemon-configuration.md).
 
 ## Problems
 

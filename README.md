@@ -26,9 +26,13 @@ Then open `http://127.0.0.1:8731`.
 
 ## Documentation
 
-- User guide: <https://jaroslawherod.github.io/micold-ai-ide/> (sources in [`docs/`](docs/README.md))
-- Contributing: [`CONTRIBUTING.md`](CONTRIBUTING.md)
-- Changes: [`CHANGELOG.md`](CHANGELOG.md)
+<https://jaroslawherod.github.io/micold-ai-ide/> (sources in [`docs/`](docs/README.md)):
+
+- [User guide](docs/user-guide/coordinators.md): using the app.
+- [Admin guide](docs/install.md): installing, deploying and operating it.
+- [Contributor guide](CONTRIBUTING.md): working on the code.
+
+Changes: [`CHANGELOG.md`](CHANGELOG.md).
 
 ## License
 
