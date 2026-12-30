@@ -161,7 +161,7 @@ once those that are only monitored for it are merged or closed: nothing is left 
 One that is not the task's is watched by nobody, so what became of it is never known. `judge` keeps such names of the latest `done` in the task's
 `follow` (`not_own`), before the message is stored, and `are_over` does not wait for them: a success that names only these counts once the time of a
 call (18 s) is over, in which the worker can report the right one. A name that is neither watched nor kept there has lost its links to a stop of the
-runtime, and still holds until the worker calls again. Values and texts: [contracts/tools-and-client.md](contracts/tools-and-client.md).
+runtime: a success that names no refused pull request which is over or not the task's still waits for the worker to call again. Values and texts: [contracts/tools-and-client.md](contracts/tools-and-client.md).
 
 **The time.** The call has one end time, 18 s after it began. Judging takes at most 8 s of it: one question to the daemon (3 s) and, beside it, one
 request to GitHub for each token, whatever the number of pull requests. `read_batch` gets its limit as an argument, and `refresh` in

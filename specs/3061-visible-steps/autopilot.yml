@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-2xqk4c
 started: 2026-12-29
 phase: milestones
-next_step: "M1: the orchestrator runs the scoped re-review of the round 2 fix (prompt in /tmp/scratch-3061/m1-review-r3-prompt.txt)"
+next_step: "M1: PR #3246 marked ready, merge on green; then M2 (T030-T036) in a fresh thread"
 prs:
   - pr: 3246
     purpose: "M1 a report without its steps is refused, and the card shows them"
@@ -450,6 +450,18 @@ reviews:
     snapshot: "c9979a1f806e77ccc14fa77845176d28a02a377f:4b891fc29b039e89a98c1cc1ea1cb1c851100751"
     head: da26e4d14239773c605003edea74de5aaeb5e431
     verdict: "CHANGES: 1 MAJOR, fixed; one scoped round for both rubrics"
+  - review: Review A M1
+    round: 3
+    scope: M1
+    snapshot: "184396f72d2ad69befd6db2244b144b4f8b9575f:62b68f17a3d3a91e80d6f3d41ec0aae03abc212c"
+    head: 62b68f17a3d3a91e80d6f3d41ec0aae03abc212c
+    verdict: "MINOR-ONLY: CLEAN with 1 MINOR, the plan sentence corrected"
+  - review: Review B M1
+    round: 3
+    scope: M1
+    snapshot: "184396f72d2ad69befd6db2244b144b4f8b9575f:62b68f17a3d3a91e80d6f3d41ec0aae03abc212c"
+    head: 62b68f17a3d3a91e80d6f3d41ec0aae03abc212c
+    verdict: "MINOR-ONLY: CLEAN with 1 MINOR, the plan sentence corrected"
 declined: []
 handover: None.
 escalation: None.
