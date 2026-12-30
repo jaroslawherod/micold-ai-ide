@@ -1,7 +1,7 @@
 //! #2996 T060 to T062: whether a held daemon resumes in its pod, and every transition of a worker that
 //! gets a pod of another size (FR-028 to FR-030, research R4 and R5).
 
-use micold_core::coordination::last_size::{view, Stage};
+use micold_core::coordination::last_size::{view, Stage, FLAG_SETTLES_SECS};
 use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{
     step, Accepted, Bounds, Change, Effect, Ended, InstanceSeen, Seen, SessionSeen, StartStep,
@@ -1147,7 +1147,16 @@ fn a_choice_asks_for_the_flag_and_is_unreachable_until_the_session_is_up() {
     assert_eq!(back.change, Some(Change::Back { resumed: true }));
     assert_eq!(stage(&back.record), Stage::Back);
     assert_eq!(back.effects, [Effect::DropLastSize]);
-    let gone = run(&back.record, &up(T0 + 730, SMALL, false));
+    // A patch still on its way can set it again, so it is looked at for a while.
+    let soon = run(&back.record, &up(T0 + 730, SMALL, false));
+    assert!(soon.record.flag_may_be_set());
+    assert_eq!(soon.effects, []);
+    let lands = run(&soon.record, &up(T0 + 740, SMALL, true));
+    assert_eq!(lands.effects, [Effect::DropLastSize]);
+    let gone = run(
+        &lands.record,
+        &up(T0 + 720 + FLAG_SETTLES_SECS, SMALL, false),
+    );
     assert!(!gone.record.flag_may_be_set());
     assert_eq!(gone.effects, []);
 }
@@ -1187,7 +1196,7 @@ fn a_choice_that_was_not_stored_leaves_the_worker_waiting_and_can_be_made_again(
     assert_eq!(back.not_stored(T0 + 502), None);
     let again = run(
         &back,
-        &with(no_room(T0 + 600), |s| s.keeps_last = Some(false)),
+        &with(no_room(T0 + 650), |s| s.keeps_last = Some(false)),
     );
     assert!(!again.record.flag_may_be_set());
     assert!(again
@@ -1248,7 +1257,9 @@ fn a_kept_worker_still_has_its_flag_taken_back() {
     assert!(again.effects.contains(&Effect::DropLastSize));
     let gone = run(
         &again.record,
-        &with(killed(T0 + 530), |s| s.keeps_last = Some(false)),
+        &with(killed(T0 + 510 + FLAG_SETTLES_SECS), |s| {
+            s.keeps_last = Some(false)
+        }),
     );
     assert!(!gone.record.flag_may_be_set());
 }

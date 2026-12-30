@@ -73,6 +73,7 @@ fn last_size() -> LastSize {
             },
             stage: Stage::HadRoom,
             flag_may_be_set: true,
+            ended_at: None,
         }),
     }
 }

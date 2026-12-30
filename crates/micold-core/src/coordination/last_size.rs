@@ -40,7 +40,14 @@ pub struct Choice {
     pub stage: Stage,
     /// Whether the instance may still be told to keep its last size.
     pub flag_may_be_set: bool,
+    /// Unix seconds; when it ended, `None` while it is under way.
+    #[serde(default)]
+    pub ended_at: Option<i64>,
 }
+
+/// How long after a choice ended a patch of the flag can still land: more than the API server gives
+/// a request.
+pub const FLAG_SETTLES_SECS: i64 = 120;
 
 /// How far a choice got.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +99,7 @@ impl WorkerRecord {
             counted,
             stage: Stage::Asked,
             flag_may_be_set: true,
+            ended_at: None,
         };
         Some(Self {
             state: WorkerState::Running,
@@ -129,13 +137,13 @@ impl WorkerRecord {
             updated_at: now,
             ..self.with_cause(WorkerCause::WaitingForRoom, Some(words))
         };
-        row.end_choice(Stage::NotStored);
+        row.end_choice(Stage::NotStored, now);
         Some(row)
     }
 
-    fn end_choice(&mut self, stage: Stage) {
+    fn end_choice(&mut self, stage: Stage, now: i64) {
         if let Some(choice) = self.last_size.as_mut().and_then(|l| l.choice.as_mut()) {
-            choice.stage = stage;
+            (choice.stage, choice.ended_at) = (stage, Some(now));
         }
     }
 }
@@ -233,23 +241,29 @@ pub(super) fn settle(stepped: &mut Stepped, seen: &Seen) {
     let row = &mut stepped.record;
     if let Some(choice) = row.choosing().cloned() {
         if let Some(stage) = ends(row, &choice, seen.sizes.as_ref(), came_back) {
-            row.end_choice(stage);
+            row.end_choice(stage, seen.now);
         }
     }
     let asked = row.choosing().is_some();
     if row.instance.is_none() || !row.flag_may_be_set() && !asked {
         return;
     }
-    let flag = match seen.instance {
-        Some(InstanceSeen::Absent) => Some(false),
-        _ => seen.sizes.as_ref().and_then(|sizes| sizes.keeps_last),
+    let gone = matches!(seen.instance, Some(InstanceSeen::Absent));
+    let flag = if gone {
+        Some(false)
+    } else {
+        seen.sizes.as_ref().and_then(|sizes| sizes.keeps_last)
     };
     match (asked, flag) {
         (true, Some(false)) => stepped.effects.push(Effect::KeepLastSize),
         (false, Some(true)) => stepped.effects.push(Effect::DropLastSize),
         (false, Some(false)) => {
             if let Some(choice) = row.last_size.as_mut().and_then(|l| l.choice.as_mut()) {
-                choice.flag_may_be_set = false;
+                // A patch still on its way would set it again, with nothing left to take it back.
+                let late = choice
+                    .ended_at
+                    .is_some_and(|at| seen.now - at < FLAG_SETTLES_SECS);
+                choice.flag_may_be_set = late && !gone;
             }
         }
         _ => {}

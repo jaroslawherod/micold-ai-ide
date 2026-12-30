@@ -95,12 +95,7 @@ pub(crate) async fn choose(
                 let Some(chosen) = with_size.chosen(&actor, now, in_force, sizes.counted) else {
                     return Ok(false);
                 };
-                let detail = format!(
-                    "{}: last size {}, size in force {}",
-                    row.project,
-                    words(applied),
-                    words(in_force)
-                );
+                let detail = detail(&row.project, applied, in_force);
                 let audit = audited(&coordination, &actor, LAST_SIZE_CHOSEN, &row.unit, &detail)?;
                 store(&coordination, &row, chosen, audit)
             }
@@ -128,8 +123,14 @@ pub(crate) async fn choose(
     ))
 }
 
-fn words(size: Size) -> String {
-    format!("{} memory, {} CPU", size.memory(), size.cpu_limit())
+/// The audit detail of a choice.
+fn detail(project: &str, size: Size, in_force: Size) -> String {
+    let words = |size: Size| format!("{} memory, {} CPU", size.memory(), size.cpu_limit());
+    format!(
+        "{project}: last size {}, size in force {}",
+        words(size),
+        words(in_force)
+    )
 }
 
 /// The row of `unit` waits again, once the cluster definitely refused the flag.
@@ -167,12 +168,7 @@ fn not_stored_audit(
     row: &WorkerRecord,
 ) -> Result<NewAuditEntry, ApiError> {
     let detail = row.choosing().map_or_else(String::new, |choice| {
-        format!(
-            "{}: last size {}, size in force {}",
-            row.project,
-            words(choice.size),
-            words(choice.in_force)
-        )
+        detail(&row.project, choice.size, choice.in_force)
     });
     audited(
         coordination,

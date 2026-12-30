@@ -1941,7 +1941,6 @@ export function createMockApi(): { api: Api; control: MockControl } {
         const child = (snap.children ?? []).find((c) => c.unit === unit);
         const last = child?.pod?.last_size;
         if (child && last?.stage === "starting") return;
-        if (last?.stage === "had_room") throw new ApiError("refused", "has_room");
         if (!child?.pod || last?.stage !== "waits") throw new ApiError("refused", "not_waiting_for_room");
         if (!last.can_choose) throw new ApiError("refused", "last_size_unknown");
         const starting = { stage: "starting" as const, size: last.size, out_of_memory: last.out_of_memory };
