@@ -155,6 +155,8 @@ const GITHUB_READ_TIMEOUT_MS = 35_000;
 
 /** A project's flow is read from GitHub within 10 s on the orchestrator (#3061); wait a little longer. */
 const PROJECT_FLOW_TIMEOUT_MS = 15_000;
+/** How many flows are asked for at once: the orchestrator reads that many, and one asked beside them spends its 10 s waiting (#3061, SC-008). */
+const PROJECT_FLOWS_AT_ONCE = 2;
 
 /** One open terminal stream's listeners. */
 interface TerminalStream {
@@ -214,6 +216,8 @@ export class RealOrchestratorApi implements OrchestratorApi {
   private confirmations: PendingConfirmation[] = [];
   private waiters: { resolve(s: Snapshot): void; reject(e: ApiError): void }[] = [];
   private pending = new Map<number, Pending>();
+  private flowsAsked = 0;
+  private flowsWaiting: (() => void)[] = [];
   /** Open terminal streams by session id; one per session per socket. */
   private terminals = new Map<string, TerminalStream>();
   /** Fire-and-forget request ids whose refusal goes to a terminal stream. */
@@ -1243,9 +1247,18 @@ export class RealOrchestratorApi implements OrchestratorApi {
   }
 
   async getProjectFlow(project: string): Promise<ProjectFlow> {
-    const reply = await this.request({ type: "get_project_flow", project }, PROJECT_FLOW_TIMEOUT_MS);
-    if (reply.type !== "project_flow") throw new ApiError("internal");
-    return reply.flow;
+    // Its turn first: a request's time runs from when it is sent.
+    if (this.flowsAsked < PROJECT_FLOWS_AT_ONCE) this.flowsAsked += 1;
+    else await new Promise<void>((turn) => this.flowsWaiting.push(turn));
+    try {
+      const reply = await this.request({ type: "get_project_flow", project }, PROJECT_FLOW_TIMEOUT_MS);
+      if (reply.type !== "project_flow") throw new ApiError("internal");
+      return reply.flow;
+    } finally {
+      const next = this.flowsWaiting.shift();
+      if (next) next();
+      else this.flowsAsked -= 1;
+    }
   }
 
   async reorderQueueTask(task: string, position: number): Promise<TaskRow> {

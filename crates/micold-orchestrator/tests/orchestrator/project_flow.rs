@@ -167,10 +167,13 @@ async fn what_cannot_be_read_is_said_with_its_reason() {
         flow["detail"].as_str().unwrap().to_owned()
     };
     let (no_token, elsewhere) = ("remote:github.com/other/b", "remote:example.com/acme/c");
-    register(&mut ws, &[no_token, elsewhere]).await;
+    let gone = "remote:github.com/acme/gone";
+    register(&mut ws, &[no_token, elsewhere, gone]).await;
     let detail = unread(&mut ws, no_token, "refused").await;
     assert_eq!(detail, "no saved token reads repository b");
     unread(&mut ws, elsewhere, "not_on_github").await;
+    // Its owner's token reads it, and GitHub has no such repository.
+    unread(&mut ws, gone, "not_found").await;
 
     let unknown =
         json!({"id": 8, "type": "get_project_flow", "project": "remote:github.com/no/one"});
@@ -242,6 +245,36 @@ async fn two_flows_are_read_at_once_and_the_client_is_served_meanwhile() {
         "{:?}",
         asked.elapsed()
     );
+}
+
+/// SC-008: many flows are asked for, by several clients, while GitHub is slow. A reading whose turn comes
+/// with too little time left to be made says that the others were still being read, never that GitHub did
+/// not answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_that_comes_too_late_says_that_other_flows_were_still_being_read() {
+    let (stand, _office) = Stand::with_office().await;
+    stand.has_flow(&[(FLOW, LIGHT)]);
+    let mut sockets = Vec::new();
+    for _ in 0..8 {
+        sockets.push(stand.api.client().await);
+    }
+    stand.listener.github.slow(Duration::from_millis(1600));
+    for ws in &mut sockets {
+        ws.send(json!({"id": 7, "type": "get_project_flow", "project": A}))
+            .await;
+    }
+    let (mut read, mut waited) = (0, 0);
+    for ws in &mut sockets {
+        let flow = ws.reply(7).await["flow"].clone();
+        match flow["kind"].as_str() {
+            Some("combined") => read += 1,
+            _ => {
+                assert_eq!(flow["reason"], "still_being_read", "{flow}");
+                waited += 1;
+            }
+        }
+    }
+    assert!(read >= 2 && waited >= 1, "read {read}, waited {waited}");
 }
 
 /// FR-023, US3.6, US3.8: a change that was merged is read with the next request. Reading changes neither

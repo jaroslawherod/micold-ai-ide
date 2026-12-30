@@ -2,11 +2,11 @@
 // kind, its layer and its conditions, and each skip with its reason; or every mistake in the files; or why they could
 // not be read. It is read when the settings are shown, and again when asked, and changes nothing, so every role has it.
 // What the project's own files say stays as it is, as text.
-import React, { useCallback } from "react";
+import React, { useCallback, useMemo } from "react";
 import { View } from "react-native";
-import type { PromptForm, ProjectFlow, ProjectFlowAction, ProjectFlowStep, TaskPhase } from "@micold/protocol";
+import type { GithubTokenEntry, PromptForm, ProjectFlow, ProjectFlowAction, ProjectFlowStep, RegistryProjectEntry, TaskPhase } from "@micold/protocol";
 import { useApi } from "../../platform/api/ApiProvider";
-import { useRead } from "../../platform/api/useRead";
+import { useRead, useReloadOn } from "../../platform/api/useRead";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { FLOW_MISTAKES_DOCS_URL } from "../../platform/docs";
@@ -17,6 +17,7 @@ import { DocsLink } from "../../ui/DocsLink";
 import { FLOW_UNREAD_KEY, PHASE_KEY } from "../coordination/board";
 import { FlowMistakes } from "../coordination/FlowMistakes";
 import { STEP_STATE, WithCode, WithCommit } from "../coordination/stepTexts";
+import { useProjectRepositories } from "./ProjectRepositories";
 
 const WORKER_PROMPT = ".micold/prompts/worker.md";
 const PROMPT_KEY: Record<Exclude<PromptForm, "none">, MessageId> = {
@@ -39,12 +40,23 @@ const KIND_KEY: Record<string, MessageId> = {
 type Combined = Extract<ProjectFlow, { kind: "combined" }>;
 type Again = { label: string; onPress(): void; loading: boolean; testID: string };
 
-/** `headingLevel` is that of an action's heading: one below the heading of the group's card. */
-export function ProjectFlowGroup({ project, headingLevel = 5 }: { project: string; headingLevel?: number }) {
+type Props = {
+  project: RegistryProjectEntry;
+  /** The orchestrator's saved tokens, where they can be changed: a new list may read the flow differently. */
+  tokens?: GithubTokenEntry[];
+  /** That of an action's heading: one below the heading of the group's card. */
+  headingLevel?: number;
+};
+
+export function ProjectFlowGroup({ project, tokens, headingLevel = 5 }: Props) {
   const t = useT();
   const { orchestrator } = useApi();
-  const read = useRead(useCallback(() => orchestrator.getProjectFlow(project), [orchestrator, project]));
-  const testID = `project-flow-${project}`;
+  const id = project.identity;
+  const read = useRead(useCallback(() => orchestrator.getProjectFlow(id), [orchestrator, id]));
+  // What the answer is made from that can change while it is shown (#3061, FR-019).
+  const repositories = JSON.stringify([useProjectRepositories(project).map((r) => [r.label, r.url, r.defaultBranch, r.harness]), project.token, project.tokenChoice]);
+  useReloadOn(read.reload, useMemo(() => ({ repositories, tokens }), [repositories, tokens]));
+  const testID = `project-flow-${id}`;
   const flow = read.value;
   // Once, and not beside the retry of a request that failed.
   const again: Again | undefined =

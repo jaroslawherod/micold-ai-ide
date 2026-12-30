@@ -23,6 +23,9 @@ const LIMIT: Duration = Duration::from_secs(10);
 /// What of it is left for the answer to travel, and before that for the check of the files.
 const FOR_THE_ANSWER: Duration = Duration::from_millis(500);
 const FOR_THE_CHECK: Duration = Duration::from_secs(1);
+/// The least time a reading needs, GitHub and the check together: a turn that comes later than that before
+/// the end is not taken, and says so instead of blaming GitHub for what the wait took (SC-008).
+const LEAST_TO_READ: Duration = Duration::from_secs(4);
 /// How many readings run at once: each asks GitHub and starts a check of its own.
 pub(crate) const AT_ONCE: usize = 2;
 
@@ -49,10 +52,8 @@ async fn run(
     let row = rows.iter().find(|row| row.identity == project);
     let row = row.ok_or(CallRefusal::NotFound)?.clone();
     let turns = Arc::clone(&coordination.flow_readings);
-    let Ok(turn) = timeout_at(end - FOR_THE_CHECK, turns.acquire_owned()).await else {
-        return Ok(no_answer(
-            "the flows of other projects were still being read",
-        ));
+    let Ok(turn) = timeout_at(end - LEAST_TO_READ, turns.acquire_owned()).await else {
+        return Ok(still_being_read());
     };
     let turn = turn.map_err(internal)?;
     let variables = variables(&coordination, &row, end - FOR_THE_CHECK).await;
@@ -68,10 +69,10 @@ async fn run(
     read.await.map_err(internal)
 }
 
-fn no_answer(detail: &str) -> ProjectFlow {
+fn still_being_read() -> ProjectFlow {
     ProjectFlow::Unreadable {
-        reason: FlowUnread::NoAnswer,
-        detail: detail.to_owned(),
+        reason: FlowUnread::StillBeingRead,
+        detail: "the flows of other projects were still being read".to_owned(),
     }
 }
 

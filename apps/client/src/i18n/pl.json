@@ -1358,6 +1358,7 @@
   "board.flowRefusal.unread.notFound": "Repozytorium lub jego domyślna gałąź nie istnieje albo token projektu ich nie widzi.",
   "board.flowRefusal.unread.labelsUnread": "Nie udało się odczytać etykiet zgłoszenia, którego dotyczy zadanie.",
   "board.flowRefusal.unread.checkFailed": "Pliki odczytano, ale nie udało się ich sprawdzić.",
+  "board.flowRefusal.unread.stillBeingRead": "Nie odczytano tego przepływu: trwało odczytywanie przepływów innych projektów.",
   "board.flowRefusal.mistakesDocs": "Co oznacza każdy błąd (podręcznik użytkownika)",
   "board.flowRefusal.startDocs": "Kiedy zadanie się uruchamia (podręcznik użytkownika)",
   "board.steps.menu": "Kroki",

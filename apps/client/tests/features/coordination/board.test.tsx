@@ -478,6 +478,7 @@ describe("a start refused for the project's flow (#3060 FR-013, FR-022, FR-023)"
     // GitHub may not have been asked: the issue's repository can have left the project, or have no token.
     labels_unread: { en: /The labels of the task's issue could not be read/, pl: /Nie udało się odczytać etykiet zgłoszenia/, settings: true },
     check_failed: { en: /could not be checked/, pl: /nie udało się ich sprawdzić/, settings: false },
+    still_being_read: { en: /the flows of other projects were still being read/, pl: /trwało odczytywanie przepływów innych projektów/, settings: false },
   };
   const refused = (flow_refusal: FlowRefusal): Partial<TaskRow> => ({ flow_refusal });
   const mistakes = (over: object = {}): Partial<TaskRow> =>

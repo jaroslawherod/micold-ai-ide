@@ -8243,6 +8243,11 @@
           "const": "check_failed",
           "description": "The files were read, and the check of them did not come to an answer.",
           "type": "string"
+        },
+        {
+          "const": "still_being_read",
+          "description": "The flows of other projects were still being read, and no time was left for this one.",
+          "type": "string"
         }
       ]
     },

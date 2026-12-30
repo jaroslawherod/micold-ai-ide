@@ -1358,6 +1358,7 @@
   "board.flowRefusal.unread.notFound": "The repository or its default branch does not exist, or the project's token does not see it.",
   "board.flowRefusal.unread.labelsUnread": "The labels of the task's issue could not be read.",
   "board.flowRefusal.unread.checkFailed": "The files were read but could not be checked.",
+  "board.flowRefusal.unread.stillBeingRead": "This flow was not read: the flows of other projects were still being read.",
   "board.flowRefusal.mistakesDocs": "What each mistake means (user guide)",
   "board.flowRefusal.startDocs": "When a task starts (user guide)",
   "board.steps.menu": "Steps",

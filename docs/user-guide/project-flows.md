@@ -159,7 +159,11 @@ In place of the flow it shows one of two things:
 
 **Read again** asks GitHub again, for example after you merged a change. Reading takes up to 10 seconds, runs nothing of
 the project and changes nothing: no file, no task, and not whether a refused task may start. Every role that opens the
-project's settings can read the group.
+project's settings can read the group. The group also reads again when the project's repositories or the saved token
+change.
+
+Flows are read two at a time, so with many projects the later ones wait their turn. When other windows keep both turns
+busy, a group says that the flows of other projects were still being read; press **Read again**.
 
 A task that already started keeps the flow it got, so its card can list other steps than the settings.
 

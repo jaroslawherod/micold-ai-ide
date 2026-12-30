@@ -3553,7 +3553,8 @@ export type FlowRefusal =
 /**
  * Why a project's flow could not be read or checked.
  */
-export type FlowUnread = "not_on_github" | "no_answer" | "refused" | "not_found" | "labels_unread" | "check_failed";
+export type FlowUnread =
+  "not_on_github" | "no_answer" | "refused" | "not_found" | "labels_unread" | "check_failed" | "still_being_read";
 /**
  * What is known of a required step that did not pass for a commit.
  */

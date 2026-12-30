@@ -4,6 +4,7 @@ import React from "react";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import type { ProjectFlow, ProjectFlowStep } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
+import { SnapshotProvider } from "../../../src/features/platform/sidebar/SnapshotProvider";
 import { ProjectFlowGroup } from "../../../src/features/workspaces/ProjectFlowGroup";
 import { localeStore } from "../../../src/i18n/localeStore";
 import { renderWithApi } from "../../support/renderWithApi";
@@ -33,11 +34,22 @@ const combined = (more: Partial<Extract<ProjectFlow, { kind: "combined" }>> = {}
 
 const press = (testID: string) => act(async () => void fireEvent.press(screen.getByTestId(testID)));
 
+/** The group of `PROJECT`, as its card in the settings shows it. */
+async function render(mock: ReturnType<typeof createMockApi>) {
+  const project = (await mock.api.orchestrator.listProjectRegistry()).find((p) => p.identity === PROJECT)!;
+  const group = (
+    <SnapshotProvider>
+      <ProjectFlowGroup project={project} />
+    </SnapshotProvider>
+  );
+  await renderWithApi(group, mock).view;
+  await act(async () => {});
+}
+
 async function open(flow?: ProjectFlow) {
   const mock = createMockApi();
   if (flow) mock.control.setProjectFlow(PROJECT, flow);
-  await renderWithApi(<ProjectFlowGroup project={PROJECT} />, mock).view;
-  await act(async () => {});
+  await render(mock);
   return mock;
 }
 
@@ -94,8 +106,7 @@ it("shows every mistake, or why the files could not be read, in place of a flow"
 it("says that the request failed and offers to repeat it, once", async () => {
   const mock = createMockApi();
   mock.control.setProjectFlow(PROJECT, () => Promise.reject(new Error("no")));
-  await renderWithApi(<ProjectFlowGroup project={PROJECT} />, mock).view;
-  await act(async () => {});
+  await render(mock);
   expect(screen.getByTestId(id("failed"))).toBeTruthy();
   expect(screen.queryByTestId(id("again"))).toBeNull();
   mock.control.setProjectFlow(PROJECT, combined());

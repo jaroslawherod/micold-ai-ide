@@ -230,3 +230,15 @@ Written after the code, so never seen red: the two tests of `coordination/projec
 Three older tests changed with what they count: `settings-layout.spec.ts` (13 groups), `SettingsPage.test.tsx` (the tab also asks
 `getProjectFlow`) and `readOnly.test.tsx` (the one button of a viewer's page is the flow's **Read again**).
 
+
+## M2, after review round 1
+
+| Finding | Tests | Red |
+|---|---|---|
+| A-F1, many projects and a slow GitHub | `packages/protocol/tests/real/projectFlow.test.ts`, *is asked for two projects at a time* | all nine were sent at once: `+ "remote:github.com/acme-org/p2"` to `p8` |
+| A-F1, a turn that comes too late | `project_flow.rs`, `a_turn_that_comes_too_late_says_that_other_flows_were_still_being_read` | first `left: "no_answer"`, `right: "still_being_read"` with *the flows of other projects were still being read*; then, with the new reason but no minimum reading time, the same with *GitHub did not answer in time* |
+| A-F1, the text of the new reason | `board.test.tsx`, `access-refusals.test.ts` | 3 failed: no key for `still_being_read` |
+| A-F2, the flow is read again | `orchestratorProjects.test.tsx`, *when the project's token or repositories change* | `Expected: true`, `Received: false` at the first change of the token |
+| B-F1, a repository that GitHub does not find | `what_cannot_be_read_is_said_with_its_reason`, its `acme/gone` | the behaviour existed; with 404 mapped to `no_answer`: `left: "no_answer"`, `right: "not_found"` |
+
+*gives a reading's place to the next one also when it failed* passed before the queue: it guards that the queue loses no place.

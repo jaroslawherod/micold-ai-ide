@@ -16,7 +16,7 @@ import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { errorKeyOf } from "../../platform/api/errors";
 import { spacing } from "../../theme/tokens.generated";
-import { useRead } from "../../platform/api/useRead";
+import { useRead, useReloadOn } from "../../platform/api/useRead";
 import { useRequest } from "../../platform/api/useRequest";
 import { useShown } from "../../platform/shown";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
@@ -166,12 +166,7 @@ export function ViewerProjectRepositories() {
   const read = useRead(useCallback(() => orchestrator.listProjectRegistry().then(byIdentity), [orchestrator]));
   const { value: projects, reload } = read;
   const sidebar = useSnapshot((s) => projectSet(s.snapshot));
-  const listed = useRef(sidebar);
-  useEffect(() => {
-    if (listed.current === sidebar) return;
-    listed.current = sidebar;
-    reload();
-  }, [sidebar, reload]);
+  useReloadOn(reload, sidebar);
   // A viewer saves nothing: the group offers no control that would number a save.
   const beginSave = useCallback(() => () => undefined, []);
   return (
@@ -185,7 +180,7 @@ export function ViewerProjectRepositories() {
             <ProjectTokenUseLink project={p} />
           </SettingsCard>
           <SettingsCard testID={`project-group-flow-${p.identity}`} title={t("settings.project.flow.title")} label={t("settings.card.inSection", { title: t("settings.project.flow.title"), section: p.name })} subtitle={p.name}>
-            <ProjectFlowGroup project={p.identity} headingLevel={4} />
+            <ProjectFlowGroup project={p} headingLevel={4} />
           </SettingsCard>
           <SettingsCard testID={`project-group-workers-${p.identity}`} title={t("workerSettings.title")} label={t("settings.card.inSection", { title: t("workerSettings.title"), section: p.name })} subtitle={p.name} description={t("workerSettings.hint")}>
             <WorkerSettingsGroup project={p.identity} />

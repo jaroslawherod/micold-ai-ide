@@ -83,7 +83,7 @@ export function ProjectCard({ project: p, tokens, onTokens, beginSave, onDeleted
           <ProjectKanbanGroup project={p} beginSave={beginSave} />
         </SettingsCard>
         <SettingsCard weight={2} testID={group("flow")} {...named(t("settings.project.flow.title"))}>
-          <ProjectFlowGroup project={id} />
+          <ProjectFlowGroup project={p} tokens={tokens} />
         </SettingsCard>
         <SettingsCard testID={group("workers")} {...named(t("workerSettings.title"))} description={t("workerSettings.hint")}>
           <WorkerSettingsGroup project={id} />
