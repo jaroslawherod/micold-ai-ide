@@ -549,6 +549,7 @@ pub fn sample(kind: &str) -> ClientRequest {
         "read_permission_input" => r#","daemon":"d","session":"s","prompt":1"#,
         "stop_session" | "release_queue" => r#","daemon":"d","session":"s""#,
         "send_now" => r#","daemon":"d","session":"s","entries":[1]"#,
+        "interrupt_and_send" => r#","daemon":"d","session":"s","turn":1,"entry":1"#,
         "answer_confirmation" => r#","daemon":"d","prompt":1,"allow":true"#,
         "set_effort" => r#","daemon":"d","session":"s","effort":"high""#,
         "set_model" => r#","daemon":"d","session":"s","model":"opus""#,
@@ -1034,6 +1035,7 @@ mod tests {
             "take_queued",
             "release_queue",
             "send_now",
+            "interrupt_and_send",
         ] {
             assert!(KINDS.contains(&kind), "{kind} is a known request kind");
             assert_eq!(classify(&sample(kind)), Access::Write, "{kind}");

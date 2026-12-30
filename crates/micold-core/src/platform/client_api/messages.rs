@@ -5939,6 +5939,7 @@ mod tests {
             json!({"id":6,"type":"release_queue","daemon":"d1","session":"s9"}),
             json!({"id":7,"type":"read_permission_input","daemon":"d1","session":"s9","prompt":7}),
             json!({"id":8,"type":"send_now","daemon":"d1","session":"s9","entries":[4,2]}),
+            json!({"id":9,"type":"interrupt_and_send","daemon":"d1","session":"s9","turn":3,"entry":4}),
         ] {
             let request: ClientRequest =
                 serde_json::from_value(value.clone()).unwrap_or_else(|e| panic!("{value}: {e}"));

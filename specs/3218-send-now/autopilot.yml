@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-9fd9bc69
 started: 2026-12-29
 phase: milestones
-next_step: "milestone M2: wait for CI of its PR and merge"
+next_step: "milestone M3: continue at handover"
 prs:
   - pr: 3222
     purpose: design
@@ -24,7 +24,8 @@ prs:
     sha: bb5fde794
   - pr: 3256
     purpose: M2
-    state: open
+    state: merged
+    sha: 1a91502b2
 milestones:
   - id: M1
     pr: 3241
@@ -37,12 +38,12 @@ milestones:
     tasks: T021-T031
     tier: full
     deliverable: "Send now and Send all now on the queue card of the web client"
-    state: running
+    state: done
   - id: M3
     tasks: T032-T039
     tier: full
     deliverable: "Interrupt and send now, with its warning, through all layers"
-    state: queued
+    state: running
 tasks:
   - id: spec
     unit: Spec 3218
@@ -314,7 +315,7 @@ declined:
     review: A
     finding: "round 1 F2: a late started of a returned message while another turn is open does not take that turn over"
     why: "When both wait in the CLI it answers them in one turn with one result (research S-5, S-8), so ending the open turn there is right; taking it over would leave a turn open with no result to come. Only a message written in the instant between the CLI's result and its started differs, and then the session reads as in any turn that the CLI began itself (#2995)"
-handover: None.
+handover: "M3, T032 in progress: core tests for the wire, classify and request JSON are written and red (cycle-log M3); next stubs and their tests (CAP_INTERRUPT_AND_SEND, view field, QueueRefusal::TurnEnded), then code. No PR yet."
 escalation: None.
 followups: []
 phase_times:

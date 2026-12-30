@@ -102,3 +102,9 @@ The red tests are committed before their code; the commit is named `test(3218): 
 | Review A, round 1 | `playwright test send-now --project=chromium` against the export before the fix | 3 failed, `toBeFocused` is `inactive`: after a removal that is cancelled at 390 px, after a refusal because the message is gone, after a refused **Send now** (the case kept is **Send all now**, run on the fix only) |
 
 T030 ran for the first time after its code (T025 to T029) and passed: it is the end-to-end proof, not a red test.
+
+## M3
+
+- **T032** red (tests that compile before the types): `cargo test -p micold-core --test main -- schema_hash protocol_roundtrip`:
+  76 passed, 3 failed (`the_protocol_version_is_the_one_the_schema_hash_pins`,
+  `the_wire_changes_for_this_feature_cost_exactly_one_version_bump`, `the_interrupt_and_send_messages_are_in_the_hashed_source`).
