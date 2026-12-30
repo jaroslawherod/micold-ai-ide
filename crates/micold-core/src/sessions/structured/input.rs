@@ -421,6 +421,21 @@ impl SessionInput {
         }
     }
 
+    /// **Interrupt and send now** (#3218 FR-011 to FR-015): interrupt turn `named` and have the
+    /// agent answer `entry` next. Checked in this order: the service's hold (`held`), the turn,
+    /// the entry; a refusal changes nothing. The ask epoch of the interrupt to write, or `None`
+    /// when there is none to write.
+    pub fn interrupt_and_send(
+        &mut self,
+        named: TurnId,
+        entry: QueueEntryId,
+        held: bool,
+        turn: &mut TurnState,
+    ) -> Result<Option<u32>, QueueRefusal> {
+        let _ = (named, entry, held, turn);
+        Ok(None)
+    }
+
     /// The agent has entry `id`. Also one that came back as not known to be received, unless it
     /// was edited since: that one is another message. Whether anything changed.
     pub fn received(&mut self, id: QueueEntryId) -> bool {
@@ -659,7 +674,7 @@ mod tests {
     use super::super::event::StructuredEvent;
     use super::super::parse_line;
     use super::super::receipt::{Receipt, ReceiptState};
-    use super::super::turn::{HandOverEnd, Turn};
+    use super::super::turn::{HandOverEnd, InterruptAsk, Turn};
     use super::*;
 
     /// The input beside its process's turn, driven as the daemon does.
@@ -898,6 +913,129 @@ mod tests {
         session.result();
         assert!(session.turn.is_idle(), "one turn for both");
         assert_eq!(session.step(), opens("c"));
+    }
+
+    impl Session {
+        fn open(&self) -> TurnId {
+            self.turn.open_turn().expect("a turn is open")
+        }
+
+        fn interrupt_and_send(&mut self, text: &str) -> Result<Option<u32>, QueueRefusal> {
+            let (named, id) = (self.open(), self.id(text));
+            self.input
+                .interrupt_and_send(named, id, false, &mut self.turn)
+        }
+
+        /// Whether an interrupt is asked for the open turn.
+        fn interrupted(&self) -> bool {
+            !matches!(
+                self.turn.now(),
+                Turn::InTurn {
+                    interrupt: InterruptAsk::None,
+                    ..
+                } | Turn::Idle
+            )
+        }
+
+        /// What a refusal must leave as it was.
+        fn state(&self) -> (Turn, bool, Vec<QueueEntryId>, Vec<(String, HandOverTime)>) {
+            let queued = self.input.queued().map(|q| q.id).collect();
+            (self.turn.now(), self.input.is_held(), queued, self.handed())
+        }
+    }
+
+    #[test]
+    fn interrupt_and_send_checks_the_hold_then_the_turn_then_the_entry() {
+        let mut session = Session::busy(&["a", "b"]).with_receipts();
+        let (open, a) = (session.open(), session.id("a"));
+        let ended = session.input.next_turn();
+        let gone = QueueEntryId(99);
+        let before = session.state();
+        for (named, entry, held, refusal) in [
+            (ended, gone, true, QueueRefusal::Held),
+            (ended, gone, false, QueueRefusal::TurnEnded),
+            (ended, a, false, QueueRefusal::TurnEnded),
+            (open, gone, false, QueueRefusal::Gone),
+        ] {
+            let said = session
+                .input
+                .interrupt_and_send(named, entry, held, &mut session.turn);
+            assert_eq!(said, Err(refusal));
+            assert_eq!(session.state(), before, "{named:?} {entry:?} {held}");
+        }
+    }
+
+    #[test]
+    fn a_waiting_message_is_sent_after_the_interrupted_turn_and_the_others_are_held() {
+        for text in ["b", "/compact"] {
+            let mut session = Session::busy(&["a", text, "c"]).with_receipts();
+            assert_eq!(session.interrupt_and_send(text), Ok(Some(1)));
+            assert!(session.interrupted());
+            assert!(session.input.is_held());
+            assert_eq!(session.waiting(), [("a", false), ("c", false)]);
+            assert_eq!(
+                session.handed().iter().map(|h| &h.0).collect::<Vec<_>>(),
+                [text]
+            );
+            assert_eq!(session.step(), [], "not into the turn being interrupted");
+            session.result();
+            assert_eq!(session.step(), opens(text));
+            assert_eq!(session.step(), [], "the others wait for Send queued");
+        }
+    }
+
+    #[test]
+    fn it_goes_behind_what_was_sent_now_before() {
+        let mut session = Session::busy(&["a", "b"]).with_receipts();
+        session.input.on_process_start();
+        session.send_now(&["a"]).expect("sent now");
+        assert_eq!(session.interrupt_and_send("b"), Ok(Some(1)));
+        let handed: Vec<_> = session.handed().into_iter().map(|h| h.0).collect();
+        assert_eq!(handed, ["a", "b"]);
+    }
+
+    #[test]
+    fn a_message_already_handed_over_needs_only_the_interrupt() {
+        let mut session = Session::busy(&["a", "b"]).with_receipts();
+        let a = session.id("a");
+        session.send_now(&["a"]).expect("sent now");
+        assert_eq!(session.step(), joins(&["a"]));
+        let open = session.open();
+        let said = session
+            .input
+            .interrupt_and_send(open, a, false, &mut session.turn);
+        assert_eq!(said, Ok(Some(1)));
+        assert!(session.interrupted());
+        assert_eq!(session.waiting(), [("b", false)]);
+        assert!(session.input.is_held());
+        assert_eq!(session.handed().len(), 1, "once");
+    }
+
+    #[test]
+    fn an_interrupt_already_asked_only_moves_the_message() {
+        let mut session = Session::busy(&["a", "b", "c"]).with_receipts();
+        assert_eq!(session.interrupt_and_send("a"), Ok(Some(1)));
+        session.input.release();
+        assert_eq!(session.interrupt_and_send("b"), Ok(None));
+        assert!(!session.input.is_held(), "released since the interrupt");
+        let handed: Vec<_> = session.handed().into_iter().map(|h| h.0).collect();
+        assert_eq!(handed, ["a", "b"]);
+        assert_eq!(session.waiting(), [("c", false)]);
+    }
+
+    #[test]
+    fn a_received_message_is_gone_and_nothing_is_interrupted() {
+        let mut session = Session::busy(&["a"]).with_receipts();
+        let a = session.id("a");
+        session.send_now(&["a"]).expect("sent now");
+        session.step();
+        session.receipt(ReceiptState::Started);
+        let open = session.open();
+        let said = session
+            .input
+            .interrupt_and_send(open, a, false, &mut session.turn);
+        assert_eq!(said, Err(QueueRefusal::Gone));
+        assert!(!session.interrupted());
     }
 
     #[test]
