@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: task-4388f0b7
 started: 2026-12-30
 phase: spec
-next_step: "spec unit, continued: round 1 of the spec review (none has run), fix, push; then the clarify unit"
+next_step: "spec unit, continued: round 2 of the spec review, push; then the clarify unit"
 prs: []
 milestones: []
 tasks:
@@ -58,7 +58,25 @@ decisions:
     answer: No, it runs as today. It is refused only when the task has an override or the project a confirmed value, and is then compared with the value in force (task, coordinator, project).
     by: agent-resolved
     evidence: "answer of the coordinator with the dispatch of the spec unit, part 2; specs/2996-coordinator-worker-tuning/spec.md#FR-020"
-reviews: []
+  - id: D6
+    phase: spec
+    question: "Can a coordinator shed an owner's override required by cancelling the task and queueing the same work again?"
+    answer: "No: the override required passes to a later task of the project that names the same issue or reports one of its pull requests; a task that names neither is new work."
+    by: agent-resolved
+    evidence: "issue #3247#Acceptance; crates/micold-core/src/platform/mcp/tools.rs#cancel_task, enqueue_task (issue is optional)"
+  - id: D7
+    phase: spec
+    question: "What does the refusal of FR-028 cover, since start_task takes no model?"
+    answer: "Every coordinator call that names one: create_worktree for a new worker and create_session with a prompt to the one that is there; a worker without a task has no task level."
+    by: agent-resolved
+    evidence: "crates/micold-orchestrator/src/coordination/operations/create_worktree.rs; create_session.rs#keeps_project_value"
+reviews:
+  - review: Spec
+    round: 1
+    scope: spec
+    snapshot: "c3376cdf82363b87fb7f27f82a8bbf792afdfb76:c145eb9c8d5f070f55a340016975a836e3c87975"
+    head: df24bf380b21c3f98d6b4f3fa86a477471df8504
+    verdict: "CHANGES: 4 MAJOR, 3 MINOR (all fixed)"
 declined: []
 handover: None.
 escalation: None.
