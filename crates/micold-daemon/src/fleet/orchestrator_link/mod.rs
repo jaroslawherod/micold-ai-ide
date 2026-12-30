@@ -432,6 +432,9 @@ pub fn orchestrated(config: &DaemonConfig) -> bool {
 /// Spawn the link task for the configuration the daemon started with, if it has one.
 pub fn spawn_for(state: &Arc<crate::platform::state::DaemonState>) -> Option<LinkHandle> {
     let config = state.config_current()?;
+    if orchestrated(&config) {
+        state.set_dials_orchestrator();
+    }
     let announcement = announcement(&config);
     spawn_with(&config, announcement, Some(Arc::clone(state)))
 }
