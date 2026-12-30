@@ -242,7 +242,7 @@ tasks:
     model: sonnet
     effort: high
     executes: unit
-    state: queued
+    state: done
     gates:
       - gate: scoped-gate
         status: run
@@ -482,7 +482,7 @@ reviews:
 declined: []
 handover: |
   Done: T001-T008, T011-T013. origin/main merged again (part 4). T005/T006 tests (tests/orchestrator/settings{.rs,/agents,/gate,/requests}.rs) compile and are red for the right reason.
-  Next: T009, T010, T014, T015 (docs edits are in b2770d0d9, check them), then verify, review, PR.
+  T010 committed (5d7784c9e). Next: T009 (design in /tmp/sp3247/t009-handover.md, else below), T014, T015, verify, review, PR. auto_fix::on_while_the_checks_run_again timed out once under load, passes alone.
   Placeholders: settings None in coordination/coordinators.rs, core From<CoordinatorRecord>, coordination/queue.rs; ProjectBoard.overridden_by default in queue.rs; platform/ws.rs ~2130 refuses SetCoordinatorSetting and PreviewApproval as unsupported and ignores confirm on SetCoordinatorProjects.
   Design worked out for T009/T010 (verified against the code):
   - classify.rs: PreviewApproval is owner-only there (viewer and operator get forbidden); SetCoordinatorSetting is a Write: ws.rs refuses the approval with authz::may_approve as ServerMessage::refused(id, "owner_only", why). Invalid value: change.value() Err -> ServerBody::InvalidSetting{setting, choices}. Outdated/missing confirm -> ServerBody::ConfirmationOutdated{preview}. core coordination/settings/approval.rs has preview(change, tasks, values) and ApprovalValues{coordinators:{approval, projects}, projects:{required, no_checks_green}}.
