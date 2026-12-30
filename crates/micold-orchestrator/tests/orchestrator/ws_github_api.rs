@@ -195,7 +195,7 @@ fn pull_request() -> Value {
 }
 
 /// An orchestrator with the token store reading `fake`, and daemon `d1` with no GitHub source,
-/// linked with a repository whose `origin` is `octo/repo` and pull request status on.
+/// linked with a repository whose `origin` is `octo/repo` and the default settings.
 async fn linked(dir: &std::path::Path, fake: &FakeGithub) -> (Api, crate::linked_daemon::Daemon) {
     linked_with(
         dir,
@@ -224,7 +224,6 @@ async fn linked_with(
     let api = Api::start_with_tokens(options, |_, _| {}).await;
     let daemon = api
         .daemon_with("d1", catalog(dir, vec![]), |state: &DaemonState| {
-            state.set_pr_status_enabled(true).unwrap();
             // No `gh` on this daemon, whatever the host has: a read relayed to it is refused.
             state.set_github_source(|_| None);
             setup(state);
@@ -329,6 +328,35 @@ async fn the_five_reads_are_answered_from_github_with_the_projects_token() {
         .await;
     let again = ask(&mut ws, 11, "list_issues", &project, json!({})).await;
     assert_eq!(again["type"], "issues", "{again}");
+}
+
+/// Spec 040 FR-030: pull request status is on by default, and without a token it sends nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_without_a_token_sends_nothing_to_github() {
+    let fake = FakeGithub::start();
+    let dir = tempfile::tempdir().unwrap();
+    let (api, _daemon) = linked(dir.path(), &fake).await;
+    let mut ws = api.client().await;
+    let (project, _root) = project_and_root(&mut ws).await;
+    ask(
+        &mut ws,
+        1,
+        "create_worktree",
+        &project,
+        json!({"branch":"fix/12_login","from":"new"}),
+    )
+    .await;
+
+    let reviewed = ask(&mut ws, 2, "review_status", &project, json!({})).await;
+    assert_eq!(reviewed["reason"], "no_github_token", "{reviewed}");
+    let changes = ask(&mut ws, 3, "list_pr_changes", &project, json!({"pr":30})).await;
+    assert_eq!(changes["reason"], "no_github_token", "{changes}");
+
+    assert!(
+        fake.seen().is_empty(),
+        "GitHub was asked: {:?}",
+        fake.seen()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

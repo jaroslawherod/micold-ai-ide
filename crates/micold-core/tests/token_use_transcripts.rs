@@ -1,6 +1,7 @@
 //! `analyze` over recorded and hand-made transcripts (contracts/analysis.md §7).
 
 use micold_core::sessions::token_use::context::Setup;
+use micold_core::sessions::token_use::estimate::median_difference;
 use micold_core::sessions::token_use::{
     analyze, in_order, Context, EntryKind, Excess, Input, Kinds, LaunchNote, Output, Owner,
     PartKind, Source, State, SubagentMeta, UseRecord,
@@ -544,4 +545,18 @@ fn however_the_lines_are_cut_the_output_is_the_same() {
         }
         assert_eq!(run(&mut state(Some(Excess::default()), &[]), cut), whole);
     }
+}
+
+/// #3141 T064, SC-004: the sizes of 15 real conversations of pods (`token-use-check --sizes`, no
+/// text). The estimates are within a fifth of the reported growth at the median.
+#[test]
+fn the_estimates_of_real_sessions_are_within_a_fifth_of_the_reported_growth() {
+    #[derive(serde::Deserialize)]
+    struct Sizes {
+        steps: Vec<micold_core::sessions::token_use::Step>,
+    }
+    let sizes: Sizes = serde_json::from_str(include_str!("fixtures/transcripts/real-sizes.json"))
+        .expect("the recorded sizes");
+    let median = median_difference(&sizes.steps).expect("steps that grew");
+    assert!(median <= 200, "{median} thousandths");
 }

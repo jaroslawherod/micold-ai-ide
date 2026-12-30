@@ -1646,6 +1646,65 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * The coordinator's id.
+       */
+      coordinator: string;
+      type: "list_state_files";
+    }
+  | {
+      /**
+       * The coordinator's id.
+       */
+      coordinator: string;
+      /**
+       * Relative to the area, `/` separated.
+       */
+      path: string;
+      type: "read_state_file";
+    }
+  | {
+      /**
+       * The version the text was made from; absent for a file that must not exist yet.
+       */
+      base?: string | null;
+      /**
+       * The whole new text.
+       */
+      content: string;
+      /**
+       * The coordinator's id.
+       */
+      coordinator: string;
+      /**
+       * `memory.md`, `decisions.md` or a file under `notes/`.
+       */
+      path: string;
+      type: "write_state_file";
+    }
+  | {
+      /**
+       * The project's registry identity.
+       */
+      project: string;
+      type: "get_implementation_rules";
+    }
+  | {
+      /**
+       * The version of the rules the text was made from.
+       */
+      base: string;
+      /**
+       * The project's registry identity.
+       */
+      project: string;
+      /**
+       * The whole new text; empty for no rules.
+       */
+      text: string;
+      type: "set_implementation_rules";
+    }
+  | {
+      /**
        * The project's identity.
        */
       project: string;
@@ -2839,6 +2898,53 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * By path.
+       */
+      files: AreaFile[];
+      type: "state_files";
+    }
+  | {
+      /**
+       * The text; absent when it is too large or not text.
+       */
+      content?: string | null;
+      /**
+       * Whether the user may write it.
+       */
+      editable: boolean;
+      type: "state_file";
+      /**
+       * Its version, which a write names.
+       */
+      version: string;
+    }
+  | {
+      /**
+       * What came of it.
+       */
+      outcome: StateFileWrite;
+      type: "state_file_written";
+    }
+  | {
+      /**
+       * The rules now.
+       */
+      rules: ImplementationRules;
+      type: "implementation_rules";
+    }
+  | {
+      /**
+       * The rules now: the stored text, or the one that was not seen.
+       */
+      rules: ImplementationRules;
+      /**
+       * Whether the text is stored; `false` when the rules changed since `base`.
+       */
+      saved: boolean;
+      type: "implementation_rules_saved";
+    }
+  | {
+      /**
        * What came of it.
        */
       outcome: RevertOutcome;
@@ -3860,6 +3966,28 @@ export type ScriptResult = "ok" | "failed" | "timed_out";
  * Where the value in force comes from.
  */
 export type Source = "template" | "default" | "chosen_at_start" | "project" | "memory_limit" | "cluster";
+/**
+ * What came of a user's write of a state area file (#3160).
+ */
+export type StateFileWrite =
+  | {
+      outcome: "written";
+      /**
+       * The new version.
+       */
+      version: string;
+    }
+  | {
+      /**
+       * The text there now; absent when the file is gone, too large or not text.
+       */
+      content?: string | null;
+      outcome: "conflict";
+      /**
+       * Its version; absent when the file is gone.
+       */
+      version?: string | null;
+    };
 /**
  * What came of a user's revert of a change (#2996 FR-032).
  */
@@ -8062,6 +8190,48 @@ export interface ScriptRun {
    * The end of its output, without secrets.
    */
   tail: string;
+}
+/**
+ * One file of an area.
+ */
+export interface AreaFile {
+  /**
+   * Whether the user may write it.
+   */
+  editable: boolean;
+  /**
+   * Relative to the area, `/` separated.
+   */
+  path: string;
+  /**
+   * Its length in bytes.
+   */
+  size: number;
+}
+/**
+ * A project's implementation rules (#3160): the user's binding text on how its tasks are done.
+ */
+export interface ImplementationRules {
+  /**
+   * The project's registry identity.
+   */
+  project: string;
+  /**
+   * The text; empty for no rules.
+   */
+  text: string;
+  /**
+   * When, in unix seconds.
+   */
+  updated_at?: number | null;
+  /**
+   * Who changed them last; absent while nobody did.
+   */
+  updated_by?: string | null;
+  /**
+   * The version of `text`, which a change names.
+   */
+  version: string;
 }
 /**
  * A coordinator's runtime as a client sees it (#2460, contracts/coordinator-api.md): no daemon

@@ -242,6 +242,7 @@ describe("RealOrchestratorApi turn and queue (#3001)", () => {
     ["edit_queued", (api) => api.editQueued(at, 4, { text: "new", keep: [1], pictures: 2 }), { entry: 4, text: "new", keep: [1], pictures: 2 }],
     ["remove_queued", (api) => api.removeQueued(at, 4), { entry: 4 }],
     ["release_queue", (api) => api.releaseQueue(at), {}],
+    ["send_now", (api) => api.sendNow(at, [4, 6]), { entries: [4, 6] }],
   ];
 
   it.each(cases)("%s resolves on ok and rejects with the refusal", async (type, ask, fields) => {

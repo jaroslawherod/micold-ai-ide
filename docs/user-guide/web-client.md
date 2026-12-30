@@ -225,7 +225,7 @@ permission prompt or a question shows as information with no **Allow** or **Deny
 session shows the notice *You are a viewer: you can read this session, but not use its terminal*
 instead of the terminal; no terminal is opened for a viewer. A viewer sees that a turn has not
 stopped, the waiting messages and whether they are on hold, and can open a cut permission request
-with **Show all of it**, but has no **Stop**, **Send queued**, edit, take back or remove. Until the client knows the role (just
+with **Show all of it**, but has no **Stop**, **Send now**, **Send queued**, edit, take back or remove. Until the client knows the role (just
 after it connects) it shows the session the same way.
 
 The rest of the app is read only too. The sidebar and the drawer offer no **New session** button or
@@ -336,7 +336,9 @@ already had keep the kind they were created with.
   without the conversation.
 - **Waiting messages**: a message sent while the agent works waits its turn, and is not yet in the
   transcript. A card above the composer lists the waiting messages in order, with the names of their
-  pictures, in every window that shows the session. Each row has three actions:
+  pictures, in every window that shows the session. Each row has these actions; where the card is narrow, as on a
+  phone, **Send now** stays on the row and the others are in its **More actions** menu:
+  - **Send now**: the agent gets this message during its turn (see **Send now** below).
   - **Edit message**: change the text, or drop pictures, then **Save**. The message keeps its place
     and the agent gets the new text. A save that leaves no text and no picture, or makes a command
     that cannot be sent, is refused. If the message was sent or removed meanwhile, the card says so
@@ -351,8 +353,30 @@ already had keep the kind they were created with.
   A long queue scrolls inside the card. On a phone's coordinator desk, and
   wherever there is little height, the card starts folded to its header, and on a very short screen with a waiting item above the chat its list shows only once the
   item is answered.
+- **Send now**: a busy agent need not finish its turn before it reads your message. Press **Send
+  now** on a waiting message, or **Send all now** above the list when two or more wait. Nothing is
+  interrupted: the command that runs goes on to its end, and the agent receives the message at its
+  next pause, before it starts another command.
+  - Until then the message is shown above the waiting ones, under a line that says when the agent
+    receives it: when its current command finishes, at its next pause, next, or after its current
+    turn. It can no longer be edited, taken back or removed. Once received, it leaves the card and is
+    in the transcript, once.
+  - **Send all now** keeps the order of the queue, and each message stays a message of its own. A
+    message you send later waits as usual.
+  - If the turn ends without another pause, or you press **Stop**, the agent receives the message next,
+    before any waiting one.
+  - A slash command such as `/compact` can only be sent between turns: during a turn its row says so and
+    has no **Send now**, and **Send all now** leaves it waiting.
+  - With the queue on hold, **Send now** sends that one message and the others stay on hold. If no turn
+    is open, it starts one at once.
+  - If the agent's process ends before it received the message, nothing is lost and nothing is sent
+    twice on its own: the message waits again, ahead of the others and on hold, marked **The worker may
+    not have received this message.** Edit it, remove it or send it again.
+
+  **Send now** is offered only while the agent runs, and needs a background service that knows it:
+  with an older one, messages wait for the end of the turn as before.
 - **Queue on hold**: stopping a turn, or the agent stopping, puts the waiting messages **On hold**:
-  none is sent on its own. A message you send now is answered first and the queue stays on hold.
+  none is sent on its own. A new message you write and send is answered first and the queue stays on hold.
   Press **Send queued** to release it: the waiting messages go out in order, one per turn. While the
   agent is not running there is no **Send queued**; send a message to start it again first. Editing,
   taking back and removing work as before. After the background service restarts, waiting messages
@@ -742,10 +766,11 @@ Each worktree with a pull request shows it under its name: its number and state,
 (running, passing or failing), its review decision and a merge conflict. A worktree named from an
 issue that has since been closed says so.
 
-GitHub is read by the daemon that owns the project, with that machine's own `gh` sign-in; the web
-client never sees a GitHub token. Pull request status is off on a daemon until it is turned on in its
-settings: until then the project says **PR status off** (not that its worktrees have no pull
-request). When the daemon cannot read GitHub (no `gh`, not signed in, no GitHub remote, offline,
+GitHub is read with the GitHub token mapped to the project or declared for its repository's owner;
+the web client never sees the token. Pull request status is on by default: a project with a token
+shows it without any switch being flipped, and a project without one sends nothing to GitHub. It can
+be turned off in the daemon's settings, and then the project says **PR status off** (not that its
+worktrees have no pull request). When the daemon cannot read GitHub (no `gh`, not signed in, no GitHub remote, offline,
 rate-limited) the issue list and the project say why instead (**GitHub status unavailable: …**). The
 status is read again every few minutes, not after a refusal that would only repeat (no `gh`, no
 GitHub remote, GitHub issues off) until the project's worktrees change.
@@ -1136,6 +1161,11 @@ Who you are signed in as, and **Sign out**.
 For each online daemon:
 
 - **Switches.** Pull request status, GitHub issues and Jira, each saved on the daemon as you flip it.
+  Pull request status is on until you turn it off. It reads each worktree's pull request from GitHub
+  (state, checks, review and merge conflicts) about every 3 minutes while the project is shown, and
+  its changed files when you open them. It sends the repository name, branch names and the project's
+  GitHub token; a project without a token sends nothing. A daemon that had it off only because that
+  was the old default now has it on: turn it off again if you want it off.
   While pull request status is off, the section says **PR status off** (and the sidebar says so under
   each project): nothing is wrong, the daemon just does not read pull requests.
 - **Branch type from issue label.** The daemon's mapping from an issue label to a branch type
