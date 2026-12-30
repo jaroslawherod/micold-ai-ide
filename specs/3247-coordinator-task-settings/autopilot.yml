@@ -109,7 +109,7 @@ tasks:
     model: sonnet
     effort: high
     executes: unit
-    state: queued
+    state: done
     gates:
       - gate: scoped-gate
         status: run
@@ -128,7 +128,7 @@ tasks:
     model: sonnet
     effort: high
     executes: unit
-    state: queued
+    state: done
     gates:
       - gate: scoped-gate
         status: run
@@ -485,7 +485,8 @@ handover: |
   Placeholders: settings None in coordination/coordinators.rs, core From<CoordinatorRecord>, coordination/queue.rs; ProjectBoard.overridden_by default in queue.rs; ws.rs refuses set_coordinator_setting and preview_approval as unsupported and ignores confirm on set_coordinator_projects.
   core resolve takes project as Option<(identity, value)>; CoordinatorView also carries settings.
   Client T011-T013 done (544 coordination jest tests green).
-  Next: T003, T004 (migration number 0052 if still free), T005, T006, T009, T010, T014, T015. Disk: the node filesystem was full (27M free); check df before any build.
+  T003, T004 done (15899a426, migration 0052; store SqlSettingsStore, Loaded.settings; board_store writes only auto_fix).
+  Next: T005, T006, T009, T010, T014, T015. Disk: the node filesystem was full (27M free); check df before any build.
 escalation: None.
 followups: []
 phase_times:
