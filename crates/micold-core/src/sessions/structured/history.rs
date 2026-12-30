@@ -325,6 +325,7 @@ mod tests {
 
     /// The mark of a stop ends with its turn, also when the agent's text came last, or when the
     /// turn was opened for a message sent now that nothing says was received (#3218).
+    /// A stop is noted only while a turn is open, so one after a turn's end belongs to the next turn.
     #[test]
     fn a_restored_history_cut_off_after_a_stop_ends_its_turn() {
         let text = super::super::parse_line(
@@ -367,12 +368,6 @@ mod tests {
                 user_sent(),
                 ask_call(),
                 StructuredEvent::TurnEndedWithoutResult,
-            ],
-            vec![
-                user_sent(),
-                ask_call(),
-                StructuredEvent::TurnEndedWithoutResult,
-                StructuredEvent::InterruptAsked,
             ],
         ] {
             let n = events.len();
