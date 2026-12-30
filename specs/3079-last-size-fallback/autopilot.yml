@@ -27,7 +27,8 @@ milestones:
     tasks: T001-T024
     tier: full
     deliverable: Go on at the last size, in the orchestrator and through the client API
-    state: running
+    state: open
+    pr: 3310
   - id: M2
     tasks: T025-T031
     tier: full
@@ -253,6 +254,18 @@ reviews:
     snapshot: "cbccfe81a961f03b979d4dcd1c4154020c6e829e:a9284b4390b5ba3a168830bf8e4f79c884760a35"
     head: 61853c6ac0f11eaa31968057152869c8706b238d
     verdict: "MINOR-ONLY: 1 MINOR, fixed"
+  - review: Review A
+    round: 3
+    scope: M1
+    snapshot: "bb7f496165c563c9d9014cffb0c6c5d87f08189f:b5bf66eddaa889c2c4789e64b6f90e69d34df82e"
+    head: b5bf66eddaa889c2c4789e64b6f90e69d34df82e
+    verdict: CLEAN
+  - review: Review B
+    round: 3
+    scope: M1
+    snapshot: "bb7f496165c563c9d9014cffb0c6c5d87f08189f:b5bf66eddaa889c2c4789e64b6f90e69d34df82e"
+    head: b5bf66eddaa889c2c4789e64b6f90e69d34df82e
+    verdict: CLEAN
 declined:
   - milestone: M1
     review: Review A
