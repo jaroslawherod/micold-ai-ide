@@ -89,16 +89,17 @@ A coordinator or worker cannot change the approval at any level, and an operator
 3. **Given** a coordinator set to "not required", **When** an operator adds a project to it, whatever that project's own value, **Then** the whole change is refused with the reason, and an owner can make it after a confirmation that names the added project.
 4. **Given** a coordinator set to "not required", **When** an operator removes a project from it, or saves its projects unchanged, **Then** that works as today.
 5. **Given** a coordinator that was just created, **When** anybody looks at it, **Then** it has no value of its own; the approval cannot be given with the creation.
+6. **Given** a coordinator set to "not required" and a queued task of it that the owner set to "required", **When** the coordinator cancels the task and queues the same issue again, **Then** the new task is "required" too, says from which task it has that, and only an owner can remove it.
 
 ---
 
 ### User Story 4 - A setup that touches nothing behaves as before (Priority: P1, every milestone)
 
-After the upgrade every existing project, coordinator and task behaves as it did.
+After the upgrade every existing project, coordinator and task behaves as it did. There is one stated exception, with milestone 3: where a coordinator has a worker model or effort and its project another confirmed one, new workers run on the coordinator's (User Story 6).
 
 **Why this priority**: The settings decide about merges and starts of running work.
 
-**Independent Test**: Take a store from before the feature with project values of every setting, upgrade, and compare every value in force with the one before.
+**Independent Test**: Take a store from before the feature with project values of every setting, upgrade, and compare every value in force with the one before. Only the stated exception differs.
 
 **Acceptance Scenarios**:
 
@@ -106,6 +107,7 @@ After the upgrade every existing project, coordinator and task behaves as it did
 2. **Given** a project without values, **When** the installation is upgraded, **Then** the installation defaults hold, unchanged.
 3. **Given** a coordinator with the setting of #3072 off, or a task with its override, **When** the installation is upgraded, **Then** both hold unchanged.
 4. **Given** a project with a confirmed worker model and a coordinator without a worker model, **When** a worker starts, **Then** it runs on the confirmed model, and a start that names another is refused as today.
+5. **Given** a project with a confirmed worker model and a coordinator with another worker model, **When** milestone 3 is installed, **Then** new workers of that coordinator run on the coordinator's, running ones keep theirs, and the project's worker settings name that coordinator.
 
 ---
 
@@ -122,8 +124,9 @@ The user sets for a coordinator whether queued tasks start by themselves, how ma
 1. **Given** two running coordinators with queued tasks in one project, auto-start on for the first and off for the second, **When** the board has room, **Then** the first's tasks start by themselves in queue order, and the second is told about the free room as in a project without auto-start.
 2. **Given** a coordinator allows 3 waiting tasks and another one in the same project allows 1, **When** two tasks of the project wait in PLAN for IMPLEMENT, whoever they belong to, **Then** a task of the first may start by itself and one of the second does not.
 3. **Given** a coordinator without a value covers a project with auto-start on and one with it off, **When** both have room, **Then** its tasks start by themselves only in the first.
-4. **Given** a task whose limit of failed attempts is 1, in a coordinator with 3, **When** its checks fail the first time, **Then** the user is asked at once, and for another task of the coordinator only after the third.
-5. **Given** a coordinator with a reminder after 4 hours, **When** a task of it waited 4 hours for a decision, **Then** the reminder comes, and for a task of another coordinator of the project at the project's value.
+4. **Given** a coordinator with auto-start on whose limit of waiting tasks is reached, **When** its next queued task is a fast-path task and IMPLEMENT has room, **Then** that task starts by itself.
+5. **Given** a task whose limit of failed attempts is 1, in a coordinator with 3, **When** its checks fail the first time, **Then** the user is asked at once, and for another task of the coordinator only after the third.
+6. **Given** a coordinator with a reminder after 4 hours, **When** a task of it waited 4 hours for a decision, **Then** the reminder comes, and for a task of another coordinator of the project at the project's value.
 
 ---
 
@@ -139,10 +142,11 @@ The user gives one task a stronger or cheaper model or another effort. For the r
 
 1. **Given** a project with a confirmed model and a coordinator with another worker model, **When** a worker of it starts without naming a model, **Then** it runs on the coordinator's.
 2. **Given** a task with a model of its own, **When** its worker starts by hand, by the coordinator, automatically or as the first task, **Then** it runs on the task's model.
-3. **Given** a task with a model of its own, or a project with a confirmed one, **When** a coordinator starts a worker and names another model than the value in force, **Then** the start is refused with the value in force and its source, and nothing is started. Where the coordinator has a worker model too and the task has none, the value in force is the coordinator's.
+3. **Given** a task with a model of its own, or a project with a confirmed one, **When** a coordinator names another model than the value in force, for a new worker or with a prompt to the one that is there, **Then** the call is refused with the value in force and its source, and nothing is started or sent. Where the coordinator has a worker model too and the task has none, the value in force is the coordinator's.
 4. **Given** only the coordinator has a worker model, neither the task nor the project, **When** a start names another model, **Then** the worker runs on the named one, as today.
 5. **Given** a task has a model but no effort of its own, **When** its worker starts, **Then** the effort is resolved on its own, from the next level that has one.
-6. **Given** a worker runs, **When** the task's model changes, **Then** the worker keeps what it runs on, and the control says that the change holds for the next worker of the task.
+6. **Given** a coordinator starts a worker without a task and names no model, **When** it starts, **Then** it runs on the coordinator's worker model, else the project's confirmed one, else the installation default.
+7. **Given** a worker runs, **When** the task's model changes, **Then** the worker keeps what it runs on, and the control says that the change holds for the next worker of the task.
 
 ---
 
@@ -161,6 +165,7 @@ For a task that needs a large build, the user sets the memory limit or the proce
 3. **Given** a running worker, **When** the user changes the task's memory or processor, **Then** the pod is not stopped, and the control says that the change holds for the next pod.
 4. **Given** a worker whose pod ran out of memory, **When** the user raises the task's memory limit, **Then** the worker gets a new pod with it after its turn, as after a raised project value today.
 5. **Given** the administrator lowers the limit below a stored override, **When** the next pod is created, **Then** it gets the limit, and the task says that its value was cut.
+6. **Given** a worker whose new pod finds no room for the task's raised memory, **When** the user lowers or removes the value, **Then** the waiting pod is asked for with the new size at once, and the task goes on in the phase it had.
 
 ---
 
@@ -182,6 +187,7 @@ For a task that needs a large build, the user sets the memory limit or the proce
 - **A shorter reminder**: a task that waited longer is reminded at the next look, once. One already reminded is not reminded again.
 - **A task starts exactly when its model, effort, memory or processor changes**: the start uses either the old or the new value as a whole, and what it used is shown with the worker.
 - **A task's memory limit below the project's memory request**: the request is cut to the limit, as today, and shown as cut.
+- **The cluster has no room for a pod of the size the task asks for**: the task waits and says so with the size; the user lowers or removes the value and the pod is asked for again at once (FR-039).
 - **A worker that has no pod of its own**: memory and processor cannot be set for its task; the control says why.
 - **A worker without the structured interface**: it takes no model or effort of any level and nothing is refused for it, as today.
 - **A project value of the model, or an open proposal for it, where a coordinator has its own**: the proposal and the project's worker settings say which coordinators' workers it does not reach.
@@ -199,7 +205,7 @@ For a task that needs a large build, the user sets the memory limit or the proce
 **One mechanism (milestone 1)**
 
 - **FR-001**: Each setting MUST have exactly the levels of the table in *The settings*. Phase limits, `return_overflow`, `no_checks_green`, `fast_path_label`, the git author and every other project setting MUST stay project settings without an override.
-- **FR-002**: The value in force of a setting for a task MUST be the task's override, else the value of the task's coordinator, else the value of the task's project, else the installation default, skipping the levels the setting does not have. One rule MUST decide this for all settings of the table, including the one of #3072, and MUST give the value together with its source.
+- **FR-002**: The value in force of a setting for a task MUST be the task's override, else the value of the task's coordinator, else the value of the task's project, else the installation default, skipping the levels the setting does not have. A worker that a coordinator starts without a task has no task level: its model, effort, memory and processor MUST be resolved from the next level on. One rule MUST decide this for all settings of the table, including the one of #3072, and MUST give the value together with its source.
 - **FR-003**: Everything that acts on or shows a value MUST use the value in force of the task it is about: the merge, the board, the questions, the reminders, automatic starts, worker starts and what agents read. No place may decide by the project's value alone.
 - **FR-004**: The upgrade MUST NOT change or copy a stored value. Without a coordinator value and an override every setting MUST behave as before, with the project's existing value as fallback. The setting of #3072 MUST keep its stored values and its behaviour.
 - **FR-005**: A user MUST be able to set and to remove each coordinator value and each override in the app. Values outside a setting's allowed range or choices MUST be refused with that range or those choices; the ranges are the project's of today.
@@ -207,15 +213,16 @@ For a task that needs a large build, the user sets the memory limit or the proce
 - **FR-007**: No tool of a coordinator or worker may set, change, remove or propose a coordinator value or an override of any setting in the table, and a tool that creates, starts or changes a task MUST NOT accept one. The existing proposal of a project's worker values stays, and is about the project value only. Automated tests MUST check this for every tool.
 - **FR-008**: A coordinator MUST be able to read, where it reads its queue, the value in force and the source of each setting for each of its tasks and projects.
 - **FR-009**: Every change of a coordinator value or an override MUST be in the audit log with the user, the time, the setting, the coordinator or task, and the value before and after, where "no value" is one. A refused or unchanged request MUST add no entry.
-- **FR-010**: All values MUST survive a restart of the orchestrator and of any daemon. A change MUST take effect at the next look at each task it reaches, without a restart and without interrupting a worker.
+- **FR-010**: All values MUST survive a restart of the orchestrator and of any daemon. A change MUST need no restart and MUST NOT interrupt a worker. It MUST take effect at the next look at each task it reaches; for model and effort at the next worker (FR-029), for memory and processor at the next pod (FR-032, FR-033, FR-039).
 
 **Approval (milestone 1)**
 
 - **FR-011**: Only an owner may set, change or remove the approval, for a task, a coordinator or a project, in either direction. Everybody else MUST be refused with that reason.
 - **FR-012**: While a coordinator is set to "not required", only an owner may add a project to it. The change of an operator MUST be refused as a whole, whatever the project's own value is. An owner MUST be asked to confirm, with the names of the added projects.
-- **FR-013**: No other action of an operator, coordinator or worker may loosen the approval of a task: not creating, stopping or removing a coordinator, removing a project from it, or creating, restarting, rejecting or holding a task.
+- **FR-013**: No other action of an operator, coordinator or worker may loosen the approval of a task: not creating, stopping or removing a coordinator, removing a project from it, or creating, restarting, rejecting, cancelling or holding a task.
+- **FR-038**: When a task with the override "required" ended unmerged, a later task of the same project that names the same issue, or reports one of its pull requests, MUST get the override "required", whichever coordinator it belongs to. The latest earlier task decides. The task MUST say from which task it has the override, the audit log MUST name Micold and that task, and only an owner may change or remove it. An override "not required", and one of any other setting, MUST NOT pass to another task.
 - **FR-014**: A change that lets merges go without approval MUST be confirmed by the owner in the app. The confirmation MUST name the projects reached, the tasks in REVIEW/SHIP whose value in force would become "not required", and the projects that count pull requests without checks as green. It MUST take effect only while the coordinator still has the projects that were named.
-- **FR-015**: A task whose value in force is "required" MUST NOT be merged by the runtime without the owner's approval, whatever its coordinator and project say; one whose value is "not required" MUST merge under the conditions a project without approval has today. A change to "required" MUST stop every merge that was not yet sent to GitHub.
+- **FR-015**: A task whose value in force is "required" MUST NOT be merged by the runtime without the owner's approval, whatever its coordinator and project say; one whose value is "not required" MUST merge under the conditions a project without approval has today, and the audit entry of that merge MUST name the setting and the source of its value. A change to "required" MUST stop every merge that was not yet sent to GitHub.
 - **FR-016**: The board, the actions **Approve** and **Withdraw approval**, and the marks about merges without approval MUST follow the task's value in force. A board MUST say which of its projects merge without approval for this coordinator, and a task that differs from them MUST say so itself.
 
 **What the app shows (every milestone)**
@@ -230,15 +237,15 @@ For a task that needs a large build, the user sets the memory limit or the proce
 
 - **FR-022**: `max_ci_bounces` MUST be applied per task with its value in force, and the count of failed attempts MUST stay as it is.
 - **FR-023**: Whether a queued task starts by itself MUST depend on the value of `auto_start` in force for the task's coordinator in the task's project. The order of the queue, the phase limits, the global cap and every other condition of an automatic start MUST stay. A coordinator MUST be told about free room for its tasks that do not start by themselves, as today.
-- **FR-024**: `max_waiting_in_plan` MUST keep counting all tasks of the project that wait in PLAN for IMPLEMENT, of every coordinator, since they wait for the same room. A queued task MUST start by itself only while that count is below the value in force for its own coordinator. Projects of one coordinator MUST NOT be added up.
+- **FR-024**: `max_waiting_in_plan` MUST keep counting all tasks of the project that wait in PLAN for IMPLEMENT, of every coordinator, since they wait for the same room. A queued task that would enter PLAN MUST start by itself only while that count is below the value in force for its own coordinator; a fast-path task enters IMPLEMENT and is not held by the count, as today. Projects of one coordinator MUST NOT be added up.
 - **FR-025**: The reminder of a waiting task MUST come after the hours in force for its coordinator in its project; what counts as waiting MUST stay as it is.
 - **FR-026**: Otherwise a change of one of these values MUST have the effect that a change of the project's value has today.
 
 **Model and effort (milestone 3)**
 
 - **FR-027**: The model of a new worker MUST be resolved by FR-002, and so MUST the effort, each on its own. So a coordinator's worker value now goes before a value confirmed for the project; until now the project's went first.
-- **FR-028**: A start that names another model than the value in force MUST be refused, naming the value and its source, when the task has an override of the model, or the project has a confirmed one. The same holds for the effort, on its own. The value in force is the one of FR-002, so where both the coordinator and the project have a value, the start is compared with the coordinator's, and one that names the project's is refused. When neither the task nor the project has a value, the named value holds, as today, also where the coordinator has a worker value: that value alone is a default.
-- **FR-029**: The task's and the coordinator's values MUST offer the same choices of model and effort. A change MUST hold for sessions of workers started afterwards. A worker that runs or is resumed MUST keep what it has, and the app MUST say so at the control.
+- **FR-028**: A coordinator's call that names a model for a worker, be it a new one or one that is there and gets a prompt, MUST be refused when it names another model than the value in force and the task has an override of the model, or the project has a confirmed one. The refusal MUST name the value and its source, and nothing is started or sent. The same holds for the effort, on its own. The value in force is the one of FR-002, so where both the coordinator and the project have a value, the call is compared with the coordinator's, and one that names the project's is refused. When neither the task nor the project has a value, the named value holds, as today, also where the coordinator has a worker value: that value alone is a default. A call that names nothing is never refused for this, and leaves a worker that is there on what it has.
+- **FR-029**: The task's and the coordinator's values MUST offer the same choices of model and effort. A change MUST hold for sessions of workers started afterwards. A worker that runs or is resumed MUST keep what it has until a user changes its session or a call that FR-028 allows names another, as today, and the app MUST say so at the control.
 - **FR-030**: A proposal to change the project's model or effort, its confirmation, and the project's worker settings that people and agents read MUST name the coordinators whose workers have another value in force. A refusal under FR-028 MUST NOT suggest a proposal for the project when that would not change the value in force.
 
 **Memory and processor (milestone 3)**
@@ -246,6 +253,7 @@ For a task that needs a large build, the user sets the memory limit or the proce
 - **FR-031**: Only a user may set a task's memory limit and processor limit. A value MUST be within the administrator's smallest and largest limits when it is set, without exception; the app MUST show that range. It needs no evidence and no proposal.
 - **FR-032**: An override MUST be applied to each pod created for the task's worker from then on, also when the pod is created again, and MUST NOT stop a running pod, except as FR-033 says. A value outside the limits at that time MUST be cut to the nearest limit, and the task MUST say so.
 - **FR-033**: A raised memory limit of a task whose worker ran out of memory MUST have the effect that a raised project value has today: a new pod after the turn.
+- **FR-039**: A new pod that asks for more than the one it replaces because of a task's value, and is not placed for want of room, MUST be treated as #2996 FR-030 says for a project's value: the task is blocked with the size asked for, the coordinator is told once, no failed attempt is counted, and the work stays. Lowering or removing the task's value MUST apply to that waiting pod at once. A first pod that finds no room MUST put the task back in TODO as today.
 - **FR-034**: The memory request MUST keep following its rules of today, with the task's limit as the limit in force. It has no override.
 - **FR-035**: A change of a project's memory or processor MUST NOT reach a worker whose task has its own value for it, and what the app and the coordinator are told about how many workers a proposal reaches MUST leave these out.
 - **FR-036**: Where a value of a task cannot be applied, because its worker has no pod of its own or a component is too old, the app MUST say so at the task.
@@ -259,8 +267,12 @@ For a task that needs a large build, the user sets the memory limit or the proce
 | Earlier rule | Now |
 |---|---|
 | #2814 FR-012, FR-049 and #2910 FR-001, FR-002: these values belong to the project | The project's value is the fallback for coordinators and tasks without one (FR-002). |
-| #2996 FR-020: a confirmed model or effort of the project goes before the coordinator's worker default | Reversed (FR-027). A confirmed value of the project still makes a start that names another value refused, now compared with the value in force (FR-028). |
-| #2811 FR-004, #2992 FR-005: a worker takes what its start names, then the coordinator's value, then the default of Settings | Unchanged where neither the task nor the project has a value. The task's value is new and goes first, and a start that names another is refused (FR-028). |
+| #2996 FR-020: a confirmed model or effort of the project goes before the coordinator's worker default | Reversed (FR-027). A confirmed value of the project still makes a call that names another value refused, now compared with the value in force (FR-028). |
+| #2811 FR-004, #2992 FR-005: a worker takes what its start names, then the coordinator's value, then the default of Settings | Unchanged where neither the task nor the project has a value. The task's value is new and goes first, and a call that names another is refused (FR-028). |
+| #2814 FR-040, FR-043, FR-047, FR-049, FR-057: the project's setting decides whether a merge needs an approval, whether a merge past the board is marked, and whether an approval can be withdrawn | The value in force of the task decides (FR-015, FR-016). |
+| #2814 FR-048: the audit entry of a merge without an approval names the setting | It names the setting and the source of its value (FR-015). |
+| #3072 FR-012: the project's limit of failed attempts applies | The task's value in force applies (FR-022). |
+| #2996 FR-030: a pod that waits for room because of a confirmed value of the project | The same for a value of the task (FR-039). |
 | #2996: a value above the administrator's limit can be confirmed | Still so for a project, never for a task (FR-031). |
 | #3072 FR-001 to FR-006 | Unchanged; the values are resolved by the common rule (FR-002). |
 
@@ -268,7 +280,7 @@ For a task that needs a large build, the user sets the memory limit or the proce
 
 - **Setting**: one row of the table: its levels, its allowed values, who may change it.
 - **Coordinator value**: at most one per coordinator and setting; absent means "look further".
-- **Task override**: at most one per task and setting; kept as long as the task.
+- **Task override**: at most one per task and setting; kept as long as the task. Only the approval "required" passes to a later task for the same work (FR-038).
 - **Value in force**: computed, never stored: the value and its source, for one task, or for one coordinator in one project.
 - **Audit entry**: a change of a coordinator value or override, with before and after.
 
@@ -281,7 +293,7 @@ For a task that needs a large build, the user sets the memory limit or the proce
 - **SC-003**: 0 of the tools offered to coordinators and workers, and 0 requests of an operator, loosen the approval of any task in the tests.
 - **SC-004**: A user can change a coordinator value or a task's override in at most three presses from the coordinator's page, a confirmation not counted.
 - **SC-005**: At every place that shows one of these values the source is readable without another press.
-- **SC-006**: A changed value shows its effect on waiting tasks within one minute.
+- **SC-006**: A changed value of the approval or of milestone 2 shows its effect on waiting tasks within one minute.
 - **SC-007**: 0 worker pods are created with a task's memory or processor outside the administrator's limits.
 - **SC-008**: Two coordinators in one project can have different values for every setting with a coordinator level, and in the tests no value of one affects a task of the other.
 
@@ -289,6 +301,7 @@ For a task that needs a large build, the user sets the memory limit or the proce
 
 - The change of the approval stays the owner's in both directions, as it is for the project today; the issue only demands it for loosening. This leaves no case to judge which direction a change has.
 - An operator may not add a project to a coordinator that merges without approval even when the project itself does not require it: the coordinator's value would outlast a later change of the project's.
+- A new task that names neither the issue nor a pull request of an earlier one is new work and follows its coordinator, also when a person would see the same work in it. An owner who wants every merge approved sets the coordinator to "required".
 - "Memory" of a task is the memory limit. The memory request follows it as it does for a project.
 - The approval, pace, model and effort of a coordinator hold in all its projects; there is no value for one coordinator in one project.
 - A coordinator's values can be set once it exists, not while it is created, except the worker model and effort, which are offered there already.
