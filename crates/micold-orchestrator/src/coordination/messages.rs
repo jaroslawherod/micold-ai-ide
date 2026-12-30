@@ -1263,6 +1263,22 @@ pub const PARENT_INPUT: &str = "send_parent_input";
 /// The `event` type of a [`PARENT_INPUT`] record.
 pub const PARENT_INPUT_EVENT: &str = "parent_input";
 
+/// The pull requests that a `report_done` with `args` names, once the rest of it can be read too.
+pub(super) fn done_prs(
+    unit: &StoredUnit,
+    args: &str,
+) -> Result<(Outcome, Vec<PrRef>), CoordinatorCallError> {
+    let args: Value =
+        serde_json::from_str(args).map_err(|e| refusal("invalid_argument", e.to_string()))?;
+    Ok((outcome_of(&args)?, prs_of(unit, &args)?))
+}
+
+/// The outcome that a `report_done` names.
+fn outcome_of(args: &Value) -> Result<Outcome, CoordinatorCallError> {
+    Outcome::parse(required(args, "outcome")?)
+        .ok_or_else(|| refusal("invalid_argument", "outcome must be succeeded or failed"))
+}
+
 fn prs_of(unit: &StoredUnit, args: &Value) -> Result<Vec<PrRef>, CoordinatorCallError> {
     let Some(list) = args.get("prs") else {
         return Ok(vec![]);
@@ -1347,9 +1363,7 @@ pub fn serve(
             Ok((json!({ "request_id": request_id }), pointers))
         }
         ("report_done", Caller::Worker { unit, session }) => {
-            let outcome = Outcome::parse(required(&args, "outcome")?).ok_or_else(|| {
-                refusal("invalid_argument", "outcome must be succeeded or failed")
-            })?;
+            let outcome = outcome_of(&args)?;
             let report = report_done::Report {
                 request_id: request_id(),
                 outcome,

@@ -12,6 +12,7 @@ use micold_core::review::pull_request::{
 use micold_core::trackers::github::GhRunner;
 use serde_json::json;
 
+use crate::coordination::board::refusal_words;
 use crate::coordination::messages::{asks, pointer_again, store_event_for, MessageEnv, Pointer};
 use crate::coordination::pr_monitors_store::Registered;
 use crate::coordination::pr_watch::{unit_labels, PrEnv, Source};
@@ -20,6 +21,10 @@ use crate::coordination::unit_supervision::is_event;
 
 /// The event type a worker reads.
 pub const UNREPORTED_EVENT: &str = "unreported_pr";
+
+/// What the worker does about one that it did not report.
+const NEXT: &str = "call report_pr with this repository and number when your work is finished; until then the \
+                    task stays in IMPLEMENT and nothing is merged. Go on when it is not finished: this is said once";
 
 /// How long one repository is waited for.
 const READ_LIMIT: Duration = Duration::from_secs(20);
@@ -66,11 +71,10 @@ pub fn run(
         return Ok(looked);
     }
     let coordinator = unit.record.coordinator.as_str();
-    let task = loaded(env)?
-        .tasks
-        .iter()
-        .find(|t| t.is_open() && t.unit.as_deref() == Some(id))
-        .map(|t| t.task.id.clone());
+    let board = loaded(env)?;
+    let mut open = board.tasks.iter().filter(|t| t.is_open());
+    let task = open.find(|t| t.unit.as_deref() == Some(id));
+    let task = task.map(|t| t.task.id.clone());
     let menv = MessageEnv {
         messages: prs.messages,
         units: prs.units,
@@ -119,13 +123,24 @@ pub fn run(
             looked.pointers.extend(pointer_again(&menv, earlier)?);
             continue;
         }
+        let refusals = task.as_ref().map(|task| board.refusals(task));
+        let mut refusals = refusals.into_iter().flatten();
+        let refused = refusals
+            .find(|((repository, number), _)| (repository, number) == (&pr.repository, &pr.number));
+        let next = refused.map(|(pr, refusal)| {
+            format!(
+                "{}. Run these steps with the flow program, push the commit they passed for, and call \
+                 report_pr again; until then the task stays in IMPLEMENT and nothing is merged. This is \
+                 said once",
+                refusal_words(pr, refusal)
+            )
+        });
+        let next = next.unwrap_or_else(|| NEXT.to_owned());
         let body = json!({
             "task": task,
             "repository": pr.repository,
             "number": pr.number,
-            "next": "call report_pr with this repository and number when your work is finished; \
-                     until then the task stays in IMPLEMENT and nothing is merged. Go on when it is \
-                     not finished: this is said once",
+            "next": next,
         });
         let (_, pointer) = store_event_for(
             &menv,
@@ -235,10 +250,14 @@ fn still_waits(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::coordination::board::{change, Projects};
     use crate::coordination::operations::ask_coordinator::{self, Question};
     use crate::coordination::operations::fixtures::{askers, repos, Board};
+    use crate::coordination::operations::judge_report::NoFacts;
     use crate::coordination::operations::{hold_task, record_plan, report_pr};
+    use crate::coordination::task_steps_store::StandingRefusal;
     use micold_core::coordination::message::MessageStore as _;
+    use micold_core::coordination::task_steps::{MissingStep, StepKnown};
     use micold_core::fleet::store::UnitStore as _;
     use micold_core::platform::process::RunOutcome;
     use micold_core::trackers::github::GithubRepo;
@@ -291,6 +310,7 @@ mod tests {
             messages: &*coordination.messages,
             units: &*coordination.units,
             now: now - began_ago,
+            facts: &NoFacts,
         };
         let units = coordination.units.units().unwrap();
         let unit = units.iter().find(|u| u.record.id.as_str() == unit).unwrap();
@@ -337,6 +357,45 @@ mod tests {
         let env = board.coordination.queue_env();
         let board_now = loaded(&env).unwrap();
         assert!(board_now.awaits_report(&board_now.tasks[0].task.id));
+    }
+
+    /// #3061 FR-013: the pull request of a refused report is looked for also beside an accepted one that is open.
+    #[test]
+    fn a_refused_one_is_told_once_with_its_missing_steps() {
+        let board = Board::new();
+        let id = implementing(&board);
+        let coordination = &board.coordination;
+        let env = coordination.queue_env();
+        let prs = coordination.pr_env(coordination.now());
+        let units = coordination.units.units().unwrap();
+        let task = loaded(&env).unwrap().tasks[0].task.id.clone();
+        let refusal = StandingRefusal {
+            commit: "1a2b3c4d5e6f".to_owned(),
+            missing: vec![MissingStep {
+                action: "review".to_owned(),
+                id: "review/1".to_owned(),
+                name: "review".to_owned(),
+                known: StepKnown::NeverRan,
+            }],
+            at: 0,
+        };
+        change(&env, &Projects::default(), None, |board| {
+            board.refuse(&task, &("p".to_owned(), 5), refusal)
+        })
+        .unwrap();
+        report_pr::run(&prs, &env, &units[0], &repos, None, 4, None).unwrap();
+        for _ in 0..2 {
+            assert!(look(&board, &id, Gh(Some(false)), true).monitored);
+        }
+        assert_eq!(events(&board), 1);
+        let all = coordination.messages.list("c1").unwrap();
+        let mut told = all
+            .iter()
+            .filter(|(m, _)| m.message.request_id.contains(":unreported:"));
+        let body = &told.next().unwrap().0.message.body;
+        for part in ["p#5", "review/1 (review): never ran", "report_pr again"] {
+            assert!(body.contains(part), "{part}: {body}");
+        }
     }
 
     #[test]
@@ -388,6 +447,7 @@ mod tests {
             messages: &*coordination.messages,
             units: &*coordination.units,
             now: coordination.now(),
+            facts: &NoFacts,
         };
         let units = coordination.units.units().unwrap();
         let env = coordination.queue_env();
@@ -436,6 +496,7 @@ mod tests {
                             messages: &*coordination.messages,
                             units: &*coordination.units,
                             now: coordination.now(),
+                            facts: &NoFacts,
                         };
                         report_pr::run(&prs, &env, &units[0], &repos, None, 5, None).unwrap();
                     }

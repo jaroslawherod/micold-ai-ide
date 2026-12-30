@@ -30,6 +30,11 @@ pub struct FixedFlow {
     pub context: TaskContext,
 }
 
+/// A flow without a step, whose worker follows the text of the project alone, for tests.
+#[cfg(any(test, feature = "test-env"))]
+pub const EMPTY_FLOW: &str = r#"{"format":1,"framework":1,"release":"0.0.0","commit":null,"preset":"light",
+"worker_prompt":{"form":"replacement","text":"Work."},"index":"","actions":[],"agents":"{}","mcp":{},"files":{},"warnings":[]}"#;
+
 #[cfg(any(test, feature = "test-env"))]
 impl FixedFlow {
     /// A flow for a test of the board, which reads nothing of it.
@@ -40,7 +45,7 @@ impl FixedFlow {
             commit: "c0".to_owned(),
             framework: 1,
             release: "0.0.0".to_owned(),
-            bundle: "{}".to_owned(),
+            bundle: EMPTY_FLOW.to_owned(),
             context: TaskContext {
                 format: 1,
                 task: "t".to_owned(),
@@ -150,7 +155,8 @@ impl SqlTaskFlowsStore {
     }
 }
 
-/// Stores `flow` as that of the next start of `task`, in the caller's transaction.
+/// Stores `flow` as that of the next start of `task`, and forgets the steps of the last one, in the
+/// caller's transaction.
 pub(super) async fn write_in(
     conn: &mut AnyConnection,
     tenant: &str,
@@ -158,6 +164,7 @@ pub(super) async fn write_in(
     flow: FixedFlow,
     now: i64,
 ) -> Result<(), sqlx::Error> {
+    super::task_steps_store::forget_in(conn, tenant, task).await?;
     let last: Option<i64> =
         sqlx::query_scalar("SELECT start_no FROM task_flows WHERE tenant_id = $1 AND task_id = $2")
             .bind(tenant.to_owned())

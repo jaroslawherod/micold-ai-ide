@@ -344,6 +344,24 @@ pub const REFUSALS: &[Refusal] = &[
         "push a fix or run the checks again, then report the pull request again",
     ),
     row(
+        "steps_missing",
+        ErrorCategory::Conflict,
+        "steps of the task's flow have not passed for the pull request's commit",
+        "run the steps that the message names, then report the pull request again",
+    ),
+    row(
+        "pr_commit_unread",
+        ErrorCategory::ServiceError,
+        "the pull request's commit could not be read from GitHub",
+        "report again; nothing was reported",
+    ),
+    row(
+        "steps_unread",
+        ErrorCategory::ServiceError,
+        "the worker's host did not say which steps ran, or is not connected",
+        "report again, a coordinator once the worker is connected; nothing was reported",
+    ),
+    row(
         "conflict_not_resolved",
         ErrorCategory::Conflict,
         "the pull request still conflicts with its base and nothing new was pushed",
@@ -940,6 +958,9 @@ mod tests {
             "busy",
             "above_memory_limit",
             "below_memory_request",
+            "steps_missing",
+            "pr_commit_unread",
+            "steps_unread",
         ] {
             assert!(refusal(code).is_some(), "{code}");
         }

@@ -64,6 +64,7 @@ use super::list::{self, Conversation, CLAUDE_CHECK_DEADLINE, LIST_DEADLINE};
 use crate::access::project_access::{foreign_repositories, unit_at_location};
 use crate::coordination::auto_fix::FixRuleChange;
 use crate::coordination::coordinator_runtime::{blocking, internal};
+use crate::coordination::daemons::StepsAnswer;
 use crate::coordination::start_flow::DAEMON_TOO_OLD;
 use crate::coordination::task_book::TaskRow;
 use crate::coordination::task_flows_store::HandedFlow;
@@ -609,6 +610,8 @@ pub trait LinkDirectory: Send + Sync {
 const GITHUB_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
 /// How long a daemon has to say what is unsaved on it (#2915 research R9).
 pub(crate) const UNSAVED_DEADLINE: std::time::Duration = std::time::Duration::from_secs(8);
+/// How long a worker's daemon has to say which steps of its task ran (#3061), with reaching it.
+const STEPS_DEADLINE: std::time::Duration = std::time::Duration::from_secs(3);
 /// How long a worker's daemon has to say whether it holds (#2996); it only looks at its sessions.
 const HOLD_DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
 /// How long a state-area request may take: a first start creates a repository and a session.
@@ -3789,6 +3792,33 @@ impl InProcess {
         });
         if let Err(error) = given.await {
             tracing::warn!(%daemon, error = %error.message, "a session was not given the flow it runs by");
+        }
+    }
+
+    /// `ReadSteps`, without its bound.
+    async fn read_steps_of(
+        &self,
+        daemon: &str,
+        flow: &TaskFlowRef,
+    ) -> Result<StepsAnswer, ApiError> {
+        self.online(daemon)?;
+        if !self.announced(
+            daemon,
+            micold_core::coordination::work_order::CAP_TASK_STEPS,
+        ) {
+            return Ok(StepsAnswer::TooOld);
+        }
+        let request = ClientMsg::ReadTaskSteps {
+            req: REQ,
+            task: flow.task.clone(),
+            digest: flow.digest.clone(),
+        };
+        let (mut conversation, _) = self.welcome(daemon).await?;
+        match Self::operation(&mut conversation, &request, STEPS_DEADLINE).await? {
+            OperationResult::TaskSteps { steps, .. } => {
+                Ok(steps.map_or(StepsAnswer::CannotTell, StepsAnswer::Steps))
+            }
+            _ => Err(ApiError::new(ErrorCode::Internal, "another answer")),
         }
     }
 
