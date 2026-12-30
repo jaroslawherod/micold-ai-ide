@@ -38,6 +38,13 @@ pub struct AgentRun {
     pub provider: AiCli,
 }
 
+impl AgentRun {
+    /// Whether the run is still going.
+    pub fn is_running(&self) -> bool {
+        self.state == AgentRunState::Running
+    }
+}
+
 /// A provider-native report about one run, already parsed out of the provider's payload.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AgentSignal {

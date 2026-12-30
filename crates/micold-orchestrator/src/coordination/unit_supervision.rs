@@ -59,6 +59,9 @@ pub const QUESTION_EVENT: &str = "worker_question";
 /// coordinator is told, in seconds.
 const SETTLE_SECS: i64 = 30;
 
+/// How long after its restart is due a cut-off turn is still taken for that restart's (#3157).
+const STUCK_RESTART_SECS: i64 = 300;
+
 /// What the event about a unit says of it beside what happened.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct About {
@@ -99,6 +102,9 @@ pub struct Telling<'a> {
     /// Starts the lookup of an unreported pull request for the turn end of this key and returns at
     /// once (#2900).
     pub look_up: &'a dyn Fn(&StoredUnit, &str),
+    /// Notes that the session of a failed unit was seen without its process, or with a new one: once it
+    /// is live it was started again (#2904).
+    pub seen_down: &'a dyn Fn(&micold_core::coordination::unit::UnitId),
 }
 
 /// What a coordinator is to do about `event_type`.
@@ -283,6 +289,9 @@ pub enum UnitAction {
 struct Row {
     ladder: Ladder,
     stuck_sent_at: Option<i64>,
+    /// The restart of it as stuck that no message has told of: between which times a turn that was
+    /// cut off is that restart's, and for how long it was silent.
+    stuck_restart: Option<(i64, i64, i64)>,
     context_full_sent: bool,
     /// The CLI's compactions already told to the coordinator (#2891).
     compactions_told: u32,
@@ -438,7 +447,14 @@ impl UnitSupervisor {
                 })
             }
             ActivityVerdict::Restart => match self.on_exit(unit, LadderCause::Stuck, now) {
-                UnitAction::Resume { at } => UnitAction::KillAndResume { at },
+                UnitAction::Resume { at } => {
+                    let silent = now.saturating_sub(report.last_activity_at);
+                    self.rows()
+                        .entry(unit.to_owned())
+                        .or_default()
+                        .stuck_restart = Some((now - SETTLE_SECS, at + STUCK_RESTART_SECS, silent));
+                    UnitAction::KillAndResume { at }
+                }
                 other => other,
             },
             ActivityVerdict::ContextFull => {
@@ -515,6 +531,18 @@ impl UnitSupervisor {
                     session,
                     "unit supervision: a crashing session is no live unit's"
                 );
+            }
+            // Its daemon tells each start of a session, which no look at the sessions need see.
+            let failed = |u: &&StoredUnit| {
+                u.record.state == UnitState::Failed
+                    && u.daemon == daemon
+                    && u.session_id.as_deref() == Some(&*session)
+            };
+            if summary.lifecycle != WireLifecycle::Running {
+                let unseen = units.iter().filter(failed).find(|u| !u.parking.seen_down);
+                if let Some(unit) = unseen {
+                    (telling.seen_down)(&unit.record.id);
+                }
             }
             return UnitAction::None;
         };
@@ -660,6 +688,10 @@ impl UnitSupervisor {
                 _ => {}
             }
         }
+        let mut event = event;
+        if event.event_type == INTERRUPTED_EVENT {
+            self.name_stuck_restart(key, began, &mut event);
+        }
         tell(env, telling.outbox, unit, &event, &about, None).ok()?;
         self.spell_told(key, &event);
         Some(event)
@@ -789,9 +821,27 @@ impl UnitSupervisor {
         self.look_step(unit, Observation::Ended { key }, now);
     }
 
+    /// Says in `event`, of a turn of `unit` cut off, that the runtime's own restart did it (#3157).
+    /// A named failure of its pod takes the place of this cause.
+    fn name_stuck_restart(&self, unit: &str, cut_at: i64, event: &mut UnitEvent) {
+        let rows = self.rows();
+        let restart = rows.get(unit).and_then(|r| r.stuck_restart);
+        let its = |(from, until, _): &(i64, i64, i64)| (*from..=*until).contains(&cut_at);
+        if let Some((.., silent)) = restart.filter(its) {
+            event.body = format!(
+                "the runtime restarted its session as stuck ({silent} s with no output or tool \
+                 event), which ended its turn: it is back with its conversation, and does nothing"
+            );
+        }
+    }
+
     fn spell_told(&self, unit: &str, event: &UnitEvent) {
         let mut rows = self.rows();
-        rows.entry(unit.to_owned()).or_default().spell_told = Some(event.request_id.clone());
+        let row = rows.entry(unit.to_owned()).or_default();
+        row.spell_told = Some(event.request_id.clone());
+        if event.event_type == INTERRUPTED_EVENT {
+            row.stuck_restart = None;
+        }
     }
 
     /// Count the daemon's exits not yet on the ladder: `attempts` of them (all up to the breaker
@@ -820,6 +870,7 @@ impl UnitSupervisor {
         row.generation += 1;
         row.ladder = Ladder::default();
         row.stuck_sent_at = None;
+        row.stuck_restart = None;
         row.context_full_sent = false;
         row.compactions_told = 0;
         Ok(row.generation)
@@ -1114,6 +1165,7 @@ mod tests {
                     outbox: &self.outbox,
                     about: &|_| self.about.clone(),
                     look_up: &|_, key| self.looked.borrow_mut().push(key.to_owned()),
+                    seen_down: &|unit| self.looked.borrow_mut().push(format!("down {unit}")),
                 };
                 self.sup.observe(env, &telling, daemon, s)
             }
@@ -1226,6 +1278,20 @@ mod tests {
             let events = r.messages.list_all().unwrap();
             assert_eq!(events.len(), 1);
             assert!(format!("{events:?}").contains("unit.exited"), "{events:?}");
+        }
+
+        /// #2904: a daemon tells each start of a session, which no look need see.
+        #[test]
+        fn a_failed_unit_whose_session_starts_again_is_noted_as_seen_down() {
+            let r = rig();
+            let unit = r.units.units().unwrap()[0].record.id.clone();
+            r.observe("d1", WireLifecycle::Starting, None, 90);
+            r.units.set_state(&unit, UnitState::Failed).unwrap();
+            r.observe("d1", WireLifecycle::Running, Some(100), 100);
+            r.observe("d2", WireLifecycle::Starting, None, 101);
+            assert!(r.looked.borrow().is_empty(), "{:?}", r.looked);
+            r.observe("d1", WireLifecycle::Starting, None, 102);
+            assert_eq!(*r.looked.borrow(), [format!("down {unit}")]);
         }
 
         #[test]
@@ -1612,6 +1678,52 @@ mod tests {
             r.seen(300, cut_off(100));
             r.seen(330, idle(200));
             assert_eq!(r.told(), [INTERRUPTED_EVENT, IDLE_EVENT]);
+        }
+
+        /// A unit silent in its turn since 30: told `stuck` at 100, restarted at 160.
+        fn restarted_as_stuck() -> Rig {
+            let r = at_work();
+            let silent = |s: &mut SessionSummary| {
+                s.activity = ActivitySignal::Working;
+                s.last_activity_at = Some(30);
+            };
+            r.seen(100, silent);
+            let second = r.seen(160, silent);
+            assert!(
+                matches!(second, UnitAction::KillAndResume { .. }),
+                "{second:?}"
+            );
+            r
+        }
+
+        #[test]
+        fn a_stuck_restart_is_named_though_the_cut_off_is_told_late() {
+            let r = restarted_as_stuck();
+            r.seen(2_000, cut_off(170));
+            r.seen(2_000 + SETTLE_SECS, cut_off(170));
+            let cause = body_of(&r, 1)["cause"].as_str().unwrap().to_owned();
+            assert!(cause.contains("stuck"), "{cause}");
+        }
+
+        /// The cause the message of a turn cut off at `at` gives.
+        fn cause_of_cut_off(r: &Rig, at: i64) -> String {
+            r.seen(at, cut_off(at));
+            r.seen(at + SETTLE_SECS, cut_off(at));
+            assert_eq!(r.told(), ["stuck", INTERRUPTED_EVENT]);
+            body_of(r, 1)["cause"].as_str().unwrap().to_owned()
+        }
+
+        /// #3157: the coordinator reads that the runtime's own restart cut the turn off.
+        #[test]
+        fn a_turn_cut_off_by_a_stuck_restart_says_so() {
+            let cause = cause_of_cut_off(&restarted_as_stuck(), 170);
+            assert!(cause.contains("stuck"), "{cause}");
+        }
+
+        #[test]
+        fn a_later_cut_off_is_not_blamed_on_an_old_stuck_restart() {
+            let cause = cause_of_cut_off(&restarted_as_stuck(), 2_000);
+            assert!(!cause.contains("stuck"), "{cause}");
         }
 
         #[test]

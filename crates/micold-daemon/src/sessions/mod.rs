@@ -24,6 +24,7 @@ pub mod session_extras;
 pub mod session_records;
 pub mod startup_script;
 pub mod status_relay;
+pub mod stream_activity;
 pub mod structured;
 pub mod supervision;
 pub mod supervisor;

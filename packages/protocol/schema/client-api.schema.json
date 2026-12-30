@@ -16167,6 +16167,10 @@
             "null"
           ]
         },
+        "slot_released": {
+          "description": "It gave its place up because its worker is dead, and holds none until that runs again (#2904).",
+          "type": "boolean"
+        },
         "start_cause": {
           "anyOf": [
             {

@@ -64,6 +64,8 @@ pub struct Looks {
     lost: Mutex<BTreeSet<String>>,
     /// The sessions of the tasks on hold that were seen without a process (#2956).
     held: Mutex<BTreeSet<String>>,
+    /// The units that were dead and whose session was seen live (#2904).
+    back: Mutex<BTreeSet<String>>,
     /// The session of a unit that a person runs (#3060) and that is seen down: when they started it, and
     /// since when it is down.
     left: Mutex<BTreeMap<String, (i64, i64)>>,
@@ -76,6 +78,7 @@ struct Now {
     up: BTreeSet<String>,
     lost: BTreeSet<String>,
     held: BTreeSet<String>,
+    back: BTreeSet<String>,
 }
 
 /// Whether `id` was in `last` too; `now` keeps it for the next look.
@@ -109,7 +112,7 @@ pub struct SessionsEnv<'a> {
     pub came_up: &'a dyn Fn(&str),
 }
 
-/// The units whose item still needs them: one of these that exits is stopped, whatever its worker
+/// The units whose item still needs them, dead or not: one of these that exits is stopped, whatever its worker
 /// reported before the item came back. **Blocking.**
 pub fn needed_units(env: &QueueEnv<'_>) -> Result<BTreeSet<String>, CoordinatorCallError> {
     let units = env.units.units().map_err(internal)?;
@@ -117,7 +120,7 @@ pub fn needed_units(env: &QueueEnv<'_>) -> Result<BTreeSet<String>, CoordinatorC
     let needed = board
         .tasks
         .iter()
-        .filter(|t| board.wants_session(&t.task.id));
+        .filter(|t| board.needs_worker(&t.task.id));
     Ok(needed.filter_map(|t| t.unit.clone()).collect())
 }
 
@@ -462,7 +465,7 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
         || held.iter().any(|h| {
             let parking = h.unit.parking;
             let unread = h.wants && parking.brief_due;
-            h.wants == h.unit.is_parked() || parking.go_on_due || unread
+            h.wants == h.unit.is_parked() || (h.wants && parking.go_on_due) || unread
         });
     let persons: Vec<&StoredUnit> = units.iter().filter(|u| u.person_since.is_some()).collect();
     let none = held.is_empty() && ended.is_empty() && closed.is_empty() && stops.is_empty();
@@ -473,8 +476,8 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
     let snapshot = env.handle.block_on(env.directory.list());
     persons_left(env, &persons, &rows, &snapshot)?;
     let (mut now, mut lost) = (Now::default(), BTreeSet::new());
-    let (back, revived, unmarked) = started_again(env, &board, &ended, &snapshot, &mut now)?;
-    pointers.extend(back);
+    let (told, mut again, unmarked) = started_again(env, &board, &ended, &snapshot, &mut now)?;
+    pointers.extend(told);
     let gone: BTreeSet<String> = gone
         .into_iter()
         .filter(|(unit, session)| {
@@ -515,13 +518,25 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
             }
             continue;
         }
-        if h.unit.parking.go_on_due {
+        if h.task.dead_since.is_some() {
+            // Of a parked one only its daemon and its workspace have to be there.
+            let live = matches!(at, Seen::Live { .. });
+            if h.unit.is_parked() || (live && twice(&env.looks.back, &mut now.back, id)) {
+                again.insert(id.to_owned());
+            }
+        }
+        // One that waits for its slot is told once it has it, and a parked one as it is brought back.
+        let waits = h.task.waits_since().is_some() || h.task.released();
+        if h.unit.parking.go_on_due && !waits {
             if !h.wants {
                 env.queue
                     .queue
                     .set_go_on_due(&h.unit.record.id, false)
                     .map_err(internal)?;
-            } else if matches!(at, Seen::Live { .. }) {
+            } else if matches!(at, Seen::Live { .. })
+                && !h.unit.is_parked()
+                && !h.unit.parking.brief_due
+            {
                 send_go_on(env, h.task, h.unit, h.session)?;
             }
         }
@@ -542,6 +557,9 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
                 // It went on before it was stopped.
                 pointers.extend(tell_resumed(queue, &board, h.task, h.session)?);
             }
+        } else if h.task.released() && (at != Seen::Down || board.needs_worker(&h.task.task.id)) {
+            // This look may give it its slot again (#2904 FR-012). One that is down and not needed is
+            // parked, which counts as its return.
         } else {
             leave(env, &units, h, session, at, &mut now)?;
         }
@@ -553,6 +571,7 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
     keep(&env.looks.up, now.up);
     keep(&env.looks.lost, now.lost);
     keep(&env.looks.held, now.held);
+    keep(&env.looks.back, now.back);
     let mut marked: BTreeSet<String> = held
         .iter()
         .filter(|h| marked(h.task))
@@ -560,10 +579,11 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
         .collect();
     marked.extend(gone.iter().cloned());
     lost.extend(gone);
-    let changed = due || still || revived || marked != lost;
-    if revived || marked != lost {
+    let changed = due || still || !again.is_empty() || marked != lost;
+    if !again.is_empty() || marked != lost {
         let projects = Projects {
             lost: Some(lost),
+            back: Some(again),
             ..Projects::default()
         };
         pointers.extend(advance(queue, &projects)?);
@@ -670,21 +690,28 @@ fn in_order<'a, 'b>(board: &Loaded, held: &'a [Held<'b>]) -> Vec<&'a Held<'b>> {
     list
 }
 
+/// What to type, the units taken back, and the marks that go with them.
+type StartedAgain = (Vec<Pointer>, BTreeSet<String>, Vec<Unmarked>);
+
 /// The failed and stopped workers whose session a user started again go on: their unit runs, so the
 /// mark of their item goes with its cause (FR-036). What to type to each whose item needs it; the
-/// others are parked by a later look. Whether there was one, and the marks that go with them.
+/// others are parked by a later look.
 fn started_again(
     env: &SessionsEnv<'_>,
     board: &Loaded,
     ended: &[(&StoredTask, &StoredUnit, &str)],
     snapshot: &Snapshot,
     now: &mut Now,
-) -> Result<(Vec<Pointer>, bool, Vec<Unmarked>), CoordinatorCallError> {
-    let (mut pointers, mut revived, mut unmarked) = (Vec::new(), false, Vec::new());
+) -> Result<StartedAgain, CoordinatorCallError> {
+    let (mut pointers, mut again, mut unmarked) = (Vec::new(), BTreeSet::new(), Vec::new());
     for &(task, unit, session) in ended {
         let row = snapshot.sessions.iter().find(|s| s.id == session);
         let was_down = match seen(snapshot, unit, row) {
-            Seen::Down => {
+            at @ (Seen::Down | Seen::Starting) => {
+                // Only a failed one is asked for it below; another process shows its restart (#2904).
+                if at == Seen::Starting && unit.record.state != UnitState::Failed {
+                    continue;
+                }
                 // Stored: a restart of this process must not forget it (#2885).
                 env.queue
                     .queue
@@ -692,7 +719,7 @@ fn started_again(
                     .map_err(internal)?;
                 continue;
             }
-            Seen::Starting | Seen::Unknown => continue,
+            Seen::Unknown => continue,
             // Only an exit makes a worker `stopped`.
             Seen::Live { .. } => unit.record.state == UnitState::Stopped || unit.parking.seen_down,
         };
@@ -707,7 +734,7 @@ fn started_again(
         env.queue.queue.set_seen_down(id, false).map_err(internal)?;
         env.queue.queue.unpark_unit(id).map_err(internal)?;
         (env.came_up)(id.as_str());
-        revived = true;
+        again.insert(id.as_str().to_owned());
         let marks = task
             .blocks()
             .into_iter()
@@ -734,7 +761,7 @@ fn started_again(
             }
         }
     }
-    Ok((pointers, revived, unmarked))
+    Ok((pointers, again, unmarked))
 }
 
 /// The item needs no session: a live one is parked once two looks found it in no turn, and one that
@@ -764,7 +791,10 @@ fn leave(
         Seen::Down => false,
         Seen::Live { idle: false } | Seen::Starting | Seen::Unknown => return Ok(()),
     };
-    let ended = at == Seen::Down && session.is_some() && !h.unit.is_parked();
+    // One that gave its slot up gets it back only as one that is parked, also when its daemon came
+    // back without the session (#2904).
+    let known = session.is_some() || h.task.released();
+    let ended = at == Seen::Down && known && !h.unit.is_parked();
     if !(stop || ended)
         || !queue
             .queue
