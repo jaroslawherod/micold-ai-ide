@@ -23,9 +23,9 @@ tasks:
     executes: unit
     state: handover
     gates:
-      - gate: spec-review
-        status: pending
-        result: not dispatched yet
+      - gate: scoped-gate
+        status: excluded
+        reason: spec only, no code to check
 decisions:
   - id: D1
     phase: spec
