@@ -61,7 +61,7 @@ decisions:
   - id: D6
     phase: spec
     question: "Can a coordinator shed an owner's override required by cancelling the task and queueing the same work again?"
-    answer: "No: the override required passes to a later task of the project that names the same issue or reports one of its pull requests; a task that names neither is new work."
+    answer: "No: the override required holds also for every other task of the project that names the same issue or reported one of its pull requests and has no approval override of its own, in any order of queueing, until an owner changes it or its task is DONE. It is resolved, not copied; a task that names neither is new work."
     by: agent-resolved
     evidence: "issue #3247#Acceptance; crates/micold-core/src/platform/mcp/tools.rs#cancel_task, enqueue_task (issue is optional)"
   - id: D7
