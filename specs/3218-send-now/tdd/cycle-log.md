@@ -8,10 +8,11 @@ There is no `test-list.md`: the tasks name their tests. One entry per test task.
 
 ## Deviation from constitution I
 
-Constitution I wants each test seen failing before its code. M1 did not do that for most behaviours: T005/T006, with
-their part of T013 to T018, saw only a compile error, and the tests of T008 to T020 were written with their code, but
+Constitution I wants each test seen failing before its code. M1 did not do that for most behaviours: the golden
+line of T001 was not seen red apart; T003/T004, and T005/T006 with their part of T013 to T018, saw only a compile error; and the tests of T008 to T020 were written with their code, but
 for the one named below. The broken rules below show that the tests catch the faults; they do not show the order, and
-they do not replace it. From M2 on each test is written and seen red before its code.
+they do not replace it. Nobody has accepted this deviation yet; the coordinator or the user accepts or refuses it on
+M1's PR. From M2 on each test is written and seen red before its code.
 
 ## Rules broken on purpose (T008 to T020)
 
