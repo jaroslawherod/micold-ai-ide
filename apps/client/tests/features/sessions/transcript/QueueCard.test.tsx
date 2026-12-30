@@ -592,7 +592,7 @@ describe("QueueCard: Interrupt and send now (#3218)", () => {
     await s.pending[0]!.reject(refused("turn_ended"));
     expect(screen.queryByTestId("queue-interrupt-dialog")).toBeNull();
     expect(screen.queryByTestId("queue-card")).toBeNull();
-    expect(screen.getByTestId("queue-notice")).toHaveTextContent("The turn had already ended. Nothing was interrupted.");
+    expect(screen.getByTestId("queue-notice")).toHaveTextContent(/The turn had already ended\. Nothing was interrupted\./);
   });
 
   it("says that a request which waits for an answer is withdrawn", async () => {

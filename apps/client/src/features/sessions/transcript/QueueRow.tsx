@@ -10,17 +10,20 @@ import { spacing } from "../../../theme/tokens.generated";
 import { AppListRow, AppText } from "../../../ui";
 import { AppIcon } from "../../../ui/AppIcon";
 import { IconAction } from "../../../ui/IconAction";
-import { OverflowMenu } from "../../../ui/OverflowMenu";
+import { OverflowMenu, type OverflowMenuItem } from "../../../ui/OverflowMenu";
 import { oneLine } from "./toolCards";
 
 /** How much of a message its buttons' names carry. */
 const NAME_LENGTH = 40;
+export const shortName = (text: string): string => (text.length > NAME_LENGTH ? `${text.slice(0, NAME_LENGTH)}…` : text);
+/** The menu item of Interrupt and send now: last, set apart, in words and in the colour of what destroys. */
+export const interruptItem = (label: string, onPress: () => void): OverflowMenuItem => ({ id: "queue-interrupt", label, onPress, destructive: true, divider: true });
 /** The mark of a caption line. */
 const MARK_SIZE = 16;
 
 export type Focusable = { focus?: () => void; querySelector?: (selector: string) => Focusable | null };
-/** The controls that take the focus: Send now, and the edit or the menu that holds it. */
-export type RowControl = "send" | "edit";
+/** The controls that take the focus: Send now, the edit or the menu that holds it, and the menu. */
+export type RowControl = "send" | "edit" | "more";
 
 export interface QueueRowProps {
   message: QueuedView;
@@ -44,19 +47,27 @@ export interface QueueRowProps {
   onEdit(): void;
   onTakeBack(): void;
   onRemove(): void;
+  /** Interrupt and send now, where it is offered. */
+  onInterrupt: (() => void) | undefined;
 }
 
-export function QueueRow({ message, narrow, mayChange, enabled, sends, beingTaken, betweenTurns, editBusy, takeBlocked, register, onSend, onEdit, onTakeBack, onRemove }: QueueRowProps) {
+export function QueueRow({ message, narrow, mayChange, enabled, sends, beingTaken, betweenTurns, editBusy, takeBlocked, register, onSend, onEdit, onTakeBack, onRemove, onInterrupt }: QueueRowProps) {
   const t = useT();
   const { extraColors } = useTheme<AppTheme>();
   const text = oneLine(message.text) || t("queue.pictureOnly");
-  const name = text.length > NAME_LENGTH ? `${text.slice(0, NAME_LENGTH)}…` : text;
+  const name = shortName(text);
   const at = (control: RowControl) => (node: unknown) => register(control, node as Focusable | null);
   const others = [
     { id: "queue-edit-open", icon: "pencil-outline", label: t("queue.edit", { text: name }), reason: editBusy ? t("queue.editBusy") : undefined, onPress: onEdit },
     { id: "queue-take-back", icon: "undo-variant", label: t("queue.takeBack", { text: name }), reason: takeBlocked, onPress: onTakeBack },
     { id: "queue-remove-open", icon: "trash-can-outline", label: t("queue.remove", { text: name }), reason: undefined, onPress: onRemove, destructive: true },
   ];
+  const interrupt = onInterrupt ? [interruptItem(t("queue.interrupt"), onInterrupt)] : [];
+  const more = (items: readonly OverflowMenuItem[]) => (
+    <View ref={at("more")}>
+      <OverflowMenu testID="queue-more" label={t("queue.more", { text: name })} disabled={!enabled} items={items} />
+    </View>
+  );
   return (
     <AppListRow
       testID="queue-row"
@@ -86,18 +97,15 @@ export function QueueRow({ message, narrow, mayChange, enabled, sends, beingTake
           <View style={{ flexDirection: "row" }}>
             {sends ? <IconAction ref={at("send")} testID="queue-send-now" icon="send-outline" label={t("queue.sendNow", { text: name })} disabled={!enabled || beingTaken} onPress={onSend} /> : null}
             {narrow ? (
-              <View ref={at("edit")}>
-                <OverflowMenu
-                  testID="queue-more"
-                  label={t("queue.more", { text: name })}
-                  disabled={!enabled}
-                  items={others.map(({ reason, ...item }) => ({ ...item, disabled: reason !== undefined, ...(reason ? { disabledReason: reason } : {}) }))}
-                />
-              </View>
+              // The menu holds the edit here: the focus that would go to the edit goes to it.
+              <View ref={at("edit")}>{more([...others.map(({ reason, ...item }) => ({ ...item, disabled: reason !== undefined, ...(reason ? { disabledReason: reason } : {}) })), ...interrupt])}</View>
             ) : (
-              others.map(({ id, icon, label, reason, onPress }, i) => (
-                <IconAction key={id} {...(i === 0 ? { ref: at("edit") } : {})} testID={id} icon={icon} label={label} disabled={!enabled || reason !== undefined} {...(reason ? { disabledReason: reason } : {})} onPress={onPress} />
-              ))
+              <>
+                {others.map(({ id, icon, label, reason, onPress }, i) => (
+                  <IconAction key={id} {...(i === 0 ? { ref: at("edit") } : {})} testID={id} icon={icon} label={label} disabled={!enabled || reason !== undefined} {...(reason ? { disabledReason: reason } : {})} onPress={onPress} />
+                ))}
+                {interrupt.length > 0 ? more(interrupt) : null}
+              </>
             )}
           </View>
         ) : undefined

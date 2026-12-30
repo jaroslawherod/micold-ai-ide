@@ -35,6 +35,10 @@ export const offersSendNow = (entry: QueuedView, input: SessionInputView | null)
 
 export const offersSendAll = (input: SessionInputView | null): boolean => sendsNow(input) && input.turn.phase === "busy" && input.queue.length > 1;
 
+/** Interrupt and send now, on a waiting or a handed-over message: with a turn open, and by a daemon that knows it. */
+export const offersInterrupt = (input: SessionInputView | null, _message: QueuedView | HandedView): boolean =>
+  sendsNow(input) && input.interrupt_and_send === true && input.turn.phase === "busy";
+
 /** Whether a command of the main agent runs: a call of `main` has no result yet, and it is not a request that waits. */
 export const commandRuns = (main: readonly ContentEntry[], asked: boolean): boolean =>
   !asked && toolCards(main).some((item) => item.type === "card" && item.card.status === "running");

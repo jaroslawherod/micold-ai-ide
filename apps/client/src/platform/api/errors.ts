@@ -185,6 +185,7 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   needs_turn_end: "refusal.queue.needsTurnEnd",
   session_held: "refusal.queue.sessionHeld",
   send_now_outdated: "refusal.queue.sendNowOutdated",
+  turn_ended: "refusal.queue.turnEnded",
   prompt_closed: "permission.closed",
   // Tasks on hold and first tasks (#2956).
   on_hold: "refusal.hold.onHold",

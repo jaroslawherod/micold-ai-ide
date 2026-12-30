@@ -196,6 +196,6 @@ describe("Interrupt and send now (#3218)", () => {
   });
 
   it("is not offered without a turn, by a daemon that does not know it, or of an unknown input", () => {
-    for (const view of [interrupting(input(IDLE, true, q)), interrupting(input(NONE, true, q)), handing(input(busy(), false, q)), input(busy(), false, q), null]) expect(offersInterrupt(view, q)).toBe(false);
+    for (const view of [interrupting(input(IDLE, true, q)), interrupting(input({ phase: "not_running" }, true, q)), handing(input(busy(), false, q)), input(busy(), false, q), null]) expect(offersInterrupt(view, q)).toBe(false);
   });
 });
