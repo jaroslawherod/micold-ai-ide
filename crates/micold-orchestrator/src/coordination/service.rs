@@ -24,6 +24,8 @@ pub struct CoordinationService {
     pub(crate) coordinators: Arc<crate::coordination::coordinators_store::SqlCoordinatorStore>,
     /// The default models of Settings (#2992, migration 0039).
     pub(crate) default_models: crate::coordination::default_models_store::SqlDefaultModelsStore,
+    /// The projects' implementation rules (#3160, migration 0052).
+    pub(crate) rules: crate::coordination::rules_store::SqlRulesStore,
     /// The coordinators' runtime and state areas (#2460, migration 0019).
     pub(crate) coordinator_runtime:
         crate::coordination::coordinator_runtime_store::SqlCoordinatorRuntimeStore,
@@ -74,7 +76,7 @@ pub struct CoordinationService {
     pub(crate) go_ons: crate::coordination::go_on::GoOns,
     /// The PR monitors (#2778 M6, migration 0025).
     pub(crate) prs: Arc<crate::coordination::pr_monitors_store::SqlPrStore>,
-    /// CI on the default branches of the coordinators' repositories (#2905, migration 0051).
+    /// CI on the default branches of the coordinators' repositories (#2905, migration 0052).
     pub(crate) main_ci: crate::coordination::main_ci_store::SqlMainCiStore,
     /// The approvals and unanswered drafts of the coordinators' issue writes (#2816, migration 0030).
     pub(crate) issue_writes: crate::trackers::issue_writes_store::SqlIssueWriteStore,
@@ -116,6 +118,10 @@ impl CoordinationService {
                 ),
             ),
             default_models: crate::coordination::default_models_store::SqlDefaultModelsStore::new(
+                Arc::clone(&db),
+                tenant.clone(),
+            ),
+            rules: crate::coordination::rules_store::SqlRulesStore::new(
                 Arc::clone(&db),
                 tenant.clone(),
             ),

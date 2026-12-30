@@ -51,6 +51,7 @@ pub const KINDS: &[&str] = &[
     "remove_queued",
     "take_queued",
     "release_queue",
+    "send_now",
     "read_permission_input",
     "answer_permission",
     "answer_confirmation",
@@ -136,6 +137,11 @@ pub const KINDS: &[&str] = &[
     "answer_worker_proposal",
     "worker_settings",
     "revert_worker_change",
+    "list_state_files",
+    "read_state_file",
+    "write_state_file",
+    "get_implementation_rules",
+    "set_implementation_rules",
     "dismiss_question",
     "update_project",
     "delete_project",
@@ -222,7 +228,11 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::GetProjectSetup { .. }
         // How a project's workers run (#2996, FR-031): every role reads it.
         | RequestBody::WorkerSettings { .. }
-        | RequestBody::GetCoordinatorRuntime { .. } => Access::Read,
+        | RequestBody::GetCoordinatorRuntime { .. }
+        // A coordinator's state area and a project's rules (#3160): every role reads them.
+        | RequestBody::ListStateFiles { .. }
+        | RequestBody::ReadStateFile { .. }
+        | RequestBody::GetImplementationRules { .. } => Access::Read,
         // What a viewer may do beyond reading (#1736 FR-006): follow a transcript, close its own
         // streams, report its own view. None of them changes a session's content; a reported view
         // does mark the session read, as any focused window does (a follow-up of #1736).
@@ -257,6 +267,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::RemoveQueued { .. }
         | RequestBody::TakeQueued { .. }
         | RequestBody::ReleaseQueue { .. }
+        | RequestBody::SendNow { .. }
         | RequestBody::AnswerPermission { .. }
         | RequestBody::AnswerConfirmation { .. }
         | RequestBody::SetEffort { .. }
@@ -304,6 +315,9 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::AnswerWorkerProposal { .. }
         | RequestBody::RevertWorkerChange { .. }
         | RequestBody::DismissQuestion { .. }
+        // Only the owner and operators change them (#3160); no agent has a request for it.
+        | RequestBody::WriteStateFile { .. }
+        | RequestBody::SetImplementationRules { .. }
         // #2778 M5: the user reorders and cancels; a viewer is refused `forbidden` (FR-065).
         | RequestBody::ReorderQueueTask { .. }
         | RequestBody::CancelQueueTask { .. }
@@ -422,6 +436,7 @@ pub fn changes_daemon(request: &RequestBody) -> Option<Changes<'_>> {
         | RequestBody::RemoveQueued { .. }
         | RequestBody::TakeQueued { .. }
         | RequestBody::ReleaseQueue { .. }
+        | RequestBody::SendNow { .. }
         | RequestBody::ReadPermissionInput { .. }
         | RequestBody::AnswerPermission { .. }
         | RequestBody::AnswerConfirmation { .. }
@@ -497,6 +512,11 @@ pub fn changes_daemon(request: &RequestBody) -> Option<Changes<'_>> {
         | RequestBody::AnswerQuestion { .. }
         | RequestBody::AnswerWorkerProposal { .. }
         | RequestBody::WorkerSettings { .. }
+        | RequestBody::ListStateFiles { .. }
+        | RequestBody::ReadStateFile { .. }
+        | RequestBody::WriteStateFile { .. }
+        | RequestBody::GetImplementationRules { .. }
+        | RequestBody::SetImplementationRules { .. }
         | RequestBody::RevertWorkerChange { .. }
         | RequestBody::DismissQuestion { .. }
         | RequestBody::DeleteProject { .. }
@@ -545,6 +565,7 @@ pub fn sample(kind: &str) -> ClientRequest {
         "remove_queued" | "take_queued" => r#","daemon":"d","session":"s","entry":1"#,
         "read_permission_input" => r#","daemon":"d","session":"s","prompt":1"#,
         "stop_session" | "release_queue" => r#","daemon":"d","session":"s""#,
+        "send_now" => r#","daemon":"d","session":"s","entries":[1]"#,
         "answer_confirmation" => r#","daemon":"d","prompt":1,"allow":true"#,
         "set_effort" => r#","daemon":"d","session":"s","effort":"high""#,
         "set_model" => r#","daemon":"d","session":"s","model":"opus""#,
@@ -630,6 +651,11 @@ pub fn sample(kind: &str) -> ClientRequest {
         "answer_worker_proposal" => r#","proposal":"p","answer":"decline""#,
         "worker_settings" => r#","project":"remote:x/y""#,
         "revert_worker_change" => r#","change":"h1""#,
+        "list_state_files" => r#","coordinator":"c""#,
+        "read_state_file" => r#","coordinator":"c","path":"memory.md""#,
+        "write_state_file" => r#","coordinator":"c","path":"memory.md","content":"x""#,
+        "get_implementation_rules" => r#","project":"remote:x/y""#,
+        "set_implementation_rules" => r#","project":"remote:x/y","text":"x","base":"v""#,
         "dismiss_question" => r#","request_id":"q""#,
         "create_coordinator" => r#","name":"api","projects":["a"]"#,
         "set_coordinator_choices" => r#","coordinator":"c1","choices":{"model":"opus"}"#,
@@ -783,6 +809,9 @@ mod tests {
     #[test]
     fn every_kind_is_classified_and_only_the_session_drivers_write() {
         const READ: &[&str] = &[
+            "list_state_files",
+            "read_state_file",
+            "get_implementation_rules",
             "ping",
             "list_daemons",
             "list_daemon_details",
@@ -910,6 +939,8 @@ mod tests {
             "answer_question",
             "answer_worker_proposal",
             "revert_worker_change",
+            "write_state_file",
+            "set_implementation_rules",
             "dismiss_question",
             "reorder_queue_task",
             "cancel_queue_task",
@@ -926,7 +957,13 @@ mod tests {
             assert_eq!(classify(&sample(kind)), Access::Write, "{kind}");
             assert_eq!(sample(kind).body.daemon(), None, "{kind}");
         }
-        for kind in ["list_questions", "worker_settings"] {
+        for kind in [
+            "list_questions",
+            "worker_settings",
+            "list_state_files",
+            "read_state_file",
+            "get_implementation_rules",
+        ] {
             assert_eq!(classify(&sample(kind)), Access::Read, "{kind}");
             assert_eq!(sample(kind).body.daemon(), None, "{kind}");
         }
@@ -1029,6 +1066,7 @@ mod tests {
             "remove_queued",
             "take_queued",
             "release_queue",
+            "send_now",
         ] {
             assert!(KINDS.contains(&kind), "{kind} is a known request kind");
             assert_eq!(classify(&sample(kind)), Access::Write, "{kind}");

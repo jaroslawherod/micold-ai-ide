@@ -442,7 +442,7 @@ pub fn control_body(inner: &[u8]) -> Option<&[u8]> {
 /// M1). The orchestrator refuses one a client sends to be relayed; a daemon serves them only on
 /// its link. M5 adds the area restore,
 /// #3141 the drain of token use.
-pub const ORCHESTRATOR_ONLY: [&str; 11] = [
+pub const ORCHESTRATOR_ONLY: [&str; 12] = [
     "PutTaskFlow",
     "TokenUseDrain",
     "WorkerResume",
@@ -454,6 +454,7 @@ pub const ORCHESTRATOR_ONLY: [&str; 11] = [
     "CoordinatorLedgerWrite",
     "CoordinatorAreaRemove",
     "CoordinatorAreaRestore",
+    "CoordinatorAreaFiles",
 ];
 
 /// Whether `inner`, a client's routed frame, is a control request in [`ORCHESTRATOR_ONLY`].
@@ -648,6 +649,7 @@ mod tests {
                 worktrees: Vec::new(),
                 harness: "a".into(),
                 access: crate::coordination::work_order::WorkspaceAccess {
+                    rules: None,
                     task_id: crate::coordination::work_order::TaskId::for_location("d:/w"),
                     git_identity: None,
                     grants: Vec::new(),

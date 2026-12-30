@@ -967,6 +967,10 @@ git repository under its data directory (`coordinator-areas/<coordinator id>/`),
 | `coordinator.toml` | the coordinator's id and name |
 | `ledger.md` | its units, written by the orchestrator; the session must not edit it |
 
+The session reads `memory.md`, `decisions.md` and `notes/` when it starts or resumes, and again after its
+context was compacted, which on Claude Code happens near 147,000 tokens unless you
+[choose otherwise](daemon-configuration.md#auto-compact-of-coordinator-sessions).
+
 Every change the session makes there is committed for it, about two seconds after the last write.
 The area is not a project: it is not listed among your projects and you cannot add, rename or
 remove it as one, nor create, delete, rename, include or exclude its worktrees. Only the
@@ -1017,6 +1021,34 @@ that. The new area's next backup replaces the stored one, and the cause stays on
 
 A restore that gets no answer in time does not hold the session back: the session starts, and its
 prompt says restored when the daemon's area turns out to be there, gone when it does not.
+
+## Reading and editing the state area
+
+In the client, open a coordinator's menu and choose **Memory and decisions**. It lists the files of
+the state area and shows one; a wide window shows the list beside the file.
+
+- The owner and operators can edit `memory.md`, `decisions.md` and the files under `notes/`.
+  `ledger.md` and `coordinator.toml` are read-only, and a viewer reads everything and changes
+  nothing. No agent session has a tool for any of this.
+- A save is its own commit, `User edits <path>`, and the coordinator gets a `state_changed` event
+  that tells it to read the file again.
+- If the file changed since you opened it, nothing is saved: your text stays in the field, and you
+  choose to reload or to save yours over it. A line that the coordinator appends in the same
+  milliseconds as your save can still be replaced.
+- The coordinator's daemon must be online. A file over 256 KiB, or that is not text, is not shown.
+
+## Implementation rules
+
+Each project has one text of **Implementation rules** (in the project's settings, at most 16 KiB):
+how its tasks are to be done. The owner and operators edit it.
+
+- A worker's session of a task of the project starts with the rules in its instructions, also when
+  the project's own role prompt or flow replaces the standard text. The rules allow nothing that
+  the runtime forbids.
+- The coordinators that selected the project get the rules when they start. When the rules change,
+  they and the running workers get a `rules_changed` event with the new text.
+- They differ from the `instructions` [worker setting](#a-pod-for-each-worker), which adds to the
+  agent's set-up in a pod and which a coordinator may propose. No agent changes the rules.
 
 ## Permissions of a coordinator's session
 

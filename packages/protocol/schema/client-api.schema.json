@@ -159,6 +159,31 @@
       ],
       "type": "object"
     },
+    "AreaFile": {
+      "description": "One file of an area.",
+      "properties": {
+        "editable": {
+          "description": "Whether the user may write it.",
+          "type": "boolean"
+        },
+        "path": {
+          "description": "Relative to the area, `/` separated.",
+          "type": "string"
+        },
+        "size": {
+          "description": "Its length in bytes.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "size",
+        "editable"
+      ],
+      "type": "object"
+    },
     "AutoFix": {
       "description": "Whether the worker of an item fixes failed checks and conflicts without being asked: the user's\noverride of its coordinator's value.",
       "oneOf": [
@@ -2458,6 +2483,40 @@
             "type",
             "daemon",
             "session"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Hand messages that wait to the agent at its next pause, in the queue's order; answered `ok`,\nalso for one that was sent now before. Refused `queue_gone`, `needs_turn_end`, `session_held`,\n`not_running` or `send_now_outdated` (#3218).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "entries": {
+              "description": "The entries, from the session's input; at least one.",
+              "items": {
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            "session": {
+              "description": "The session's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "send_now",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "session",
+            "entries"
           ],
           "type": "object"
         },
@@ -4944,6 +5003,128 @@
           "required": [
             "type",
             "coordinator"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The files of a coordinator's state area (#3160); answered `state_files`. Refused\n`area_missing`, `daemon_offline` or `daemon_too_old`.",
+          "properties": {
+            "coordinator": {
+              "description": "The coordinator's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "list_state_files",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "coordinator"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "One file of a coordinator's state area (#3160); answered `state_file`. Refused as\n`list_state_files`, and `file_missing` or `invalid_area_path`.",
+          "properties": {
+            "coordinator": {
+              "description": "The coordinator's id.",
+              "type": "string"
+            },
+            "path": {
+              "description": "Relative to the area, `/` separated.",
+              "type": "string"
+            },
+            "type": {
+              "const": "read_state_file",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "coordinator",
+            "path"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Replace one file of a coordinator's state area (#3160), if it is still the version `base`;\nanswered `state_file_written`. Owner and operator.",
+          "properties": {
+            "base": {
+              "description": "The version the text was made from; absent for a file that must not exist yet.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "content": {
+              "description": "The whole new text.",
+              "type": "string"
+            },
+            "coordinator": {
+              "description": "The coordinator's id.",
+              "type": "string"
+            },
+            "path": {
+              "description": "`memory.md`, `decisions.md` or a file under `notes/`.",
+              "type": "string"
+            },
+            "type": {
+              "const": "write_state_file",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "coordinator",
+            "path",
+            "content"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A project's implementation rules (#3160); answered `implementation_rules`.",
+          "properties": {
+            "project": {
+              "description": "The project's registry identity.",
+              "type": "string"
+            },
+            "type": {
+              "const": "get_implementation_rules",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "project"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Replace a project's implementation rules (#3160), if they are still the version `base`;\nanswered `implementation_rules_saved`. Owner and operator. Refused `too_long`.",
+          "properties": {
+            "base": {
+              "description": "The version of the rules the text was made from.",
+              "type": "string"
+            },
+            "project": {
+              "description": "The project's registry identity.",
+              "type": "string"
+            },
+            "text": {
+              "description": "The whole new text; empty for no rules.",
+              "type": "string"
+            },
+            "type": {
+              "const": "set_implementation_rules",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "project",
+            "text",
+            "base"
           ],
           "type": "object"
         },
@@ -8109,6 +8290,63 @@
       ],
       "type": "object"
     },
+    "HandedView": {
+      "description": "One message sent now that the agent has not received (#3218): not editable, not removable.",
+      "properties": {
+        "id": {
+          "description": "The entry it was in the queue.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pictures": {
+          "description": "Its pictures, in order, without their bytes.",
+          "items": {
+            "$ref": "#/definitions/QueuedPicture"
+          },
+          "type": "array"
+        },
+        "text": {
+          "description": "Its whole text.",
+          "type": "string"
+        },
+        "when": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/HandedWhen"
+            }
+          ],
+          "description": "When the agent receives it."
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "pictures",
+        "when"
+      ],
+      "type": "object"
+    },
+    "HandedWhen": {
+      "description": "When the agent receives a message sent now.",
+      "oneOf": [
+        {
+          "const": "next",
+          "description": "Next: the open turn is its own.",
+          "type": "string"
+        },
+        {
+          "const": "next_pause",
+          "description": "At its next pause between commands, in this turn.",
+          "type": "string"
+        },
+        {
+          "const": "turn_end",
+          "description": "After this turn.",
+          "type": "string"
+        }
+      ]
+    },
     "HeldToken": {
       "description": "One token a daemon holds for a task (#2126 M6, FR-017): what the held-tokens view shows. Never a\nvalue.",
       "properties": {
@@ -8220,6 +8458,44 @@
       "required": [
         "provider",
         "verified"
+      ],
+      "type": "object"
+    },
+    "ImplementationRules": {
+      "description": "A project's implementation rules (#3160): the user's binding text on how its tasks are done.",
+      "properties": {
+        "project": {
+          "description": "The project's registry identity.",
+          "type": "string"
+        },
+        "text": {
+          "description": "The text; empty for no rules.",
+          "type": "string"
+        },
+        "updated_at": {
+          "description": "When, in unix seconds.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "updated_by": {
+          "description": "Who changed them last; absent while nobody did.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version": {
+          "description": "The version of `text`, which a change names.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project",
+        "text",
+        "version"
       ],
       "type": "object"
     },
@@ -11134,6 +11410,10 @@
     "QueuedView": {
       "description": "One message that waits.",
       "properties": {
+        "between_turns": {
+          "description": "The agent takes it only between turns: `send_now` refuses it during one (#3218).",
+          "type": "boolean"
+        },
         "id": {
           "description": "The entry, as the queue requests name it.",
           "format": "uint64",
@@ -11150,6 +11430,10 @@
         "text": {
           "description": "Its whole text.",
           "type": "string"
+        },
+        "unsure": {
+          "description": "It was sent now, and the agent may not have received it (#3218).",
+          "type": "boolean"
         }
       },
       "required": [
@@ -14121,6 +14405,128 @@
           "type": "object"
         },
         {
+          "description": "The answer to `list_state_files` (#3160).",
+          "properties": {
+            "files": {
+              "description": "By path.",
+              "items": {
+                "$ref": "#/definitions/AreaFile"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "state_files",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "files"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `read_state_file` (#3160).",
+          "properties": {
+            "content": {
+              "description": "The text; absent when it is too large or not text.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "editable": {
+              "description": "Whether the user may write it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "state_file",
+              "type": "string"
+            },
+            "version": {
+              "description": "Its version, which a write names.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "version",
+            "editable"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `write_state_file` (#3160).",
+          "properties": {
+            "outcome": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/StateFileWrite"
+                }
+              ],
+              "description": "What came of it."
+            },
+            "type": {
+              "const": "state_file_written",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "outcome"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `get_implementation_rules` (#3160).",
+          "properties": {
+            "rules": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ImplementationRules"
+                }
+              ],
+              "description": "The rules now."
+            },
+            "type": {
+              "const": "implementation_rules",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "rules"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `set_implementation_rules` (#3160).",
+          "properties": {
+            "rules": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ImplementationRules"
+                }
+              ],
+              "description": "The rules now: the stored text, or the one that was not seen."
+            },
+            "saved": {
+              "description": "Whether the text is stored; `false` when the rules changed since `base`.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "implementation_rules_saved",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "saved",
+            "rules"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The answer to `revert_worker_change` (#2996).",
           "properties": {
             "outcome": {
@@ -14809,6 +15215,16 @@
     "SessionInputView": {
       "description": "What a structured session's windows show of its input.",
       "properties": {
+        "handed": {
+          "description": "The messages sent now that the agent has not received, in the order it receives them. Absent\nfrom a daemon that does not know `send_now`, which is then not offered (#3218).",
+          "items": {
+            "$ref": "#/definitions/HandedView"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "hold": {
           "description": "The daemon holds the queue: none of it is sent until it is released.",
           "type": "boolean"
@@ -15716,6 +16132,56 @@
         "restart_needed"
       ],
       "type": "object"
+    },
+    "StateFileWrite": {
+      "description": "What came of a user's write of a state area file (#3160).",
+      "oneOf": [
+        {
+          "description": "Stored and committed.",
+          "properties": {
+            "outcome": {
+              "const": "written",
+              "type": "string"
+            },
+            "version": {
+              "description": "The new version.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome",
+            "version"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The file is not the version the text was made from: nothing was written.",
+          "properties": {
+            "content": {
+              "description": "The text there now; absent when the file is gone, too large or not text.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "outcome": {
+              "const": "conflict",
+              "type": "string"
+            },
+            "version": {
+              "description": "Its version; absent when the file is gone.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "outcome"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "Step": {
       "description": "One start step.",

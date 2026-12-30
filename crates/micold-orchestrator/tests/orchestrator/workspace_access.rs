@@ -384,6 +384,7 @@ fn a_hold_for_a_unit_the_daemon_does_not_have_holds_nothing() {
     state.set_pasted_data_dir(data.path().to_path_buf());
     let token = micold_core::access::scoped_credential::SecretToken::new(ORG_TOKEN);
     let access = WorkspaceAccess {
+        rules: None,
         task_id: TaskId::for_location("workspace-u1"),
         git_identity: None,
         auto_fix: None,

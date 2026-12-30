@@ -521,6 +521,23 @@ export type ClientRequest1 =
        */
       daemon: string;
       /**
+       * The entries, from the session's input; at least one.
+       *
+       * @minItems 1
+       */
+      entries: [number, ...number[]];
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "send_now";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
        * The prompt's id, from `permission_requested`.
        */
       prompt: number;
@@ -1626,6 +1643,65 @@ export type ClientRequest1 =
        */
       coordinator: string;
       type: "get_coordinator_runtime";
+    }
+  | {
+      /**
+       * The coordinator's id.
+       */
+      coordinator: string;
+      type: "list_state_files";
+    }
+  | {
+      /**
+       * The coordinator's id.
+       */
+      coordinator: string;
+      /**
+       * Relative to the area, `/` separated.
+       */
+      path: string;
+      type: "read_state_file";
+    }
+  | {
+      /**
+       * The version the text was made from; absent for a file that must not exist yet.
+       */
+      base?: string | null;
+      /**
+       * The whole new text.
+       */
+      content: string;
+      /**
+       * The coordinator's id.
+       */
+      coordinator: string;
+      /**
+       * `memory.md`, `decisions.md` or a file under `notes/`.
+       */
+      path: string;
+      type: "write_state_file";
+    }
+  | {
+      /**
+       * The project's registry identity.
+       */
+      project: string;
+      type: "get_implementation_rules";
+    }
+  | {
+      /**
+       * The version of the rules the text was made from.
+       */
+      base: string;
+      /**
+       * The project's registry identity.
+       */
+      project: string;
+      /**
+       * The whole new text; empty for no rules.
+       */
+      text: string;
+      type: "set_implementation_rules";
     }
   | {
       /**
@@ -2822,6 +2898,53 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * By path.
+       */
+      files: AreaFile[];
+      type: "state_files";
+    }
+  | {
+      /**
+       * The text; absent when it is too large or not text.
+       */
+      content?: string | null;
+      /**
+       * Whether the user may write it.
+       */
+      editable: boolean;
+      type: "state_file";
+      /**
+       * Its version, which a write names.
+       */
+      version: string;
+    }
+  | {
+      /**
+       * What came of it.
+       */
+      outcome: StateFileWrite;
+      type: "state_file_written";
+    }
+  | {
+      /**
+       * The rules now.
+       */
+      rules: ImplementationRules;
+      type: "implementation_rules";
+    }
+  | {
+      /**
+       * The rules now: the stored text, or the one that was not seen.
+       */
+      rules: ImplementationRules;
+      /**
+       * Whether the text is stored; `false` when the rules changed since `base`.
+       */
+      saved: boolean;
+      type: "implementation_rules_saved";
+    }
+  | {
+      /**
        * What came of it.
        */
       outcome: RevertOutcome;
@@ -3659,6 +3782,10 @@ export type CommandKindName = "skill" | "custom" | "built_in" | "app";
  */
 export type TerminalReason = "config" | "mcp" | "agents" | "login" | "logout" | "cli";
 /**
+ * When the agent receives a message sent now.
+ */
+export type HandedWhen = "next" | "next_pause" | "turn_end";
+/**
  * Where a session's turn stands.
  */
 export type TurnView =
@@ -3835,6 +3962,28 @@ export type ScriptResult = "ok" | "failed" | "timed_out";
  * Where the value in force comes from.
  */
 export type Source = "template" | "default" | "chosen_at_start" | "project" | "memory_limit" | "cluster";
+/**
+ * What came of a user's write of a state area file (#3160).
+ */
+export type StateFileWrite =
+  | {
+      outcome: "written";
+      /**
+       * The new version.
+       */
+      version: string;
+    }
+  | {
+      /**
+       * The text there now; absent when the file is gone, too large or not text.
+       */
+      content?: string | null;
+      outcome: "conflict";
+      /**
+       * Its version; absent when the file is gone.
+       */
+      version?: string | null;
+    };
 /**
  * What came of a user's revert of a change (#2996 FR-032).
  */
@@ -6449,6 +6598,11 @@ export interface SessionCommand {
  */
 export interface SessionInputView {
   /**
+   * The messages sent now that the agent has not received, in the order it receives them. Absent
+   * from a daemon that does not know `send_now`, which is then not offered (#3218).
+   */
+  handed?: HandedView[] | null;
+  /**
    * The daemon holds the queue: none of it is sent until it is released.
    */
   hold: boolean;
@@ -6462,11 +6616,11 @@ export interface SessionInputView {
   turn: TurnView;
 }
 /**
- * One message that waits.
+ * One message sent now that the agent has not received (#3218): not editable, not removable.
  */
-export interface QueuedView {
+export interface HandedView {
   /**
-   * The entry, as the queue requests name it.
+   * The entry it was in the queue.
    */
   id: number;
   /**
@@ -6477,6 +6631,10 @@ export interface QueuedView {
    * Its whole text.
    */
   text: string;
+  /**
+   * When the agent receives it.
+   */
+  when: HandedWhen;
 }
 /**
  * A picture of a message that waits.
@@ -6490,6 +6648,31 @@ export interface QueuedPicture {
    * Its size in bytes.
    */
   size: number;
+}
+/**
+ * One message that waits.
+ */
+export interface QueuedView {
+  /**
+   * The agent takes it only between turns: `send_now` refuses it during one (#3218).
+   */
+  between_turns?: boolean;
+  /**
+   * The entry, as the queue requests name it.
+   */
+  id: number;
+  /**
+   * Its pictures, in order, without their bytes.
+   */
+  pictures: QueuedPicture[];
+  /**
+   * Its whole text.
+   */
+  text: string;
+  /**
+   * It was sent now, and the agent may not have received it (#3218).
+   */
+  unsure?: boolean;
 }
 /**
  * One model the agent reported it accepts. No effort support: the effort chip has its own.
@@ -7974,6 +8157,48 @@ export interface ScriptRun {
    * The end of its output, without secrets.
    */
   tail: string;
+}
+/**
+ * One file of an area.
+ */
+export interface AreaFile {
+  /**
+   * Whether the user may write it.
+   */
+  editable: boolean;
+  /**
+   * Relative to the area, `/` separated.
+   */
+  path: string;
+  /**
+   * Its length in bytes.
+   */
+  size: number;
+}
+/**
+ * A project's implementation rules (#3160): the user's binding text on how its tasks are done.
+ */
+export interface ImplementationRules {
+  /**
+   * The project's registry identity.
+   */
+  project: string;
+  /**
+   * The text; empty for no rules.
+   */
+  text: string;
+  /**
+   * When, in unix seconds.
+   */
+  updated_at?: number | null;
+  /**
+   * Who changed them last; absent while nobody did.
+   */
+  updated_by?: string | null;
+  /**
+   * The version of `text`, which a change names.
+   */
+  version: string;
 }
 /**
  * A coordinator's runtime as a client sees it (#2460, contracts/coordinator-api.md): no daemon

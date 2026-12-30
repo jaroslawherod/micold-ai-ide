@@ -412,7 +412,11 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// 139 → 140 for #2679's upstreams ahead of a start (`WorkOrderKind::Upstreams`).
 /// 140 → 141 for #3141's token use (`ClientMsg::{TokenUse, TokenUseDrain}`,
 /// `DaemonMsg::TokenUseStored`, `OperationResult::TokenUseDrained`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 141;
+/// 141 → 142 for #3218's send now (`ClientMsg::SendNow`, `StructuredInput.handed`,
+/// `QueuedSummary.unsure`).
+/// 142 → 143 for #3160's state area files (`ClientMsg::CoordinatorAreaFiles`,
+/// `OperationResult::CoordinatorAreaFiles`).
+const FEATURE_026_PROTOCOL_VERSION: u32 = 143;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {
@@ -585,6 +589,26 @@ fn the_area_restore_messages_are_in_the_hashed_source() {
         assert!(
             messages.contains(anchor),
             "`{anchor}` is not in messages.rs, so version 120's hash does not cover the area restore"
+        );
+    }
+}
+
+#[test]
+fn the_send_now_messages_are_in_the_hashed_source() {
+    // #3218 (version 141, contracts/client-api.md *Daemon wire*).
+    let (messages, _grid, _envelope, _routing) = read_protocol_source();
+    let messages = canonicalize(&messages);
+    for anchor in [
+        "SendNow {",
+        "entries: Vec<QueueEntryId>,",
+        "handed: Option<Vec<HandedSummary>>,",
+        "pub enum HandOverTime {",
+        "Next,",
+        "unsure: bool,",
+    ] {
+        assert!(
+            messages.contains(anchor),
+            "`{anchor}` is not in messages.rs, so version 141's hash does not cover send now"
         );
     }
 }

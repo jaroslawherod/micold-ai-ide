@@ -98,6 +98,11 @@ pub const CAP_COORDINATOR_AREA_BACKUP: &str = "coordinator-area-backup/1";
 /// an M4 daemon is never asked. Daemon-announced only: not in [`ORCHESTRATOR_CAPABILITIES`].
 pub const CAP_COORDINATOR_AREA_RESTORE: &str = "coordinator-area-restore/1";
 
+/// The files of a coordinator's state area listed, read and written for the user (#3160): the
+/// orchestrator sends `CoordinatorAreaFiles` only to a daemon that announced it.
+/// Daemon-announced only: not in [`ORCHESTRATOR_CAPABILITIES`].
+pub const CAP_COORDINATOR_AREA_FILES: &str = "coordinator-area-files/1";
+
 /// A coordinator's tool calls forwarded to the orchestrator (#2778 M2): an orchestrator listing it
 /// in its verdict takes `CoordinatorCall`; a daemon sends the frame only to one that listed it.
 pub const CAP_COORDINATOR_CALL: &str = "coordinator-call/1";
@@ -141,6 +146,11 @@ pub const CAP_TOKEN_USE_DRAIN: &str = "token-use-drain/1";
 /// `PutTaskFlow` only to one that announced it, and starts no task on another. Daemon-announced only:
 /// not in [`ORCHESTRATOR_CAPABILITIES`].
 pub const CAP_TASK_FLOW: &str = "task-flow/1";
+
+/// A daemon that hands waiting messages to a busy agent at its next pause (#3218): the orchestrator
+/// sends `SendNow` only to one that announced it. Daemon-announced only: not in
+/// [`ORCHESTRATOR_CAPABILITIES`].
+pub const CAP_SEND_NOW: &str = "send-now/1";
 
 /// The capabilities an orchestrator of this build announces in its verdict.
 pub const ORCHESTRATOR_CAPABILITIES: &[&str] = &[
@@ -299,6 +309,9 @@ pub struct WorkspaceAccess {
     /// See [`WorkOrder::auto_fix`]. Always written: the binary wire is positional.
     #[serde(default)]
     pub auto_fix: Option<bool>,
+    /// See [`WorkOrder::rules`]. Always written, as `auto_fix`.
+    #[serde(default)]
+    pub rules: Option<String>,
 }
 
 /// The issue a worktree is created for (FR-019): the daemon does only git work with it.
@@ -373,6 +386,11 @@ pub struct WorkOrder {
     /// ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_fix: Option<bool>,
+    /// The implementation rules of the project of the queued task here (#3160), for its worker's
+    /// instructions; only on the order of a location with such a task whose project has rules. The
+    /// daemon holds them with the task, in memory. An older reader ignores them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rules: Option<String>,
 }
 
 /// The part of a project's tracker setting a daemon follows (#2341): which tracker, and for GitHub
@@ -419,6 +437,7 @@ impl WorkOrder {
     ) -> Self {
         Self {
             task_id: TaskId::new(project_id),
+            rules: None,
             kind: WorkOrderKind::Upstreams,
             project_identity: identity.to_owned(),
             repository_url: None,
@@ -596,6 +615,7 @@ pub fn build_work_order(
     };
     Ok(BuiltOrder {
         order: WorkOrder {
+            rules: None,
             task_id: request.task_id,
             kind,
             project_identity: entry.key().to_owned(),
@@ -660,6 +680,7 @@ fn chosen(choice: &ProjectTokenChoice) -> Result<Option<TokenId>, OrderRefusal> 
 /// An order of `kind` for `entry` with no branch, directory, session or token.
 fn bare_order(entry: &ProjectEntry, task_id: TaskId, kind: WorkOrderKind) -> WorkOrder {
     WorkOrder {
+        rules: None,
         task_id,
         kind,
         project_identity: entry.key().to_owned(),

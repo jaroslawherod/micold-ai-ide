@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-30
 
-**Status**: Draft
+**Status**: Closed 2026-12-30 — shipped in PRs #3238 (design), #3248 (M1) and the close PR (no run with a signed-in coordinator, see quickstart.md, *Results of B*)
 
 **Input**: Issue #3229 "Auto-compact threshold for coordinator sessions". "A coordinator is a long-lived session that
 wakes for every inbox message, and each wake-up re-reads its whole context. Today it compacts only at the CLI's own

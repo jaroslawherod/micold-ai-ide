@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-duu3a2
 started: 2026-12-28
 phase: milestones
-next_step: "M3: verified and gated; next review A and B (prompts /tmp/s/m3-review{A,B}-prompt.txt), their fixes, then the PR. T064 waits for the owner's real-sizes.json."
+next_step: "T064 done: 15 real conversations, 498 steps, median difference 94 thousandths (bound 200), so TU/estimate.rs is unchanged. M3 (#3245) merged: review round 1 findings fixed, round 2 one MAJOR (A6, async subagent evidence) fixed test-first. After this PR: handoff."
 prs:
   - pr: 3148
     purpose: design
@@ -23,6 +23,9 @@ prs:
     sha: 007daa47
   - pr: 3239
     purpose: M2
+    state: merged
+  - pr: 3245
+    purpose: M3
     state: merged
 milestones:
   - id: M1
@@ -39,7 +42,7 @@ milestones:
     tasks: T079-T091
     tier: full
     deliverable: "A session with an oversized output has a suggestion with owner and saving; marked done, a project or coordinator shows the medians before and after"
-    state: queued
+    state: merged
 tasks:
   - id: SPEC
     unit: Spec 3141

@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/checks/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type CoordinatorChoicesWire, type QuestionRow, type ProposalOutcome, type WorkerChangeRow, type WorkerProposal, type WorkerSettingRow, type WorkerSettingsView, type TaskRow, type FirstLacks, type FirstRoom, type RoomKind, type Taker, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PermissionResolution, type PendingConfirmation, type SessionInputView, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult } from "../api";
+import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type CoordinatorChoicesWire, type QuestionRow, type ProposalOutcome, type WorkerChangeRow, type WorkerProposal, type WorkerSettingRow, type WorkerSettingsView, type ImplementationRules, type TaskRow, type FirstLacks, type FirstRoom, type RoomKind, type Taker, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PermissionResolution, type PendingConfirmation, type SessionInputView, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Session, Snapshot } from "../types";
 import type { DecidedHead, ClaudeStateReport, MemorySnapshot, RepositoryView } from "../generated/client-api";
@@ -56,6 +56,12 @@ export interface MockControl {
   setWorkerSettings(project: string, view: Partial<Pick<WorkerSettingsView, "settings" | "changes">>): void;
   /** Puts these changes before the next answer to a proposal, as when another one crosses it (#2996 FR-016). */
   crossNextAnswer(changes: ChangeInput[]): void;
+  /** Writes a file of a coordinator's state area as the coordinator itself does (#3160). */
+  setStateFile(coordinator: string, path: string, content: string): void;
+  /** Sets a project's implementation rules as another window does (#3160). */
+  setRules(project: string, text: string): void;
+  /** While set, every state file request is refused with this reason (#3160); `null` ends it. */
+  failStateFiles(reason: string | null): void;
   /** While set, a confirmation and a revert answer `not_written` for this reason (#2996); `null` ends it. */
   failWorkerChanges(why: string | null): void;
   /** A coordinator starts a worker, on `model` when it names one (`"default"`: the AI CLI's own), else as a real start resolves it (#2992). */
@@ -311,6 +317,28 @@ export function createMockApi(): { api: Api; control: MockControl } {
   // How each project's workers run (#2996): the settings and changes that a confirmation or a revert left.
   const workerTuning = new Map<string, Pick<WorkerSettingsView, "settings" | "changes">>();
   let proposalFailure: string | null = null;
+  // A coordinator's state area and a project's rules (#3160). A version is the text's own, so it changes with it.
+  const stateAreas = new Map<string, Map<string, string>>();
+  const stateRules = new Map<string, string>();
+  let stateFailure: string | null = null;
+  const versionOf = (text: string) => `v${text.length}:${[...text].reduce((h, c) => (Math.imul(h, 31) + c.codePointAt(0)!) | 0, 7)}`;
+  const areaOf = (coordinator: string) => {
+    if (stateFailure !== null) throw new ApiError("refused", stateFailure);
+    if (!stateAreas.has(coordinator)) {
+      stateAreas.set(coordinator, new Map([
+        ["coordinator.toml", `id = "${coordinator}"\n`],
+        ["decisions.md", ""],
+        ["ledger.md", "# Ledger\n"],
+        ["memory.md", ""],
+      ]));
+    }
+    return stateAreas.get(coordinator)!;
+  };
+  const writable = (path: string) => path === "memory.md" || path === "decisions.md" || /^notes\/[^.][^\\]*$/.test(path);
+  const rulesOf = (project: string): ImplementationRules => {
+    const text = stateRules.get(project) ?? "";
+    return { project, text, version: versionOf(text) };
+  };
   let crossing: ChangeInput[] = [];
   let workerChanges = 0;
   const workersOf = (project: string) => {
@@ -738,6 +766,8 @@ export function createMockApi(): { api: Api; control: MockControl } {
     if (!input || !found) throw new ApiError("refused", "queue_gone");
     return { input, found, without: { ...input, queue: input.queue.filter((q) => q.id !== entry) } };
   };
+  /** A message the agent received, and its answer. */
+  const echoed = (id: SessionId, text: string) => [addEntry(id, "user", "text", text), addEntry(id, "assistant", "text", `Echo: ${text}`)];
   const tell = (id: SessionId, e: TranscriptEvent) => {
     for (const cb of [...(followers.get(id) ?? [])]) cb(e);
   };
@@ -1124,18 +1154,22 @@ export function createMockApi(): { api: Api; control: MockControl } {
           const end = addEntry(ref.session, "system", "status", "");
           end.turn_end = true;
           end.interrupted = true;
-          tell(ref.session, { type: "entries", entries: [end] });
-          setInput(ref.session, { turn: { phase: "idle" }, hold: now.queue.length > 0, queue: now.queue });
+          // The agent receives what was sent now after the turn that was stopped (#3218).
+          tell(ref.session, { type: "entries", entries: [end, ...(now.handed ?? []).flatMap((h) => echoed(ref.session, h.text))] });
+          setInput(ref.session, { turn: { phase: "idle" }, hold: now.queue.length > 0, queue: now.queue, ...(now.handed ? { handed: [] } : {}) });
         });
       },
       async stopSession(ref) {
-        const queue = inputs.get(ref.session)?.queue ?? [];
-        setInput(ref.session, { turn: { phase: "not_running" }, hold: queue.length > 0, queue });
+        const { queue: waiting = [], handed } = inputs.get(ref.session) ?? {};
+        // What was sent now and not received waits again, marked (#3218).
+        const queue = [...(handed ?? []).map(({ when: _, ...h }) => ({ ...h, unsure: true })), ...waiting];
+        setInput(ref.session, { turn: { phase: "not_running" }, hold: queue.length > 0, queue, ...(handed ? { handed: [] } : {}) });
       },
       async editQueued(ref, entry, edit) {
         const { input, found } = queuedOf(ref.session, entry);
         if (found.pictures.length !== edit.pictures) throw new ApiError("refused", "queue_pictures_changed");
-        const changed = { ...found, text: edit.text, pictures: found.pictures.filter((_, i) => edit.keep.includes(i)) };
+        const { unsure: _, ...rest } = found;
+        const changed = { ...rest, text: edit.text, pictures: found.pictures.filter((_, i) => edit.keep.includes(i)) };
         setInput(ref.session, { ...input, queue: input.queue.map((q) => (q.id === entry ? changed : q)) });
       },
       async removeQueued(ref, entry) {
@@ -1150,9 +1184,28 @@ export function createMockApi(): { api: Api; control: MockControl } {
       async releaseQueue(ref) {
         const input = inputs.get(ref.session);
         if (!input?.hold) return;
-        const said = input.queue.flatMap((q) => [addEntry(ref.session, "user", "text", q.text), addEntry(ref.session, "assistant", "text", `Echo: ${q.text}`)]);
+        const said = input.queue.flatMap((q) => echoed(ref.session, q.text));
         setInput(ref.session, { ...input, hold: false, queue: [] });
         tell(ref.session, { type: "entries", entries: said });
+      },
+      async sendNow(ref, entries) {
+        const input = inputs.get(ref.session);
+        if (!input?.handed) throw new ApiError("refused", "send_now_outdated");
+        if (input.turn.phase === "not_running") throw new ApiError("refused", "session_not_running");
+        const { queue, handed } = input;
+        const busy = input.turn.phase === "busy";
+        const named = queue.filter((q) => entries.includes(q.id));
+        const goes = named.filter((q) => !busy || !q.between_turns);
+        if (goes.length === 0) {
+          if (handed.some((h) => entries.includes(h.id))) return;
+          throw new ApiError("refused", named.length > 0 ? "needs_turn_end" : "queue_gone");
+        }
+        const left = queue.filter((q) => !goes.includes(q));
+        // With no turn open they start one, which the mock ends at once.
+        const now = busy ? goes.map(({ between_turns: _, unsure: __, ...q }) => ({ ...q, when: "next_pause" as const })) : [];
+        const said = busy ? [] : goes.flatMap((q) => echoed(ref.session, q.text));
+        setInput(ref.session, { ...input, hold: input.hold && left.length > 0, queue: left, handed: [...handed, ...now] });
+        if (said.length > 0) tell(ref.session, { type: "entries", entries: said });
       },
       async readPermissionInput(ref, id) {
         const prompt = (prompts.get(ref.session) ?? []).find((p) => p.id === id);
@@ -2194,6 +2247,34 @@ export function createMockApi(): { api: Api; control: MockControl } {
         changeWorkers(project, { setting: change.setting, new_value: change.old_value ?? null, reason: `Takes back the change from ${named(change.old_value)} to ${named(change.new_value)}.`, reverts: id });
         return { outcome: "reverted" };
       },
+      async listStateFiles(coordinator) {
+        return [...areaOf(coordinator)].map(([path, text]) => ({ path, size: new TextEncoder().encode(text).length, editable: writable(path) })).sort((a, b) => a.path.localeCompare(b.path));
+      },
+      async readStateFile(coordinator, path) {
+        const content = areaOf(coordinator).get(path);
+        if (content === undefined) throw new ApiError("refused", "file_missing");
+        return { content, version: versionOf(content), editable: writable(path) };
+      },
+      async writeStateFile(coordinator, path, content, base) {
+        if (role === "viewer") throw new ApiError("forbidden");
+        const area = areaOf(coordinator);
+        if (!writable(path)) throw new ApiError("refused", "invalid_area_path");
+        const now = area.get(path);
+        if ((now === undefined ? undefined : versionOf(now)) !== base) {
+          return { outcome: "conflict", ...(now === undefined ? {} : { content: now, version: versionOf(now) }) };
+        }
+        area.set(path, content);
+        return { outcome: "written", version: versionOf(content) };
+      },
+      async implementationRules(project) {
+        return rulesOf(project);
+      },
+      async setImplementationRules(project, text, base) {
+        if (role === "viewer") throw new ApiError("forbidden");
+        if (rulesOf(project).version !== base) return { saved: false, rules: rulesOf(project) };
+        stateRules.set(project, text.trim());
+        return { saved: true, rules: rulesOf(project) };
+      },
       async getLabelMapping(daemon) {
         return (labelMappings.get(daemon) ?? DEFAULT_LABEL_MAPPING).map((e) => ({ ...e }));
       },
@@ -2314,6 +2395,15 @@ export function createMockApi(): { api: Api; control: MockControl } {
     },
     crossNextAnswer: (changes) => {
       crossing = changes;
+    },
+    setStateFile: (coordinator, path, content) => {
+      areaOf(coordinator).set(path, content);
+    },
+    setRules: (project, text) => {
+      stateRules.set(project, text);
+    },
+    failStateFiles: (reason) => {
+      stateFailure = reason;
     },
     failWorkerChanges: (why) => {
       proposalFailure = why;

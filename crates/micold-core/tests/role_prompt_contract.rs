@@ -246,6 +246,7 @@ fn the_worker_prompt_is_at_most_16_kib_once_it_is_filled() {
 /// What the runtime adds around the flow's table and the project's text.
 fn with_a_flow(project: &str, program: &str) -> String {
     let facts = RoleFacts {
+        rules: None,
         project: Some(project.to_owned()),
         task: Some("0198a7e4-8a5f-7cc3-9d1e-2f3a4b5c6d7e".to_owned()),
         // The longer rule.
@@ -302,6 +303,24 @@ fn the_coordinator_prompt_says_where_the_user_answers_a_user_only_question() {
         .expect("the prompt names user_only beside answer_question");
     for place in ["Chat", "Needs you"] {
         assert!(said.contains(place), "{said}");
+    }
+}
+
+/// #3229 FR-014: a compaction takes the notes out of the context, so they are read again after it.
+#[test]
+fn the_coordinator_prompt_says_to_read_the_notes_again_after_a_compaction() {
+    let text = include_str!("../prompts/coordinator.md");
+    let said = text
+        .lines()
+        .find(|line| line.contains("`memory.md`") && line.contains("Read all three"))
+        .expect("the prompt says when to read the notes");
+    for part in [
+        "`decisions.md`",
+        "`notes/`",
+        "when you start or resume",
+        "again after your context was compacted",
+    ] {
+        assert!(said.contains(part), "`{part}` is missing: {said}");
     }
 }
 

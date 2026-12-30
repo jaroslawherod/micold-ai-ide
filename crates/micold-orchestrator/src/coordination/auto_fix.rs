@@ -275,6 +275,11 @@ impl CoordinationService {
                 tasks.retain(|t| t.auto_fix == AutoFix::Default);
                 tasks
             }
+            FixRuleChange::Project(project) => {
+                let mut tasks = self.queue.list(None)?;
+                tasks.retain(|t| &t.task.project == project);
+                tasks
+            }
         };
         let open = tasks.into_iter().filter(StoredTask::is_open);
         Ok(open.filter_map(|t| t.unit).collect())

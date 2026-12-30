@@ -11,7 +11,7 @@ use super::{decode, encode, DamageReason, HistorySnapshot, MAX_FILE_BYTES};
 use crate::platform::owner_only;
 use crate::sessions::session::SessionId;
 use crate::sessions::structured::{
-    decode_events, decode_queue, encode_events, encode_queue, Message, SequencedEvent,
+    decode_events, decode_queue, encode_events, encode_queue, SavedMessage, SequencedEvent,
     StructuredEvent, MAX_EVENTS_FILE_BYTES, MAX_QUEUE_FILE_BYTES,
 };
 
@@ -45,7 +45,7 @@ pub enum QueueLoad {
     /// No queue is saved for the session.
     None,
     /// The queued messages, in delivery order.
-    Queue(Vec<Message>),
+    Queue(Vec<SavedMessage>),
     /// A file is there and cannot be restored.
     Damaged(DamageReason),
 }
@@ -365,7 +365,7 @@ impl HistoryStore {
 
     /// Write a structured session's queue as `<id>.queue`, by the rules of [`Self::save`]; an empty
     /// queue removes the file instead, so a queue that emptied is not restored (research R9).
-    pub fn save_queue(&self, id: SessionId, entries: &[Message]) -> io::Result<SaveOutcome> {
+    pub fn save_queue(&self, id: SessionId, entries: &[SavedMessage]) -> io::Result<SaveOutcome> {
         if !entries.is_empty() {
             return self.save_with(id, FileKind::Queue, || encode_queue(entries));
         }

@@ -1010,6 +1010,18 @@ pub enum ClientMsg {
         /// Target session.
         session: SessionId,
     },
+    /// **Send now** (#3218): hand `entries` of the queue to the agent at its next pause, in the
+    /// queue's order whatever order they are named in. Answered `OperationOk(Ack)`, also for an entry
+    /// that was sent now before; else `OperationError` with the `detail` `gone`, `needs_turn_end`,
+    /// `held` or `not_running`. Sent only to a daemon announcing `send-now/1`.
+    SendNow {
+        /// Correlation id.
+        req: u64,
+        /// Target session.
+        session: SessionId,
+        /// The entries, at least one.
+        entries: Vec<QueueEntryId>,
+    },
 
     // --- Setup (feature 1289, contract C1) ---
     /// Replace this daemon's in-memory setup command for `project` (`None` clears it). `project`
@@ -1506,6 +1518,18 @@ pub enum ClientMsg {
         /// The facts of the task at its start, JSON.
         context: String,
     },
+    /// The orchestrator lists, reads or writes the files of a coordinator's state area (#3160).
+    /// Sent only to a daemon announcing `coordinator-area-files/1`. Answered
+    /// [`OperationResult::CoordinatorAreaFiles`], or `OperationError` `NotFound` (`area_missing`,
+    /// `file_missing`) or `InvalidInput` for a path that may not be used so.
+    CoordinatorAreaFiles {
+        /// Correlation id.
+        req: u64,
+        /// The coordinator's id.
+        coordinator: String,
+        /// What is asked.
+        ask: crate::platform::area_files::AreaFilesAsk,
+    },
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1955,6 +1979,10 @@ pub enum DaemonMsg {
         hold: bool,
         /// The queued messages, in delivery order.
         queue: Vec<QueuedSummary>,
+        /// The messages sent now that the agent has not received, in the order it receives them
+        /// (#3218). `None` from a daemon that does not know **Send now**.
+        #[serde(default)]
+        handed: Option<Vec<HandedSummary>>,
     },
     // --- Setup (feature 1289, contract C2) ---
     /// A location's setup run changed state, to every client. `run: None` when the record went away.
@@ -2123,6 +2151,34 @@ pub struct QueuedSummary {
     pub text: String,
     /// Its pictures, in order.
     pub attachments: Vec<AttachmentMeta>,
+    /// It was sent now, and whether the agent received it is not known (#3218 FR-017).
+    #[serde(default)]
+    pub unsure: bool,
+}
+
+/// What every window is shown of a message sent now and not received yet (#3218), as
+/// [`QueuedSummary`] is of one that waits.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HandedSummary {
+    /// The entry it was in the queue.
+    pub id: QueueEntryId,
+    /// Its whole text.
+    pub text: String,
+    /// Its pictures, in order.
+    pub attachments: Vec<AttachmentMeta>,
+    /// When the agent receives it.
+    pub when: HandOverTime,
+}
+
+/// When the agent receives a message sent now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HandOverTime {
+    /// Next: the open turn is its own.
+    Next,
+    /// At its next pause between commands, in this turn.
+    NextPause,
+    /// After this turn: it is not given to the agent during it.
+    TurnEnd,
 }
 
 /// A picture format the CLI accepts.
@@ -3255,6 +3311,8 @@ pub enum OperationResult {
         /// The flow's digest.
         digest: String,
     },
+    /// The answer to [`ClientMsg::CoordinatorAreaFiles`] (#3160).
+    CoordinatorAreaFiles(crate::platform::area_files::AreaFilesAnswer),
 }
 
 /// The flow a worker's session runs by (#3060): the task it was fixed for, and the digest of the flow
@@ -4128,6 +4186,15 @@ mod coordinator_area_tests {
                 req: 9,
                 coordinator: "c1".into(),
             },
+            ClientMsg::CoordinatorAreaFiles {
+                req: 10,
+                coordinator: "c1".into(),
+                ask: crate::platform::area_files::AreaFilesAsk::Write {
+                    path: "memory.md".into(),
+                    content: "x".into(),
+                    base: None,
+                },
+            },
         ] {
             both_wires(&msg);
         }
@@ -4150,6 +4217,7 @@ mod coordinator_area_tests {
             allow_additional_session: false,
         });
         let access = crate::coordination::work_order::WorkspaceAccess {
+            rules: None,
             task_id: crate::coordination::work_order::TaskId::for_location("d:/w"),
             git_identity: None,
             auto_fix: None,
