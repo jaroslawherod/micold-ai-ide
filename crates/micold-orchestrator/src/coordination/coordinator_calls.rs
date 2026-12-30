@@ -20,8 +20,8 @@ use super::messages::{Caller, Pointer};
 use super::operations::workers::{ProjectFacts, Workers};
 use super::operations::{
     create_session, create_worktree, delete_worktree, get_session, list_sessions, neighbourhood,
-    read_session_output, record_plan, report_done, report_not_ready, report_plan_invalid,
-    send_session_input, start_capacity, start_session, start_task,
+    read_session_output, record_plan, report_done, report_hand_off, report_not_ready,
+    report_plan_invalid, send_session_input, start_capacity, start_session, start_task,
 };
 use super::placing::{candidates_for, fresh_facts};
 use super::queue::QueueEnv;
@@ -362,8 +362,20 @@ pub async fn answer(
     if tool == "report_not_ready" {
         return serve_not_ready(coordination, directory, caller, session, args).await;
     }
+    if tool == "report_hand_off" {
+        return tokio::task::spawn_blocking(move || {
+            serve_hand_off(&coordination, caller, session, &args)
+        })
+        .await
+        .map_err(internal)?;
+    }
     if tool == "record_plan" {
         return serve_plan(coordination, directory, caller, session, args).await;
+    }
+    if tool == "task_state" {
+        let state = move || task_state_of(&coordination, caller, session);
+        let served = tokio::task::spawn_blocking(state).await.map_err(internal)?;
+        return served.map(|answer| answer.to_string());
     }
     if tool == "start_capacity" {
         let candidates = candidates_for(shared, &rows, &project_arg(&args));
@@ -554,6 +566,24 @@ fn caller_of(
             }
         }
     })
+}
+
+/// `task_state`, which a daemon asks for `whoami` (#2903, contracts/mcp-tools.md *Internal*): the open
+/// task of the worker of `session`, or null for a session that is no such worker. **Blocking.**
+fn task_state_of(
+    coordination: &CoordinationService,
+    caller: CallerRole,
+    session: String,
+) -> Result<Value, CoordinatorCallError> {
+    let task = match caller_of(coordination, caller, session) {
+        Ok(Caller::Worker { unit, .. }) => {
+            super::board::task_state(&coordination.queue_env(), unit.record.id.as_str())?
+        }
+        Ok(Caller::Coordinator { .. }) => None,
+        Err(refused) if refused.code == "not_found" => None,
+        Err(unread) => return Err(unread),
+    };
+    Ok(serde_json::json!({ "task": task }))
 }
 
 /// Serve a PR tool (#2778 M6, contracts/mcp-tools.md *PR tools*): `report_pr` from a worker, the
@@ -748,6 +778,28 @@ async fn serve_not_ready(
     }
     capacity_changed_in_background(coordination, directory);
     Ok(answer)
+}
+
+/// Serve `report_hand_off` (#3060 FR-029) of a worker: the board's next look reads the issue and closes the
+/// unit. **Blocking.**
+fn serve_hand_off(
+    coordination: &CoordinationService,
+    caller: CallerRole,
+    session: String,
+    args: &str,
+) -> Result<String, CoordinatorCallError> {
+    let Caller::Worker { unit, .. } = caller_of(coordination, caller, session)? else {
+        return Err(refusal(
+            "coordinator_not_ready",
+            "only the worker of a finished task reports its hand-off",
+        ));
+    };
+    let args = args_of(args)?;
+    let text = |name: &str| args[name].as_str().unwrap_or_default();
+    let (env, store) = (coordination.queue_env(), &coordination.hand_offs);
+    let said = report_hand_off::run(&env, store, &unit, text("outcome"), text("body"))?;
+    coordination.messages_changed();
+    Ok(said.to_string())
 }
 
 /// The texts of `missing`.
@@ -1051,7 +1103,13 @@ pub fn serve_tool(
                 units: env.units,
                 now,
             });
-            delete_worktree::run(host, handle, workers, messages.as_ref(), id, target()?)?
+            let deleted =
+                delete_worktree::run(host, handle, workers, messages.as_ref(), id, target()?)?;
+            // Its session ended, and its item keeps its place in its phase (#2958).
+            if let Some(queue) = env.queue {
+                queue.bump_capacity().map_err(internal)?;
+            }
+            deleted
         }
         _ => return Err(CallRefusal::NotFound.into()),
     };
@@ -1283,5 +1341,39 @@ mod tests {
         );
         watch(&coordination, &coordinator, named("p")).expect("its own project is watched");
         assert_eq!(coordination.prs.open().unwrap().len(), 1);
+    }
+
+    /// #2903 FR-007, FR-008: the task of a worker; null for a coordinator, a session without a unit
+    /// and a worker whose task is over; and an error, not null, when the store cannot be read.
+    #[test]
+    fn the_task_of_a_session_is_read_for_a_worker_only_and_a_store_error_is_none() {
+        let board = crate::coordination::operations::fixtures::Board::new();
+        let coordination = &board.coordination;
+        let (task, unit) = board.worker("one", "s1");
+        let state = |caller, session: &str| task_state_of(coordination, caller, session.to_owned());
+        let shown = board.shown(&task);
+        assert_eq!(
+            state(CallerRole::Worker, "s1").unwrap(),
+            serde_json::json!({"task": {"id": task, "phase": "plan", "waiting": shown["waiting"]}})
+        );
+        let none = serde_json::json!({ "task": null });
+        let coordinator = CallerRole::Coordinator(CoordinatorId::new("c1"));
+        assert_eq!(state(coordinator, "s1").unwrap(), none);
+        assert_eq!(state(CallerRole::Worker, "s2").unwrap(), none);
+
+        let db = &coordination.reservations_db;
+        let run = |sql: &'static str| db.run(sqlx::query(sql).execute(db.pool())).unwrap();
+        run("ALTER TABLE queue_tasks RENAME TO away");
+        assert_eq!(
+            state(CallerRole::Worker, "s1").unwrap_err().code,
+            "internal"
+        );
+        run("ALTER TABLE away RENAME TO queue_tasks");
+
+        let over = micold_core::coordination::unit::UnitState::Done;
+        let id = micold_core::coordination::unit::UnitId::new(unit);
+        coordination.units.set_state(&id, over).unwrap();
+        queue::settle(&coordination.queue_env()).unwrap();
+        assert_eq!(state(CallerRole::Worker, "s1").unwrap(), none);
     }
 }

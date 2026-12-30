@@ -18,7 +18,7 @@ use micold_core::access::scoped_credential::UnixTime;
 use micold_core::platform::process::no_window;
 use micold_core::trackers::github::split_remote;
 
-use crate::platform::script_file;
+use crate::platform::script_file::{self, shell_quote};
 
 /// The host, owner and name of `dir`'s `origin` remote (its fetch URL), lower-cased; `None` with no
 /// `origin`, no repository there, or a URL no form git accepts parses (`split_remote`).
@@ -159,12 +159,6 @@ fn unix_shim(daemon: &Path, bin_dir: &Path) -> String {
         shell_quote(daemon),
         shell_quote(bin_dir),
     )
-}
-
-/// `path` quoted for a POSIX shell: single-quoted, with an embedded `'` escaped the way git's own
-/// `write_grant`/`helper_command` do elsewhere in this crate.
-fn shell_quote(path: &Path) -> String {
-    format!("'{}'", path.to_string_lossy().replace('\'', r"'\''"))
 }
 
 /// The shim file(s) for this platform under `bin_dir` (created if missing), naming `daemon` (this

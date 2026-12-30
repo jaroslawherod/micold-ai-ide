@@ -52,6 +52,7 @@ impl Kept {
             worktrees,
             project: Some("Shop"),
             auto_fix: Some(false),
+            rules: None,
         };
         self.flows.launch(&self.flow, &launch)
     }
@@ -106,6 +107,7 @@ fn a_worker_starts_on_the_frozen_flow_alone() {
     let path = |name: &str| kept.at(name).to_string_lossy().into_owned();
     let of = |what: &str| path(&format!("{}.{what}.json", kept.flow.digest));
     assert_eq!(env["MICOLD_FLOW_DIR"], path(&kept.flow.digest));
+    assert!(env["MICOLD_FLOW_PROGRAM"].ends_with("/bin/micold-flow"));
     assert_eq!(env["MICOLD_FLOW_CONTEXT"], of("context"));
     assert_eq!(env["MICOLD_FLOW_JOURNAL"], of("journal"));
     assert_eq!(env["MICOLD_FLOW_LAUNCH"], "l-1");
@@ -128,6 +130,30 @@ fn a_worker_starts_on_the_frozen_flow_alone() {
             assert_eq!(mode(at.parent().unwrap()), 0o500, "{name}");
         }
     }
+}
+
+#[test]
+fn a_launch_names_the_flows_skills_and_agents_with_whose_they_are() {
+    use micold_core::sessions::token_use::Source;
+    let (bundle, context) = (example("1/bundle.json"), example("1/context.json"));
+    let parts = Kept::of(&bundle, &context).launch().unwrap();
+    // The flow's skills are files of the project's repository.
+    let skills = ["task-flow:house-style", "task-flow:licences"];
+    let skills = skills.map(|name| (name.to_owned(), Source::Harness));
+    assert_eq!(parts.names.skills, BTreeMap::from(skills));
+    // `flow-review` runs the review step that the project replaces.
+    let agent = |source| BTreeMap::from([("flow-review".to_owned(), source)]);
+    assert_eq!(parts.names.agents, agent(Source::Harness));
+
+    let default = changed(&bundle, |flow| {
+        for action in flow["actions"].as_array_mut().unwrap() {
+            for step in action["steps"].as_array_mut().unwrap() {
+                step["layer"] = json!("preset");
+            }
+        }
+    });
+    let parts = Kept::of(&default, &context).launch().unwrap();
+    assert_eq!(parts.names.agents, agent(Source::Micold));
 }
 
 #[test]
@@ -343,6 +369,7 @@ fn a_flow_goes_with_its_workspace_and_one_that_never_ran_with_the_next_start() {
         worktrees: &worktrees,
         project: None,
         auto_fix: None,
+        rules: None,
     };
     kept.flows.launch(&second, &launch).unwrap();
     let third = next(3);

@@ -2,7 +2,7 @@
 // shows; the composer and its chips, the permission answers, end and rename, and the terminal are
 // not mounted. Owner and operator keep them, and a role change shows or hides them in place.
 import React from "react";
-import { act, screen } from "@testing-library/react-native";
+import { act, fireEvent, screen } from "@testing-library/react-native";
 import { Text } from "react-native";
 import { daemonId, projectId, sessionId, type CallerRole, type PermissionPrompt, type TerminalPosition } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
@@ -14,6 +14,8 @@ import { TranscriptView } from "../../../../src/features/sessions/transcript/Tra
 import { localeStore } from "../../../../src/i18n/localeStore";
 import { WithBar } from "../../../support/bar";
 import { renderWithApi } from "../../../support/renderWithApi";
+
+jest.mock("expo-router", () => require("../../../support/mockRouter").expoRouter);
 
 jest.mock("@xterm/xterm", () => ({ Terminal: jest.fn(() => require("../../../support/terminal").mockTerm) }));
 jest.mock("@xterm/addon-fit", () => ({ FitAddon: jest.fn(() => require("../../../support/terminal").mockFit) }));
@@ -151,7 +153,10 @@ describe("a viewer's session view", () => {
     expect(screen.getByTestId("transcript-view")).toBeTruthy();
     expect(screen.getByText(`Hello from ${id}`)).toBeTruthy();
     expect(screen.queryByLabelText("Prompt")).toBeNull();
-    expect(screen.queryByRole("button", { name: "More session actions" })).toBeNull();
+    // The menu has what only reads (#3141: every role may see token use), and nothing that changes.
+    await act(async () => void fireEvent.press(screen.getByRole("button", { name: "More session actions" })));
+    expect(screen.getByTestId("token-use-action")).toBeTruthy();
+    expect(screen.queryByTestId("restart-session-action")).toBeNull();
     expect(screen.queryByTestId("end-session-action")).toBeNull();
     expect(screen.queryByTestId("rename-session-action")).toBeNull();
   });

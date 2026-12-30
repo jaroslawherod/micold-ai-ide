@@ -9,7 +9,7 @@ use super::*;
 const BACK: Slot = Slot::AfterHold { since: 500 };
 
 /// `board` with a look at the host room: machine `m` has `free` places, and every task needs one.
-fn with_room(mut board: Board, free: u32) -> Board {
+pub(super) fn with_room(mut board: Board, free: u32) -> Board {
     let machine = Pool::Machine("m".into());
     let need = HostNeed::OneOf([machine.clone()].into());
     let room = PoolRoom {
@@ -323,8 +323,8 @@ fn a_resumed_item_takes_its_slot_below_the_limit_only() {
     let mut board = with_room(tight(vec![resumed, item("o", Phase::Implement)], 8), 2);
     assert_eq!(settle(&mut board, NOW), []);
     let cause = wait_cause(&board, &board.items[0], Checks::NotReported);
-    let phase = Phase::Implement;
-    assert_eq!(cause, Some(WaitCause::Phase { phase }));
+    let (phase, position) = (Phase::Implement, Some(1));
+    assert_eq!(cause, Some(WaitCause::Phase { phase, position }));
     board.items[1].state = ItemState::Ended(Ending::Done);
     settle(&mut board, NOW);
     assert_eq!(slot(&board), (Phase::Implement, Slot::Taken));

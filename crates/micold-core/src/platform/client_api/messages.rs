@@ -390,6 +390,19 @@ pub enum RequestBody {
         /// The session's id.
         session: String,
     },
+    /// Hand messages that wait to the agent at its next pause, in the queue's order; answered `ok`,
+    /// also for one that was sent now before. Refused `queue_gone`, `needs_turn_end`, `session_held`,
+    /// `not_running` or `send_now_outdated` (#3218).
+    SendNow {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+        /// The entries, from the session's input; at least one.
+        #[serde(deserialize_with = "at_least_one")]
+        #[schemars(length(min = 1))]
+        entries: Vec<u64>,
+    },
     /// The whole input of a pending permission prompt, whose preview may be cut; answered
     /// `permission_input`, or refused `prompt_closed` (#3001 FR-016, FR-017).
     ReadPermissionInput {
@@ -644,6 +657,27 @@ pub enum RequestBody {
     GetPlanUsage {
         /// The daemon's id.
         daemon: String,
+    },
+    /// The token use of a task or a session; answered `token_use` (#3141).
+    GetTokenUse {
+        /// Whose.
+        subject: super::token_use::Subject,
+        /// Which days count.
+        #[serde(default)]
+        period: super::token_use::Period,
+    },
+    /// Mark a suggestion of a project or coordinator, or take the mark back; answered
+    /// `suggestion_marked` (#3141). Refused `invalid` for another subject, an unknown rule or a
+    /// day after today.
+    MarkSuggestion {
+        /// The project or coordinator.
+        subject: super::token_use::Subject,
+        /// The rule's name, as in a view's suggestions.
+        rule: String,
+        /// The suggestion's key.
+        key: String,
+        /// What it is now.
+        state: super::token_use::MarkState,
     },
     /// Run the daemon's Claude sign-in check now; answered `claude_state` with the new report
     /// (#1952, FR-011). Carries no credential (FR-010).
@@ -1217,6 +1251,48 @@ pub enum RequestBody {
     GetCoordinatorRuntime {
         /// The coordinator's id.
         coordinator: String,
+    },
+    /// The files of a coordinator's state area (#3160); answered `state_files`. Refused
+    /// `area_missing`, `daemon_offline` or `daemon_too_old`.
+    ListStateFiles {
+        /// The coordinator's id.
+        coordinator: String,
+    },
+    /// One file of a coordinator's state area (#3160); answered `state_file`. Refused as
+    /// `list_state_files`, and `file_missing` or `invalid_area_path`.
+    ReadStateFile {
+        /// The coordinator's id.
+        coordinator: String,
+        /// Relative to the area, `/` separated.
+        path: String,
+    },
+    /// Replace one file of a coordinator's state area (#3160), if it is still the version `base`;
+    /// answered `state_file_written`. Owner and operator.
+    WriteStateFile {
+        /// The coordinator's id.
+        coordinator: String,
+        /// `memory.md`, `decisions.md` or a file under `notes/`.
+        path: String,
+        /// The whole new text.
+        content: String,
+        /// The version the text was made from; absent for a file that must not exist yet.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base: Option<String>,
+    },
+    /// A project's implementation rules (#3160); answered `implementation_rules`.
+    GetImplementationRules {
+        /// The project's registry identity.
+        project: String,
+    },
+    /// Replace a project's implementation rules (#3160), if they are still the version `base`;
+    /// answered `implementation_rules_saved`. Owner and operator. Refused `too_long`.
+    SetImplementationRules {
+        /// The project's registry identity.
+        project: String,
+        /// The whole new text; empty for no rules.
+        text: String,
+        /// The version of the rules the text was made from.
+        base: String,
     },
     /// Dismiss a registry project's tracker notice for good; answered `ok`, again `ok` when there
     /// is none (#2341). Owner only, as `update_project`.
@@ -2075,6 +2151,7 @@ impl RequestBody {
             | Self::RemoveQueued { daemon, .. }
             | Self::TakeQueued { daemon, .. }
             | Self::ReleaseQueue { daemon, .. }
+            | Self::SendNow { daemon, .. }
             | Self::ReadPermissionInput { daemon, .. }
             | Self::SetEffort { daemon, .. }
             | Self::SetModel { daemon, .. }
@@ -2135,6 +2212,8 @@ impl RequestBody {
             | Self::RemoveGithubToken { .. }
             | Self::MapProjectToken { .. }
             | Self::ListProjectRegistry
+            | Self::GetTokenUse { .. }
+            | Self::MarkSuggestion { .. }
             | Self::ListCoordinators
             | Self::AddProjectRepository { .. }
             | Self::RemoveProjectRepository { .. }
@@ -2161,6 +2240,11 @@ impl RequestBody {
             | Self::AnswerWorkerProposal { .. }
             | Self::WorkerSettings { .. }
             | Self::RevertWorkerChange { .. }
+            | Self::ListStateFiles { .. }
+            | Self::ReadStateFile { .. }
+            | Self::WriteStateFile { .. }
+            | Self::GetImplementationRules { .. }
+            | Self::SetImplementationRules { .. }
             | Self::DismissQuestion { .. }
             | Self::ListInterruptedTasks
             | Self::UpdateProject { .. }
@@ -2733,6 +2817,13 @@ pub enum ServerBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         usage: Option<PlanUsage>,
     },
+    /// The answer to `get_token_use` (#3141).
+    TokenUse {
+        /// What was asked for.
+        view: Box<super::token_use::TokenUseView>,
+    },
+    /// The answer to `mark_suggestion` (#3141).
+    SuggestionMarked,
     /// The answer to `get_startup` (#2061 M6a3).
     Startup {
         /// The daemon's start script and last run.
@@ -2833,6 +2924,38 @@ pub enum ServerBody {
     WorkerSettings {
         /// How the project's workers run.
         settings: Box<WorkerSettingsView>,
+    },
+    /// The answer to `list_state_files` (#3160).
+    StateFiles {
+        /// By path.
+        files: Vec<crate::platform::area_files::AreaFile>,
+    },
+    /// The answer to `read_state_file` (#3160).
+    StateFile {
+        /// The text; absent when it is too large or not text.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        content: Option<String>,
+        /// Its version, which a write names.
+        version: String,
+        /// Whether the user may write it.
+        editable: bool,
+    },
+    /// The answer to `write_state_file` (#3160).
+    StateFileWritten {
+        /// What came of it.
+        outcome: StateFileWrite,
+    },
+    /// The answer to `get_implementation_rules` (#3160).
+    ImplementationRules {
+        /// The rules now.
+        rules: ImplementationRules,
+    },
+    /// The answer to `set_implementation_rules` (#3160).
+    ImplementationRulesSaved {
+        /// Whether the text is stored; `false` when the rules changed since `base`.
+        saved: bool,
+        /// The rules now: the stored text, or the one that was not seen.
+        rules: ImplementationRules,
     },
     /// The answer to `revert_worker_change` (#2996).
     WorkerChangeReverted {
@@ -3182,7 +3305,7 @@ impl CoordinatorCause {
             | "coordinator.pod.failed"
             | "coordinator.pod.no_template" => Self::StartFailed,
             "coordinator.pod.lost" => Self::Lost,
-            "coordinator.pod.listener_not_running" => Self::Waiting,
+            "coordinator.pod.listener_not_running" | "coordinator.pod.rollout" => Self::Waiting,
             "coordinator.pod.no_place" => Self::NoPlace,
             "coordinator.pod.unschedulable" => Self::NoNode,
             "coordinator.pod.quota_exceeded" => Self::Quota,
@@ -3551,6 +3674,46 @@ pub struct WorkerSettingsMark {
     pub revision: String,
 }
 
+/// What came of a user's write of a state area file (#3160).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum StateFileWrite {
+    /// Stored and committed.
+    Written {
+        /// The new version.
+        version: String,
+    },
+    /// The file is not the version the text was made from: nothing was written.
+    Conflict {
+        /// The text there now; absent when the file is gone, too large or not text.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        content: Option<String>,
+        /// Its version; absent when the file is gone.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        version: Option<String>,
+    },
+}
+
+/// The longest implementation rules, in bytes (#3160).
+pub const MAX_RULES_BYTES: usize = 16 * 1024;
+
+/// A project's implementation rules (#3160): the user's binding text on how its tasks are done.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ImplementationRules {
+    /// The project's registry identity.
+    pub project: String,
+    /// The text; empty for no rules.
+    pub text: String,
+    /// The version of `text`, which a change names.
+    pub version: String,
+    /// Who changed them last; absent while nobody did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_by: Option<String>,
+    /// When, in unix seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<i64>,
+}
+
 /// The most rows one `list_children` answer carries (contracts/client-api.md).
 pub const CHILDREN_PAGE: usize = 200;
 
@@ -3765,6 +3928,9 @@ pub struct TaskRow {
     pub phase_since: i64,
     /// Whether it is counted in its phase; false while it is paused for the task it comes after.
     pub holds_slot: bool,
+    /// It gave its place up because its worker is dead, and holds none until that runs again (#2904).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub slot_released: bool,
     /// Why it is BLOCKED; empty when it is not.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub blocks: Vec<TaskBlock>,
@@ -5241,6 +5407,23 @@ pub enum ChangeKind {
         /// Which.
         entity: EntityRef,
     },
+    /// Token use was stored for a session: a view it touches is stale (#3141). In no snapshot.
+    TokenUse {
+        /// The session.
+        session: String,
+        /// The task it works on.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        task: Option<String>,
+        /// Its project.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        project: Option<String>,
+        /// The coordinator whose session it is.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        coordinator: Option<String>,
+        /// The coordinator that handed out its task.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        handed_by: Option<String>,
+    },
 }
 
 /// A row of one of the snapshot's lists.
@@ -5420,6 +5603,14 @@ impl ContentEntry {
             model: None,
         }
     }
+}
+
+fn at_least_one<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<u64>, D::Error> {
+    let entries = Vec::deserialize(from)?;
+    if entries.is_empty() {
+        return Err(serde::de::Error::invalid_length(0, &"at least one entry"));
+    }
+    Ok(entries)
 }
 
 #[cfg(test)]
@@ -5866,6 +6057,7 @@ mod tests {
             json!({"id":5,"type":"take_queued","daemon":"d1","session":"s9","entry":4}),
             json!({"id":6,"type":"release_queue","daemon":"d1","session":"s9"}),
             json!({"id":7,"type":"read_permission_input","daemon":"d1","session":"s9","prompt":7}),
+            json!({"id":8,"type":"send_now","daemon":"d1","session":"s9","entries":[4,2]}),
         ] {
             let request: ClientRequest =
                 serde_json::from_value(value.clone()).unwrap_or_else(|e| panic!("{value}: {e}"));
@@ -5887,6 +6079,13 @@ mod tests {
                 assert!(printed.contains(length), "{printed}");
             }
         }
+    }
+
+    /// #3218: a `send_now` of nothing is no request.
+    #[test]
+    fn send_now_names_at_least_one_message() {
+        let empty = json!({"id":8,"type":"send_now","daemon":"d1","session":"s9","entries":[]});
+        assert!(serde_json::from_value::<ClientRequest>(empty).is_err());
     }
 
     /// #2344 T001: `set_model` names a model, or none for the CLI's default (FR-009).

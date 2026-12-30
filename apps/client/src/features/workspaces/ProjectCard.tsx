@@ -13,6 +13,8 @@ import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../../platform/api/useRequest";
+import { TextLink } from "../../ui/TextLink";
+import { useOpenTokenUse } from "../sessions/tokenUse/open";
 import { EnvAllowlistEditor } from "./EnvAllowlistEditor";
 import { GitAuthorEditor } from "./GitAuthorEditor";
 import { ProjectKanbanGroup } from "../coordination/ProjectKanbanGroup";
@@ -20,6 +22,7 @@ import { ProjectMcpGroup } from "./ProjectMcpGroup";
 import { ProjectPromptGroup } from "../sessions/ProjectPromptGroup";
 import { ProjectRepositories } from "./ProjectRepositories";
 import { ProjectSettingsEditor } from "./ProjectSettingsEditor";
+import { ImplementationRulesGroup } from "./ImplementationRulesGroup";
 import { WorkerSettingsGroup } from "./WorkerSettingsGroup";
 import { useGroupSave } from "./useGroupSave";
 
@@ -55,6 +58,7 @@ export function ProjectCard({ project: p, tokens, onTokens, beginSave, onDeleted
     <SettingsCard testID={`orchestrator-project-${id}`} title={p.name} subtitle={id} collapsible>
       {/* Keyed by whether it is placed: a confirmation opened earlier never comes back stale. */}
       <DeleteWhenNowhere key={p.placements.length === 0 ? "nowhere" : "placed"} project={p} onDeleted={onDeleted} onRetry={onRetry} />
+      <ProjectTokenUseLink project={p} />
       <SettingsColumns>
         <SettingsCard testID={group("repository")} {...named(t("settings.project.repository.title"))}>
           <RepositoryGroup project={p} part="repository" beginSave={beginSave} />
@@ -80,6 +84,9 @@ export function ProjectCard({ project: p, tokens, onTokens, beginSave, onDeleted
         <SettingsCard testID={group("workers")} {...named(t("workerSettings.title"))} description={t("workerSettings.hint")}>
           <WorkerSettingsGroup project={id} />
         </SettingsCard>
+        <SettingsCard testID={group("rules")} {...named(t("rules.title"))} description={t("rules.hint")}>
+          <ImplementationRulesGroup project={id} name={p.name} />
+        </SettingsCard>
         <SettingsCard testID={group("mcp")} {...named(t("settings.project.mcp.title"))} description={t("settings.project.mcp.hint")}>
           <ProjectMcpGroup project={p} />
         </SettingsCard>
@@ -92,6 +99,13 @@ export function ProjectCard({ project: p, tokens, onTokens, beginSave, onDeleted
       </SettingsColumns>
     </SettingsCard>
   );
+}
+
+/** The way to the project's token use (#3141), which every role may read. */
+export function ProjectTokenUseLink({ project: { identity: id, name } }: { project: RegistryProjectEntry }) {
+  const t = useT();
+  const open = useOpenTokenUse();
+  return <TextLink row testID={`project-token-use-${id}`} label={t("tokenUse.projectLink", { project: name })} href={`/token-use?of=project&id=${encodeURIComponent(id)}`} onPress={() => open({ kind: "project", id })} />;
 }
 
 type GroupProps = { project: RegistryProjectEntry; beginSave(): (list: RegistryProjectEntry[]) => void };

@@ -494,7 +494,21 @@ pub fn tools_of(cluster: &Cluster, api: &Api, file: &str) -> (Tools, PortForward
 /// The micold tool server as the AI CLI on `daemon` that was given the binding file `file` reaches
 /// it.
 pub fn tools_in(cluster: &Cluster, api: &Api, daemon: &str, file: &str) -> (Tools, PortForward) {
+    try_tools_in(cluster, api, daemon, file).expect("the binding file")
+}
+
+/// [`tools_in`], or `None` when the file is gone, as it is once its session ended.
+#[allow(dead_code)]
+pub fn try_tools_in(
+    cluster: &Cluster,
+    api: &Api,
+    daemon: &str,
+    file: &str,
+) -> Option<(Tools, PortForward)> {
     let binding = on_daemon(cluster, daemon, &format!("cat {file}"));
+    if binding.is_empty() {
+        return None;
+    }
     let entry = server_entry(&binding, "micold");
     let (forward, addr) = api.daemon_port(daemon, entry.port);
     let tools = Tools {
@@ -502,5 +516,5 @@ pub fn tools_in(cluster: &Cluster, api: &Api, daemon: &str, file: &str) -> (Tool
         path: entry.path,
         token: entry.token,
     };
-    (tools, forward)
+    Some((tools, forward))
 }

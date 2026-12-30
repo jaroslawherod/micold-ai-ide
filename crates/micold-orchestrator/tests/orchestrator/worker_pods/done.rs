@@ -61,11 +61,13 @@ impl Stand {
         .await;
     }
 
-    /// Somebody merges pull request 7 on GitHub and the runtime reads it.
+    /// Somebody merges pull request 7 on GitHub and the runtime reads it. The new version turns away a read that
+    /// began before.
     async fn merged_on_github(&self) {
         self.github_reads_fail();
         self.sql(
-            "UPDATE pr_monitors SET state = 'merged', ci = 'passing', read_at = created_at + 1",
+            "UPDATE pr_monitors SET state = 'merged', ci = 'passing', read_at = created_at + 1, \
+             version = version + 1",
         )
         .await;
     }
@@ -85,6 +87,7 @@ async fn a_merge_on_github_removes_the_files_of_a_worker_without_a_pod() {
     assert!(at.exists());
 
     stand.merged_on_github().await;
+    stand.hands_off(&row).await;
     stand.nothing_left(&office).await;
     assert!(!at.exists());
     assert_eq!(stand.task(&office, &task).await["phase"], "done");
@@ -99,6 +102,7 @@ async fn a_merge_on_github_keeps_the_pod_that_holds_unsaved_work() {
     let (row, _) = stand.with_pull_request(&office).await;
     std::fs::write(stand.worktree(&row).join("draft"), "").unwrap();
     stand.merged_on_github().await;
+    stand.hands_off(&row).await;
     let kept = stand
         .worker_when("it is kept", |w| w.state == WorkerState::Kept)
         .await;
@@ -114,6 +118,7 @@ async fn a_task_that_is_done_without_a_pull_request_gives_its_pod_back() {
     let (row, task) = stand.briefed(&office).await;
     let done = json!({"outcome": "succeeded"});
     stand.worker_calls(&row, "report_done", done).await;
+    stand.hands_off(&row).await;
     stand.nothing_left(&office).await;
     assert_eq!(stand.task(&office, &task).await["phase"], "done");
     assert_eq!(stand.unit(&row).await.record.state, UnitState::Done);
@@ -145,7 +150,20 @@ pub(super) async fn start_session(stand: &Stand, unit: &str) -> Value {
 impl Stand {
     /// [`Stand::with_clean_office`] whose workers' turns end, with `enrol` as the bound of a start.
     pub(super) async fn clean_with(enrol: Duration) -> (Self, Office) {
-        let (stand, office) = Self::start_with(enrol).await.furnished().await;
+        Self::start_with(enrol).await.clean().await
+    }
+
+    /// [`Stand::with_clean_office`] whose workers' turns end and where a test can hold the read of what is
+    /// unsaved back ([`super::hold::SlowRead`]).
+    pub(super) async fn with_slow_reads() -> (Self, Office) {
+        let enrol = CrdBounds::default().enrol;
+        let stand = Self::start_reading(enrol, Some(UNSAVED_WAIT)).await;
+        stand.clean().await
+    }
+
+    /// The stand with an [`Office`] as in [`Self::clean_with`].
+    pub(super) async fn clean(self) -> (Self, Office) {
+        let (stand, office) = self.furnished().await;
         let turn = crate::structured::fixture("text-turn.jsonl");
         let script = format!("on-message {}\n", turn.display());
         stand.listener.seed("acme/a", &script);
@@ -178,6 +196,19 @@ impl Stand {
         until("its session is up", async || !self.in_turn(row)).await;
         self.some_looks().await;
         back
+    }
+
+    /// The next place that comes free goes to the pod of `row`: until it has that, `task` is not started.
+    pub(super) async fn goes_before(&self, office: &Office, row: &WorkerRecord, task: &str) {
+        until("it has the next place", async || {
+            let start = json!({"task": task});
+            let refused = self.call(office, "start_task", start).await;
+            assert_eq!(refused.map_err(|e| e.code), Err("no_capacity".to_owned()));
+            let rows = self.workers().await;
+            let of_unit = rows.iter().find(|w| w.unit == row.unit).unwrap();
+            of_unit.pod != PodAt::Away
+        })
+        .await;
     }
 
     /// A worker on `branch` whose unit is done and that left the file `draft`, without its pod.
@@ -313,6 +344,38 @@ async fn clean_done_worker_is_removed_with_its_volume() {
     assert!(audit[0].1.contains("draft"), "{audit:?}");
 }
 
+/// #3141 FR-003: before a released worker's instance is deleted, what its daemon still holds is
+/// asked for. One that hands everything over leaves its sessions whole; one that cannot be asked
+/// leaves them incomplete.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_released_workers_daemon_is_drained_first() {
+    for old in [false, true] {
+        let (stand, office) = Stand::with_clean_office(Turns::End).await;
+        stand
+            .listener
+            .no_drain
+            .store(old, std::sync::atomic::Ordering::SeqCst);
+        let row = stand.worker(&office, "feat/one").await;
+        let instance = row.instance.clone().unwrap();
+        let session = format!(
+            "INSERT INTO token_use_sessions (tenant_id, session_id, daemon_id, terminal, \
+             first_at, last_at, at_least) VALUES ('default','s','{instance}',0,1,1,0)"
+        );
+        stand.sql(session.leak()).await;
+        assert_eq!(stand.close(&office, &row).await["pod"], "released");
+        stand.nothing_left(&office).await;
+        let lost = read(stand.dir(), |db| {
+            let sql = "SELECT COUNT(*) FROM token_use_sessions WHERE incomplete = 'lost'";
+            db.block_on(async { sqlx::query_scalar::<_, i64>(sql).fetch_one(db.pool()).await })
+                .unwrap()
+                .unwrap()
+        })
+        .await;
+        // The row written here and the worker's own session, of which nothing was heard.
+        assert_eq!(lost, 2 * i64::from(old), "old daemon: {old}");
+    }
+}
+
 /// US1.3, FR-002: work that cannot be read is asked for once more, and the pod goes with it as
 /// unknown, whether the daemon does not answer or cannot be asked.
 #[tokio::test(flavor = "multi_thread")]
@@ -438,7 +501,8 @@ async fn start_session_brings_the_pod_back_on_the_files() {
     let session = stand.session(&row).await;
     // The volume still has what its first start was given.
     std::fs::remove_file(at.join("argv-record")).unwrap();
-    // Longer than the certificate of its daemon lasts.
+    // Longer than a certificate lasts, by the clock alone: the links of the stand have no TLS. That a daemon with an
+    // expired one links again is in `orchestrator_tls/returning.rs`.
     stand.leaps(40 * 24 * 3600).await;
     let started = start_session(&stand, &row.unit).await;
     assert_eq!(started["type"], "ok", "{started}");
@@ -501,6 +565,7 @@ async fn start_session_without_a_place_waits_for_room() {
     let refused = stand.call(&office, "start_task", start).await.unwrap_err();
     assert_eq!(refused.code, "no_capacity", "{refused:?}");
     stand.listener.lingers(false);
+    stand.goes_before(&office, &row, &task).await;
     stand.is_back(&row).await;
     assert_eq!(stand.workers().await.len(), 1);
     assert_eq!(stand.pods_of_workers(&office).len(), 1);

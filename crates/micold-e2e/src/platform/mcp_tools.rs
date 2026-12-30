@@ -136,6 +136,19 @@ impl Tools {
 
     /// `tools/call` `tool` with `arguments`; the whole result, an error or not.
     pub fn result(&self, tool: &str, arguments: Value) -> Value {
+        let (status, body) = self.ask(tool, arguments).expect("the tool server");
+        assert_eq!(status, 200, "{tool}: {body}");
+        rpc_body(&body)["result"].clone()
+    }
+
+    /// [`Self::result`], or `None` when the server does not answer the session, which may have ended.
+    pub fn try_result(&self, tool: &str, arguments: Value) -> Option<Value> {
+        let (status, body) = self.ask(tool, arguments).ok()?;
+        (status == 200).then(|| rpc_body(&body)["result"].clone())
+    }
+
+    /// The status and body of the server's reply.
+    fn ask(&self, tool: &str, arguments: Value) -> std::io::Result<(u16, String)> {
         let body = json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
             "params":{"name":tool,"arguments":arguments}})
         .to_string();
@@ -144,17 +157,22 @@ impl Tools {
             ("Accept", "application/json, text/event-stream"),
             ("Authorization", bearer.as_str()),
         ];
-        let reply = http_post_within(
+        http_post_within(
             self.addr,
             &self.path,
             &headers,
             &body,
             Duration::from_secs(90),
         )
-        .expect("the tool server");
-        assert_eq!(reply.status, 200, "{tool}: {reply:?}");
-        rpc_body(&reply.body)["result"].clone()
+        .map(|reply| (reply.status, reply.body))
     }
+}
+
+/// How many events of the `read_inbox` reply `inbox` are of `kind`.
+pub fn events_of_type(inbox: &Value, kind: &str) -> usize {
+    inbox["events"]
+        .as_array()
+        .map_or(0, |all| all.iter().filter(|e| e["type"] == kind).count())
 }
 
 #[cfg(test)]
@@ -171,5 +189,16 @@ mod tests {
             .output()
             .expect("sh");
         assert_eq!(String::from_utf8_lossy(&out.stdout), "");
+    }
+
+    /// #3200: the request id of a `worker_back` names the absence that it ends.
+    #[test]
+    fn a_worker_that_is_back_does_not_count_as_one_that_was_unreachable() {
+        let inbox = json!({"events": [{
+            "type": "worker_back",
+            "request_id": "worker_unreachable:unit:7:back",
+        }]});
+        assert_eq!(events_of_type(&inbox, "worker_unreachable"), 0);
+        assert_eq!(events_of_type(&inbox, "worker_back"), 1);
     }
 }

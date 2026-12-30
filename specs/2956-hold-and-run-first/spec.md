@@ -169,7 +169,7 @@ both. Resume it: it enters IMPLEMENT and its worker reads one message with the f
 7. **Given** a held task in REVIEW/SHIP that was approved, **Then** nothing merges; **When** it is resumed with the same commits,
    **Then** the approval still holds and it merges as before the hold; with a new commit the approval is void as today.
 8. **Given** a held task, **When** somebody merges its last open pull request on GitHub, **Then** the task ends as merged on GitHub,
-   as today, and the hold ends with it.
+   as today, and the hold ends with it. (BUG-3155) Not when #2814 FR-039 keeps the task going: it stays on hold.
 
 ---
 
@@ -337,14 +337,15 @@ phone width, by keyboard and with a screen reader.
 - **FR-009**: A question of a held task's worker MUST stay answerable. The answer, and every message to the worker, MUST be kept
   and read by the worker exactly once after the resume. An agent that sends a message MUST be told that the task is on hold.
 - **FR-010**: A held task MUST end, without being resumed first, when it is cancelled in TODO, its unit is closed, its coordinator
-  is removed, all its pull requests are merged on GitHub, or a user rejects it, each with the result it has today. Rejected
+  is removed, all its pull requests are merged on GitHub (unless #2814 FR-039 keeps the task going, BUG-3155), or a user rejects it, each with the result it has today. Rejected
   "back to TODO" it stays on hold there. Approving a held task and asking for changes to it MUST be refused with the cause that
   it is on hold; an approval given before stays valid by the existing rules.
 
 **Resuming**
 
 - **FR-011**: On a resume the runtime MUST decide from the facts of that moment which phase the task needs: IMPLEMENT when its
-  checks failed, changes were requested or a conflict came up; the next phase when it is ready for it; otherwise the phase it is
+  checks failed, changes were requested or a conflict came up, or a part was merged and more follows (#2814 FR-039,
+  BUG-3155); the next phase when it is ready for it; otherwise the phase it is
   in. The task MUST go on there when all the room it needs is free, taking it together, and otherwise wait without a slot and
   without host room, showing what it waits for. It needs host room only where its worker has something to do. A return due at the
   resume follows the rules for returns (overflow, count of failed checks, #2814 FR-014 and FR-035). Otherwise it is admitted only
@@ -367,6 +368,8 @@ phone width, by keyboard and with a screen reader.
   before the others; tasks that return; started tasks without a slot, resumed ones among them, the longest waiting first; then
   the order of #2814 FR-008. Host room MUST be given in the same order. A task that lacks another kind of room as well does not
   hold up those after it, unless it is a first task that keeps room (FR-017, FR-018).
+  *Amended by #2904:* the started tasks without a slot include those that gave up their slot because their worker was dead and whose
+  worker runs again (2904 FR-011).
 - **FR-014**: A resumed task that is BLOCKED MUST take no room until the mark clears, also not for a return, except that a worker
   that had failed or was stopped is started again by the resume, which clears that mark. A task that waits for room after a resume
   can be held again.
@@ -613,3 +616,5 @@ A user running several tasks in a coordinator cannot stop one without losing it,
 - effort:default
 - area:coordinator
 ````
+
+**Bugfix**: 2026-12-29 — [BUG-3155](../2814-kanban-phase-capacity/bugs/BUG-3155.md) A merge that #2814 FR-039 takes as a part does not end a held task (US scenario 8, FR-010).

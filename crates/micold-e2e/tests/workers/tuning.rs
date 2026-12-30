@@ -383,7 +383,7 @@ fn t5_without_the_listener_a_killed_worker_holds_until_its_larger_pod() {
     crew.goes_on_with(&daemon, &pod, gib(3), &conversation);
     crew.has_its_draft(&daemon);
     for event in ["worker_lost", "worker_unreachable"] {
-        assert_eq!(crew.events(event), 0, "{event}");
+        assert_eq!(crew.events_of_type(event), 0, "{event}");
     }
 }
 

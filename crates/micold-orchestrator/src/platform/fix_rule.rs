@@ -7,4 +7,6 @@ pub enum FixRuleChange {
     Coordinator(String),
     /// One task's.
     Task(String),
+    /// A project's implementation rules (#3160), which go the same way: its open tasks.
+    Project(String),
 }

@@ -188,7 +188,7 @@ describe("Settings page", () => {
   const READS: Record<SettingsSectionId, string[]> = {
     account: [],
     appearance: [],
-    projects: ["listGithubTokens", "listProjectRegistry", "listProjectWarnings", "listUpstreamCredentials", "workerSettings"],
+    projects: ["implementationRules", "listGithubTokens", "listProjectRegistry", "listProjectWarnings", "listUpstreamCredentials", "workerSettings"],
     coordinators: [],
     integrations: ["getLabelMapping", "getSettings"],
     tokens: ["getGithubTokens", "getHeldTokens", "listGithubTokens", "listInterruptedTasks", "listProjectRegistry", "listUpstreamCredentials"],

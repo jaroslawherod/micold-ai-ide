@@ -7,12 +7,13 @@ use micold_core::coordination::message::{
 use micold_core::platform::client_api::messages::QuestionRow;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 
-use crate::coordination::holds::{guard, waits_code, Named};
+use crate::coordination::holds::{guard, takes_messages, waits_code, Named};
 use crate::coordination::messages::{
     answer_refusal, answer_text, current_row, find_question, internal, is_go_ahead, is_proposal,
     not_found, refusal, store, user_only, MessageEnv, Pointer, USER_ANSWERS_AT,
 };
 use crate::coordination::queue::QueueEnv;
+use crate::coordination::queue_store::SqlQueueStore;
 
 /// The coordinator `id`, whose session is `session`, answers question `request_id` with `text`. How
 /// the task of its asker waits, when it is on hold or waits for room after it: the worker reads the
@@ -47,7 +48,7 @@ pub fn by_coordinator(
         ));
     }
     let by = AnsweredBy::Coordinator;
-    let pointer = answer(&messages, id, request_id, &by, session, text)?;
+    let pointer = answer(env.queue, &messages, id, request_id, &by, session, text)?;
     Ok((later, pointer))
 }
 
@@ -55,6 +56,7 @@ pub fn by_coordinator(
 /// of `text` and `option`, refused `invalid_answer` otherwise or when blank. The question as stored
 /// now and the pointer due to its reader.
 pub fn by_user(
+    queue: &SqlQueueStore,
     env: &MessageEnv<'_>,
     coordinators: &[String],
     request_id: &str,
@@ -80,6 +82,7 @@ pub fn by_user(
         ));
     }
     let pointer = answer(
+        queue,
         env,
         &coordinator,
         request_id,
@@ -92,8 +95,10 @@ pub fn by_user(
 
 /// Answer question `request_id` of `coordinator` as `by` with `text` (FR-033, FR-037): the first
 /// answer wins by the store's conditional update; an answer after the asker's done goes to the
-/// coordinator as a notice. The pointer for the answer's reader, if one is due.
+/// coordinator as a notice, but to a worker that has the hand-off of its finished task to do. After that
+/// nobody would read it, and it is refused (#3060 FR-034). The pointer for the answer's reader, if one is due.
 fn answer(
+    queue: &SqlQueueStore,
     env: &MessageEnv<'_>,
     coordinator: &str,
     request_id: &str,
@@ -106,7 +111,13 @@ fn answer(
     }
     let (question, state) = find_question(env, coordinator, request_id)?;
     let all = env.messages.list(coordinator).map_err(internal)?;
-    if let Err(refused) = check_answer(&state) {
+    let checked = check_answer(&state);
+    let asker = question.message.unit.as_deref();
+    let handing_off = match (&checked, asker) {
+        (Err(AnswerRefusal::AlreadyAnswered(..)), _) | (_, None) => false,
+        (_, Some(unit)) => takes_messages(queue, Named::Unit(unit))?,
+    };
+    if let Err(refused) = checked {
         return Err(answer_refusal(
             refused,
             answer_text(&all, &question.id).as_deref(),
@@ -132,7 +143,8 @@ fn answer(
             m.message.kind == MessageKind::Done && m.message.unit == question.message.unit
         })
         .map(|(m, _)| m.seq)
-        .max();
+        .max()
+        .filter(|_| !handing_off);
     let reader = answer_reader(&question.message.from_session, question.seq, latest_done);
     let reply = NewMessage {
         coordinator: coordinator.to_owned(),
@@ -189,7 +201,8 @@ mod tests {
             ask(&board, "s1", "r1").unwrap();
             let env = board.coordination.queue_env();
             let messages = env.message_env();
-            let user = || by_user(&messages, &all, "r1", "ann", Some("yes"), None).map(drop);
+            let user =
+                || by_user(env.queue, &messages, &all, "r1", "ann", Some("yes"), None).map(drop);
             let coordinator = || by_coordinator(&env, "c1", "cs", "r1", "yes").map(drop);
             if user_first { user() } else { coordinator() }.unwrap();
             let late = [user().unwrap_err(), coordinator().unwrap_err()];

@@ -6,7 +6,7 @@ use std::time::Duration;
 use micold_e2e::fleet::cluster::{Cluster, PortForward};
 use micold_e2e::fleet::daemons::sessions;
 use micold_e2e::platform::mcp_tools::{
-    binding_files_in, on_daemon, record_conversation, Tools, EACH_SESSION_CLI,
+    binding_files_in, events_of_type, on_daemon, record_conversation, Tools, EACH_SESSION_CLI,
 };
 use serde_json::{json, Value};
 
@@ -206,6 +206,12 @@ impl<'a> Crew<'a> {
         inbox["events"].as_array().map_or(0, |all| {
             all.iter().filter(|e| e.to_string().contains(text)).count()
         })
+    }
+
+    /// How many unread events of the coordinator's inbox are of `kind`. What [`Self::events`] finds in another event's text,
+    /// such as the absence that a `worker_back` ends, is not one.
+    pub(crate) fn events_of_type(&self, kind: &str) -> usize {
+        events_of_type(&self.tools.call("read_inbox", json!({})), kind)
     }
 
     /// Acknowledges every event of the coordinator's inbox.

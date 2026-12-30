@@ -225,7 +225,7 @@ permission prompt or a question shows as information with no **Allow** or **Deny
 session shows the notice *You are a viewer: you can read this session, but not use its terminal*
 instead of the terminal; no terminal is opened for a viewer. A viewer sees that a turn has not
 stopped, the waiting messages and whether they are on hold, and can open a cut permission request
-with **Show all of it**, but has no **Stop**, **Send queued**, edit, take back or remove. Until the client knows the role (just
+with **Show all of it**, but has no **Stop**, **Send now**, **Send queued**, edit, take back or remove. Until the client knows the role (just
 after it connects) it shows the session the same way.
 
 The rest of the app is read only too. The sidebar and the drawer offer no **New session** button or
@@ -336,7 +336,9 @@ already had keep the kind they were created with.
   without the conversation.
 - **Waiting messages**: a message sent while the agent works waits its turn, and is not yet in the
   transcript. A card above the composer lists the waiting messages in order, with the names of their
-  pictures, in every window that shows the session. Each row has three actions:
+  pictures, in every window that shows the session. Each row has these actions; where the card is narrow, as on a
+  phone, **Send now** stays on the row and the others are in its **More actions** menu:
+  - **Send now**: the agent gets this message during its turn (see **Send now** below).
   - **Edit message**: change the text, or drop pictures, then **Save**. The message keeps its place
     and the agent gets the new text. A save that leaves no text and no picture, or makes a command
     that cannot be sent, is refused. If the message was sent or removed meanwhile, the card says so
@@ -351,8 +353,30 @@ already had keep the kind they were created with.
   A long queue scrolls inside the card. On a phone's coordinator desk, and
   wherever there is little height, the card starts folded to its header, and on a very short screen with a waiting item above the chat its list shows only once the
   item is answered.
+- **Send now**: a busy agent need not finish its turn before it reads your message. Press **Send
+  now** on a waiting message, or **Send all now** above the list when two or more wait. Nothing is
+  interrupted: the command that runs goes on to its end, and the agent receives the message at its
+  next pause, before it starts another command.
+  - Until then the message is shown above the waiting ones, under a line that says when the agent
+    receives it: when its current command finishes, at its next pause, next, or after its current
+    turn. It can no longer be edited, taken back or removed. Once received, it leaves the card and is
+    in the transcript, once.
+  - **Send all now** keeps the order of the queue, and each message stays a message of its own. A
+    message you send later waits as usual.
+  - If the turn ends without another pause, or you press **Stop**, the agent receives the message next,
+    before any waiting one.
+  - A slash command such as `/compact` can only be sent between turns: during a turn its row says so and
+    has no **Send now**, and **Send all now** leaves it waiting.
+  - With the queue on hold, **Send now** sends that one message and the others stay on hold. If no turn
+    is open, it starts one at once.
+  - If the agent's process ends before it received the message, nothing is lost and nothing is sent
+    twice on its own: the message waits again, ahead of the others and on hold, marked **The worker may
+    not have received this message.** Edit it, remove it or send it again.
+
+  **Send now** is offered only while the agent runs, and needs a background service that knows it:
+  with an older one, messages wait for the end of the turn as before.
 - **Queue on hold**: stopping a turn, or the agent stopping, puts the waiting messages **On hold**:
-  none is sent on its own. A message you send now is answered first and the queue stays on hold.
+  none is sent on its own. A new message you write and send is answered first and the queue stays on hold.
   Press **Send queued** to release it: the waiting messages go out in order, one per turn. While the
   agent is not running there is no **Send queued**; send a message to start it again first. Editing,
   taking back and removing work as before. After the background service restarts, waiting messages
@@ -507,7 +531,8 @@ Sessions of an offline daemon stay on their (dimmed) cards but are not counted; 
 
 A daemon runs your projects and sessions. Where the orchestrator makes daemons, you do nothing for it: on a new install
 [one is made by itself](provisioned-daemons.md#the-daemon-that-is-made-by-itself). While none is online, the Overview, the
-coordinator desk, **Add project**, **New session** and the parts of Settings that need one say which of these holds:
+coordinator desk, **Add project**, **New session** and the parts of Settings that need one say which of these holds (the
+desk says nothing while the daemon of the coordinator it shows is online):
 
 - **Waiting for Micold's workspace**: a daemon is being made or is starting, or one that ran is not linked right now. The page
   becomes usable by itself when it is connected; there is no need to reload.
@@ -1063,6 +1088,8 @@ its [workers](coordinators.md#workers), its [board](coordinators.md#board), wher
 [approve a task, ask for changes or reject it](coordinators.md#approval-and-merge), the
 [pull requests](coordinators.md#pull-requests) and [what needs you](coordinators.md#needs-you). A project's
 repositories are in Settings › Projects ([Projects and their repositories](projects.md)).
+
+How many tokens a task, a worker, a session, a project or a coordinator used, and on what, is on its [Token use](token-use.md) page.
 
 ## Settings
 

@@ -193,25 +193,30 @@ impl Feed {
                 return;
             }
         };
+        let pushed = self.directory.pushed();
         let mut inner = self.lock();
         // Who subscribed before the first list succeeded holds an empty snapshot: diff from that.
         let empty = Snapshot::default();
         let held = inner.snapshot.as_ref();
-        if let Some(old) = held.or((inner.subscribers > 0).then_some(&empty)) {
-            match std::panic::catch_unwind(AssertUnwindSafe(|| (self.diff)(old, &new))) {
-                Ok(kinds) if kinds.is_empty() => {}
-                Ok(kinds) => {
+        let diffed = match held.or((inner.subscribers > 0).then_some(&empty)) {
+            Some(old) => std::panic::catch_unwind(AssertUnwindSafe(|| (self.diff)(old, &new))),
+            None => Ok(Vec::new()),
+        };
+        match diffed {
+            Ok(mut kinds) => {
+                kinds.extend(pushed);
+                if !kinds.is_empty() {
                     let changes = inner.log.append(kinds);
                     // No receiver is not an error: the log keeps the changes for a resume.
                     let _ = inner.batches.send(changes);
                 }
-                Err(_) => {
-                    // No changes lead from `old` to `new`: a new epoch and a closed channel make
-                    // every client reconnect and take the snapshot whole.
-                    tracing::error!("the feed's diff panicked; its clients start again");
-                    inner.log = ChangeLog::new(random_epoch());
-                    inner.batches = broadcast::channel(self.backlog).0;
-                }
+            }
+            Err(_) => {
+                // No changes lead from `old` to `new`: a new epoch and a closed channel make
+                // every client reconnect and take the snapshot whole.
+                tracing::error!("the feed's diff panicked; its clients start again");
+                inner.log = ChangeLog::new(random_epoch());
+                inner.batches = broadcast::channel(self.backlog).0;
             }
         }
         inner.snapshot = Some(new);

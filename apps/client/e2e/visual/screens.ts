@@ -8,7 +8,7 @@
 // coordinator desk with its menu, a plan near its limit, its rail and its Edit dialog (#3030). M5 adds a screen here
 // when an area adds one.
 import type { Page } from "@playwright/test";
-import { openSettingsPage } from "../helpers";
+import { openSettingsPage, queueControl } from "../helpers";
 
 export interface Screen {
   name: string;
@@ -42,9 +42,9 @@ const BUSY = { phase: "busy", turn: 7, stop: "none" };
 const waits = (id: number, text: string, ...names: string[]) => ({ id, text, pictures: names.map((name) => ({ name, size: 3 })) });
 const WAITING = [waits(1, "Then run the tests"), waits(2, "A message long enough to be shortened in its row: also update the guide, the changelog and every caller of the old name", "screen.png", "diagram.png"), waits(3, "Commit the result")];
 /** Opens the first session and gives it a turn, a hold and a queue (#3001). */
-const openQueue = async (page: Page, narrow: boolean, turn: object, hold: boolean) => {
+const openQueue = async (page: Page, narrow: boolean, turn: object, hold: boolean, input: object = {}) => {
   await openFirstSession(page, narrow);
-  await mock(page, "setSessionInput", SESSION, { turn, hold, queue: WAITING });
+  await mock(page, "setSessionInput", SESSION, { turn, hold, queue: WAITING, ...input });
   await tid(page, "queue-card").waitFor();
 };
 
@@ -71,7 +71,19 @@ export const screens: Screen[] = [
   { name: "composer-menu", query: "", steps: async (page, narrow) => { await openFirstSession(page, narrow); await tid(page, narrow ? "composer-menu" : "mode-chip").click(); } },
   { name: "turn-queue", query: "", steps: async (page, narrow) => { await openQueue(page, narrow, BUSY, false); } },
   { name: "turn-overdue-held", query: "", steps: async (page, narrow) => { await openQueue(page, narrow, { ...BUSY, stop: "overdue" }, true); } },
-  { name: "queue-edit", query: "", steps: async (page, narrow) => { await openQueue(page, narrow, BUSY, false); await page.getByRole("button", { name: /^Edit message: A message/ }).click(); await tid(page, "queue-edit-text").waitFor(); } },
+  {
+    name: "send-now",
+    query: "",
+    steps: async (page, narrow) => {
+      await openQueue(page, narrow, BUSY, true, {
+        handed: [{ ...waits(4, "Use the new name in the guide too"), when: "next_pause" }, { ...waits(5, "And in the changelog", "screen.png"), when: "next_pause" }],
+        queue: [{ ...WAITING[0]!, unsure: true }, WAITING[1]!, { ...waits(6, "/compact"), between_turns: true }],
+      });
+      await tid(page, "handed-row").first().waitFor();
+    },
+  },
+  { name: "queue-more", query: "", steps: async (page, narrow) => { await openQueue(page, narrow, BUSY, false, { handed: [] }); if (narrow) await tid(page, "queue-more").first().click(); } },
+  { name: "queue-edit", query: "", steps: async (page, narrow) => { await openQueue(page, narrow, BUSY, false); await (await queueControl(page, `Edit message: ${WAITING[1]!.text.slice(0, 40)}…`)).click(); await tid(page, "queue-edit-text").waitFor(); } },
   {
     name: "cut-input-dialog",
     query: "",
@@ -106,6 +118,17 @@ export const screens: Screen[] = [
   { name: "new-session-details", query: "", steps: async (page) => { await openDetails(page); } },
   { name: "select-menu", query: "", steps: async (page) => { await openDetails(page); await tid(page, "new-session-mode-select").click(); } },
   { name: "end-session-dialog", query: "", steps: async (page, narrow) => { await openFirstSession(page, narrow); await tid(page, "session-menu").click(); await tid(page, "end-session-action").click(); await tid(page, "end-session-dialog").waitFor(); } },
+  {
+    name: "token-use-project",
+    query: "",
+    steps: async (page) => {
+      await openSettingsPage(page);
+      await tid(page, "settings-section-projects").click();
+      await tid(page, "project-token-use-remote:github.com/acme-org/app").click();
+      await tid(page, "token-use-measures").waitFor();
+    },
+  },
+  { name: "token-use-coordinator", query: "", desk: true, steps: async (page) => { await tid(page, "desk-menu").click(); await tid(page, "coordinator-token-use").click(); await tid(page, "token-use-measures").waitFor(); } },
   ...["account", "appearance", "projects", "coordinators", "integrations", "tokens"].map((s) => ({
     name: `settings-${s}`,
     query: "",

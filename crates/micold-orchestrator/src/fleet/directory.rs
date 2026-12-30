@@ -6,6 +6,7 @@
 use std::collections::{BTreeSet, HashSet};
 use std::sync::{Arc, Mutex};
 
+use crate::sessions::token_use::MarkError;
 use futures_util::future::{BoxFuture, FutureExt};
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::fleet::record::{DaemonRecord, Health};
@@ -15,15 +16,18 @@ use micold_core::platform::client_api::attach::prompt_image;
 use micold_core::platform::client_api::commands::CommandTracker;
 use micold_core::platform::client_api::content::Transcriber;
 use micold_core::platform::client_api::messages::{
-    AgentRow, ClientPermissionMode, ContentEntry, Daemon, DaemonDetail, DaemonStatus, ErrorCode,
-    InterruptedTask, Location, LocationStatus, NewSessionKind, PendingConfirmation, PlanUsage,
-    PlanWindow, ProcessState, Project, ServerBody, ServerMessage, Session, SessionKind,
+    AgentRow, ChangeKind, ClientPermissionMode, ContentEntry, Daemon, DaemonDetail, DaemonStatus,
+    ErrorCode, InterruptedTask, Location, LocationStatus, NewSessionKind, PendingConfirmation,
+    PlanUsage, PlanWindow, ProcessState, Project, ServerBody, ServerMessage, Session, SessionKind,
     SessionState, Settings, SettingsChange, Snapshot, StartupRun, StartupRunOutcome,
     StartupRunReason, StartupRunReasonKind, StartupState, TerminalPosition,
 };
 use micold_core::platform::client_api::models::ModelTracker;
 use micold_core::platform::client_api::permission::PermissionChoice;
 use micold_core::platform::client_api::session_input::{QueueChange, TakenMessage, WholeInput};
+use micold_core::platform::client_api::token_use::{
+    MarkState, Period, Subject, SubjectKind, TokenUseView,
+};
 use micold_core::sessions::agent_run::{AgentRun, AgentRunState};
 use micold_core::sessions::plan_usage::UsageReading;
 use micold_core::workspaces::project_identity::ProjectIdentity;
@@ -72,10 +76,14 @@ const UNIT_WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// The daemons that run a live, unparked unit: the ones whose sessions the unit ladder must read.
 fn watched_daemons(units: &[micold_core::coordination::unit::StoredUnit]) -> BTreeSet<String> {
+    use micold_core::coordination::unit::UnitState;
     units
         .iter()
-        .filter(|u| {
-            u.record.state == micold_core::coordination::unit::UnitState::Running && !u.is_parked()
+        .filter(|u| match u.record.state {
+            UnitState::Running => !u.is_parked(),
+            // A start of its session, which takes it back, is seen by its daemon's word (#2904).
+            UnitState::Failed => true,
+            UnitState::Done | UnitState::Stopped => false,
         })
         .map(|u| u.daemon.clone())
         .collect()
@@ -212,6 +220,31 @@ pub trait LinkDirectory: Send + Sync {
     /// Resolves when a daemon linked or left, or a daemon's catalogue changed, since the last
     /// call (the feed lists at once).
     fn changed(&self) -> BoxFuture<'_, ()>;
+    /// What is no difference of two lists and was not taken yet: the feed appends it (#3141).
+    fn pushed(&self) -> Vec<ChangeKind> {
+        Vec::new()
+    }
+    /// The token use of `subject` (#3141).
+    fn get_token_use<'a>(
+        &'a self,
+        subject: &'a Subject,
+        _period: Period,
+    ) -> BoxFuture<'a, Result<TokenUseView, ApiError>> {
+        let _ = subject;
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Mark the suggestion of `rule` and `key` of `subject`, by the user `by` (#3141).
+    fn mark_suggestion<'a>(
+        &'a self,
+        subject: &'a Subject,
+        rule: &'a str,
+        key: &'a str,
+        state: MarkState,
+        by: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = (subject, rule, key, state, by);
+        async { Err(unsupported()) }.boxed()
+    }
     /// The feed polls: `list` may start watches (BUG-2213).
     fn start_watching(&self) {}
     /// Nobody subscribes to the feed any more: end the watches `list` started (BUG-2213).
@@ -620,6 +653,19 @@ impl Worker {
             Self::Unit(unit) => coordination.fix_rule_of_unit(unit),
         }
     }
+
+    /// The implementation rules of the task's project (#3160); `None` where there are none.
+    /// **Blocking.**
+    fn rules(
+        &self,
+        coordination: &crate::coordination::service::CoordinationService,
+    ) -> Result<Option<String>, crate::trackers::tokens::TokenFailure> {
+        match self {
+            Self::Task(Some(task)) => coordination.rules_of_task(task),
+            Self::Task(None) => Ok(None),
+            Self::Unit(unit) => coordination.rules_of_unit(unit),
+        }
+    }
 }
 
 /// What [`InProcess::rehold_locations`] sent: the project paths ordered, and the conversations
@@ -843,7 +889,33 @@ impl RestartHost for InProcess {
         })
         .map_err(missing)?;
         // `ok` promises the daemon read it.
-        read_so_far(link).await
+        read_so_far(link).await?;
+        self.note_restarted(link.daemon().to_string(), session)
+            .await;
+        Ok(())
+    }
+}
+
+impl InProcess {
+    /// Notes for a failed worker that `session` was started again: no watch on its daemon need be open
+    /// to be told of it (#2904).
+    async fn note_restarted(&self, daemon: String, session: SessionId) {
+        let Some(services) = self.shared.services().cloned() else {
+            return;
+        };
+        let session = session.0.to_string();
+        let noted = tokio::task::spawn_blocking(move || {
+            let noted = services
+                .coordination
+                .queue
+                .note_session_restarted(&daemon, &session);
+            if let Err(error) = noted {
+                tracing::warn!(daemon, session, %error, "the restart of a session was not noted for its worker");
+            }
+        });
+        if let Err(error) = noted.await {
+            tracing::warn!(%error, "the restart of a session was not noted for its worker");
+        }
     }
 }
 
@@ -1348,6 +1420,8 @@ fn queue_refusal(kind: ErrorKind, detail: Option<String>) -> String {
     match detail.as_deref() {
         Some("gone") => "queue_gone".into(),
         Some("pictures_changed") => "queue_pictures_changed".into(),
+        Some("needs_turn_end") => "needs_turn_end".into(),
+        Some("held") => "session_held".into(),
         _ => prompt_refusal(kind, detail),
     }
 }
@@ -1356,7 +1430,10 @@ fn queue_refusal(kind: ErrorKind, detail: Option<String>) -> String {
 fn queue_deadline(change: &QueueChange) -> std::time::Duration {
     match change {
         QueueChange::Take(_) => CREATE_DEADLINE,
-        QueueChange::Edit { .. } | QueueChange::Remove(_) | QueueChange::Release => LIST_DEADLINE,
+        QueueChange::Edit { .. }
+        | QueueChange::Remove(_)
+        | QueueChange::Release
+        | QueueChange::SendNow(_) => LIST_DEADLINE,
     }
 }
 
@@ -1440,7 +1517,140 @@ pub struct InProcess {
     task: Option<String>,
 }
 
+/// Stop session `session` of a daemon that is being removed.
+pub(crate) async fn stop_session(shared: &Arc<Shared>, daemon: &str, session: &str) {
+    let directory = InProcess::new(Arc::clone(shared));
+    if let Err(error) = directory.stop(daemon, session).await {
+        tracing::warn!(daemon, error = %error.message, "a removed daemon's session was not stopped");
+    }
+}
+
+/// Ask `daemon` for the rest of its token use before its instance is deleted (#3141 FR-003).
+pub(crate) async fn drain_token_use(shared: &Arc<Shared>, daemon: &str) {
+    if let Some(services) = shared.services() {
+        let ask = ask_drain(shared, daemon);
+        services.token_use.drain(daemon, ask).await;
+    }
+}
+
+/// How many requests `daemon` could not hand over; `None` when it cannot be asked.
+async fn ask_drain(shared: &Arc<Shared>, daemon: &str) -> Option<u32> {
+    use micold_core::coordination::work_order::CAP_TOKEN_USE_DRAIN;
+    let record = shared.registry().list();
+    let record = record.into_iter().find(|r| r.id.to_string() == daemon)?;
+    let asked = record.capabilities.iter().any(|c| c == CAP_TOKEN_USE_DRAIN);
+    if record.health != Health::Online || !asked {
+        return None;
+    }
+    let mut conversation = Conversation::open(shared, &record.id).ok()?;
+    within(LIST_DEADLINE, conversation.welcome()).await.ok()?;
+    let request = ClientMsg::TokenUseDrain { req: REQ };
+    let limit = crate::sessions::token_use::DRAIN_LIMIT;
+    let reason = |kind, _| refusal_reason(kind);
+    match InProcess::operation_with(&mut conversation, &request, limit, reason).await {
+        Ok(OperationResult::TokenUseDrained { left }) => Some(left),
+        _ => None,
+    }
+}
+
 impl InProcess {
+    /// The token use of `subject`: its sessions' record, with what the list and the daemons say.
+    async fn token_use_view(
+        &self,
+        subject: &Subject,
+        period: Period,
+    ) -> Result<TokenUseView, ApiError> {
+        use micold_core::coordination::work_order::CAP_TOKEN_USE_DRAIN;
+        let services = self.services.as_ref().ok_or_else(unsupported)?;
+        let records_none = self
+            .shared
+            .registry()
+            .list()
+            .into_iter()
+            .filter(|r| !r.capabilities.iter().any(|c| c == CAP_TOKEN_USE_DRAIN))
+            .map(|r| r.id.to_string())
+            .collect();
+        // The sessions are named as the list has them; a session that no unit and no record
+        // names is one the list has.
+        let list = self.list().await;
+        let names = list
+            .sessions
+            .iter()
+            .filter(|s| !s.name.is_empty())
+            .map(|s| (s.id.clone(), s.name.clone()))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        let listed = match subject.kind {
+            SubjectKind::Session => {
+                let found = list.sessions.iter().find(|s| s.id == subject.id);
+                found.map(|s| {
+                    let location = list.locations.iter().find(|l| l.id == s.location_id);
+                    let project =
+                        location.and_then(|l| list.projects.iter().find(|p| p.id == l.project_id));
+                    crate::sessions::token_use::Listed {
+                        name: s.name.clone(),
+                        daemon: project.map(|p| p.daemon_id.clone()),
+                    }
+                })
+            }
+            SubjectKind::Task | SubjectKind::Project | SubjectKind::Coordinator => None,
+        };
+        let writer = Arc::clone(&services.token_use);
+        let asked = subject.clone();
+        let read = tokio::task::spawn_blocking(move || {
+            writer.view(&asked, period, listed, &records_none, &names)
+        })
+        .await;
+        match read {
+            Ok(Ok(Some(view))) => Ok(view),
+            Ok(Ok(None)) => Err(ApiError::new(
+                ErrorCode::NotFound,
+                format!("nothing is known of {}", subject.id),
+            )),
+            Ok(Err(error)) => {
+                tracing::warn!(%error, "token use was not read");
+                Err(ApiError::new(ErrorCode::Internal, "token use was not read"))
+            }
+            Err(error) => Err(ApiError::new(ErrorCode::Internal, error.to_string())),
+        }
+    }
+
+    async fn set_mark(
+        &self,
+        subject: &Subject,
+        rule: &str,
+        key: &str,
+        state: MarkState,
+        by: &str,
+    ) -> Result<(), ApiError> {
+        let services = self.services.as_ref().ok_or_else(unsupported)?;
+        let writer = Arc::clone(&services.token_use);
+        let (subject, rule, key, by) = (
+            subject.clone(),
+            rule.to_owned(),
+            key.to_owned(),
+            by.to_owned(),
+        );
+        let marked =
+            tokio::task::spawn_blocking(move || writer.mark(&subject, &rule, &key, state, &by))
+                .await;
+        match marked {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(MarkError::Invalid(why))) => Err(ApiError::refused("invalid", why)),
+            Ok(Err(MarkError::NotFound)) => Err(ApiError::new(
+                ErrorCode::NotFound,
+                "nothing is known of this project or coordinator",
+            )),
+            Ok(Err(MarkError::Store(error))) => {
+                tracing::warn!(%error, "a suggestion was not marked");
+                Err(ApiError::new(
+                    ErrorCode::Internal,
+                    "the mark was not stored",
+                ))
+            }
+            Err(error) => Err(ApiError::new(ErrorCode::Internal, error.to_string())),
+        }
+    }
+
     /// The directory over `shared`.
     pub fn new(shared: Arc<Shared>) -> Self {
         Self {
@@ -1958,6 +2168,7 @@ impl InProcess {
                 _ => Worker::Task(named),
             };
             let auto_fix = worker.fix_rule(&services.coordination)?;
+            let rules = worker.rules(&services.coordination)?;
             let access = given
                 .or(unit.map(|unit| unit.record.project))
                 .unwrap_or_else(|| identity.as_str().to_owned());
@@ -1966,6 +2177,7 @@ impl InProcess {
                 .location_order(&actor, &identity, &access, asked, &dir_name)?;
             Ok::<_, crate::trackers::tokens::TokenFailure>(handed.map(|mut handed| {
                 handed.order.auto_fix = auto_fix;
+                handed.order.rules = rules;
                 handed
             }))
         })
@@ -1986,7 +2198,8 @@ impl InProcess {
             && order.upstreams.is_empty()
             && order.git_identity.is_none()
             && order.tracker.is_none()
-            && order.auto_fix.is_none();
+            && order.auto_fix.is_none()
+            && order.rules.is_none();
         let upstreamed = order.clone();
         let order = ClientMsg::WorkOrder {
             req: REQ,
@@ -2502,6 +2715,14 @@ impl InProcess {
                 "the daemon is too old to edit a message with pictures",
             ));
         }
+        if matches!(change, QueueChange::SendNow(_))
+            && !self.announced(daemon, micold_core::coordination::work_order::CAP_SEND_NOW)
+        {
+            return Err(ApiError::refused(
+                "send_now_outdated",
+                "the daemon is too old to send a waiting message now",
+            ));
+        }
         let deadline = queue_deadline(&change);
         let (mut conversation, session) = self.session_on(daemon, session, true).await?;
         let request = match change {
@@ -2529,6 +2750,11 @@ impl InProcess {
                 entry: QueueEntryId(entry),
             },
             QueueChange::Release => ClientMsg::QueueRelease { req: REQ, session },
+            QueueChange::SendNow(entries) => ClientMsg::SendNow {
+                req: REQ,
+                session,
+                entries: entries.into_iter().map(QueueEntryId).collect(),
+            },
         };
         let done = Self::operation_with(&mut conversation, &request, deadline, queue_refusal).await;
         let done = done.map_err(unanswered)?;
@@ -3397,6 +3623,18 @@ impl InProcess {
                 "this daemon is too old to hold a coordinator's state area",
             ));
         }
+        if matches!(
+            ask,
+            crate::coordination::coordinator_runtime::AreaAsk::Files { .. }
+        ) && !self.announced(
+            daemon,
+            micold_core::coordination::work_order::CAP_COORDINATOR_AREA_FILES,
+        ) {
+            return Err(ApiError::refused(
+                "daemon_too_old",
+                "this daemon is too old to show a coordinator's state area",
+            ));
+        }
         if let crate::coordination::coordinator_runtime::AreaAsk::Start { picks, .. } = &mut ask {
             *picks = self.sendable(daemon, std::mem::take(picks));
         }
@@ -3405,10 +3643,11 @@ impl InProcess {
             &mut conversation,
             &ask.into_message(REQ),
             COORDINATOR_AREA_DEADLINE,
-            |kind, _| match kind {
-                ErrorKind::Busy => "occupied".into(),
-                ErrorKind::NotFound => "area_missing".into(),
-                other => refusal_reason(other),
+            |kind, detail| match (kind, detail) {
+                (ErrorKind::Busy, _) => "occupied".into(),
+                (ErrorKind::NotFound | ErrorKind::InvalidInput, Some(code)) => code,
+                (ErrorKind::NotFound, None) => "area_missing".into(),
+                (other, _) => refusal_reason(other),
             },
         )
         .await
@@ -3651,6 +3890,7 @@ impl InProcess {
                 .projects
                 .workspace_access(&identity, &labels, task)?;
             access.auto_fix = worker.fix_rule(&services.coordination)?;
+            access.rules = worker.rules(&services.coordination)?;
             Ok::<_, crate::trackers::tokens::TokenFailure>(access)
         })
         .await
@@ -4430,6 +4670,12 @@ impl LinkDirectory for InProcess {
                 () = self.shared.changed() => {}
                 () = self.watches.changed() => {}
                 () = async {
+                    match LinkDirectory::services(self) {
+                        Some(services) => services.token_use.changed().await,
+                        None => std::future::pending().await,
+                    }
+                } => {}
+                () = async {
                     match self.shared.provisioning() {
                         Some(service) => service.changed().await,
                         None => std::future::pending().await,
@@ -4444,6 +4690,41 @@ impl LinkDirectory for InProcess {
             }
         }
         .boxed()
+    }
+
+    fn pushed(&self) -> Vec<ChangeKind> {
+        let Some(services) = &self.services else {
+            return Vec::new();
+        };
+        let told = services.token_use.take_changes();
+        told.into_iter()
+            .map(|t| ChangeKind::TokenUse {
+                session: t.session,
+                task: t.task,
+                project: t.project,
+                coordinator: t.coordinator,
+                handed_by: t.handed_by,
+            })
+            .collect()
+    }
+
+    fn get_token_use<'a>(
+        &'a self,
+        subject: &'a Subject,
+        period: Period,
+    ) -> BoxFuture<'a, Result<TokenUseView, ApiError>> {
+        self.token_use_view(subject, period).boxed()
+    }
+
+    fn mark_suggestion<'a>(
+        &'a self,
+        subject: &'a Subject,
+        rule: &'a str,
+        key: &'a str,
+        state: MarkState,
+        by: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.set_mark(subject, rule, key, state, by).boxed()
     }
 
     fn start_watching(&self) {
@@ -5806,9 +6087,10 @@ mod tests {
     }
 
     /// #2286 M9: the unit of a started session carries the session's id (the unit ladder matches a
-    /// daemon's session summary to its unit by it), and only a live, unparked unit's daemon is watched.
+    /// daemon's session summary to its unit by it), and the daemon of a live, unparked or of a failed unit
+    /// is watched.
     #[tokio::test]
-    async fn a_recorded_unit_carries_its_session_and_only_live_units_are_watched() {
+    async fn a_recorded_unit_carries_its_session_and_live_and_failed_units_are_watched() {
         use micold_core::coordination::unit::UnitState;
         use micold_core::fleet::store::{MemoryUnitStore, UnitStore};
         let (directory, _saving) = bare();
@@ -5825,15 +6107,15 @@ mod tests {
         };
         assert_eq!(session_of("w1").as_deref(), Some("s1"));
         assert_eq!(session_of("w2").as_deref(), Some("s2"));
-        let failed = rows.iter().find(|u| u.record.worktree == "w3").unwrap();
-        store
-            .set_state(&failed.record.id, UnitState::Failed)
-            .unwrap();
+        for (worktree, state) in [("w2", UnitState::Stopped), ("w3", UnitState::Failed)] {
+            let ended = rows.iter().find(|u| u.record.worktree == worktree).unwrap();
+            store.set_state(&ended.record.id, state).unwrap();
+        }
         let watched = watched_daemons(&store.units().unwrap());
         assert_eq!(
             watched.into_iter().collect::<Vec<_>>(),
-            ["d1".to_owned(), "d2".to_owned()],
-            "a failed unit's daemon is not kept watched for it"
+            ["d1".to_owned(), "d3".to_owned()],
+            "a failed unit's session may be started again (#2904)"
         );
     }
 

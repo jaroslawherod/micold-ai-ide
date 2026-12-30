@@ -1228,7 +1228,18 @@ check "review.md: round 1 of an artifact review passes model opus explicitly" 0 
 CL="$ROOT/.claude/skills/speckit-autopilot/rules/cloud.md"
 DP="$ROOT/.claude/skills/speckit-autopilot/tasks/dispatch.md"
 check "cloud.md: milestone, close-out and take-over threads run on Sonnet at low effort" 0 '^ok$' bash -c "grep -q 'milestone, close-out or take-over' '$CL' && grep -q 'Sonnet at low effort' '$CL' && echo ok"
-check "dispatch.md: a FAILED cheaper unit retries with model opus explicitly" 0 '^ok$' bash -c "grep -q 'retry once with .model: \"opus\"' '$DP' && echo ok"
+check "dispatch.md: a FAILED planning unit on sonnet retries with model opus explicitly" 0 '^ok$' bash -c "grep -q 'planning unit.*sonnet.*retry once with .model: \"opus\"' '$DP' && echo ok"
+check "dispatch.md: a FAILED implementation unit retries once on sonnet, then escalates" 0 '^ok$' bash -c "grep -q 'implementation unit: retry once as a fresh .\"sonnet\". unit.*escalate' '$DP' && echo ok"
+check "dispatch.md: every dispatch passes the table's model" 0 '^ok$' bash -c "grep -q 'on every dispatch, whatever the session runs on' '$DP' && echo ok"
+FL="$ROOT/.claude/skills/speckit-autopilot/flows"
+SK="$ROOT/.claude/skills/speckit-autopilot"
+# Prints "<flow> <phase>|<model cell>" for every phase-table row a unit executes.
+unit_models() { local f; for f in feature bug bugfix chore plan; do awk -F'|' -v f="$f" '$3 ~ /^ unit $/ { gsub(/^ +| +$/, "", $2); print f " " $2 "|" $4 }' "$FL/$f.md"; done; }
+export FL; export -f unit_models
+check "flow tables: no unit's model is omitted or the session's" 0 '^ok$' bash -c '[ "$(unit_models | wc -l)" -ge 13 ] && ! unit_models | cut -d"|" -f2 | grep -qiE "omit|session" && echo ok'
+check "flow tables: implementation units run on sonnet only" 0 '^ok$' bash -c 'rows="$(unit_models | grep -E "^(feature (Tasks|Milestone|Close)|bug Bug|bugfix Milestone|chore Chore|plan Tasks)")"; [ "$(wc -l <<<"$rows")" -eq 7 ] && ! cut -d"|" -f2 <<<"$rows" | grep -q opus && ! cut -d"|" -f2 <<<"$rows" | grep -qv "\"sonnet\"" && echo ok'
+check "flow tables: planning units run on opus" 0 '^ok$' bash -c 'rows="$(unit_models | grep -E "^(feature (Spec|Clarify|Plan)|bugfix Bugfix|plan Plan)\|")"; [ "$(wc -l <<<"$rows")" -eq 5 ] && ! cut -d"|" -f2 <<<"$rows" | grep -qv "\"opus\"" && echo ok'
+check "autopilot guidance: nothing dispatches by omitting the model" 1 '^$' grep -rnwE 'omit|omit:' "$SK/flows" "$SK/rules/phases.md" "$SK/tasks/dispatch.md"
 
 # --- the YAML ledger readers (#2484) --------------------------------------------------------------
 d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"

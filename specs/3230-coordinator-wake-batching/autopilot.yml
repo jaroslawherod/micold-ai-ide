@@ -1,0 +1,746 @@
+flow: feature
+issue: 3230
+slug: coordinator-wake-batching
+input: "Issue #3230: Wake a coordinator only when it can act, and group inbox events (title and body as on GitHub). Decided by the coordinator: grouping window 60 s, maximum age of quiet events 30 min, both fixed constants, not settings. Out: compaction threshold (#3229), stuck detection (#3157)."
+labels:
+  - enhancement
+  - "flow:feature"
+  - "area:coordinator"
+effort: high
+model: opus
+supervised: false
+worktree_branch: task-62c77695
+started: 2026-12-30
+phase: milestones
+next_step: "design PR merge, then milestone M1"
+prs:
+  - pr: 3242
+    purpose: design
+    state: open
+milestones:
+  - id: M1
+    tasks: "T001-T016"
+    tier: full
+    deliverable: "Coordinator woken at once for now events, once after a minute for grouped, after 30 minutes for quiet; guide lists classes (US1, US2, US3, US5)"
+    state: queued
+  - id: M2
+    tasks: "T017-T026"
+    tier: full
+    deliverable: "Out-of-date stuck and capacity_free leave the inbox and are not repeated (US4)"
+    state: queued
+tasks:
+  - id: spec
+    unit: Spec 3230
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: spec only, no code to check
+  - id: tasks
+    unit: Tasks 3230
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: doc-set
+        status: run
+        result: complete
+      - gate: criteria-observables
+        status: run
+        result: "pass, spec has no observables table"
+      - gate: scoped-gate
+        status: excluded
+        reason: specs only, no code
+decisions:
+  - id: D1
+    phase: spec
+    question: "How long are the grouping window and the maximum age of a quiet event, and are they settings?"
+    answer: "60 seconds and 30 minutes, fixed constants, not settings"
+    by: supervisor
+    evidence: "unit prompt of the spec unit, 2026-12-30"
+  - id: D2
+    phase: spec
+    question: "Which class has each message a coordinator can get?"
+    answer: "The table in spec.md, Which message has which class; an unknown type is now; stuck is grouped; the go-ahead question and the coordinator's own worker-setting question never enter its inbox and have no class"
+    by: agent-resolved
+    evidence: "issue #3230 scope list; the next hints in crates/micold-orchestrator/src/coordination; go_ahead_store.rs settle_go_ahead and worker_proposals_store.rs propose store both questions acknowledged"
+  - id: D3
+    phase: spec
+    question: "Does a quiet event that read_inbox returned and nobody acknowledged wake the coordinator after 30 minutes?"
+    answer: "No: returned counts as delivered; it stays listed until acknowledged"
+    by: agent-resolved
+    evidence: "issue #3230 acceptance: a quiet event must not wait for ever; spec.md FR-008"
+  - id: D5
+    phase: spec
+    question: "Which unacknowledged messages can cause a line to be typed again?"
+    answer: "Every class until read_inbox returned it, when a line told of it; the same for one that became due while a line was outstanding; after that only now and grouped, also when no line told of it; a repeated line tells of nothing new"
+    by: agent-resolved
+    evidence: "spec review round 1 F1 and F2, round 2 F1, round 3 F1; coordinator_wakes.rs unread(); spec.md FR-009"
+  - id: D4
+    phase: spec
+    question: "When does a capacity_free offer nothing new?"
+    answer: "Same or fewer tasks and phases as one acknowledged while it held, and only the room went away and came back since; a start or a refused start makes it new"
+    by: agent-resolved
+    evidence: "coordination/announce.rs and queue.rs look() forget and tell again on each return of room; spec.md FR-015"
+  - id: D6
+    phase: spec
+    question: "Round 3 of the spec review still found a MAJOR: one more scoped round for its fix, or accept the spec as it is?"
+    answer: "One more scoped review of the last fix, on Sonnet"
+    by: supervisor
+    evidence: "coordinator's answer to the spec unit's escalation, 2026-12-30; round 4 found one MINOR"
+  - id: D7
+    phase: clarify
+    question: "Does a question that was answered or closed before it was acknowledged still count in the inbox, and can its line hold back a later wake-up?"
+    answer: "No to both, as with a withdrawn event"
+    by: agent-resolved
+    evidence: "specs/2778-coordinator-web/spec.md FR-036; crates/micold-core/src/coordination/message.rs inbox(); spec.md FR-012"
+  - id: D8
+    phase: clarify
+    question: "Does specs/2814-kanban-phase-capacity SC-013 (a turn within 60 seconds of each change) still hold for grouped events?"
+    answer: "Only for now; grouped adds its window and at most 10 seconds, quiet has no such bound"
+    by: agent-resolved
+    evidence: "spec.md FR-004 to FR-006, the decided window (D1)"
+  - id: D9
+    phase: plan
+    question: "May a line be typed once more when the orchestrator stops between typing it and recording it, and by what is an offer judged as startable at its acknowledgement?"
+    answer: "Yes, that one line; by the last look, and an offer whose room was unknown then covers nothing. Spec FR-011, FR-015, FR-017 and SC-005 say so"
+    by: agent-resolved
+    evidence: "plan review round 1 F3, F5, F6; research.md R5 and R10"
+reviews:
+  - review: Spec review
+    round: 1
+    scope: design
+    snapshot: "c7d5adffc175d2e7735e3494800a2f4be8383e07:e1c28a37d75c4e08fd3f8f1347a3fa81e99b2046"
+    head: b8b169336a24a68d660d6de9f824bea6f3cffefd
+    verdict: "CHANGES: 3 MAJOR, 3 MINOR, all fixed"
+  - review: Spec review
+    round: 2
+    scope: design
+    snapshot: "1366eeb68727e90c3881d87882f6d332934d2107:b8b169336a24a68d660d6de9f824bea6f3cffefd"
+    head: 8840cbaa1dc4a3d11c2cebd5aa5bf9308f4c0ba2
+    verdict: "CHANGES: 1 MAJOR, 2 MINOR, all fixed"
+  - review: Spec review
+    round: 3
+    scope: design
+    snapshot: "9ea6b4e13c80465ced8d50afb80245a3e3f9c188:8840cbaa1dc4a3d11c2cebd5aa5bf9308f4c0ba2"
+    head: c07059b8bb02ad450fa977661444cd3a246bb641
+    verdict: "CHANGES: 1 MAJOR, 3 MINOR, all fixed, fix not reviewed"
+  - review: Spec review
+    round: 4
+    scope: design
+    snapshot: "fa6ba2a38e626104e32e6a20e3f74747886f39fb:7a291250e2ca84c70111f4bbdc695ff1c6220eff"
+    head: 19e2faebfbdb1fc77e7ae39728c96d3c4bbb5630
+    verdict: "MINOR-ONLY: 1 MINOR, fixed"
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "b5b4a819b62ba28dea467ac76419a1a72e3969ec:c1b99b471830a7a734fa3edaf1ad72bb26858573"
+    head: f614d7ecf5e01038a0339fb2102b576270fa33b2
+    verdict: "CHANGES: 4 MAJOR, 3 MINOR, all fixed"
+  - review: Plan review
+    round: 2
+    scope: design
+    snapshot: "ce681caf9f910f1b5a862b6900abe840cbc08ec8:94f7c779f1bf625d7257b04f02281769ad41508f"
+    head: 31b4d18536e03f79b5cb55f7effe043e0dbfd511
+    verdict: "CHANGES: 3 MAJOR, 2 MINOR, all fixed"
+  - review: Plan review
+    round: 3
+    scope: design
+    snapshot: "35a105e57d3bdd0689df44750e4e13c450a20054:bec31b9d802a6c08f2abe013737f382b590d0260"
+    head: 14aa0567626f9afb999ecf2bc7eadadcab8d1bda
+    verdict: "MINOR-ONLY: 3 MINOR, fixed"
+  - review: Tasks review
+    round: 1
+    scope: design
+    snapshot: "a99ce1ceb63c49f5a9041046a533da9e3ee2239c:7f1daf5b159b91bacd3cbfd9064f242b672520e0"
+    head: b01b34cf9c5eedf2c1e1c2d6d59c2fd0d3d4b846
+    verdict: "CHANGES: 4 MAJOR, 2 MINOR, all fixed"
+  - review: Tasks review
+    round: 2
+    scope: design
+    snapshot: "8f4a07f99625b23675905791b062bf51addf01eb:7f1daf5b159b91bacd3cbfd9064f242b672520e0"
+    head: b01b34cf9c5eedf2c1e1c2d6d59c2fd0d3d4b846
+    verdict: CLEAN
+  - review: Spec review
+    round: 5
+    scope: design
+    snapshot: "19e2faebfbdb1fc77e7ae39728c96d3c4bbb5630:ce861c6fa437b9dcfc2d4527010197e74e23833e"
+    head: ce861c6fa437b9dcfc2d4527010197e74e23833e
+    verdict: "MINOR-ONLY: 3 MINOR, fixed"
+  - review: Spec review
+    round: 6
+    scope: design
+    snapshot: "b01b34cf9c5eedf2c1e1c2d6d59c2fd0d3d4b846:be420970194400e301d63eefa7400a28dd50eef7"
+    head: be420970194400e301d63eefa7400a28dd50eef7
+    verdict: "MINOR-ONLY: 1 MINOR, fixed"
+  - review: Plan review
+    round: 4
+    scope: design
+    snapshot: "b01b34cf9c5eedf2c1e1c2d6d59c2fd0d3d4b846:be420970194400e301d63eefa7400a28dd50eef7"
+    head: be420970194400e301d63eefa7400a28dd50eef7
+    verdict: CLEAN
+  - review: Tasks review
+    round: 3
+    scope: design
+    snapshot: "b01b34cf9c5eedf2c1e1c2d6d59c2fd0d3d4b846:be420970194400e301d63eefa7400a28dd50eef7"
+    head: be420970194400e301d63eefa7400a28dd50eef7
+    verdict: CLEAN
+declined:
+  - milestone: M1
+    review: speckit-analyze
+    finding: "C2: split M1 (16 tasks) into foundation and behaviour"
+    why: "phase 2 has no observable deliverable (milestones.md rule 1) and US1 to US3 are one rule; reason recorded under tasks.md Milestones"
+handover: None.
+escalation: None.
+followups: []
+phase_times:
+  - phase: spec
+    kind: work
+    started_at: "2026-12-30T00:00:00Z"
+    ended_at: "2026-12-30T01:13:25Z"
+    wall_seconds: 4405
+  - phase: clarify
+    kind: work
+    started_at: "2026-12-30T01:13:25Z"
+    ended_at: "2026-12-30T01:15:07Z"
+    wall_seconds: 102
+  - phase: plan
+    kind: work
+    started_at: "2026-12-30T01:15:07Z"
+    ended_at: "2026-12-30T01:32:35Z"
+    wall_seconds: 1048
+  - phase: tasks
+    kind: work
+    started_at: "2026-12-30T01:32:35Z"
+    ended_at: "2026-12-30T01:39:22Z"
+    wall_seconds: 407
+tokens:
+  - phase: spec
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: self
+    input: 50
+    cache_read: 1458896
+    cache_write: 171373
+    output: 11436
+    cost_eq: 545866
+    wall_s: 8519
+    tool_calls: 34
+    rebuilds: 1
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Re-review spec 3230 round 3 [a39d4a]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 8
+    cache_read: 89461
+    cache_write: 40850
+    output: 10400
+    cost_eq: 112017
+    wall_s: 8344
+    tool_calls: 7
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Spec 3230 [a6ba1c]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 34
+    cache_read: 1861387
+    cache_write: 183740
+    output: 31256
+    cost_eq: 572128
+    wall_s: 7951
+    tool_calls: 38
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Review spec 3230 [a96e86]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 14
+    cache_read: 340263
+    cache_write: 104079
+    output: 12993
+    cost_eq: 229104
+    wall_s: 8094
+    tool_calls: 20
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Spec 3230 part 2 [aa1d0f]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 38
+    cache_read: 865904
+    cache_write: 82898
+    output: 20778
+    cost_eq: 294141
+    wall_s: 8479
+    tool_calls: 25
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Re-review spec 3230 round 4 [ac554e]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 10
+    cache_read: 119369
+    cache_write: 38910
+    output: 9905
+    cost_eq: 110109
+    wall_s: 8468
+    tool_calls: 8
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Re-review spec 3230 round 2 [af83f5]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 18
+    cache_read: 359047
+    cache_write: 59627
+    output: 13570
+    cost_eq: 178306
+    wall_s: 8250
+    tool_calls: 11
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 172
+    cache_read: 5094327
+    cache_write: 681477
+    output: 110338
+    cost_eq: 2041671
+    wall_s: 58105
+    tool_calls: 143
+    rebuilds: 1
+    review_rounds: "4"
+  - phase: spec
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 86
+    cache_read: 3067554
+    cache_write: 370717
+    output: 65027
+    cost_eq: 1095373
+    wall_s: 24524
+    tool_calls: 83
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 86
+    cache_read: 2026773
+    cache_write: 310760
+    output: 45311
+    cost_eq: 946298
+    wall_s: 33581
+    tool_calls: 60
+    rebuilds: 1
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: self
+    input: 2
+    cache_read: 107032
+    cache_write: 1079
+    output: 629
+    cost_eq: 16008
+    wall_s: 104
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Clarify 3230 [a44c54]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 20
+    cache_read: 371209
+    cache_write: 84302
+    output: 9486
+    cost_eq: 189948
+    wall_s: 8582
+    tool_calls: 19
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Spec 3230 part 2 [aa1d0f]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 2
+    cache_read: 90648
+    cache_write: 1916
+    output: 384
+    cost_eq: 13382
+    wall_s: 11
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 196
+    cache_read: 5663216
+    cache_write: 768774
+    output: 120837
+    cost_eq: 2261009
+    wall_s: 66802
+    tool_calls: 164
+    rebuilds: 1
+    review_rounds: "4"
+  - phase: clarify
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 108
+    cache_read: 3529411
+    cache_write: 456935
+    output: 74897
+    cost_eq: 1298703
+    wall_s: 33117
+    tool_calls: 103
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 88
+    cache_read: 2133805
+    cache_write: 311839
+    output: 45940
+    cost_eq: 962306
+    wall_s: 33685
+    tool_calls: 61
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: self
+    input: 6
+    cache_read: 218365
+    cache_write: 3775
+    output: 1380
+    cost_eq: 36292
+    wall_s: 477
+    tool_calls: 2
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan 3230 [a30388]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 26
+    cache_read: 1217681
+    cache_write: 180928
+    output: 42269
+    cost_eq: 559299
+    wall_s: 8967
+    tool_calls: 39
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan review 3230 round 3 [a40148]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 24
+    cache_read: 570943
+    cache_write: 72174
+    output: 15648
+    cost_eq: 225576
+    wall_s: 638
+    tool_calls: 22
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Clarify 3230 [a44c54]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 2
+    cache_read: 92052
+    cache_write: 2359
+    output: 392
+    cost_eq: 14116
+    wall_s: 5
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan review 3230 round 2 [a56c77]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 24
+    cache_read: 737749
+    cache_write: 105540
+    output: 21691
+    cost_eq: 314179
+    wall_s: 487
+    tool_calls: 25
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan 3230 part 2 [a57719]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 38
+    cache_read: 1238467
+    cache_write: 115666
+    output: 24847
+    cost_eq: 392702
+    wall_s: 9629
+    tool_calls: 29
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan review 3230 [aee055]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 18
+    cache_read: 861655
+    cache_write: 171287
+    output: 21169
+    cost_eq: 406137
+    wall_s: 214
+    tool_calls: 32
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 334
+    cache_read: 10600128
+    cache_write: 1420503
+    output: 248233
+    cost_eq: 4209310
+    wall_s: 87219
+    tool_calls: 314
+    rebuilds: 2
+    review_rounds: "7"
+  - phase: plan
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 192
+    cache_read: 6939266
+    cache_write: 927175
+    output: 163574
+    cost_eq: 2670957
+    wall_s: 51932
+    tool_calls: 204
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 142
+    cache_read: 3660862
+    cache_write: 493328
+    output: 84659
+    cost_eq: 1538353
+    wall_s: 35287
+    tool_calls: 110
+    rebuilds: 1
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: self
+    input: 4
+    cache_read: 111886
+    cache_write: 1581
+    output: 722
+    cost_eq: 17965
+    wall_s: 1062
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "general-purpose [a4a9a3]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 18
+    cache_read: 665941
+    cache_write: 117606
+    output: 16492
+    cost_eq: 296080
+    wall_s: 9863
+    tool_calls: 17
+    rebuilds: 1
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Plan 3230 part 2 [a57719]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 2
+    cache_read: 123416
+    cache_write: 847
+    output: 392
+    cost_eq: 15363
+    wall_s: 7
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Tasks review 3230 [a67f8b]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 12
+    cache_read: 382116
+    cache_write: 120597
+    output: 9972
+    cost_eq: 238830
+    wall_s: 9970
+    tool_calls: 17
+    rebuilds: 1
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Tasks review 3230 round 2 [aa870e]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 8
+    cache_read: 74691
+    cache_write: 33742
+    output: 2255
+    cost_eq: 60930
+    wall_s: 10012
+    tool_calls: 4
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Tasks 3230 [adac6c]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 54
+    cache_read: 2055833
+    cache_write: 118534
+    output: 23665
+    cost_eq: 472130
+    wall_s: 10037
+    tool_calls: 36
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 432
+    cache_read: 14014011
+    cache_write: 1813410
+    output: 301731
+    cost_eq: 5310608
+    wall_s: 128170
+    tool_calls: 390
+    rebuilds: 4
+    review_rounds: "9"
+  - phase: tasks
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 206
+    cache_read: 7444798
+    cache_write: 1048619
+    output: 173938
+    cost_eq: 2925150
+    wall_s: 61909
+    tool_calls: 222
+    rebuilds: 2
+    review_rounds: -
+  - phase: tasks
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 226
+    cache_read: 6569213
+    cache_write: 764791
+    output: 127793
+    cost_eq: 2385458
+    wall_s: 66261
+    tool_calls: 168
+    rebuilds: 2
+    review_rounds: -

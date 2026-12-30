@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use micold_core::platform::area_files::{AreaFilesAnswer, AreaFilesAsk};
 use micold_core::platform::client_api::messages::{
     CoordinatorRuntimeView, RequestBody, ServerBody,
 };
@@ -47,10 +48,46 @@ impl Coordinating {
     }
 
     /// Refuses `request` where it starts, or puts input into, the worker of a task on hold, or
-    /// changes a daemon that was made for one worker.
+    /// changes a daemon that was made for one worker. One that starts the worker of a finished task is
+    /// noted.
     pub(crate) async fn admit(&self, request: &RequestBody) -> Result<(), ApiError> {
         worker_loss::refuse_on_hold(&self.coordination, &*self.daemons, request).await?;
-        worker_loss::refuse_on_worker(&self.coordination, &*self.daemons, request).await
+        worker_loss::refuse_on_worker(&self.coordination, &*self.daemons, request).await?;
+        worker_loss::person_starts(&self.coordination, &*self.daemons, request).await
+    }
+
+    /// The user stopped or deleted `session`.
+    pub(crate) async fn ended(self, session: String) {
+        if let Err(error) = worker_loss::person_ended(self.coordination, session).await {
+            // A later look finds it down.
+            tracing::warn!(error = %error.message, "the end of a person's session was not stored");
+        }
+    }
+
+    /// Tell the coordinators and running workers of `project` its new rules (#3160).
+    /// **Blocking.**
+    pub(crate) fn tell_rules(&self, project: &str) {
+        let pointers = self.coordination.tell_rules_changed(project);
+        deliver_or_park(&self.coordination, &*self.daemons, &self.handle, &pointers);
+    }
+
+    /// The files of a coordinator's state area (#3160).
+    pub(crate) async fn state_files(
+        self,
+        coordinator: String,
+        ask: AreaFilesAsk,
+    ) -> Result<AreaFilesAnswer, ApiError> {
+        let coordination = Arc::clone(&self.coordination);
+        let (answer, pointer) =
+            coordinator_runtime::area_files(&*self.daemons, coordination, coordinator, ask).await?;
+        if let Some(pointer) = pointer {
+            let (coordination, daemons, handle) = (self.coordination, self.daemons, self.handle);
+            // Typing it blocks; the answer does not wait for it.
+            tokio::task::spawn_blocking(move || {
+                deliver_or_park(&coordination, &*daemons, &handle, &[pointer]);
+            });
+        }
+        Ok(answer)
     }
 
     /// `start_coordinator_session`.

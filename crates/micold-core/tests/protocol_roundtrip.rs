@@ -159,6 +159,11 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             focused: false,
             in_view: None,
         },
+        ClientMsg::SendNow {
+            req: 3218,
+            session: sid(),
+            entries: vec![micold_core::sessions::structured::QueueEntryId(7)],
+        },
         ClientMsg::SessionInput {
             session: sid(),
             serial: 42,
@@ -1299,7 +1304,28 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
                 id: micold_core::sessions::structured::QueueEntryId(1),
                 text: "queued".into(),
                 attachments: vec![],
+                unsure: true,
             }],
+            handed: Some(vec![
+                micold_core::platform::protocol::messages::HandedSummary {
+                    id: micold_core::sessions::structured::QueueEntryId(4),
+                    text: "opens the turn".into(),
+                    attachments: vec![],
+                    when: micold_core::platform::protocol::messages::HandOverTime::Next,
+                },
+                micold_core::platform::protocol::messages::HandedSummary {
+                    id: micold_core::sessions::structured::QueueEntryId(2),
+                    text: "handed".into(),
+                    attachments: vec![],
+                    when: micold_core::platform::protocol::messages::HandOverTime::NextPause,
+                },
+                micold_core::platform::protocol::messages::HandedSummary {
+                    id: micold_core::sessions::structured::QueueEntryId(3),
+                    text: "/compact".into(),
+                    attachments: vec![],
+                    when: micold_core::platform::protocol::messages::HandOverTime::TurnEnd,
+                },
+            ]),
         },
         // #2383: the memory state, and its absence.
         DaemonMsg::Memory {
@@ -1452,7 +1478,7 @@ fn the_minimum_compatible_version_stays_97() {
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
     assert_eq!(
         micold_core::platform::protocol::version::PROTOCOL_VERSION,
-        140
+        143
     );
 }
 

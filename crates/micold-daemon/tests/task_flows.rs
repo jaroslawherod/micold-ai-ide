@@ -151,7 +151,7 @@ async fn a_session_starts_on_the_flow_it_names_or_not_at_all() {
     let of_flow: Vec<_> = of_flow
         .filter(|(name, _)| name.starts_with("MICOLD_FLOW_"))
         .collect();
-    assert_eq!(of_flow.len(), 5, "{env}");
+    assert_eq!(of_flow.len(), 6, "{env}");
     for (name, value) in of_flow {
         assert_eq!(settings["env"][name], value, "{name}");
     }
@@ -266,6 +266,7 @@ impl Shop {
             worktrees,
             harness: "shop".to_owned(),
             access: WorkspaceAccess {
+                rules: None,
                 task_id: TaskId::new("workspace-u-2"),
                 git_identity: None,
                 grants: Vec::new(),

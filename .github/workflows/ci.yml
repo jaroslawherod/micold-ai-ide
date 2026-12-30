@@ -104,7 +104,8 @@ jobs:
       prod_matrix: ${{ steps.verdict.outputs.prod_matrix }}
       # #2845: whether the chart job builds the orchestrator image the way a release does, compiling inside the Dockerfile.
       image_cold: ${{ steps.verdict.outputs.image_cold }}
-      # #3060: whether the flow framework is checked in the images with the real claude (scripts/checks/flow-plugin-smoke.sh), about 8 min.
+      # #3060: whether the flow framework is checked in the images with the real claude (scripts/checks/flow-plugin-smoke.sh), about 8 min,
+      # and with it the files that token use is read from (#3141, scripts/checks/token-use-smoke.sh).
       flow_images: ${{ steps.verdict.outputs.flow_images }}
       # #2826: the e2e jobs are planned by path (scripts/ci/ci-plan.sh, scripts/ci/ci-e2e-map.txt). `run_e2e` is true when the plan
       # needs the e2e images (so any kind job); the others say which job families run. A push, the nightly, a dispatch and the
@@ -197,7 +198,7 @@ jobs:
           echo "image_cold=$cold" >> "$GITHUB_OUTPUT"
           flow=true
           case "${{ github.event_name }}" in
-            pull_request | push | merge_group) git diff --quiet "$BASE...HEAD" -- flow packaging scripts/checks/flow-plugin-smoke.sh scripts/checks/flow-plugin-smoke.py crates/micold-e2e/src/bin/micold-fake-model.rs crates/micold-e2e/src/sessions/fake_model.rs .github/workflows/ci.yml 2>/dev/null && flow=false ;;
+            pull_request | push | merge_group) git diff --quiet "$BASE...HEAD" -- flow packaging scripts/checks/flow-plugin-smoke.sh scripts/checks/flow-plugin-smoke.py crates/micold-e2e/src/bin/micold-fake-model.rs crates/micold-e2e/src/sessions/fake_model.rs .github/workflows/ci.yml scripts/checks/token-use-smoke.sh scripts/checks/token-use-smoke.py crates/micold-core/src/sessions/token_use 2>/dev/null && flow=false ;;
           esac
           echo "flow_images=$flow" >> "$GITHUB_OUTPUT"
           if scripts/ci/ci-plan-select.sh rust-needed; then echo "plan_rust=true"; else echo "plan_rust=false"; fi >> "$GITHUB_OUTPUT"
@@ -707,6 +708,17 @@ jobs:
           cargo nextest run --release -p micold-core --lib --test main \
             --no-fail-fast --test-threads 1 \
             -E '(binary(=main) & test(jira_site_release::)) | (kind(lib) & test(review::anchor::tests::two_hundred_comments_locate_inside_the_budget))'
+      # #3180: the real Claude Code and Copilot, in the versions the workers' image has, run the `micold`
+      # command without a permission question. Only the model is a stand-in, so no account is needed.
+      - name: Test (the micold command in the real AI CLIs)
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/ci/ci-plan-select.sh has-crate micold-orchestrator || { echo "micold-orchestrator is not in the plan"; exit 0; }
+          pinned() { sed -n "s/^ARG $1=//p" packaging/sandbox/Containerfile; }
+          npm install -g --no-audit --no-fund --prefix "$RUNNER_TEMP/clis" \
+            "@anthropic-ai/claude-code@$(pinned CLAUDE_CODE_VERSION)" "@github/copilot@$(pinned COPILOT_CLI_VERSION)"
+          MICOLD_REAL_CLI_DIR="$RUNNER_TEMP/clis/bin" cargo nextest run -p micold-orchestrator --test command_real_cli \
+            --run-ignored only --no-tests fail --no-fail-fast
 
   # #1931: do the tests notice a change to the lines this pull request changed? `cargo mutants
   # --in-diff` mutates only those lines (scripts/ci/mutants-diff.sh), each mutant tested by its own
@@ -920,6 +932,10 @@ jobs:
         env:
           DOCKER_BUILDKIT: "1"
         run: scripts/checks/flow-plugin-smoke.sh --images
+      # #3141: the real claude of that daemon image writes the files that token use is read from.
+      - name: Token use read from the files of the real claude
+        if: needs.classify.outputs.run_e2e != 'true' && needs.classify.outputs.flow_images != 'false'
+        run: scripts/checks/token-use-smoke.sh micold-flow-smoke/daemon
 
   # #2473: the e2e images, built once. Every e2e job below used to compile the orchestrator (6 to 9 min) and
   # most the daemon (2.5 to 6.5 min) cold inside `docker build`: BuildKit's cargo cache mounts are neither kept
@@ -969,6 +985,10 @@ jobs:
         env:
           MICOLD_E2E_PREBUILT: "1"
         run: scripts/checks/flow-plugin-smoke.sh --images
+      # #3141: the real claude of that daemon image writes the files that token use is read from.
+      - name: Token use read from the files of the real claude
+        if: needs.classify.outputs.flow_images != 'false'
+        run: scripts/checks/token-use-smoke.sh micold-flow-smoke/daemon
       # scripts/tests/e2e-images.test.sh runs in `shell suites`, off this critical path.
       - name: Save the images and the test binaries
         run: |

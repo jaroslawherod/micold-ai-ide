@@ -911,6 +911,10 @@ impl PodPorts for Ports {
         Box::pin(self.0.gone(id))
     }
 
+    fn rolling<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Option<bool>> {
+        Box::pin(self.0.rolling(id))
+    }
+
     fn linked<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Option<bool>> {
         Box::pin(self.0.linked(id))
     }
@@ -1047,6 +1051,7 @@ mod tests {
             session_id: None,
             workspace: None,
             parking: Default::default(),
+            person_since: None,
         }
     }
 

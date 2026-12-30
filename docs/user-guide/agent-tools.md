@@ -20,7 +20,7 @@ These tools only read. None of them changes anything.
 
 | Tool | What it answers |
 |---|---|
-| `whoami` | Which session is asking, its project, the worktree it runs in, and its AI CLI |
+| `whoami` | Which session is asking, its project, the worktree it runs in, and its AI CLI. The worker of a task also gets its `task`: the `id`, the `phase` and `waiting`, which is what the task waits for, or `null`. For a place in IMPLEMENT, `waiting` has the `position` that the [board](coordinators.md) shows. When the task cannot be read, `task` is `{"state": "unknown"}` with a `note`: ask again. |
 | `list_worktrees` | The project's worktrees as the sidebar lists them: `default` (the project folder itself) first, then each worktree with its branch, its health (`clean`, `missing` or `prunable`), whether the application created it, how many sessions it hosts and, for one an assistant created, its `parent` and `parent_state`. `parent` narrows the list to one worktree's direct children |
 | `list_branches` | Every local and remote-tracking branch, the worktree it is checked out in, and, when a new worktree could not use it, the same explanation the new-worktree dialog gives |
 | `list_sessions` | The project's sessions with their label, AI CLI, state, activity and worktree. The calling session is marked. A session that another session started also names that session (`origin`) and whether it still exists (`origin_state`: `known` or `removed`); sessions you started carry neither. A session in a worktree that has a parent also carries `parent` and `parent_state` (see [Which worktree created this one](#which-worktree-created-this-one-parent)), whichever session started it. It can be narrowed to one worktree |
@@ -534,7 +534,7 @@ session and of the orchestrator, and each one is read once.
 | `read_inbox` | both | Returns what has not been acknowledged yet, oldest first: answers and events for a worker; questions, dones, events and notices for the coordinator. Pass the ids you handled in `ack`. |
 | `answer_question` | the coordinator | Answers a question with `text` or one of its `option`s. |
 | `escalate_question` | the coordinator | Flags a question for you; the coordinator may still answer it. |
-| `close_unit` | the coordinator | Ends a worker's unit: its state becomes `done`. One that is still starting is cancelled. The place of the worker is free once nothing in it is unsaved. `lost` in the answer says that its workspace was gone, with what was not pushed. The runtime closes the unit of a queued task that is done by itself. `session` is the worker's session, or the `unit` that `list_queue` shows, also when the worker stopped or its worktree was deleted. When the unit belongs to a queued task that is over by then, a worker session that still runs is stopped once its turn ends. |
+| `close_unit` | the coordinator | Ends a worker's unit: its state becomes `done`. One that is still starting is cancelled. The place of the worker is free once nothing in it is unsaved. `lost` in the answer says that its workspace was gone, with what was not pushed. The runtime closes the unit of a queued task that is done by itself, once its hand-off is over; a call before that cancels the hand-off. `session` is the worker's session, or the `unit` that `list_queue` shows, also when the worker stopped or its worktree was deleted. When the unit belongs to a queued task that is over by then, a worker session that still runs is stopped once its turn ends. |
 
 A worker that calls a coordinator's tool, or a coordinator that calls `ask_coordinator` or
 `report_done`, is refused (`worker_answer`, `coordinator_ask`).
@@ -548,7 +548,7 @@ the phases of its project's [board](coordinators.md#board) by what happens to it
 | Tool | Who calls it | What it does |
 |---|---|---|
 | `enqueue_task` | the coordinator | Adds a task: `project`, `title`, and the `brief` the worker starts with; `after` names a task it comes after; `issue` (`number`, optional `repository`) the GitHub issue it works on. |
-| `list_queue` | the coordinator | Lists the queue top first, each task with its `phase`, what its [`worker` does now](#what-a-worker-does-now), `blocks`, what it is `waiting` for, `on_hold`, `waits_for_room`, `first`, `after`, project and unit; `boards` gives each project's count and limit per phase, its rules and the global cap. |
+| `list_queue` | the coordinator | Lists the queue top first, each task with its `phase`, what its [`worker` does now](#what-a-worker-does-now), `blocks`, what it is `waiting` for, `on_hold`, `waits_for_room`, `slot_released`, `first`, `after`, project and unit; `boards` gives each project's count and limit per phase (`phases.<phase>`, with the tasks it does not count, such as `released`), its rules and the global cap. |
 | `start_task` | the coordinator | Starts a worker for a `task` in TODO with its brief as the first prompt; returns its `unit`, with the `state` `starting` when the worker gets a pod of its own. |
 | `reorder_task` | the coordinator | Moves a `task` in TODO to `position`; starts nothing. |
 | `set_task_after` | the coordinator | Sets or clears the task a `task` comes after, also when it already started; a task that was blocked by it goes on. |
@@ -557,13 +557,17 @@ the phases of its project's [board](coordinators.md#board) by what happens to it
 | `resume_task` | the coordinator, when you asked for it | Takes the hold of a `task` away; its worker goes on once there is room and is told by the runtime. |
 | `run_task_first` | the coordinator, when you asked for it | Runs a `task` before all others, and puts the tasks in `hold` on hold for it. Without `hold` and without room nothing changes: the answer has `needs_choice`, and `room` with what is full and which tasks have it, so that the coordinator asks you which to hold. `hold: []` marks the task without holding one. |
 | `clear_task_first` | the coordinator, when you asked for it | Takes that mark away. Tasks that were put on hold for it stay on hold. |
-| `record_plan` | the worker of a task | Stores its `plan` (at most 16 KiB) and answers the `phase` the task is in now: `implement`, or still `plan` when that phase is full or a question is open. |
+| `record_plan` | the worker of a task | Stores its `plan` (at most 16 KiB) and answers the `phase` the task is in now: `implement`, or still `plan` when something holds it. What that is stands in `waiting` (for a place in IMPLEMENT with the `position` in the line), `blocks` (an open question, for example) and `on_hold`, as in `list_queue`. `next` says it in words, with what to do now. |
 | `report_plan_invalid` | the worker of a task, or the coordinator | Says that the recorded plan does not hold, with the `reason` (at most 4 KiB; a coordinator also names the `task`): the task goes back to PLAN and needs a new plan. |
 | `report_not_ready` | the worker of a task | Says, before a plan is recorded, that the task does not say enough to be done, with 1 to 20 texts in `missing` (each at most 1 KiB, together 12 KiB): the task goes back to TODO, the worker's unit is closed and its session ends. A repeat gets the same answer. See [A task that is not ready](project-flows.md#a-task-that-is-not-ready). |
+| `report_hand_off` | the worker of a finished task | Reports the hand-off that the runtime asked for once the task is Done: `outcome` is `finished` or `left`, and `body` (at most 8 KiB) says how each acceptance line was checked and what is left. The runtime then reads the issue itself and closes the unit. A repeat gets the same answer. See [After the merge](project-flows.md#after-the-merge). |
 
 A task starts in PLAN, or in IMPLEMENT when its issue has the fast-path label. In PLAN the worker
 records its plan before it changes code. The task then goes to IMPLEMENT when that phase has room;
-when it had to wait, a `phase_open` event tells the worker to go on. `report_pr` moves it to CI, and
+when it had to wait, the worker ends its turn, and once the task has its place a `phase_open` event tells it to go
+on. The worker gets a line in its session for that event, also after its session was away or stopped, and one
+more line when it then rests for 30 seconds without reading the event. A worker whose task moved at once did
+not wait: it gets the usual line, which is not repeated. `report_pr` moves the task to CI, and
 green checks move it to REVIEW/SHIP. While a task is in CI or REVIEW/SHIP its worker's session is
 stopped, so end the turn after `report_pr`. Ask your questions before it: an answer reaches a stopped
 worker only when its task comes back. `list_queue` gives each task's `auto_fix`: the value `in_force` (`on` or `off`) and the user's
@@ -596,6 +600,17 @@ decision, the note and the outcome, `review_waiting` once when a task waits long
 carries the user's `note`. A task is done when its pull requests merged, or when its worker
 reports `succeeded` without a pull request.
 
+A task can ship in several pull requests, one after another. The worker says with `more_follows` in
+`report_pr` that more follow the one it reports. When that one merges, the task does not end: it goes
+back to IMPLEMENT, waiting for room there if it must, and a `returned` event with the cause
+`part_merged` names the merged pull requests. The worker brings its workspace up to the base branch and
+opens the next one, which needs its own approval. The word of the latest report decides: `more_follows`
+given says so, the first report of a pull request without it says that nothing follows, and a repeated
+one without it says nothing. A `report_done` with `succeeded` also says that nothing follows. The task
+is done once its last pull request merges, or when the worker reports `succeeded` with all of them
+merged. Until then no list calls its unit ready to close. A task on hold stays on hold and goes on after
+the resume.
+
 `start_task` is refused `unknown_task`, `task_running`, `task_finished`, `task_blocked`,
 `task_waiting` (naming the task it comes after, which is not in CI yet), `project_not_assigned` (the
 task becomes blocked until the project is selected again) or `no_capacity` (the task stays in TODO).
@@ -605,11 +620,16 @@ A `no_capacity` for a full phase says which one in `full`: `phase`, `count` and 
 tasks that could start and the phase each would enter. Only a coordinator refused for capacity
 is told; one whose start failed for another cause is not. A task that comes after one that fails or is
 cancelled becomes blocked. One `item_blocked` event per cause tells the coordinator: `dependency`,
-`bounce_limit`, `worker_failed`, `worker_stopped`, `workspace_lost`, `pr_closed`, `unreachable`, `waiting_for_room` or `go_ahead`. A worker
-counts as stopped when two looks about 10 seconds apart find its session stopped. When a worker that
-was blocked as `worker_failed` or `worker_stopped` runs again, the block goes and one `item_unblocked`
-event says so. When a pull request still has no check
+`bounce_limit`, `worker_failed`, `worker_stopped`, `workspace_lost`, `pr_closed` or `go_ahead`. The blocks
+`unreachable` and `waiting_for_room` come as `worker_unreachable` and `worker_waiting_for_room` instead. A worker
+counts as stopped when two looks about 10 seconds apart find its session stopped. When a pull request still has no check
 after 10 minutes, one `no_checks` event says so.
+
+A task whose worker is dead for 15 minutes (`worker_failed`, `worker_stopped`, `workspace_lost` or
+`unreachable`) gives up its place. It keeps its `phase` and `blocks`, has `slot_released: true`, and
+`phases.<phase>.released` counts it instead of `n`. Its worker, worktree and pull request stay, and the freed
+place is told with `capacity_free` as any other. Once the worker runs again, the task takes a place when there
+is room; until then it has `waits_for_room: true`.
 
 A task on hold is refused `on_hold` by `start_task`, and by `start_session` for its worker. What a coordinator sends to such
 a worker, or answers it, is kept: the call says `on_hold: true`, or `waits_for_room: true` after the resume, and the
@@ -623,7 +643,11 @@ task that runs first; wait, as after `no_capacity`.
 | `task_on_hold`, `task_resumed` | the coordinator | a user gave that order. A held task is not dead: it is not restarted, replaced or closed |
 | `task_first`, `task_first_removed` | the coordinator | a user marked a task to run first, with the tasks `held` for it, or took the mark away |
 | `not_ready` | the coordinator | a worker found that the task lacks what is `missing`: it is in TODO again and does not start by itself. Have the issue completed, then call `start_task`; for a task without an issue queue a new one |
+| `issue_left_open` | the coordinator | the hand-off of a task that is Done ended, and its `issue` is open, or could not be read (`unknown`): see to what is left, with a new task if it is work. Told once |
+| `hand_off_given_up` | the coordinator | the worker of a task that is Done did not finish its hand-off, with the `reason`: check the acceptance lines and close the issue yourself. Told once |
+| `answer_undelivered` | the coordinator | a worker did not read what was sent to it. Without a `text` it could not be told of your answer, which stays in its inbox: do as `next` says. With the `text` its task is **Done** and the hand-off is over: for more work, make a new task. Told once for each |
 | `still_on_hold` | the coordinator | the first task is over or lost its mark, and these tasks are still on hold for it: ask the user whether they go on |
+| `item_unblocked` | the coordinator | a worker that had failed or stopped runs again: the `cause` that went, and in `still_blocked` the causes that still block the task. Do not close its unit |
 | `item_blocked` with `go_ahead` | the coordinator | a task waits for the user's go-ahead: tell the user that the question is under **Needs you**; only the user answers it. Told once while the task waits |
 | `go_ahead_ended` | the coordinator | that wait is over, with its `outcome`: `go_on`, `cleared`, `new_commit`, `setting_on`, `changes_requested` or `ended`. Nothing waits for the user there. **Leave it** does not end the wait and is not told |
 
@@ -685,7 +709,7 @@ Beside the messages above these are:
 | `worker_idle` | the worker ended its turn, its task in PLAN or IMPLEMENT is unfinished and it has no question open: read its last output, then answer it or send it on |
 | `worker_waiting` | the worker stands at a permission prompt or a question for the user |
 | `worker_question` | the worker ended its turn with a question in its text and has none open; `question` is what it wrote. Answer it with `send_session_input`, as there is no open question for `answer_question`, and ask the user when the decision is the user's. It comes at once and in place of `worker_idle` |
-| `stuck` | the worker was silent in its turn for 15 minutes |
+| `stuck` | the worker was silent in its turn for 15 minutes, with no subagent running and, in a structured session, no tool call running. After 15 minutes more the runtime restarts it, and the `worker_interrupted` that follows names that restart in its `cause` |
 | `context_full` | the worker's context is nearly full |
 | `escalated` | a worker without a task failed for good; with one, `item_blocked` says so |
 
@@ -740,7 +764,7 @@ turn with a question in its text (`worker_question`).
 
 | Tool | Who calls it | What it does |
 |---|---|---|
-| `report_pr` | a worker | Links the worker's pull request `number` to its unit; `repository` names the repository when the project has several. Answers the task's `phase` (or how it ended), its `blocks`, what it is `waiting` for and what to do `next`. |
+| `report_pr` | a worker | Links the worker's pull request `number` to its unit; `repository` names the repository when the project has several, and `more_follows` says whether more pull requests of the task follow this one. Answers the task's `phase` (or how it ended), its `blocks`, what it is `waiting` for and what to do `next`. |
 | `watch_pr` | the coordinator | Watches a pull request of a selected `project` (`number`, optional `repository`) that no unit reported; `task` links it to a started task, as its worker's report would. |
 | `list_prs` | the coordinator | Lists its watched pull requests: state, CI, the failing checks, review, page and each linked unit (by its ref) with `ready_to_close`. |
 | `get_pr` | the coordinator | The same for one `project`, `number` and optional `repository`. |
@@ -801,7 +825,8 @@ You can answer a question from the web client too (the *Needs you* inbox). The f
 or the coordinator's, is the one stored; a later answer is refused `already_answered`, naming who
 answered and what. The question for a worker's go-ahead is yours alone, and takes **Go on** or
 **Leave it** only. An answer that arrives after the worker reported done goes to the coordinator as
-a *notice* rather than to the worker.
+a *notice* rather than to the worker, unless the worker still has the hand-off of its finished task to do. Once that
+is over the answer is refused `task_finished`.
 
 When a worker's session ends, or its coordinator is removed, its open questions close as *asker
 gone*: an answer is refused `question_closed`, and you can dismiss the question from the inbox.
@@ -845,10 +870,10 @@ refused `worker_queue`.
 | `invalid_argument` | a required field is missing or blank (`invalid_answer` in the web client: give exactly one of a text and an option) |
 | `request_mismatch` | the `request_id` was used before with other content |
 | `not_found` | no such question, unit or coordinator |
-| `unit_ended` | the worker's session is gone; start a new worker, or `close_unit` one that reported done |
+| `unit_ended` | the worker's session is gone; start a new worker, or `close_unit` one that reported done, unless its task is Done: the runtime closes that one |
 | `unit_unreachable` | the worker's machine does not answer now; try again later |
 | `unknown_task` | no such task in the coordinator's queue |
-| `task_running`, `task_finished` | the task already started, or is done, failed or cancelled |
+| `task_running`, `task_finished` | the task already started, or is done, failed or cancelled. From `send_session_input` and `answer_question`: the task of the worker is **Done** and its hand-off is over, so nobody would read the message, and nothing was stored; for more work, make a new task |
 | `task_blocked`, `task_waiting` | the task is blocked, or comes after a task that is not in CI yet |
 | `on_hold`, `waits_for_room` | the user put the task on hold; it was resumed and waits for a free place |
 | `kept_for_first` | the free room is kept for a task that runs first |
@@ -861,6 +886,7 @@ refused `worker_queue`.
 | `conflict_not_resolved` | the reported pull request still conflicts with its base, and nothing new was pushed; merge the base branch into yours (no rebase, no force push), resolve the conflict and push first |
 | `user_only` | only the user answers whether a worker goes on after its checks failed too often, or may fix failed checks or a conflict, on the coordinator's page under **Chat** or **Needs you** |
 | `empty_plan`, `wrong_phase` | a blank plan; the task is not in the phase this call belongs to, for `report_not_ready` also when it has a plan already |
+| `no_hand_off` | the runtime did not ask this worker for a hand-off, or it is over |
 | `dependency_cycle` | `after` would make the task wait for itself |
 | `empty_brief`, `queue_full` | a blank brief; the queue already holds 200 unfinished tasks |
 | `worker_queue` | a worker called a tool that only a coordinator has: one of the queue, of the diagnostics or of the worker settings |
@@ -1045,7 +1071,72 @@ category and the only code for it). The more specific codes are the role rules a
 | `removed` | `refused_by_policy` | the coordinator is being removed; nothing was created |
 | `invalid_argument` | `invalid_input` | a coordinator call's argument is missing or not one non-empty string |
 | `internal` | `service_error` | the orchestrator could not carry out an allowed coordinator call: retry later |
+| `mcp_only` | `refused_by_policy` | the [`micold` command](#from-the-shell-the-micold-command) was used for a tool that asks you over MCP; nothing was done. Call the MCP tool that `next` names |
+| `not_connected` | `service_error` | the `micold` command found no way to Micold's tools in this session; nothing was called |
+| `outcome_unknown` | `service_error` | the `micold` command got no complete answer; the change may have been made. Look before repeating the call |
+| `output_not_written` | `service_error` | the result of the `micold` command could not be written, for example to a full disk. A call was made all the same: do not repeat one that changes something |
 
+
+## From the shell: the `micold` command
+
+A connected assistant can also call its Micold tools from its shell, with the command `micold`. Use it
+when only a part of a long answer matters: the assistant passes the answer to a filter or a script, and
+only what that prints enters its context. It is also handy to combine or repeat calls. For one small call,
+the MCP tool is as good. The assistant is told about the command when its session starts.
+
+```sh
+micold                                        # how to use it
+micold tools                                  # every tool with a short description
+micold tools create_worktree                  # one tool's description and inputs
+micold call list_sessions | grep -o '"label":"[^"]*"'
+micold call get_session '{"session":"6f1c..."}'
+micold call send_session_input - < input.json  # the inputs from a file, for long texts
+```
+
+The inputs are one JSON object, in one quoted argument or on standard input with `-`. Claude Code asks
+about a here-document (`- <<'EOF'`) that holds JSON, whatever the command is; a file avoids that.
+
+A success prints one JSON document on standard output, the same as the tool's MCP answer. Anything else
+leaves standard output empty and prints the refusal on standard error, as
+`{"error": {"category", "code", "message", "next"}}`.
+
+| Exit status | Means |
+|---|---|
+| `0` | Success |
+| `1` | A refusal or an error, also when the session is not connected or the command line is wrong |
+| `3` | You can still answer the dialog: repeat the call with the `confirmation_id` the refusal names |
+
+The command waits up to 120 seconds for an answer. The AI CLI's own time limit for shell commands can end it
+earlier; a dialog that had no answer yet then closes and nothing is done.
+
+### What the command may do
+
+It acts as the session it runs in. The [role rules](#role-rules), the
+[requests that wait for you](#requests-that-wait-for-you) and the [log](#what-the-log-records) are the same
+as for an MCP call. The assistant may run it without a permission question, as it may use the MCP tools; what
+it runs beside the command, such as `jq`, stays under the session's own rules.
+
+**Some tools work over MCP only.** When a coordinator's rules say that a tool
+[always asks](daemon-configuration.md#coordinator), Claude Code asks you about the MCP call. It cannot see which
+tool a shell command calls, so the command refuses such a tool with the code `mcp_only`, unless Micold shows a
+dialog of its own for it. With the built-in rules these are `delete_worktree`, `close_unit` and
+`cancel_task` in a coordinator's session, and none in other sessions.
+
+**Your own rules for the MCP tools do not cover the command.** A rule such as `mcp__micold__create_session` in
+your Claude Code or Copilot settings, or a sub-agent's list of tools, says nothing about the shell. So:
+
+- A tool that you deny or want to be asked about over MCP can still be called with the command.
+- A sub-agent that has a shell can use the command, also when its list has no Micold tool.
+
+To withhold the command, write a rule for the shell: deny `Bash(micold:*)` in Claude Code's settings, or give
+Copilot the arguments `--deny-tool` and `shell(micold:*)` (`args` of the [AI CLI's configuration](daemon-configuration.md)). To withhold single tools, withhold the command and keep your
+rules for the MCP tools.
+
+### Where it does not work
+
+In a regular terminal, in a session of an AI CLI that is [not connected](#which-sessions-are-connected), and in
+a session that started without its tools, the command ends with status `1` and the code `not_connected`. It
+never offers the tools of your other MCP servers.
 
 ## Which sessions are connected
 
@@ -1091,7 +1182,8 @@ when you stop using the application.
 
 The assistant is allowed to use the `micold` tools without asking you each time. They reach
 nothing outside the project the session already works in, and they change only what you could
-change from the sidebar.
+change from the sidebar. The same holds for the [`micold` command](#from-the-shell-the-micold-command): it is
+allowed, and Copilot is told of it, with arguments and variables of the session alone.
 
 ## What the log records
 

@@ -18,7 +18,7 @@ Board → task page is one step, and the most expensive part, source and tool st
 
 ## Content, in this order
 
-1. Top bar: *Token use: {name}* and the period (`SelectField`; not for a task or session). R-PRIN-2: one bar, no header row under it.
+1. Top bar: *Token use: {name}* and the period (`SelectField`; not for a task or session). At phone width a page with a period has the name alone, on up to two lines, and the period without its visible label. R-PRIN-2: one bar, no header row under it.
 2. Notes (`AppBanner`): *incomplete* (warning), *at least*, removed.
 3. **Total**: one card, `titleLarge` number, then written out: new input, written to the cache, read from the cache, output, weighted tokens. One line *Of these, subagents: 2.1 M tokens* when there were any (US1.4). What stands beside (`beside`) as one line with a link: *Tasks it handed out: 12.4 M tokens, not part of this total*.
 4. **Suggested changes** (M3): up to 5 cards, then *Show all*. A card: what and where (`bodyStrong`), what to change, owner as `AppPill`, *would have saved about 168,000 tokens (26,000 weighted)*, link *Show the evidence* to the row below; menu: *Mark as done…*, *Not useful*. None: *Nothing stands out.* Under them *Done* and *Not useful*, folded (`FoldToggle`).
@@ -54,7 +54,7 @@ New in the kit: **`ShareBar`** (`apps/client/src/ui/ShareBar.tsx`): `{ share: nu
 | `before_recording` | No token use was recorded: its worker was gone before recording began. |
 | `other_cli` | Token use is recorded for Claude Code only. |
 | `old_daemon` | Its daemon is of an older version. The figures come once it is updated. |
-| `none_in_period` | No requests in this period. |
+| `none_in_period` | No requests in this period. Under it *Done* and *Not useful*, when they have entries. |
 
 Never a zero or an empty table in their place. A section without rows says so in one line. A part without tokens has no row.
 

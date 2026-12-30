@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::rc::Rc;
 
 use super::{
-    apply_to, paused, ready, start_barred, wants_session, Board, Item, Limits, MoveCause, Open,
-    Phase, Slot, StartRefusal, StartState,
+    apply_to, held_by, paused, ready, start_barred, wants_session, Board, Checks, Item, Limits,
+    MoveCause, Open, Phase, Slot, StartRefusal, StartState, WaitCause,
 };
 
 /// Where host room is counted.
@@ -363,9 +363,12 @@ fn works_after(board: &Board, item: &Item) -> bool {
 fn asks_of(board: &Board, at: usize, item: &Item, open: &Open) -> Vec<Ask> {
     let returning = open.want.filter(|w| w.cause.is_return());
     let to_todo = returning.is_some_and(|w| w.cause == MoveCause::RejectedToTodo);
-    let resumed_blocked =
-        matches!(open.slot, Slot::AfterHold { .. }) && !open.blocks.is_empty() && !to_todo;
-    if open.on_hold() && !to_todo || resumed_blocked {
+    let rests = match open.slot {
+        Slot::OnHold | Slot::Released => true,
+        Slot::AfterHold { .. } => !open.blocks.is_empty(),
+        Slot::Taken | Slot::Paused => false,
+    };
+    if rests && !to_todo {
         return Vec::new();
     }
     let mut asks = Vec::new();
@@ -440,7 +443,7 @@ fn asks_of(board: &Board, at: usize, item: &Item, open: &Open) -> Vec<Ask> {
                 }
             }
         },
-        Slot::Paused | Slot::OnHold => {}
+        Slot::Paused | Slot::OnHold | Slot::Released => {}
     }
     asks
 }
@@ -503,6 +506,25 @@ pub(super) fn asks(board: &Board) -> Vec<Ask> {
         }
     }
     ordered
+}
+
+/// The items of `project` that wait for IMPLEMENT, in the order in which places there are given
+/// (#2903 FR-001). An item that also asks for a slot where it is stands where its move does.
+pub(super) fn implement_line<'a>(board: &'a Board, project: &str) -> Vec<&'a str> {
+    let waits = |item: &Item| {
+        let cause = held_by(board, item, Checks::NotReported);
+        matches!(cause, Some(WaitCause::Phase { phase, .. }) if phase == Phase::Implement)
+    };
+    let step = |item: &Item| match item.open().and_then(|o| o.want) {
+        Some(_) => Step::Move,
+        None => Step::Slot,
+    };
+    asks(board)
+        .into_iter()
+        .map(|ask| (&board.items[ask.at], ask.step))
+        .filter(|(item, by)| item.project == project && *by == step(item) && waits(item))
+        .map(|(item, _)| item.id.as_str())
+        .collect()
 }
 
 /// The places as they are while the asks are gone through.

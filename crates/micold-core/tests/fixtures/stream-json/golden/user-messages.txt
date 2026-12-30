@@ -1,6 +1,6 @@
-plain: {"type":"user","message":{"role":"user","content":[{"type":"text","text":"hello"}]}}
-multiline: {"type":"user","message":{"role":"user","content":[{"type":"text","text":"line one\nline two\n"}]}}
-quotes-and-unicode: {"type":"user","message":{"role":"user","content":[{"type":"text","text":"say \"hi\" \\ π 😀"}]}}
-slash: {"type":"user","message":{"role":"user","content":[{"type":"text","text":"/compact now"}]}}
-blank: {"type":"user","message":{"role":"user","content":[{"type":"text","text":"   "}]}}
-image: {"type":"user","message":{"role":"user","content":[{"type":"text","text":"look"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0KGgot"}}]}}
+plain: {"type":"user","message":{"role":"user","content":[{"type":"text","text":"hello"}]},"uuid":"00000000-0000-4000-8000-000000000001"}
+multiline: {"type":"user","message":{"role":"user","content":[{"type":"text","text":"line one\nline two\n"}]},"uuid":"00000000-0000-4000-8000-000000000001"}
+quotes-and-unicode: {"type":"user","message":{"role":"user","content":[{"type":"text","text":"say \"hi\" \\ π 😀"}]},"uuid":"00000000-0000-4000-8000-000000000001"}
+slash: {"type":"user","message":{"role":"user","content":[{"type":"text","text":"/compact now"}]},"uuid":"00000000-0000-4000-8000-000000000001"}
+blank: {"type":"user","message":{"role":"user","content":[{"type":"text","text":"   "}]},"uuid":"00000000-0000-4000-8000-000000000001"}
+image: {"type":"user","message":{"role":"user","content":[{"type":"text","text":"look"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0KGgot"}}]},"uuid":"00000000-0000-4000-8000-000000000001"}

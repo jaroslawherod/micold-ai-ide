@@ -30,6 +30,8 @@ export interface AppTextProps extends Pick<TextProps, "accessibilityRole"> {
   italic?: boolean;
   /** A table cell's alignment, as its author wrote it. */
   align?: "left" | "center" | "right";
+  /** Digits of one width, so that numbers line up. */
+  tabular?: boolean;
   numberOfLines?: number;
   ellipsizeMode?: "head" | "middle" | "tail" | "clip";
   selectable?: boolean;
@@ -44,7 +46,7 @@ export interface AppTextProps extends Pick<TextProps, "accessibilityRole"> {
   testID?: string;
 }
 
-export function AppText({ role = "body", tone = "default", children, italic = false, align, numberOfLines, ellipsizeMode, selectable, level, heading = false, testID, accessibilityRole, accessibilityLabel, live = false }: AppTextProps) {
+export function AppText({ role = "body", tone = "default", children, italic = false, align, tabular = false, numberOfLines, ellipsizeMode, selectable, level, heading = false, testID, accessibilityRole, accessibilityLabel, live = false }: AppTextProps) {
   const { colors } = useTheme();
   const color = {
     default: colors.onSurface,
@@ -69,7 +71,7 @@ export function AppText({ role = "body", tone = "default", children, italic = fa
       accessibilityRole={accessibilityRole ?? (role === "title" || role === "heading" ? "header" : undefined)}
       aria-level={level}
       {...(heading ? { role: "heading" as const } : {})}
-      style={{ color, ...(role === "code" ? { fontFamily: monoFamily } : {}), ...(italic ? { fontStyle: "italic" } : {}), ...(align ? { textAlign: align } : {}) }}
+      style={{ color, ...(role === "code" ? { fontFamily: monoFamily } : {}), ...(italic ? { fontStyle: "italic" } : {}), ...(align ? { textAlign: align } : {}), ...(tabular ? { fontVariant: ["tabular-nums" as const] } : {}) }}
     >
       {children}
     </Text>

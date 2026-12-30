@@ -24,6 +24,8 @@ pub struct CoordinationService {
     pub(crate) coordinators: Arc<crate::coordination::coordinators_store::SqlCoordinatorStore>,
     /// The default models of Settings (#2992, migration 0039).
     pub(crate) default_models: crate::coordination::default_models_store::SqlDefaultModelsStore,
+    /// The projects' implementation rules (#3160, migration 0051).
+    pub(crate) rules: crate::coordination::rules_store::SqlRulesStore,
     /// The coordinators' runtime and state areas (#2460, migration 0019).
     pub(crate) coordinator_runtime:
         crate::coordination::coordinator_runtime_store::SqlCoordinatorRuntimeStore,
@@ -45,22 +47,33 @@ pub struct CoordinationService {
         std::sync::OnceLock<Arc<crate::coordination::worker_pods::WorkerPods>>,
     /// Where a start reads the project on GitHub, when that is not the one of the environment.
     github_api: std::sync::OnceLock<String>,
+    /// The trees and files of flows that starts have read (#3228).
+    pub(crate) flow_objects: crate::coordination::flow_source::KeptObjects,
     /// The coordinators' task queues (#2778 M5, migration 0024).
     pub(crate) queue: Arc<crate::coordination::queue_store::SqlQueueStore>,
-    /// The flow each task got at its start (#3060, migration 0044).
+    /// The flow each task got at its start (#3060, migration 0047).
     pub(crate) flows: crate::coordination::task_flows_store::SqlTaskFlowsStore,
+    /// The hand-off of each finished task (#3060, migration 0047).
+    pub(crate) hand_offs: crate::coordination::hand_offs_store::SqlHandOffsStore,
     /// What a board change still has to tell (#2814).
     pub(crate) outbox: crate::coordination::outbox::Outbox,
     /// The sessions of `running` units found lost, as the exit watch last saw it (#2823).
     pub(crate) lost: std::sync::Mutex<std::collections::BTreeSet<String>>,
+    /// The daemons as the exit watch last saw them (#2904); none before its first look.
+    pub(crate) daemon_looks:
+        std::sync::Mutex<Option<crate::coordination::board_store::DaemonLooks>>,
     /// Held by the run that posts plans (#2814): one at a time in this process.
     pub(crate) posting: std::sync::Mutex<()>,
     /// Held by the run of the merge gate (#2814 M3): one at a time.
     pub(crate) merging: std::sync::Mutex<()>,
     /// What the last look at the workers' sessions saw (#2814 FR-030).
     pub(crate) looks: crate::coordination::board_sessions::Looks,
+    /// What the last look at the hand-offs saw (#3060).
+    pub(crate) hand_off_looks: crate::coordination::hand_offs::HandOffLooks,
     /// What the last look at the coordinators' sessions saw (#2995 FR-038).
     pub(crate) wakes: crate::coordination::coordinator_wakes::Wakes,
+    /// What the looks at the unread go-on events remember (#2903).
+    pub(crate) go_ons: crate::coordination::go_on::GoOns,
     /// The PR monitors (#2778 M6, migration 0025).
     pub(crate) prs: Arc<crate::coordination::pr_monitors_store::SqlPrStore>,
     /// The approvals and unanswered drafts of the coordinators' issue writes (#2816, migration 0030).
@@ -106,6 +119,10 @@ impl CoordinationService {
                 Arc::clone(&db),
                 tenant.clone(),
             ),
+            rules: crate::coordination::rules_store::SqlRulesStore::new(
+                Arc::clone(&db),
+                tenant.clone(),
+            ),
             coordinator_runtime:
                 crate::coordination::coordinator_runtime_store::SqlCoordinatorRuntimeStore::new(
                     Arc::clone(&db),
@@ -136,6 +153,7 @@ impl CoordinationService {
             settings_seen: Default::default(),
             worker_service: std::sync::OnceLock::new(),
             github_api: std::sync::OnceLock::new(),
+            flow_objects: Default::default(),
             queue: Arc::new(crate::coordination::queue_store::SqlQueueStore::new(
                 Arc::clone(&db),
                 tenant.clone(),
@@ -144,12 +162,19 @@ impl CoordinationService {
                 Arc::clone(&db),
                 tenant.clone(),
             ),
+            hand_offs: crate::coordination::hand_offs_store::SqlHandOffsStore::new(
+                Arc::clone(&db),
+                tenant.clone(),
+            ),
             outbox: Default::default(),
             lost: Default::default(),
+            daemon_looks: Default::default(),
             posting: Default::default(),
             merging: Default::default(),
             looks: Default::default(),
+            hand_off_looks: Default::default(),
             wakes: Default::default(),
+            go_ons: Default::default(),
             prs: Arc::new(crate::coordination::pr_monitors_store::SqlPrStore::new(
                 Arc::clone(&db),
                 tenant.clone(),

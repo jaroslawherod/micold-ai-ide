@@ -362,6 +362,10 @@ pub async fn run() -> io::Result<()> {
     if let Some(dir) = micold_core::platform::paths::data_dir() {
         state.init_env_notice(&dir);
         runtime::keep_task_flows(&state, &dir);
+        // Token use goes to an orchestrator alone (#3141).
+        if orchestrated {
+            runtime::keep_token_use(&state, &dir);
+        }
         state.set_pasted_data_dir(dir);
         // #2460 FR-019: each coordinator state area commits its changes again after a restart.
         let watching = Arc::clone(&state);
@@ -526,6 +530,10 @@ pub async fn run() -> io::Result<()> {
 /// feels immediate, cheap enough to be negligible at idle with a handful of sessions (US4).
 const SUPERVISION_INTERVAL: std::time::Duration = std::time::Duration::from_millis(250);
 
+/// How often the catalog is pushed for the activity times of working sessions (#3157): far inside
+/// the orchestrator's stuck window of 15 minutes.
+const ACTIVITY_PUSH_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// Minimum gap between two live-output lines forwarded for the *same* create stage (BUG-009, T123).
 /// A submodule fetch emits thousands of lines; the user needs to see it moving, not to read them.
 /// Fast enough to read as motion, slow enough that the wire cost is nil.
@@ -558,6 +566,9 @@ pub(super) fn memory_source() -> Box<dyn micold_core::platform::memory::MemorySo
         Box::new(micold_core::platform::memory::NoSource)
     }
 }
+
+/// How long a drain of token use takes at most (contracts/link.md).
+const DRAIN_WITHIN: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// A workspace's worktrees as the link carries them, by path.
 fn located(worktrees: Vec<(String, String)>) -> Vec<(String, std::path::PathBuf)> {
@@ -869,7 +880,8 @@ pub async fn supervisor_tick(state: &Arc<DaemonState>) {
     for (session, content) in clipboard {
         state.broadcast(DaemonMsg::ClipboardStore { session, content });
     }
-    if !changed.is_empty() || named > 0 || signals_changed {
+    let refresh = state.activity_refresh_due(ACTIVITY_PUSH_EVERY);
+    if !changed.is_empty() || named > 0 || signals_changed || refresh {
         state.broadcast_catalog();
     }
     // The screen first, the record second — then persist the names that changed (feature
@@ -1694,6 +1706,14 @@ where
                     (result, d)
                 });
                 answer_queue_change(state, id, req, changed);
+            }
+            ClientMsg::SendNow {
+                req,
+                session,
+                entries,
+            } => {
+                let sent = state.send_now(session, &entries);
+                answer_queue_change(state, id, req, sent.map(|d| (OperationResult::Ack, d)));
             }
             ClientMsg::QueueRelease { req, session } => {
                 let delivery = state.release_queue(session);
@@ -2669,6 +2689,8 @@ where
             | ClientMsg::CoordinatorLedgerWrite { req, .. }
             | ClientMsg::CoordinatorAreaRemove { req, .. }
             | ClientMsg::CoordinatorAreaRestore { req, .. }
+            | ClientMsg::CoordinatorAreaFiles { req, .. }
+            | ClientMsg::TokenUseDrain { req }
                 if origin != Origin::Link =>
             {
                 state.send(
@@ -2930,6 +2952,52 @@ where
                     Err(e) => send_io_error(state, id, req, "failed to write the ledger", &e),
                 }
             }
+            // #3160: the user's view of the area's files.
+            ClientMsg::CoordinatorAreaFiles {
+                req,
+                coordinator,
+                ask,
+            } => {
+                let serving = Arc::clone(state);
+                let answered = tokio::task::spawn_blocking(move || {
+                    serving.coordinator_area_files(&coordinator, ask)
+                })
+                .await
+                .unwrap_or_else(|e| Err(io::Error::other(e)));
+                match answered {
+                    Ok(answer) => state.send(
+                        id,
+                        DaemonMsg::OperationOk {
+                            req,
+                            result: OperationResult::CoordinatorAreaFiles(answer),
+                        },
+                    ),
+                    Err(e) => {
+                        let kind = match e.kind() {
+                            io::ErrorKind::NotFound => ErrorKind::NotFound,
+                            io::ErrorKind::InvalidInput => ErrorKind::InvalidInput,
+                            _ => {
+                                send_io_error(state, id, req, "failed to use the state area", &e);
+                                continue;
+                            }
+                        };
+                        state.send(
+                            id,
+                            DaemonMsg::OperationError {
+                                req,
+                                kind,
+                                message: e.to_string(),
+                                // The reason the orchestrator answers its client with.
+                                detail: Some(if kind == ErrorKind::NotFound {
+                                    e.to_string()
+                                } else {
+                                    "invalid_area_path".into()
+                                }),
+                            },
+                        );
+                    }
+                }
+            }
             // #2460 M5: the area restored from the orchestrator's backup, its parts joined on this
             // conversation (contracts/link-protocol.md *Milestone 5*).
             ClientMsg::CoordinatorAreaRestore {
@@ -3106,6 +3174,26 @@ where
             // The orchestrator's heartbeat answer (#1724): a daemon that hosts sessions has no use
             // for it.
             ClientMsg::LinkPong { .. } => {}
+            // Token use goes from a daemon to its orchestrator, never to a daemon (#3141).
+            ClientMsg::TokenUse { .. } => state.send(
+                id,
+                DaemonMsg::OperationError {
+                    req: 0,
+                    kind: ErrorKind::Refused,
+                    message: "a daemon keeps no token use".into(),
+                    detail: None,
+                },
+            ),
+            // Before the instance is deleted, what is left is handed over (#3141, FR-003). Its
+            // answers come back on the link, so it waits off this connection.
+            ClientMsg::TokenUseDrain { req } => {
+                let state = Arc::clone(state);
+                tokio::spawn(async move {
+                    let left = state.drain_token_use(DRAIN_WITHIN).await;
+                    let result = OperationResult::TokenUseDrained { left };
+                    state.send(id, DaemonMsg::OperationOk { req, result });
+                });
+            }
             // An area backup goes from a daemon to its orchestrator, never to a daemon (#2460 M4,
             // contracts/link-protocol.md): it carries no correlation id, so the refusal names 0.
             ClientMsg::CoordinatorAreaBundle { .. } => state.send(

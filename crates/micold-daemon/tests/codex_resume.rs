@@ -233,6 +233,34 @@ impl Fixture {
         }
     }
 
+    /// Put one conversation for worktree `b` in the CLI's store, as its stand-in would.
+    fn record_conversation_of_a_stand_in(&self) {
+        let cwd = self.project.join(".claude/worktrees/b");
+        let (dir, name, content) = match self.cli {
+            AiCli::OpenCode => (
+                self.bin.join("recorded"),
+                "ses_1.json".to_string(),
+                format!(
+                    r#"{{"id":"ses_1","title":"t","created":4102444800000,"updated":4102444800000,"directory":"{}"}}"#,
+                    cwd.display()
+                ),
+            ),
+            _ => {
+                let id = "00000001-0000-4000-8000-000000000001";
+                (
+                    self.config_dir.join("sessions/2026/10/09"),
+                    format!("rollout-2026-10-09T10-00-00-{id}.jsonl"),
+                    format!(
+                        "{{\"type\":\"session_meta\",\"payload\":{{\"id\":\"{id}\",\"cwd\":\"{}\"}}}}\n",
+                        cwd.display()
+                    ),
+                )
+            }
+        };
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(name), content).unwrap();
+    }
+
     async fn until(&self, what: &str, mut done: impl FnMut(&Self) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(20);
         while !done(self) {
@@ -376,6 +404,46 @@ async fn never_cross_resume(cli: AiCli) {
         "a session resumed some conversation: {:?}",
         f.argument_lines()
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn closing_a_codex_session_does_not_hand_its_conversation_to_the_one_beside_it() {
+    closed_peers_conversation_stays_unbound(AiCli::Codex).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn closing_an_opencode_session_does_not_hand_its_conversation_to_the_one_beside_it() {
+    closed_peers_conversation_stays_unbound(AiCli::OpenCode).await;
+}
+
+/// Session 1 records a conversation and is closed before session 2 has one. Session 2 is then the
+/// only unbound session and the conversation the only candidate, but it ran beside session 1, so
+/// it cannot tell that the conversation is its own (#2768).
+async fn closed_peers_conversation_stays_unbound(cli: AiCli) {
+    let _guard = ENV.lock().await;
+    let f = Fixture::new(cli, &[1, 2]).await;
+    // Neither stand-in records by itself: the test writes the one conversation there is.
+    std::fs::write(f.bin.join("hold"), "").unwrap();
+    f.start(&f.state, 1, LaunchMode::Fresh).await;
+    f.start(&f.state, 2, LaunchMode::Fresh).await;
+    f.until("both sessions running", |f| f.argument_lines().len() == 2)
+        .await;
+    f.record_conversation_of_a_stand_in();
+    assert_eq!(f.recorded_conversations(), 1);
+
+    f.stop(&f.state, &[1]);
+    let seen = micold_daemon::platform::state::bind_polls_started();
+    // A binder that takes the conversation stops polling, so wait for that too.
+    f.until("bind polls after the close", |f| {
+        f.binding(2).exists() || micold_daemon::platform::state::bind_polls_started() >= seen + 2
+    })
+    .await;
+    assert!(
+        !f.binding(2).exists(),
+        "session 2 bound {:?}",
+        std::fs::read_to_string(f.binding(2))
+    );
+    f.stop(&f.state, &[2]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

@@ -475,3 +475,138 @@ Seeded after that, to show that each faster twin of `f1` sees it: the actions of
 
 Main moved twice before the next run (#3136, #3108): our protocol is 139 and our migration 0047. After #3108 `flow_worker::a_task_that_is_not_ready_waits_in_to_do_for_its_coordinator` was red with `the next task
 starts: nothing within 20s`. The next task had started; the stand's `passes` waited, with the clock at rest, for an answer of the daemon whose pod had just gone. `heard` now asks the pods that are up only.
+
+## M4a
+
+- T070: `hand_off::step` was a stub that changes nothing first: 8 of the 10 tests of `crates/micold-core/tests/hand_off.rs` were red (each on its state or number of tries), the two that ask for no change were green. After the code 10 passed.
+- T071 was written with the driver, not before it, except where a test found something:
+
+| Test | Red | Cause |
+|---|---|---|
+| `board_sessions::hand_off::a_new_session_reads_the_task_with_its_prompt` | no `Its pull requests: ` in the prompt | the board forgot the pull requests of a task once it was Done; `facts_in` keeps them now |
+| `merge_gate::an_approved_item_merges_once_…`, `the_unit_of_every_item_that_is_done_is_closed` | `left: Running`, `right: Done` | the rule changed: a unit with a hand-off stays until that is over. Both assert that now, and then that it is closed |
+| `worker_pods::done::a_merge_on_github_gives_the_pod_back_…`, `flow_hand_off::several_pull_requests_of_a_task_have_one_hand_off`, in about half of the runs | `it is asked for its hand-off: nothing within 20s` | two causes. The hand-off stood at `due` and waited for room: the daemons of the stand told the load of this machine, above its cores; they have the open start gate now that `worker_news.rs` has. And without any hand-off: a read of GitHub that had begun before the test wrote the merge into the store wrote the open pull request over it; the test's write has a new version now, which turns such a read away. After both 8 of 8 alone and 3 of 3 with their modules |
+| `daemon/tests/task_flows.rs::a_session_starts_on_the_flow_it_names_or_not_at_all` | `left: 6`, `right: 5` variables | `MICOLD_FLOW_PROGRAM` is new |
+| `flow/tests`, the cases that expected `hand-off cannot be changed yet` | red once `FIXED` had left `combine.py` | the temporary rule of M1 (T075); its case `hand-off-changed` is gone |
+
+- T076: `f1` did not run here, as there is no cluster. Its three new rules did, against `claude` 2.1.358 with the prompt that `hand_offs.rs` types, a flow frozen from the test's project, the built `micold-fake-github`,
+  `gh` over the socket of `gh_forward.py` and a stand-in for `report_hand_off`: 4 requests; the issue `closed`, one comment with a line for each acceptance line, `finished` reported.
+
+### M4a, after the reviews
+
+T071, T073 and T074 were not written test first: the driver, the report and their tests came together, and only the rows above were seen red.
+What follows is red proof after the fact. Each production path was disabled by a temporary switch in the built code (`MUT=<name>`, never
+committed), and the test that names the behaviour was run against it. The same build without a switch passed all of them.
+
+| Behaviour | Disabled | Test | Red |
+|---|---|---|---|
+| US6.1 | the look at open hand-offs | `flow_hand_off::the_worker_settles_the_issue_after_the_merge_…` | `it is asked for its hand-off: nothing within 20s` |
+| US6.1, one session | the same | `board_sessions::hand_off::a_parked_worker_is_resumed_…` | `left: []`, `right: ["restart s-…"]` |
+| US6.2, US6.11 | the message about an open issue | `flow_hand_off::an_issue_that_a_projects_own_hand_off_leaves_open_…` | `the coordinator is told: nothing within 20s` |
+| US6.3 | `Loaded::hands_off`: the unit is closed with the merge | `flow_hand_off::the_worker_settles_the_issue_after_the_merge_…` | `it is asked for its hand-off: nothing within 20s` |
+| US6.4 | the message about a hand-off that was given up | `flow_hand_off::a_hand_off_that_is_not_reported_…` | `the coordinator is told: nothing within 20s` |
+| US6.5 | the limit to tasks that ended Done | `board_sessions::hand_off::a_task_that_did_not_get_done_…` | `RejectClose`: it has a hand-off |
+| US6.10 | the look at tasks without a pull request | `flow_hand_off::a_hand_off_that_is_not_reported_…`; `board_sessions::hand_off::a_worker_without_a_pull_request_…` | `it is asked for its hand-off: nothing within 20s`; `one prompt: []` |
+| US2.11 | the index in the prompt | `flow_hand_off::a_worker_with_the_projects_own_instructions_…` | `left: 0`, `right: 1` tables |
+| US3.4 | nothing: no code reads the flow again, so none could be disabled. The project had the changed flow already when the task started | `flow_hand_off::an_issue_that_a_projects_own_hand_off_leaves_open_…` | the step printed `announced: second` |
+
+The fixes of the review findings, the same way for the Rust ones, and against the old `runner.py` for A6:
+
+| Finding | Disabled | Test | Red |
+|---|---|---|---|
+| A2 | `at_prompt` | `nothing_is_typed_into_a_session_that_asks_the_user` | a call `before the prompt` |
+| A3 | the look goes on after an error; the wait for another worker | `a_hand_off_that_fails_leaves_the_others_alone`, `a_worker_whose_worktree_another_one_has_…` | the look ends with `internal`, in both |
+| A4 | only a failed start is replaced | `a_session_that_ends_in_its_turn_is_resumed_and_not_replaced` | `left: ["create …"]`, `right: ["restart …"]` |
+| A5 | `stops_later` | `a_session_that_comes_up_after_the_end_…`, `a_worker_that_does_not_come_up_…` | `left: []`, `right: ["stop …"]` |
+| A6 | the old runner | `test_a_hand_off_that_is_asked_for_again_has_its_time_again`, both cases | `stop: ask your coordinator` instead of `passed: hand-off/2` and of the step |
+| B2 | the 10 minutes; the message after them | `an_issue_that_cannot_be_read_is_told_after_ten_minutes` | told at once; `once: []` |
+| B3 | the limit of the report | `a_report_that_is_too_long_is_refused` | `Ok(…"ended"…)`. A coordinator that calls `report_hand_off` is refused in `the_worker_settles_…`; that was green at once |
+
+`a_coordinator_does_not_close_the_unit_of_a_task_that_is_done` (A1, B4) came after its text; the text before has none of the phrases that it
+looks for. `a_session_that_its_daemon_forgot_in_its_turn_is_replaced` came after its code and was not seen red.
+
+## M4b
+
+- T078: `message_to_finished` did not exist: `crates/micold-core/tests/hand_off.rs` did not compile (`E0432: no `message_to_finished`, `Message``). After the code its table passed.
+- T081, the pod: three tests of `crates/micold-core/tests/worker_place.rs` were red first (29 passed, 3 failed): a worker that is over got `EndSession` instead of `Check`, and a kept pod went `Suspending` instead of staying
+  `Present`. After the code 92 of core's `hand_off`, `worker_p…` and `worker_resize` passed.
+- T079 and the rest of T080 and T081 were not written test first: the paths that store a message came first, then their tests. What follows is red proof after the fact, with switches in the built code as for M4a. The same
+  build without a switch passed all of them.
+
+| Behaviour | Disabled | Test | Red |
+|---|---|---|---|
+| US6.6, FR-033 | refused while the hand-off is open | `flow_hand_off::after_the_hand_off_a_message_is_refused_…`; `board_sessions::hand_off::a_message_reaches_a_worker_…` | `Err: task_finished`, in both |
+| US6.6, a worker that is brought back | a message for it takes the usual way | `board_sessions::hand_off::a_message_reaches_a_worker_…` | `left: Null`, `right: true` for `in_hand_off` |
+| US6.7, US6.9, FR-034 | the refusal | `flow_hand_off::after_the_hand_off_…`; `board_sessions::hand_off::a_message_after_the_hand_off_is_refused_and_not_stored` | `left: "unit_ended"`, `right: "task_finished"`; the answer is stored |
+| SC-007 | `tell_unread` | `flow_hand_off::after_the_hand_off_…` | `the unread answer is told: nothing within 20s` |
+| US6.8, FR-035: who started it | `person_starts` in `web.rs`; `by_person` of the driver | `flow_hand_off::after_the_hand_off_…`, `a_session_started_by_hand_outlives_the_hand_off` | the pod is not `Present`; `its pod is kept: nothing within 20s` |
+| FR-035: idle, and all saved | the two rules of `worker_place.rs`, one each | both of `flow_hand_off` | the pod is away; its row is gone |
+| FR-035: the check of a worker that is over | the rule of `checking` | `flow_hand_off::a_session_started_by_hand_…` | `its pod is kept: nothing within 20s` |
+| FR-035: the board parks nobody's session, workers without a pod | `to_stop` | `board_sessions::hand_off::a_session_that_a_person_started_after_the_end_runs_on`, `a_persons_session_outlives_the_hand_off_…` | the unit is parked; a stop is made |
+| FR-035: then today's rule | `persons_left` | `flow_hand_off::a_session_started_by_hand_…`; `board_sessions::hand_off::a_session_that_a_person_started_after_the_end_runs_on` | `its pod goes: nothing within 20s`; `person_since` stays |
+
+- `flow_hand_off::a_session_started_by_hand_…` was red under load and green alone at first: its clock stood still while it waited, so the second look at the session that ended never came a minute after the first. The clock goes on in
+  the wait now; the module passed 4 of 4 after it.
+
+### M4b, the findings of round 1
+
+Test first: the commit "red tests for the findings of the first reviews of M4b" has these tests without the fixes.
+
+| Finding | Test | Red |
+|---|---|---|
+| A1, B1: a prompt starts a finished worker that is down | `flow_hand_off::a_prompt_of_a_person_starts_a_finished_worker_for_them` | `left: (Kept, Away)`, `right: (Kept, Present)` |
+| A2: the runtime brings a person's session back for the hand-off | `board_sessions::hand_off::a_session_that_the_runtime_brings_back_is_no_persons` | `left: Some(1004)`, `right: None` for `person_since` |
+| A3: a new start and an earlier "down since" | `board_sessions::hand_off::a_new_start_of_a_person_has_its_own_minute` | `person_since` is gone; only after the person had ended the earlier one, the other case was green |
+| A4: a session out of reach that its person ends | `flow_hand_off::a_session_out_of_reach_that_its_person_ends_gives_its_pod_back` | `left: Some(1700000000)`, `right: None` for `person_since` |
+| A4: a pod that failed | `worker_place::a_persons_pod_that_failed_is_given_back` (core) | `left: Present`, `right: Suspending` |
+| A5: one unread answer, told twice | `queue::tests::an_answer_unread_at_the_end_of_a_hand_off_is_not_told_twice` (lib) | told although the hand-off had ended |
+
+- The first run of A4 after the fix was red for its test: a check of what is unsaved that had begun waits 8 s for the daemon, and the clock went on before the driver noted when that was away. The test waits for the note now.
+- B3: `flow_hand_off::a_session_started_by_hand_…` waited 20 s for the minute, the last check and the release together. It waits for each by itself now.
+
+### M4b, after the merge of main with #2968 M2
+
+Since #3153 a worker gives its pod back while its task waits. Test first: the commit "red tests for a hand-off without a pod, and a person's start meanwhile" has these tests on the merge, without the code.
+
+| What | Test | Red |
+|---|---|---|
+| The pod comes back for the hand-off, waits for a place, and that costs no try | `flow_hand_off::a_worker_without_a_pod_gets_it_back_for_its_hand_off` | `it waits for a place: nothing within 20s` |
+| A pod that does not come back in both tries | `flow_hand_off::a_hand_off_whose_pod_does_not_come_back_is_given_up` | `it gave up: nothing within 20s` |
+| A person starts it while its pod is away, and the hand-off ends before the pod is back | `flow_hand_off::a_persons_start_outlives_a_hand_off_that_ends_without_a_pod` | `its pod is back: nothing within 20s` |
+| A person starts it while the driver reads what is unsaved for the last time | `flow_hand_off::a_session_that_a_person_starts_during_the_last_read_keeps_its_pod` | `its pod is there` |
+| The same in the rules | core `worker_place`: `a_pod_comes_back_for_a_hand_off_without_a_slot_and_without_its_session`, `the_pod_of_a_persons_session_is_not_given_back_for_its_task`, `a_persons_start_goes_on_when_the_unit_ends_before_the_pod_is_back` | `Resuming` instead of `Present`; `EndSession` for a task on hold; `Checking` instead of `Kept` |
+
+- The give-up test had one more step after the first green: that the second try asks for the pod again. It was red on the first form of the code, which took the time of the row for the failure of this try, and looped with a clock that
+  stood still. The try is remembered instead.
+- A first form of the code parked the unit when it asked for the pod. That took it from a person who started the session at the same time, once in six runs of the third test. It parks nothing now.
+- The merge made `flow_hand_off::a_session_out_of_reach_…` red for its test, with and without the new code: the stand reads what is unsaved for 600 s since #3153, and a check in flight held the driver as long. The test has a stand of its own with 3 s.
+- `flow_hand_off::a_session_started_by_hand_…` failed now and then, on the merge without the new code too: the board looks at the sessions when the clock is at a full ten, and ticks each second, so a clock that went on at once was seldom seen there.
+  The clock stands still there for a tick now.
+- `worker_pods::resize::a_session_that_its_new_pod_left_down_…` of main failed in the whole run (`it is None: nothing within 20s`). With 8 copies at once 7 of 24 passed, and 10 of 24 on the merge without the new code; alone it passes. Not touched.
+
+### M4, the review of the hand-off without a pod
+
+Test first: the commit "red tests for the review of the hand-off without a pod" has the tests without the code.
+
+| Finding | Test | Red |
+|---|---|---|
+| F1: `flow_hand_off::a_session_that_a_person_starts_during_the_last_read_keeps_its_pod` waited a fixed time after the read | itself; it waits for the row to be `Kept` now | a flaky test, the code is as before: 7 of 12 failed with 4 copies at once in the review, 28 of 28 passed since, 4 copies at once |
+| F2: the pod of a worker that was not parked, whose session is down | core `worker_place::a_pod_comes_back_for_a_hand_off_without_a_slot_and_without_its_session`, with `at_rest` false | `(Resuming, Some(100000))` instead of `(Present, None)` |
+| F3: a refused restart makes the session a person's | `flow_hand_off::a_refused_restart_makes_a_session_without_a_pod_nobodys` | `left: Some(1700000030)`, `right: None` for `person_since` |
+| F4: a person started the session anew, or ended it, since the look began | none: nothing in a test can come between the read and the write of one look | |
+
+- The first form of F3 asked whether the daemon is listed as online. It was still red: the link is listed for a while after its pod went. A pod that is away is not asked for that now.
+
+### M4, the kind jobs of PR 3188
+
+Test first: the commit "red tests for a hand-off held by a message from before it" has the two tests without the code.
+
+| Finding | Test | Red |
+|---|---|---|
+| W2: an event that was unread before the prompt held the hand-off of a silent worker, and its pod, for 30 minutes a try | `board_sessions::hand_off::only_what_came_after_the_prompt_keeps_an_ended_turn_open` | `one prompt: []` |
+| The same with a pod that came back | `flow_hand_off::a_silent_worker_that_got_its_pod_back_does_not_hold_it` | `it is asked for its hand-off: nothing within 20s` |
+
+- W2 and K3 (`board::an_approved_item_merges_once_…`) of before this feature expected that no worker runs once its task is merged. Its hand-off comes first now (FR-028, FR-030). The CLI of the cluster is signed out and reports nothing, so
+  the tests report as that worker, and expect after it what they expected before, in the same 60 s. `board::failed_checks_resume_…` failed for the worker that K3 had left.
+- F1 counted one comment on the issue. The orchestrator posts the plan there too (#2814 FR-022), so there are two: the test tells them apart by the mark of the plan and checks both.
+- Not run here: there is no cluster. The two orchestrator tests are green, and the kind cases compile.

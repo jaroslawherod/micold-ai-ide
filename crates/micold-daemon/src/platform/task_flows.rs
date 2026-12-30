@@ -7,6 +7,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use micold_core::platform::protocol::messages::TaskFlowRef;
+use micold_core::platform::token_use::{Owner, Source};
 
 /// A launch of a worker's session.
 #[derive(Debug, Clone, Copy)]
@@ -22,6 +23,8 @@ pub struct FlowLaunch<'a> {
     pub project: Option<&'a str>,
     /// Whether the worker fixes failed checks and conflicts without asking (#3072); none is yes.
     pub auto_fix: Option<bool>,
+    /// The implementation rules of its project (#3160).
+    pub rules: Option<&'a str>,
 }
 
 /// What a flow adds to a launch.
@@ -29,12 +32,26 @@ pub struct FlowLaunch<'a> {
 pub struct LaunchParts {
     /// The worker's instructions, whole.
     pub prompt: String,
+    /// `prompt` in its pieces, each with the source that wrote it (#3141).
+    pub prompt_pieces: Vec<(Owner, String)>,
     /// The arguments, without that of the instructions.
     pub args: Vec<OsString>,
     /// The variables of the process.
     pub env: Vec<(String, String)>,
     /// The variables of the settings file, which no file of the branch overrides.
     pub settings_env: BTreeMap<String, String>,
+    /// What the arguments name (#3141).
+    pub names: FlowNames,
+}
+
+/// The skills and agents that a flow gives its worker, by the name the CLI gives them, each with
+/// whose text it is (#3141).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FlowNames {
+    /// The skills of the frozen folder.
+    pub skills: BTreeMap<String, Source>,
+    /// The agents of the steps.
+    pub agents: BTreeMap<String, Source>,
 }
 
 /// The flows of the tasks this daemon has a worker of. Every call is **blocking**, and every error a

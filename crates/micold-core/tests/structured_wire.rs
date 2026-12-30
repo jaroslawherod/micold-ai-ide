@@ -316,6 +316,7 @@ mod prompt_input {
                 media: ImageMedia::Png,
                 size: 64,
             }],
+            unsure: false,
         }];
         for phase in [
             TurnPhase::NotRunning,
@@ -338,8 +339,26 @@ mod prompt_input {
                 phase,
                 hold: true,
                 queue: queue.clone(),
+                handed: Some(Vec::new()),
             });
         }
+    }
+
+    /// #3218: an older daemon says nothing of messages sent now, which reads as "not known", and
+    /// marks no message.
+    #[test]
+    fn an_older_daemons_input_has_no_handed_messages() {
+        let old = serde_json::json!({ "StructuredInput": {
+            "session": sid(), "phase": "Idle", "hold": false,
+            "queue": [{ "id": 3, "text": "next", "attachments": [] }],
+        }});
+        let DaemonMsg::StructuredInput { queue, handed, .. } =
+            serde_json::from_value(old).expect("decodes")
+        else {
+            panic!("another message");
+        };
+        assert_eq!(handed, None);
+        assert!(!queue[0].unsure);
     }
 
     /// #3001: an older orchestrator sends no `pictures`: it is read as "not checked".

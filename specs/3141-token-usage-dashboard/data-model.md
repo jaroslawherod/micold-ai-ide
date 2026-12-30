@@ -1,8 +1,8 @@
 # Data model: token use (#3141)
 
-## Migration 0047 (`token_use`), both dialects
+## Migration 0049 (`token_use`), both dialects
 
-The next free number is 0047 (0046 is the last on main); if another branch takes it, the next free one at the merge. Same text in `migrations/sqlite` and `migrations/postgres`, but for the first comment. They are part of the
+The next free number is 0049 (main has 0048_more_follows); if another branch takes it, the next free one at the merge. Same text in `migrations/sqlite` and `migrations/postgres`, but for the first comment. They are part of the
 database, so of its backup (FR-001).
 
 ```sql
@@ -37,7 +37,7 @@ CREATE TABLE token_use_marks (
   PRIMARY KEY (tenant_id, subject, subject_id, rule, key));
 ```
 
-No foreign key: history outlives project, coordinator, daemon and task. Nothing deletes a row. *Open* is the absence of a mark.
+No foreign key: history outlives project, coordinator, daemon and task. Nothing deletes a row of history. *Open* is the absence of a mark: taking a mark back deletes its row.
 
 ## Types (`crates/micold-core/src/sessions/token_use/`)
 
@@ -69,7 +69,7 @@ pub enum Rule { OversizedOutput, ReadAgain, NeverUsed, CacheRebuilt, SubagentRet
 
 ### `DayUse`: the body of a `token_use_days` row
 
-Serialized with `serde_json`, `"v": 1`, rows as arrays. Each name stands once, in `n`; everything else has its index there.
+Serialized with `serde_json`, `"v": 1`, rows as arrays. Each name stands once, in `n`; everything else has its index there. A row of `n` is one string: the kind as a base-36 digit, then the name.
 
 | Field | Row | Limit |
 |---|---|---|
@@ -79,7 +79,7 @@ Serialized with `serde_json`, `"v": 1`, rows as arrays. Each name stands once, i
 | `sa`, `x` | `Kinds` of all subagents; `Kinds` that R3 gave as excess (said as *estimated split*) | – |
 | `s` sources | `Owner`, `Kinds`, startup tokens, contexts with it at the start, uses | by names |
 | `o` tools | tool, calls, failed, added, carried, their two weighted sums, added + carried of failed calls | by names |
-| `g` savings | `Rule`, key (a name), owner, cases, tokens, weighted, id of the largest case | by names |
+| `g` savings | `Rule`, key (a name), owner, cases, tokens, weighted, id of the largest case and its size (of its first request; a rebuild, which has no tokens: its weighted) | by names |
 | `lo` outputs, `lr` reads, `lb` rebuilds, `lc` compactions, `la` agents | `Entry` | 20 each, the smallest go, and `cut` says so |
 | `k` peak | the largest context and its time (a maximum, not a sum) | – |
 
@@ -89,18 +89,18 @@ Serialized with `serde_json`, `"v": 1`, rows as arrays. Each name stands once, i
 
 | Field | Rows × bytes | Bytes |
 |---|---|---|
-| `n` | 6 × 101 × 70, 101 × 102, 50 models, efforts and steps × 54 | 56,200 |
+| `n` | 6 × 101 × 67, 101 × 99, 50 models, efforts and steps × 51 | 53,400 |
 | `p` | 100 × 76 | 7,600 |
 | `s` | 749 × 78 (6 things × 101, the outputs of 101 tools, 42 others) | 58,400 |
 | `o` | 101 × 79 | 8,000 |
-| `g` | 412 × 84 (tools, commands, files, agents × 101, 8 causes) | 34,600 |
+| `g` | 412 × 95 (tools, commands, files, agents × 101, 8 causes) | 39,100 |
 | lists | 100 × 302 | 30,200 |
 | `t`, `sa`, `x`, `k`, keys | | 400 |
-| **sum** | | **195,400** of 200,000 |
+| **sum** | | **197,100** of 200,000 |
 
 Commands stand in `n` and `g` only. A test builds this body and asserts the bound.
 
-`Entry` = `[id, request_id, began_at, label, context, tokens, requests, carried, weighted, extra]`; the label stands in it (it need not be in `n`), ids are at most 40 bytes; `extra` by kind: rebuild `cause, owner`, compaction `before, after, trigger`, agent `type, own total, returned, model`, read `reads`. Id: the tool call's (a read: that of its first), the request's, the record's or the agent's.
+`Entry` = `[id, request_id, began_at, label, context, tokens, requests, carried, weighted, extra]`; the label stands in it (it need not be in `n`), ids are at most 40 bytes; `extra` by kind: output the tool (its place in `n`; `*other*` when it is not there), rebuild `cause, owner`, compaction `before, after, trigger`, agent `type, own total, returned, model`, read `reads`. Id: the tool call's (a read: that of its first), the request's, the record's or the agent's.
 An entry replaces the stored one of its id when its `requests` is not smaller; it is never added.
 
 ## What is derived, not stored
@@ -119,7 +119,7 @@ An entry replaces the stored one of its id when its `requests` is not smaller; i
 
 - `launches`: the launch notes, `{at, conversation, terminal, role, pieces: [{owner, bytes, code}], tools: [{name, bytes}], servers: {name: source}, skills: {name: source}, agents: {name: source}, hooks: {name: source}}`;
 - `conversations`: `[{id, cwd, config_dir}]`, also those that `/clear` left;
-- `excess`: per conversation `{start: null or {reported: {model: kinds}, known: {model: kinds}}, restart: bool, read_to: id of the last request before the last reading, given: [{turn, model, kinds, own_id}]}`, written **before** the records are sent; made empty with the launch note or at `/clear` while the conversation has no closed turn; `restart` when the next reading is a new start (analysis.md §5, *Start*); what was given before the last `start` stays in the list, to send the same records again, but is no longer summed; `own_id` when it became a record of its own;
-- `stored`: per context file, how many of its requests the orchestrator has confirmed.
+- `excess`: per conversation `{start: null or {reported: {model: kinds}, known: {model: kinds}, given: index in `given` from which sums count}, restart: bool, killed: [request ids at which *Killed* was judged, so a replay does not judge again], read_to: id of the last request before the last reading, given: [{turn, model, kinds, own_id}]}`, written **before** the records are sent; made empty with the launch note or at `/clear` while the conversation has no closed turn; `restart` when the next reading is a new start (analysis.md §5, *Start*); what was given before the last `start` stays in the list, to send the same records again, but is no longer summed; `own_id` when it became a record of its own;
+- `stored`: the ids of the requests the orchestrator has confirmed (a record does not say which subagent's file it is from, so a count per file cannot be kept).
 
 Lost `stored`: everything is sent again, nothing counts twice. Lost `excess`: the next reading is the start (analysis.md §5, *Start*): an excess not sent yet is missing and the session says *at least*, nothing counts twice. Lost `launches`: Micold's prompt counts as Claude Code's own instructions for the days not sent yet.

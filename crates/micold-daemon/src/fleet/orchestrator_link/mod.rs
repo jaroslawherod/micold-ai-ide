@@ -30,6 +30,7 @@ pub mod facts;
 pub mod renew;
 pub mod resend;
 pub mod tls;
+pub mod token_use;
 pub mod virtual_conn;
 
 use dial::Handshake;
@@ -73,6 +74,7 @@ const CAPABILITIES: &[&str] = &[
     micold_core::coordination::work_order::CAP_COORDINATOR_AREA_BACKUP,
     // It restores a state area from the orchestrator's backup (#2460 M5).
     micold_core::coordination::work_order::CAP_COORDINATOR_AREA_RESTORE,
+    micold_core::coordination::work_order::CAP_COORDINATOR_AREA_FILES,
     // It lays out a several-repository workspace root and starts a session there (#2778 M2).
     micold_core::coordination::work_order::CAP_WORKSPACE_PROVISION,
     // It keeps the flow of a task and runs its worker by it (#3060).
@@ -85,6 +87,10 @@ const CAPABILITIES: &[&str] = &[
     micold_core::coordination::work_order::CAP_SESSION_PICKS,
     // It keeps its sessions from working while the orchestrator decides about its pod (#2996).
     micold_core::coordination::work_order::CAP_WORKER_HOLD,
+    // It hands its token use over before its instance is deleted (#3141).
+    micold_core::coordination::work_order::CAP_TOKEN_USE_DRAIN,
+    // It hands a waiting message over during a turn, and tells when the agent has it (#3218).
+    micold_core::coordination::work_order::CAP_SEND_NOW,
 ];
 
 /// The project identities a link announces: every catalog project's but a coordinator state
@@ -674,6 +680,7 @@ impl Link {
                 let facts = micold_core::coordination::work_order::takes_daemon_facts(&listed)
                     .then_some(self.timing);
                 let backup = area_backup::enabled(&listed, area_backup::BackupTiming::default());
+                let token_use = token_use::enabled(&listed);
                 self.policy.on_linked();
                 self.report.set(LinkStatus::Linked, "");
                 self.parked_since = None;
@@ -687,7 +694,11 @@ impl Link {
                     self.bound,
                     self.cert.clone(),
                     peer,
-                    dial::Pushes { facts, backup },
+                    dial::Pushes {
+                        facts,
+                        backup,
+                        token_use,
+                    },
                 )
                 .await;
                 if let Err(e) = &ended {
@@ -767,6 +778,12 @@ mod tests {
             CAPABILITIES.contains(&"permission-auto/1"),
             "{CAPABILITIES:?}"
         );
+    }
+
+    /// #3218 FR-022: the link announces `send-now/1`, without which the orchestrator offers nothing.
+    #[test]
+    fn the_announced_capabilities_include_send_now() {
+        assert!(CAPABILITIES.contains(&"send-now/1"), "{CAPABILITIES:?}");
     }
 
     /// #2460 M5: the link announces `coordinator-area-restore/1`, the one thing that lets the

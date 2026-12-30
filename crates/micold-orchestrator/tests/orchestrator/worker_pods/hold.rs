@@ -74,9 +74,58 @@ impl Drop for NoAnswer {
     }
 }
 
+/// The first read of what is unsaved in a worktree waits from [`Self::begins`] until this is dropped;
+/// every later one goes through. It waits in a clean filter, which `git status` runs for a file that
+/// was written again.
+pub(super) struct HeldRead {
+    /// The git directory, where the filter leaves its marks.
+    dir: PathBuf,
+}
+
+impl HeldRead {
+    /// Of the worktree `at`.
+    pub(super) fn of(at: &Path) -> Self {
+        let common = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+        let dir = PathBuf::from(git(at, &common).trim());
+        std::fs::write(at.join("filtered"), "").unwrap();
+        git(at, &["add", "filtered"]);
+        git(at, &["commit", "-qm", "filtered"]);
+        let (begun, ends) = (dir.join("read-begun"), dir.join("read-ends"));
+        // It ends with its volume too, which takes the marks away.
+        let filter = format!(
+            "if mkdir '{0}' 2>/dev/null; then while [ -d '{0}' ] && [ ! -e '{1}' ]; do sleep 0.02; done; fi; cat",
+            begun.display(),
+            ends.display()
+        );
+        git(at, &["config", "filter.held.clean", &filter]);
+        std::fs::create_dir_all(dir.join("info")).unwrap();
+        std::fs::write(dir.join("info/attributes"), "filtered filter=held\n").unwrap();
+        // Another time of writing than the index has: `git status` compares the content.
+        let file = std::fs::File::options()
+            .write(true)
+            .open(at.join("filtered"));
+        file.unwrap()
+            .set_modified(std::time::SystemTime::UNIX_EPOCH)
+            .unwrap();
+        Self { dir }
+    }
+
+    /// Wait until the held read is under way.
+    pub(super) async fn begins(&self) {
+        let begun = self.dir.join("read-begun");
+        until("what is unsaved is read", async || begun.is_dir()).await;
+    }
+}
+
+impl Drop for HeldRead {
+    fn drop(&mut self) {
+        let _ = std::fs::write(self.dir.join("read-ends"), "");
+    }
+}
+
 /// What is unsaved in a worktree is read until [`Self::ends`]: `git status` opens two files of what is ignored, one
-/// after the other, and waits at each for somebody who writes it. Nothing gives up on the read before: see
-/// [`UNSAVED_WAIT`].
+/// after the other, and waits at each for somebody who writes it. Nothing gives up on the read before,
+/// in a stand of [`Stand::with_slow_reads`].
 pub(super) struct SlowRead {
     /// `core.excludesFile`, which it opens first.
     first: PathBuf,
@@ -172,8 +221,9 @@ async fn a_hold_ends_a_start_and_the_task_waits_in_todo_on_hold() {
     stand.row_when(&task, |w| w.briefed).await;
 }
 
-/// #2956 US5.1, US5.2, own US2.1: a held worker gives its place to another start, and past the life of
-/// its certificate the same conversation goes on in the same workspace.
+/// #2956 US5.1, US5.2, own US2.1: a held worker gives its place to another start, and 40 days later the same
+/// conversation goes on in the same workspace. The links of the stand have no TLS: that a daemon whose
+/// certificate expired links again is in `orchestrator_tls/returning.rs`.
 #[tokio::test(flavor = "multi_thread")]
 async fn held_worker_gives_its_place_and_resumes_on_its_files() {
     let (stand, office) = Stand::with_clean_office(Turns::Hang).await;
@@ -372,6 +422,30 @@ async fn closed_on_hold_keeps_and_reports_the_work() {
     }
 }
 
+/// #2956 US5.5: removing the coordinator of a held worker shows its unsaved work first, and then
+/// removes it with its files.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_worker_goes_with_its_coordinator_after_its_loss_is_shown() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, task) = stand.briefed(&office).await;
+    let at = stand.worktree(&row);
+    std::fs::write(at.join("draft"), "").unwrap();
+    stand.order("hold_task", &task).await;
+    stand.is_away(&row).await;
+    let mut ws = stand.api.client().await;
+    let mut remove = json!({"id":1,"type":"remove_coordinator","coordinator":office.coordinator,
+        "accept_loss":[]});
+    let shown = ws.ask(remove.clone()).await;
+    assert_eq!(shown["type"], "loss_confirmation", "{shown}");
+    assert!(shown["workers"][0]["unsaved"].to_string().contains("draft"));
+    assert!(at.join("draft").exists());
+    remove["accept_loss"] = json!([row.unit]);
+    let removed = ws.ask(remove).await;
+    assert_eq!(removed["type"], "coordinator_runtime", "{removed}");
+    stand.all_removed().await;
+    assert!(!at.exists());
+}
+
 /// US2.2, FR-004: the pod of a held worker that cannot be reached goes after the bound with what is
 /// unsaved unknown, which marks no task and clears a mark, told once.
 #[tokio::test(flavor = "multi_thread")]
@@ -491,7 +565,7 @@ async fn held_and_parked_workers_of_before_give_their_pods_back() {
 /// that it has.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_resumed_while_its_work_is_read_keeps_its_pod() {
-    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (stand, office) = Stand::with_slow_reads().await;
     let (row, task) = stand.at_work(&office).await;
     let slow = SlowRead::of(&stand.worktree(&row));
     // A pod that is given back would be seen.

@@ -49,8 +49,8 @@ kind_load_image() {
   # localhost/<name> only. Add the docker.io/library/<name> name in the node's containerd.
   if [ "${image#*/}" = "$image" ]; then
     local node="$cluster-control-plane" want="docker.io/library/$image"
-    if ! "$CONTAINER_RT" exec "$node" ctr -n k8s.io images ls -q 2>/dev/null | grep -qxF "$want" &&
-      "$CONTAINER_RT" exec "$node" ctr -n k8s.io images ls -q 2>/dev/null | grep -qxF "localhost/$image"; then
+    if ! grep -qxF "$want" <<<"$("$CONTAINER_RT" exec "$node" ctr -n k8s.io images ls -q 2>/dev/null)" &&
+      grep -qxF "localhost/$image" <<<"$("$CONTAINER_RT" exec "$node" ctr -n k8s.io images ls -q 2>/dev/null)"; then
       "$CONTAINER_RT" exec "$node" ctr -n k8s.io images tag "localhost/$image" "$want" >/dev/null || return 1
     fi
   fi
@@ -76,7 +76,7 @@ kind_wait_cri_image() {
   local cluster="$1" ref="$2" node="$1-control-plane" tries=0 limit="${MICOLD_KIND_LOAD_WAIT:-60}"
   until "$CONTAINER_RT" exec "$node" crictl inspecti "$ref" >/dev/null 2>&1; do
     if [ "$tries" -ge $((limit * 2)) ]; then
-      if "$CONTAINER_RT" exec "$node" ctr -n k8s.io images ls -q 2>/dev/null | grep -qxF "$ref"; then
+      if grep -qxF "$ref" <<<"$("$CONTAINER_RT" exec "$node" ctr -n k8s.io images ls -q 2>/dev/null)"; then
         echo "kind load: containerd holds $ref, but the CRI (crictl, the kubelet) has not listed it in ${limit}s: its image events are stuck or failing (containerd log below)" >&2
       else
         echo "kind load: containerd does not hold $ref after the import exited 0: the archive did not name it, or it was removed (containerd's names below)" >&2

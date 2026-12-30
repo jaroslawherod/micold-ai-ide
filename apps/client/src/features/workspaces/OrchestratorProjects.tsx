@@ -20,8 +20,9 @@ import { useRead } from "../../platform/api/useRead";
 import { useRequest } from "../../platform/api/useRequest";
 import { useShown } from "../../platform/shown";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
-import { ProjectCard } from "./ProjectCard";
+import { ProjectCard, ProjectTokenUseLink } from "./ProjectCard";
 import { ProjectRepositories } from "./ProjectRepositories";
+import { ImplementationRulesGroup } from "./ImplementationRulesGroup";
 import { WorkerSettingsGroup } from "./WorkerSettingsGroup";
 
 /** How often the list on screen reloads (FR-005: a change shows within 5 s). */
@@ -179,9 +180,13 @@ export function ViewerProjectRepositories() {
         <React.Fragment key={p.identity}>
           <SettingsCard testID={`project-group-repositories-${p.identity}`} title={p.name} subtitle={p.identity} description={t("settings.project.repositories.title")}>
             <ProjectRepositories project={p} beginSave={beginSave} />
+            <ProjectTokenUseLink project={p} />
           </SettingsCard>
           <SettingsCard testID={`project-group-workers-${p.identity}`} title={t("workerSettings.title")} label={t("settings.card.inSection", { title: t("workerSettings.title"), section: p.name })} subtitle={p.name} description={t("workerSettings.hint")}>
             <WorkerSettingsGroup project={p.identity} />
+          </SettingsCard>
+          <SettingsCard testID={`project-group-rules-${p.identity}`} title={t("rules.title")} label={t("settings.card.inSection", { title: t("rules.title"), section: p.name })} subtitle={p.name} description={t("rules.hint")}>
+            <ImplementationRulesGroup project={p.identity} name={p.name} />
           </SettingsCard>
         </React.Fragment>
       ))}

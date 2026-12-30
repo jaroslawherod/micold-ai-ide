@@ -17,7 +17,12 @@ use super::unit_supervision::COMPACTED_EVENT;
 
 /// How long a coordinator is in no turn with a message whose pointer was typed, in seconds, before
 /// it is typed one more.
-const REMIND_SECS: i64 = 30;
+pub(super) const REMIND_SECS: i64 = 30;
+
+/// Whether `session` is in no turn, and at no prompt that a line typed into it would answer.
+pub(super) fn rests(session: &Session) -> bool {
+    state_of(session) == Seen::Live { idle: true } && !session.paused_on_user
+}
 
 /// One coordinator, as a look sees it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -41,7 +46,7 @@ impl Look {
             session: session.map(str::to_owned),
             up: matches!(seen, Seen::Live { .. }),
             away: seen == Seen::Unknown,
-            quiet: seen == Seen::Live { idle: true } && row.is_some_and(|s| !s.paused_on_user),
+            quiet: row.is_some_and(rests),
             interrupted_at: row.and_then(|s| s.interrupted_at),
         }
     }

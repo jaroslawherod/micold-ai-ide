@@ -9,10 +9,10 @@ labels:
 effort: high
 model: opus
 supervised: false
-worktree_branch: claude/project-thread-w82vdb
+worktree_branch: claude/project-thread-w8ldm2
 started: 2026-12-27
-phase: milestones
-next_step: "M2: CI of the PR, then auto-merge."
+phase: done
+next_step: handoff
 prs:
   - pr: 3082
     purpose: design (merged as d3e6bfa52)
@@ -20,6 +20,12 @@ prs:
   - pr: 3108
     purpose: M1 (merged as 6adbbde4f)
     state: merged
+  - pr: 3153
+    purpose: M2 (merged as 6542bfd09)
+    state: merged
+  - pr: 3174
+    purpose: close
+    state: open
 milestones:
   - id: M1
     tasks: T001-T034
@@ -30,7 +36,7 @@ milestones:
     tasks: T035-T056
     tier: full
     deliverable: held, paused and waiting workers likewise, slot and place taken together
-    state: in-review
+    state: merged
 tasks:
   - id: SPEC
     unit: Spec 2968
@@ -81,7 +87,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: done
     gates:
       - gate: core-tests
         status: run
@@ -116,6 +122,31 @@ tasks:
       - gate: tests-first
         status: run
         result: "Deviation: only the client's tests came first. The others were written with or after the code; each was then run against a fault in what it is about, recorded in tdd/cycle-log.md. a_starting_worker_keeps_its_slot_without_a_free_place guards behaviour from before and fails with none of the faults"
+      - gate: workspace-tests
+        status: excluded
+        reason: "left to CI, per the unit's instructions"
+  - id: CLOSE
+    unit: Close 2968
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: clippy-fmt
+        status: run
+        result: "cargo fmt --check and clippy -D warnings on micold-core and micold-orchestrator with all targets: clean"
+      - gate: core-tests
+        status: run
+        result: "micold-core, the modules of the coordination and their tests: 421 and 94 passed"
+      - gate: orchestrator-tests
+        status: run
+        result: "--test orchestrator worker_pods, worker_pod_store and board, on SQLite: 369 passed, 2 ignored. Before the fix of the stand 2 of them failed (finding 1)"
+      - gate: tdd-verify
+        status: run
+        result: "FAIL for test order alone; 8 findings on the strength of tests fixed, 1 open (certificate expiry during a hold); 21 mutants, see tdd/verification.md"
+      - gate: plan-drift
+        status: run
+        result: "one file of M1 had no row (access/enroll.rs), added; M2 has none without a row"
       - gate: workspace-tests
         status: excluded
         reason: "left to CI, per the unit's instructions"
@@ -313,6 +344,18 @@ reviews:
     snapshot: "ffa861dd3ed9c77466d21a3c9a28f4b0f83ceb36:e6371a1d9e614f53c175abdc1beb9b739c699b2c"
     head: e6371a1d9e614f53c175abdc1beb9b739c699b2c
     verdict: "CLEAN"
+  - review: Review close
+    round: 1
+    scope: close
+    snapshot: "0ba7037f1e71a6422d90265337701811616bd60b:30708cdc9cadac4797b78d8f53de4d78b58c59e1"
+    head: 30708cdc9cadac4797b78d8f53de4d78b58c59e1
+    verdict: "CHANGES: F1 major, F2 minor; both fixed"
+  - review: Review close
+    round: 2
+    scope: close
+    snapshot: "ca6ad29a18df9e37cd03d3f70dc17f91c5dd0791:9fabcdc472ae79a2b15c3db44c2a6f69eab05542"
+    head: 9fabcdc472ae79a2b15c3db44c2a6f69eab05542
+    verdict: "MINOR-ONLY: the US5.5/5.6 row could also cite discard_needs_no_pod"
 declined:
   - milestone: M2
     review: B
@@ -327,5 +370,14 @@ followups:
   - "Round 4 review F1, minor: the retry loop of SqlQueueStore::with_cluster (host_room.rs) has no bound in theory; it asks again while other looks keep replacing the caller's cluster"
   - "Round 4 review F2, minor, inferred and not reproduced: between accept and undo in worker_calls.rs a come-back can take the place of a first task whose start is refused"
   - "Resolved in M2 (is_away counts a worker without a pod): For M2, from the merge with #3116: WorkerRecord::is_away does not count a Running row whose pod is not present. In M1 only finished units have none, which the exit watch does not settle; once held and parked workers give theirs back, the exit watch and the look at the session of a Running row that comes back must take them into account"
+  - "Close: no test has a hold during which the daemon's certificate really expires (FR-014). The in-process tests move the clock by 40 days over links without TLS; orchestrator_tls/returning.rs has the expired certificate without a hold. It takes a kind row with certificates of a short life, or a stand whose links have TLS"
+  - "Close: on kind only a finished worker is brought back (W3); a held or paused one, and one with failed checks, only in the in-process tests"
+  - "Close, seen in the test stand only: a read of unsaved work whose pod goes meanwhile is not ended with the link but by its bound, 8 s in use. A user who presses Discard in that moment waits so long and is then asked once more"
   - "Merge of main after #3097 (#3072 took migration 0043): ours is now 0044_worker_places; auto-fix reaches only open tasks, whose workers keep their pods in M1, so no start on a given-back pod"
   - "CI, not of this branch: the shard local-d of the production path takes 23 to 24.5 min on main too, against its limit of 25 (#2657 SC-008); on fd8646dfa it was cancelled after its script had printed ok"
+phase_times:
+  - phase: close
+    kind: work
+    started_at: "2026-12-29T07:34:06Z"
+    ended_at: "2026-12-29T09:52:15Z"
+    wall_seconds: 8289

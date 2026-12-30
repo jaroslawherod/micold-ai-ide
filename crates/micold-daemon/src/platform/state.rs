@@ -6,17 +6,18 @@
 //! writer tasks own the socket sink. That keeps a slow or stuck client from blocking the state lock.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use micold_core::platform::mcp::binding::{
     self as mcp_binding, BindingNotice, ConfigLocations, SkipReason,
 };
+use micold_core::platform::mcp::command;
 use micold_core::platform::protocol::codec::Frame;
 use micold_core::platform::protocol::messages::TaskFlowRef;
 use micold_core::platform::protocol::messages::{
@@ -24,6 +25,7 @@ use micold_core::platform::protocol::messages::{
     HoldAnswer, SessionProcess, SessionSummary, TerminalRef, TurnPhase, WindowView, WireLifecycle,
     WorktreeSnapshot, WorktreeStatus,
 };
+use micold_core::platform::token_use::{LaunchNote, Owner, PartKind, Source, Thing};
 use micold_core::sessions::attention::Turn;
 use micold_core::sessions::cli_reason::{AttemptDir, Place, SpawnEnv};
 use micold_core::sessions::input::{InputOutcome, InputReceiver};
@@ -46,7 +48,8 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::platform::ranked_lock::{ranks, RankedGuard, RankedMutex};
-use crate::platform::task_flows::{FlowLaunch, LaunchParts, TaskFlows};
+use crate::platform::task_flows::{FlowLaunch, FlowNames, LaunchParts, TaskFlows};
+use crate::platform::token_use::{unix_ms, Handle as TokenUse, Launch, Tap};
 use crate::sessions::activity::{turn_change, Activity, ActivityEvent, HookKind};
 
 use crate::access::task_credentials::{TaskCredentials, TaskOrder};
@@ -115,6 +118,9 @@ const AGENT_WAIT: std::time::Duration = std::time::Duration::from_secs(24 * 60 *
 
 /// The daemon's shared, mutable runtime state.
 pub struct DaemonState {
+    /// The newest bind step of each session with a minting provider, and whether that run ever
+    /// shared its directory with another unbound session: then it never binds (#2768).
+    binders: Mutex<HashMap<SessionId, Arc<std::sync::atomic::AtomicBool>>>,
     /// The running sessions, with their own lock (#3006).
     live: Arc<LiveSessions<LiveSession>>,
     inner: RankedMutex<Inner>,
@@ -151,11 +157,18 @@ pub struct DaemonState {
     /// What each task's order said of its worker's failed checks and conflicts (#3072).
     held_fix_rules:
         crate::platform::held_fix_rule::HeldFixRules<micold_core::coordination::work_order::TaskId>,
+    /// The implementation rules of the tasks here (#3160), held as `held_fix_rules`.
+    held_rules: crate::platform::held_fix_rule::HeldFixRules<
+        micold_core::coordination::work_order::TaskId,
+        String,
+    >,
     /// The one-time upgrade notice of the explicit session environment, once the data directory
     /// is known (#2175, FR-046).
     env_notice: std::sync::OnceLock<crate::sessions::env_notice::EnvNotice>,
     /// The last memory sample (#2383), for a new client and for `MemoryRequest`.
     memory: crate::platform::memory::MemoryHub,
+    /// Where the host's load is read; unset is `/proc/loadavg`.
+    loadavg_path: std::sync::OnceLock<PathBuf>,
     /// The last Claude sign-in check and the one in flight (#1952).
     claude_state: Arc<crate::sessions::claude_state::ClaudeStateHub>,
     /// What the resume sweeps of this run share (#2479).
@@ -186,6 +199,11 @@ pub struct DaemonState {
     /// signal. When present, `start_session` writes each AI-CLI session a `--settings` file pointing
     /// `claude`'s lifecycle hooks at it.
     hooks: std::sync::OnceLock<crate::sessions::hooks::HookReceiver>,
+    /// This daemon's program, as it was at its start: once an update replaced the file, asking again
+    /// gives a path that is not there. `None` when it is not known.
+    program: Option<PathBuf>,
+    /// Whether the last spawn's environment has the `micold` command on its `PATH` (#3180).
+    command_in_place: AtomicBool,
     /// The configuration file in force and the machinery that reloads it (#1524); absent when the
     /// daemon runs without a file.
     config: std::sync::OnceLock<Arc<crate::platform::config_watch::ConfigRuntime>>,
@@ -197,6 +215,10 @@ pub struct DaemonState {
     guards: Mutex<HashMap<SessionId, crate::sessions::hooks::GuardState>>,
     /// The sessions at a workspace root (#2778 M2): launched with the guard off.
     workspace_sessions: Mutex<std::collections::HashMap<SessionId, Vec<(String, PathBuf)>>>,
+    /// What the last launch of each session passed (#3141).
+    launch_notes: Mutex<std::collections::HashMap<SessionId, LaunchNote>>,
+    /// The token use collector (#3141); unset on a daemon that has no orchestrator.
+    token_use: std::sync::OnceLock<TokenUse>,
     /// The tool server (feature 034), set once at startup by `server::run`. Absent for tests that do
     /// not bind one and when binding fails: AI-CLI sessions then start unbound, with the reason
     /// logged (FR-005).
@@ -282,7 +304,7 @@ pub struct DaemonState {
     prompt_endings: Arc<crate::sessions::permission::Endings>,
     /// The turns structured sessions' stdout readers ended, and the ends of their output, on
     /// their way to the input driver (#941 research R2): a reader never takes the state's lock.
-    input_feed: crate::sessions::plan_usage::Feed<crate::sessions::structured::TurnClosed>,
+    input_feed: super::runtime::InputFeed,
     /// Held across keeping a reading and telling the windows, so two sources offering at once
     /// push in the order they were kept (feature 944).
     plan_usage_offer: RankedMutex<()>,
@@ -337,6 +359,8 @@ struct Inner {
     context_tokens: Arc<Mutex<HashMap<SessionId, u64>>>,
     /// Compactions the CLI reported per session (#2891), from its `compact_boundary` events.
     compactions: Arc<Mutex<HashMap<SessionId, u32>>>,
+    /// Since when a session has been working with its activity not pushed (#3157).
+    activity_pushed: Option<micold_core::platform::clock::Uptime>,
     /// The model each session's CLI last reported (#2811).
     reported_models: HashMap<SessionId, String>,
     /// How many `set_permission_mode` requests per session are sent to the CLI and not yet answered
@@ -583,16 +607,60 @@ fn holds_failure(cell: &EnvIncludeCell) -> bool {
     cell.get().is_some_and(ResolvedEnv::failed)
 }
 
-/// A user message whose turn a lock section opened, to be written off the lock
-/// ([`DaemonState::deliver`], #941 R2). Its text and pictures are never logged.
+/// The user messages one lock section decided to write to a session's CLI, in order, to be written
+/// off the lock ([`DaemonState::deliver`], #941 R2): the one whose turn it opened, and the messages
+/// sent now that go into a turn (#3218). Never empty; its texts and pictures are never logged.
 pub struct Delivery {
     session: SessionId,
     child: Arc<StructuredSession>,
-    /// The turn the section opened for it.
+    writes: VecDeque<Write>,
+}
+
+/// One of them.
+struct Write {
     turn: micold_core::sessions::structured::TurnId,
-    message: Message,
-    /// The queue entry it was, and who queued it: put back at the head should the write fail.
-    queued: Option<(QueueEntryId, u64)>,
+    message: Written,
+    place: super::write_order::WritePlace<micold_core::sessions::structured::TurnId>,
+}
+
+/// What a [`Write`] writes, and so what a failure does with it.
+enum Written {
+    /// Sent to an idle session: its sender is told.
+    Sent(Message),
+    /// The queue's head: put back there.
+    Queued(QueuedMessage),
+    /// Sent now (#3218): it may have been received in part, so it returns marked.
+    Handed {
+        uuid: uuid::Uuid,
+        entry: QueuedMessage,
+        opens: bool,
+    },
+}
+
+impl Delivery {
+    fn new(
+        session: SessionId,
+        child: Arc<StructuredSession>,
+        writes: impl IntoIterator<Item = (micold_core::sessions::structured::TurnId, Written)>,
+    ) -> Self {
+        let writes = writes.into_iter().map(|(turn, message)| Write {
+            turn,
+            message,
+            place: child.will_write(turn),
+        });
+        let writes = writes.collect();
+        Self {
+            session,
+            child,
+            writes,
+        }
+    }
+
+    /// Whether one of them opened a turn.
+    fn opens(&self) -> bool {
+        let opens = |write: &Write| !matches!(write.message, Written::Handed { opens: false, .. });
+        self.writes.iter().any(opens)
+    }
 }
 
 /// An interrupt the daemon wrote, for its overdue timer (#941 FR-015).
@@ -751,6 +819,9 @@ struct LiveSession {
     /// of its activity (feature 482, research R5). A review send goes to the entry's running
     /// session with the latest reading.
     last_active: micold_core::platform::clock::Uptime,
+    /// When a tool hook last came (#3157). Apart from `last_active`, which orders the sessions by
+    /// what the user does with them.
+    tool_hook_at: Option<micold_core::platform::clock::Uptime>,
     /// Since when `activity` and the pause on the user are what they are, in Unix seconds
     /// (BUG-2995): what tells one spell of a session from the next. Input and output do not move
     /// it, nor does a shell tab or a respawn between two turns.
@@ -792,6 +863,43 @@ const PLAN_USAGE_UNCHANGED_SECS: i64 = 60;
 /// The variable Pi's activity component reads to find its log (feature 029, contracts/pi-cli.md).
 /// Makes the `claude` CLI load the `CLAUDE.md` of its `--add-dir` directories.
 const ADDITIONAL_DIRECTORIES_CLAUDE_MD_VAR: &str = "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD";
+
+/// The system-prompt arguments of session `id` made of `pieces`, with what the agent is told of the
+/// `micold` command after them when `tools` says so (#3180, FR-015). That text is left out when it
+/// would make the argument too long: no start is refused for it. With the arguments come the pieces
+/// they are made of (#3141), none when nothing is passed.
+fn system_prompt_launch(
+    id: SessionId,
+    provider: &dyn micold_core::sessions::provider::AiCliProvider,
+    pieces: &[(Owner, String)],
+    tools: bool,
+) -> (Vec<OsString>, Vec<(Owner, String)>) {
+    let args = |pieces: Vec<(Owner, String)>| {
+        let text: String = pieces.iter().map(|(_, text)| text.as_str()).collect();
+        let args = (!pieces.is_empty())
+            .then(|| provider.role_prompt_args(&text))
+            .flatten();
+        match args {
+            Some(args) => (args.into_iter().map(OsString::from).collect(), pieces),
+            None => (Vec::new(), Vec::new()),
+        }
+    };
+    if tools {
+        let mut with = pieces.to_vec();
+        let gap = if with.is_empty() { "" } else { "\n\n" };
+        let owner = Owner::new(Source::Micold, PartKind::RolePrompt, Thing::Other, "");
+        with.push((owner, format!("{gap}{}", command::AGENT_TEXT)));
+        let with: (Vec<OsString>, _) = args(with);
+        if with.0.iter().all(|arg| arg.len() <= MAX_ARGUMENT_BYTES) {
+            return with;
+        }
+        tracing::info!(
+            session = %id.0,
+            "the session is not told of the micold command: its instructions leave no room for it"
+        );
+    }
+    args(pieces.to_vec())
+}
 
 /// The most bytes that one argument of a process has on Linux: 128 KiB with its closing NUL.
 const MAX_ARGUMENT_BYTES: usize = 128 * 1024 - 1;
@@ -1046,11 +1154,38 @@ const CLAUDE_CONFIG_DIR_VAR: &str = "CLAUDE_CONFIG_DIR";
 
 /// The variable that relocates Copilot's whole `~/.copilot` store, `mcp-config.json` included.
 const COPILOT_HOME_VAR: &str = "COPILOT_HOME";
+
+/// The directories Copilot reads custom instructions from, separated by commas.
+const COPILOT_INSTRUCTIONS_VAR: &str = "COPILOT_CUSTOM_INSTRUCTIONS_DIRS";
 /// Relocates the Codex home, `config.toml` (its trust record) included.
 const CODEX_HOME_VAR: &str = "CODEX_HOME";
 
 /// How long after a turn's end its files are searched for tokens once more (#2816).
 const FILES_SETTLE: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// What a structured session's event says to the token use collector (#3141).
+fn token_use_of(
+    token_use: &TokenUse,
+    id: SessionId,
+    event: &micold_core::sessions::structured::StructuredEvent,
+) -> Option<Tap> {
+    use micold_core::sessions::structured::StructuredEvent;
+    let session = id.0.to_string();
+    let at = unix_ms();
+    Some(match event {
+        StructuredEvent::Result { raw, .. } => {
+            let line: serde_json::Value = serde_json::from_str(raw).unwrap_or_default();
+            let usage = token_use.usage(&line["modelUsage"]);
+            Tap::Reading { session, at, usage }
+        }
+        StructuredEvent::TurnEndedWithoutResult => Tap::Gone { session, at },
+        StructuredEvent::Init { session_id, .. } => Tap::Conversation {
+            session,
+            conversation: session_id.clone(),
+        },
+        _ => return None,
+    })
+}
 
 /// Home and `CLAUDE_CONFIG_DIR` as a session launched with `spec` sees them.
 fn claude_locations(spec: &LaunchSpec) -> ConfigLocations {
@@ -1061,12 +1196,29 @@ fn claude_locations(spec: &LaunchSpec) -> ConfigLocations {
     }
 }
 
+/// Set `name` in `env`, in place of a value it has.
+fn set_env(env: &mut Vec<(String, String)>, name: &str, value: String) {
+    env.retain(|(set, _)| set != name);
+    env.push((name.to_owned(), value));
+}
+
+/// The data directory under which the daemon writes what its sessions run and read.
+fn bin_data_dir() -> Option<PathBuf> {
+    crate::platform::settings::current()
+        .data_dir
+        .clone()
+        .or_else(micold_core::platform::paths::data_dir)
+}
+
 /// A directory named by `var` as the session will see it: its launch environment first (an
 /// environment-include script may set it), then this process's. Empty counts as unset.
 fn session_dir_var(env: &[(String, String)], var: &str) -> Option<PathBuf> {
-    env.iter()
-        .find(|(name, _)| name == var)
-        .map(|(_, value)| OsString::from(value))
+    session_dir(env.iter().find(|(name, _)| name == var), var)
+}
+
+/// `set`, the entry of `var` in a launch environment, or without one this process's value.
+fn session_dir(set: Option<&(String, String)>, var: &str) -> Option<PathBuf> {
+    set.map(|(_, value)| OsString::from(value))
         .or_else(|| std::env::var_os(var))
         .filter(|dir| !dir.is_empty())
         .map(PathBuf::from)
@@ -1346,6 +1498,7 @@ impl DaemonState {
                     task_flows: None,
                     context_tokens: Arc::default(),
                     compactions: Arc::default(),
+                    activity_pushed: None,
                     reported_models: HashMap::new(),
                     mode_switching: HashMap::new(),
                     resumed: std::collections::HashSet::new(),
@@ -1370,6 +1523,7 @@ impl DaemonState {
                     plan_usage_reported: HashMap::new(),
                 },
             ),
+            binders: Mutex::default(),
             next_id: AtomicU64::new(1),
             deferred_respawns: Mutex::new(HashMap::new()),
             respawn_backoff: std::sync::atomic::AtomicBool::new(false),
@@ -1387,8 +1541,10 @@ impl DaemonState {
             secrets: Arc::default(),
             held_trackers: crate::trackers::held_trackers::HeldTrackers::default(),
             held_fix_rules: crate::platform::held_fix_rule::HeldFixRules::default(),
+            held_rules: crate::platform::held_fix_rule::HeldFixRules::default(),
             env_notice: std::sync::OnceLock::new(),
             memory: crate::platform::memory::MemoryHub::default(),
+            loadavg_path: std::sync::OnceLock::new(),
             claude_state: Arc::default(),
             sweeps: crate::sessions::resume::Sweeps::default(),
             turns_released: tokio::sync::Notify::new(),
@@ -1399,10 +1555,14 @@ impl DaemonState {
             setup: RankedMutex::new(ranks::SETUP, setup_runs),
             setup_store,
             hooks: std::sync::OnceLock::new(),
+            program: std::env::current_exe().ok(),
+            command_in_place: AtomicBool::new(false),
             config: std::sync::OnceLock::new(),
             own_author: Default::default(),
             guards: Mutex::new(HashMap::new()),
             workspace_sessions: Mutex::new(std::collections::HashMap::new()),
+            launch_notes: Mutex::new(std::collections::HashMap::new()),
+            token_use: std::sync::OnceLock::new(),
             tool_server: std::sync::OnceLock::new(),
             relay: std::sync::OnceLock::new(),
             first_prompt_bound: Mutex::new(FIRST_PROMPT_BOUND),
@@ -1460,6 +1620,25 @@ impl DaemonState {
             .map(|runtime| runtime.current())
             .and_then(|config| config.session.worker_auto_compact.setting().ok())
             .unwrap_or_default()
+    }
+
+    /// The auto-compact setting of the session `id` when it is a coordinator's (#3229):
+    /// `[session.coordinator_auto_compact]` as it is now, or its default without a configuration.
+    /// Takes the state lock ([`Self::role_of_launch`]).
+    fn coordinator_auto_compact_for(
+        &self,
+        id: SessionId,
+        cwd: &Path,
+    ) -> Option<micold_core::sessions::auto_compact::AutoCompact> {
+        use micold_core::workspaces::depth::Role;
+        if !matches!(self.role_of_launch(id, cwd), Some(Role::Coordinator)) {
+            return None;
+        }
+        let table = self
+            .config_current()
+            .map(|config| config.session.coordinator_auto_compact.clone())
+            .unwrap_or_default();
+        Some(table.setting().unwrap_or_default())
     }
 
     fn configured_ai_cli(
@@ -1565,10 +1744,10 @@ impl DaemonState {
         if cli.api_key_file.is_none() || !uses_api_key_helper(cli.id) {
             return None;
         }
-        let exe = std::env::current_exe().ok()?;
+        let exe = self.program.as_deref()?;
         Some(format!(
             "{} ai-key {}",
-            crate::sessions::hooks::shell_quoted(&exe),
+            crate::sessions::hooks::shell_quoted(exe),
             crate::access::ai_key::cli_arg(which),
         ))
     }
@@ -1661,21 +1840,37 @@ impl DaemonState {
             )
             .map_err(StartRefusal::Create)?;
         if let Some(hooks) = self.hooks.get() {
-            let config = self.config_current();
-            let section = config.as_ref().map(|c| &c.coordinator);
-            hooks.set_coordinator_rules(
-                session,
-                micold_core::coordination::coordinator_permissions::resolve(
-                    &area.worktree(),
-                    section.and_then(|c| c.allow.as_deref()),
-                    section.and_then(|c| c.ask.as_deref()),
-                ),
-            );
+            hooks.set_coordinator_rules(session, self.coordinator_config().rules(&area.worktree()));
         }
         Ok(crate::coordination::state_area::Started {
             session,
             area_created,
         })
+    }
+
+    /// `[coordinator]` of the configuration in force, which gives a coordinator's session its
+    /// permission rules (#2888).
+    fn coordinator_config(&self) -> micold_core::platform::daemon_config::Coordinator {
+        let config = self.config_current();
+        config.map(|c| c.coordinator.clone()).unwrap_or_default()
+    }
+
+    /// Whether the permission rules of `session`, which works in `cwd`, always ask about Micold's
+    /// `tool` (#3180). Those of a `coordinator` that holds none, as after a restart of the daemon, are
+    /// resolved again.
+    pub fn always_asks(
+        &self,
+        session: SessionId,
+        coordinator: bool,
+        cwd: &Path,
+        tool: &str,
+    ) -> bool {
+        self.hooks
+            .get()
+            .and_then(|hooks| hooks.always_asks(session, tool))
+            .unwrap_or_else(|| {
+                coordinator && self.coordinator_config().rules(cwd).always_asks(tool)
+            })
     }
 
     /// Lay out the workspace root of a several-repository task and create its session there
@@ -1880,6 +2075,34 @@ impl DaemonState {
             self.refresh_worktrees(area.repo());
         }
         Ok(restore)
+    }
+
+    /// List, read or write the files of `coordinator`'s area (`CoordinatorAreaFiles`, #3160). A
+    /// write marks the area for its backup: it commits itself, so the watcher sees nothing left.
+    /// `NotFound` `area_missing` when the area is not there. **Blocking**.
+    pub fn coordinator_area_files(
+        &self,
+        coordinator: &str,
+        ask: micold_core::platform::area_files::AreaFilesAsk,
+    ) -> io::Result<micold_core::platform::area_files::AreaFilesAnswer> {
+        use micold_core::platform::area_files::AreaFilesAsk;
+        let missing = || {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                crate::platform::server::AREA_MISSING,
+            )
+        };
+        let data = self.data_dir().ok_or_else(missing)?;
+        let area = crate::coordination::state_area::StateArea::at(data, coordinator)?;
+        if !area.exists_once_shaped() {
+            return Err(missing());
+        }
+        let writes = matches!(ask, AreaFilesAsk::Write { .. });
+        let answer = area.files(ask);
+        if writes {
+            self.dirty_areas.mark(coordinator);
+        }
+        answer
     }
 
     /// Replace the area's `ledger.md` and commit it (`CoordinatorLedgerWrite`). `NotFound` when
@@ -2681,7 +2904,9 @@ impl DaemonState {
         kind: SessionKind,
         flow: Option<LaunchParts>,
     ) -> Result<Vec<OsString>, String> {
+        use micold_core::platform::mcp::jsonrpc::ListScope;
         let by_flow = flow.is_some();
+        let mut flow_names = None;
         let (prompt, of_flow) = match flow {
             None => (None, Vec::new()),
             Some(parts) => {
@@ -2689,7 +2914,8 @@ impl DaemonState {
                 if let Some(hooks) = self.hooks.get() {
                     hooks.set_session_env(id, parts.settings_env);
                 }
-                (Some(parts.prompt), parts.args)
+                flow_names = Some(parts.names);
+                (Some(parts.prompt_pieces), parts.args)
             }
         };
         let mut extra = self.activity_launch_for(id, spec);
@@ -2703,14 +2929,23 @@ impl DaemonState {
         extra.extend(self.workspace_launch_for(id, spec));
         // Before the binding, which must stay last so no positional argument can follow it.
         let (plugin, added) = self.additions_launch_for(id, spec);
+        let plugin_dir = plugin.get(1).map(PathBuf::from);
         extra.extend(plugin);
         extra.extend(of_flow);
         let lengths = (
-            prompt.as_ref().map_or(0, String::len),
+            prompt
+                .as_ref()
+                .map_or(0, |pieces| pieces.iter().map(|(_, text)| text.len()).sum()),
             added.as_ref().map_or(0, String::len),
         );
-        let role = self.role_prompt_launch_for(id, spec, added.as_deref(), prompt);
-        if by_flow && role.iter().any(|arg| arg.len() > MAX_ARGUMENT_BYTES) {
+        let (role, pieces) = self.role_pieces_for(id, spec, added.as_deref(), prompt);
+        let provider = spec.provider.provider();
+        let (instructions, passed) = system_prompt_launch(id, provider, &pieces, false);
+        if by_flow
+            && instructions
+                .iter()
+                .any(|arg| arg.len() > MAX_ARGUMENT_BYTES)
+        {
             let (of_flow, added) = lengths;
             return Err(format!(
                 "the worker's instructions are too long to start it with: those of the project's flow \
@@ -2718,8 +2953,32 @@ impl DaemonState {
                  most {MAX_ARGUMENT_BYTES} fit"
             ));
         }
-        extra.extend(role);
-        let binding = self.tool_server_launch_for(id, spec, respawn, kind);
+        let command = self.command_in_place.load(Ordering::Relaxed);
+        let binding = self.tool_server_launch_for(id, spec, respawn, kind, command);
+        let told = command && !binding.is_empty();
+        if told {
+            self.command_env_for(id, spec);
+        }
+        let (instructions, passed) = if told {
+            system_prompt_launch(id, spec.provider.provider(), &pieces, true)
+        } else {
+            (instructions, passed)
+        };
+        extra.extend(instructions);
+        if spec.provider == AiCli::ClaudeCode {
+            let tools = (!binding.is_empty()).then_some(match kind {
+                SessionKind::Structured => ListScope::Structured,
+                _ => ListScope::Terminal,
+            });
+            let plugins = (plugin_dir.as_deref(), flow_names.as_ref());
+            self.take_launch_note(id, spec, kind, plugins, tools, role, &passed);
+        } else {
+            self.token_use_tap(|| Tap::OtherCli {
+                session: id.0.to_string(),
+                terminal: kind != SessionKind::Structured,
+                project: self.project_identity_of(id),
+            });
+        }
         if kind == SessionKind::Structured {
             let (prompt_tool, mode) = {
                 let inner = self.lock();
@@ -2808,32 +3067,65 @@ impl DaemonState {
         }
     }
 
-    /// The role prompt of a launch (#2894), and after it the instructions `added` to the project's
-    /// workers (#2996): the arguments that give the session its role's
-    /// instructions as its highest-priority ones, on **every** launch (a fresh start, a resume and
-    /// a crash respawn), so it is in force again after each of them and after a compaction. None
-    /// for a session with neither, or for a CLI with no system-prompt flag. `of_flow` is that of a
-    /// worker whose task has a flow (#3060), whole: then no file of the worktree is read. Without it
-    /// the project's extension file is, so it runs off the state lock like
-    /// [`Self::tool_server_launch_for`].
-    fn role_prompt_launch_for(
+    /// The session's role and the pieces of its role prompt (#2894), with the instructions `added`
+    /// to the project's workers (#2996) behind it: in force on **every** launch (a fresh start, a
+    /// resume and a crash respawn), so again after each of them and after a compaction
+    /// ([`system_prompt_launch`] makes the arguments). `of_flow` is that of a worker whose task has
+    /// a flow (#3060), whole: then no file of the worktree is read. Without it the project's
+    /// extension file is, so it runs off the state lock like [`Self::tool_server_launch_for`].
+    fn role_pieces_for(
         &self,
         id: SessionId,
         spec: &LaunchSpec,
         added: Option<&str>,
-        of_flow: Option<String>,
-    ) -> Vec<OsString> {
-        let role = of_flow.or_else(|| {
-            let role = self.role_of_launch(id, &spec.cwd)?;
-            Some(self.role_prompt_of(id, spec, role))
-        });
-        spec.provider
-            .provider()
-            .system_prompt_args(role.as_deref(), added)
-            .unwrap_or_default()
-            .into_iter()
-            .map(OsString::from)
-            .collect()
+        of_flow: Option<Vec<(Owner, String)>>,
+    ) -> (
+        Option<micold_core::workspaces::depth::Role>,
+        Vec<(Owner, String)>,
+    ) {
+        let role = self.role_of_launch(id, &spec.cwd);
+        let mut pieces = self.role_prompt_of(id, spec, role, added, of_flow);
+        // The CLI gets the prompt without its last line ends (`provider::system_prompt`).
+        if let Some((_, last)) = pieces.last_mut() {
+            last.truncate(last.trim_end().len());
+        }
+        (role, pieces)
+    }
+
+    /// What the `micold` command of the bound session `id` needs in its environment (#3180): where the
+    /// binding is, and for Copilot, which has no system-prompt argument, the directory that tells its
+    /// agent of the command.
+    fn command_env_for(&self, id: SessionId, spec: &mut LaunchSpec) {
+        let Some(server) = self.tool_server() else {
+            return;
+        };
+        let file = server.binding_file(id).to_string_lossy().into_owned();
+        set_env(&mut spec.env, command::BINDING_VAR, file);
+        if !matches!(
+            spec.provider.provider().tool_server_support(),
+            ToolServerSupport::AdditionalMcpConfig
+        ) {
+            return;
+        }
+        let written = bin_data_dir()
+            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
+            .and_then(|data| crate::platform::mcp::command::install_instructions(&data));
+        match written {
+            Ok(dir) => {
+                let dir = dir.to_string_lossy().into_owned();
+                // Of several entries the program gets the last.
+                let set = spec
+                    .env
+                    .iter()
+                    .rfind(|(n, _)| n == COPILOT_INSTRUCTIONS_VAR);
+                let own = session_dir(set, COPILOT_INSTRUCTIONS_VAR);
+                let dirs = own.map_or(dir.clone(), |own| format!("{},{dir}", own.display()));
+                set_env(&mut spec.env, COPILOT_INSTRUCTIONS_VAR, dirs);
+            }
+            Err(error) => {
+                tracing::info!(session = %id.0, %error, "the session is not told of the micold command");
+            }
+        }
     }
 
     /// The name of the project of session `id`.
@@ -2915,6 +3207,7 @@ impl DaemonState {
         let launch = uuid::Uuid::new_v4().to_string();
         let project = self.project_name_of(id);
         let worktrees = self.worktrees_of(id);
+        let rules = self.task_at(cwd).and_then(|task| self.held_rules.of(&task));
         let launch = FlowLaunch {
             id: &launch,
             workspace: cwd,
@@ -2923,6 +3216,7 @@ impl DaemonState {
             auto_fix: self
                 .task_at(cwd)
                 .and_then(|task| self.held_fix_rules.of(&task)),
+            rules: rules.as_deref(),
         };
         self.task_flows()?.launch(&flow, &launch).map(Some)
     }
@@ -2937,13 +3231,28 @@ impl DaemonState {
         &self,
         id: SessionId,
         spec: &LaunchSpec,
-        role: micold_core::workspaces::depth::Role,
-    ) -> String {
+        role: Option<micold_core::workspaces::depth::Role>,
+        added: Option<&str>,
+        of_flow: Option<Vec<(Owner, String)>>,
+    ) -> Vec<(Owner, String)> {
         use micold_core::coordination::role_prompt::{self, RoleFacts};
+        // The flow's instructions are the role prompt, whole.
+        if let Some(mut pieces) = of_flow {
+            role_prompt::push_added(&mut pieces, added);
+            return pieces;
+        }
+        let shipped = |facts: &RoleFacts, role| {
+            role_prompt::render_parts(role, facts, None, added)
+                .expect("the shipped templates render")
+        };
+        let Some(role) = role else {
+            return shipped(&RoleFacts::default(), None);
+        };
         let task = self.task_at(&spec.cwd);
         let facts = RoleFacts {
             project: self.project_name_of(id),
             auto_fix: task.as_ref().and_then(|task| self.held_fix_rules.of(task)),
+            rules: task.as_ref().and_then(|task| self.held_rules.of(task)),
             task: task.map(|task| task.as_str().to_owned()),
         };
         let extension_path = spec
@@ -2951,14 +3260,159 @@ impl DaemonState {
             .join(role_prompt::OVERRIDE_DIR)
             .join(role_prompt::override_file(role));
         let extension = std::fs::read_to_string(&extension_path).ok();
-        role_prompt::render(role, &facts, extension.as_deref()).unwrap_or_else(|why| {
-            tracing::warn!(
-                session = %id.0,
-                file = %extension_path.display(),
-                "the project's role prompt is not used: {why}"
-            );
-            role_prompt::render(role, &facts, None).expect("the shipped templates render")
-        })
+        role_prompt::render_parts(Some(role), &facts, extension.as_deref(), added).unwrap_or_else(
+            |why| {
+                tracing::warn!(
+                    session = %id.0,
+                    file = %extension_path.display(),
+                    "the project's role prompt is not used: {why}"
+                );
+                shipped(&facts, Some(role))
+            },
+        )
+    }
+
+    /// Note what a launch of Claude Code passes, for the analysis of its token use (#3141). Reads
+    /// the names of the harness, so it runs off the state lock.
+    #[allow(clippy::too_many_arguments)]
+    fn take_launch_note(
+        &self,
+        id: SessionId,
+        spec: &LaunchSpec,
+        kind: SessionKind,
+        // The additions' plugin, and what the task's flow names.
+        (plugin, flow): (Option<&Path>, Option<&FlowNames>),
+        tools: Option<micold_core::platform::mcp::jsonrpc::ListScope>,
+        role: Option<micold_core::workspaces::depth::Role>,
+        pieces: &[(Owner, String)],
+    ) {
+        let Some(token_use) = self.token_use() else {
+            return;
+        };
+        let locations = claude_locations(spec);
+        let user = locations
+            .claude_config_dir
+            .clone()
+            .or_else(|| locations.home.as_ref().map(|home| home.join(".claude")));
+        let others = self
+            .workspace_sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&id)
+            .cloned()
+            .unwrap_or_default();
+        let conversation = match spec.mode {
+            LaunchMode::Resume => spec.resume_handle,
+            _ => spec.session_id,
+        };
+        let at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_millis() as i64);
+        let note = token_use.note(&Launch {
+            at,
+            conversation: &conversation.to_string(),
+            terminal: kind != SessionKind::Structured,
+            role: role.map_or("", |role| role.as_str()),
+            pieces,
+            tools,
+            cwd: &spec.cwd,
+            others: &others
+                .iter()
+                .map(|(_, path)| path.clone())
+                .collect::<Vec<_>>(),
+            plugin,
+            flow,
+            user: user.as_deref(),
+            user_file: locations.claude_json().as_deref(),
+        });
+        self.token_use_tap(|| Tap::Launch {
+            session: id.0.to_string(),
+            note: Box::new(note.clone()),
+            cwd: spec.cwd.clone(),
+            config_dir: user.unwrap_or_default(),
+            project: self.project_identity_of(id),
+        });
+        self.launch_notes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(id, note);
+    }
+
+    /// What the secret mask is made of.
+    pub(crate) fn secrets_handle(&self) -> Arc<crate::access::secrets::Secrets> {
+        Arc::clone(&self.secrets)
+    }
+
+    /// Collects token use through `handle`. Once per daemon.
+    pub fn use_token_use(&self, handle: TokenUse) {
+        let _ = self.token_use.set(handle);
+    }
+
+    /// The collector's handle, when this daemon collects token use.
+    pub fn token_use(&self) -> Option<&TokenUse> {
+        self.token_use.get()
+    }
+
+    /// Tells the collector what happened to a session, if there is one. It never waits.
+    fn token_use_tap(&self, tap: impl FnOnce() -> Tap) {
+        if let Some(token_use) = self.token_use() {
+            token_use.tap(tap());
+        }
+    }
+
+    /// The identity of the project that holds `id`, as the daemon lists it.
+    fn project_identity_of(&self, id: SessionId) -> Option<String> {
+        let catalog = self.catalog_snapshot();
+        let project = catalog
+            .projects
+            .into_iter()
+            .find(|p| p.sessions.iter().any(|s| s.id == id))?;
+        Some(project.identity.as_str().to_owned())
+    }
+
+    /// The sessions that have a process.
+    pub(crate) fn sessions_with_process(&self) -> Vec<String> {
+        let _core = self.lock();
+        let sessions = self.live.lock();
+        let running = sessions.iter().filter(|(_, live)| !live.procs.is_empty());
+        running.map(|(id, _)| id.0.to_string()).collect()
+    }
+
+    /// Hands over what is left of the token use, in at most `within`, before the instance is
+    /// deleted (#3141, FR-003). Gives how many requests are left.
+    ///
+    /// The stops under way end first: a `SessionStop` queued for its session's gate before this
+    /// was asked, and the turn it cuts is closed only once its processes have ended.
+    pub async fn drain_token_use(&self, within: std::time::Duration) -> u32 {
+        let Some(token_use) = self.token_use() else {
+            return 0;
+        };
+        let until = tokio::time::Instant::now() + within;
+        let settled = async {
+            for gate in self.live.gates() {
+                drop(gate.lock_owned().await);
+            }
+        };
+        let _ = tokio::time::timeout_at(until, settled).await;
+        let left = until.saturating_duration_since(tokio::time::Instant::now());
+        token_use.drain(self.sessions_with_process(), left).await
+    }
+
+    /// A terminal session's turn ended (#3141).
+    pub(crate) fn token_use_idle(&self, session: SessionId) {
+        self.token_use_tap(|| Tap::Idle {
+            session: session.0.to_string(),
+            at: unix_ms(),
+        });
+    }
+
+    /// The note of `id`'s last launch (#3141).
+    pub fn launch_note(&self, id: SessionId) -> Option<LaunchNote> {
+        self.launch_notes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&id)
+            .cloned()
     }
 
     /// The arguments that bind an AI-CLI session to the tool server (feature 034, FR-002), appended
@@ -2968,15 +3422,17 @@ impl DaemonState {
     ///
     /// A `respawn` (supervision restarting a crashed process) is the same session continuing, so it
     /// keeps what it started with whatever the toggle says now (FR-004). A start that ends unbound
-    /// withdraws any credential and file an earlier bound start of the session left behind.
+    /// withdraws any credential and file an earlier bound start of the session left behind. `command`
+    /// is whether the `micold` command is in place, which the session may then run too.
     fn tool_server_launch_for(
         &self,
         id: SessionId,
         spec: &LaunchSpec,
         respawn: bool,
         kind: SessionKind,
+        command: bool,
     ) -> Vec<OsString> {
-        let (args, skipped) = match self.tool_server_binding(id, spec, respawn, kind) {
+        let (args, skipped) = match self.tool_server_binding(id, spec, respawn, kind, command) {
             Ok((args, relay_skipped)) => (args, relay_skipped),
             Err(reason) => {
                 tracing::info!(session = %id.0, "no tool server: {reason}");
@@ -3013,6 +3469,7 @@ impl DaemonState {
         spec: &LaunchSpec,
         respawn: bool,
         kind: SessionKind,
+        command: bool,
     ) -> Result<(Vec<String>, Option<SkipReason>), SkipReason> {
         let provider = spec.provider.provider();
         let support = provider.tool_server_support();
@@ -3048,6 +3505,12 @@ impl DaemonState {
                 SessionKind::Terminal => mcp_binding::TOOL_TIMEOUT_MS,
             },
         )?;
+        // Without the command in place there is nothing to allow (#3180).
+        let plan = if command {
+            mcp_binding::plan_command(support, plan)
+        } else {
+            plan
+        };
         let (plan, relay_skipped) = self.with_relay_servers(id, spec, support, plan, respawn);
         server
             .write_binding(id, plan.file_contents.as_bytes())
@@ -3112,6 +3575,14 @@ impl DaemonState {
 
     fn hook_settings_file(&self, id: SessionId, spec: &LaunchSpec) -> Option<PathBuf> {
         let receiver = self.hooks.get()?;
+        // A coordinator's rules are held in memory only, so one resumed by a new daemon has none
+        // (#3180): without them its settings file would let every tool run unasked.
+        if self.role_of_launch(id, &spec.cwd)
+            == Some(micold_core::workspaces::depth::Role::Coordinator)
+            && !receiver.holds_coordinator_rules(id)
+        {
+            receiver.set_coordinator_rules(id, self.coordinator_config().rules(&spec.cwd));
+        }
         // Decided here, once per launch: the deny rules go into the file below and the hook guard
         // is frozen with the same answer (feature 1210, FR-008, R7).
         let guard = if self
@@ -3249,20 +3720,24 @@ impl DaemonState {
     /// directory or this process's own executable path (both the shim bakes in), and when writing
     /// it fails: a session must not fail to spawn over a shim it does not strictly need.
     ///
-    /// The same directory gets `micold-apt`, and the environment the package prefix it unpacks into
+    /// The same directory gets the `micold` command (#3180), whether it is there being kept for the
+    /// launch, and `micold-apt`, and the environment the package prefix it unpacks into
     /// (#2597, [`crate::platform::apt_prefix`]).
     fn with_gh_shim_path(&self, mut resolved: ResolvedEnv) -> ResolvedEnv {
-        let Some(data_dir) = crate::platform::settings::current()
-            .data_dir
-            .clone()
-            .or_else(micold_core::platform::paths::data_dir)
-        else {
-            return resolved;
-        };
-        let Ok(exe) = std::env::current_exe() else {
-            return resolved;
-        };
-        let Ok(bin_dir) = crate::access::gh_shim::write_shim(&data_dir.join("bin"), &exe) else {
+        let written = bin_data_dir().zip(self.program.as_deref());
+        let written = written.and_then(|(data_dir, exe)| {
+            let bin_dir = crate::access::gh_shim::write_shim(&data_dir.join("bin"), exe).ok()?;
+            Some((data_dir, exe, bin_dir))
+        });
+        let command = written.as_ref().is_some_and(|(_, exe, bin_dir)| {
+            crate::platform::mcp::command::install(bin_dir, exe)
+                .inspect_err(|error| {
+                    tracing::warn!(%error, "the micold command could not be put in place");
+                })
+                .is_ok()
+        });
+        self.command_in_place.store(command, Ordering::Relaxed);
+        let Some((data_dir, _, bin_dir)) = written else {
             return resolved;
         };
         let mut joined = bin_dir.into_os_string();
@@ -3391,6 +3866,20 @@ impl DaemonState {
     #[must_use]
     pub fn memory(&self) -> &crate::platform::memory::MemoryHub {
         &self.memory
+    }
+
+    /// The file the start gate reads the host's load from.
+    #[must_use]
+    pub fn loadavg_path(&self) -> &Path {
+        self.loadavg_path
+            .get()
+            .map_or(Path::new("/proc/loadavg"), PathBuf::as_path)
+    }
+
+    /// Read the load from `path` instead of `/proc/loadavg`, so a test does not depend on how
+    /// busy its host is. The first call wins.
+    pub fn set_loadavg_path(&self, path: PathBuf) {
+        let _ = self.loadavg_path.set(path);
     }
 
     /// The daemon's Claude sign-in state (#1952).
@@ -3722,6 +4211,7 @@ impl DaemonState {
                 self.task_env_with(held, any, author, missing, true)
             })?;
         self.held_fix_rules.hold(&access.task_id, access.auto_fix);
+        self.held_rules.hold(&access.task_id, access.rules.clone());
         Ok(())
     }
 
@@ -4044,6 +4534,7 @@ impl DaemonState {
     fn end_held(&self, task: &micold_core::coordination::work_order::TaskId) {
         self.held_trackers.end(task);
         self.held_fix_rules.end(task);
+        self.held_rules.end(task);
     }
 
     /// BUG-2222: the session an agent starts with the MCP tools in `cwd` gets the task of the
@@ -4461,6 +4952,10 @@ impl DaemonState {
     /// recorded one. Not on the wire.
     /// `true` when the recorded conversation changed.
     pub fn follow_reported_conversation(&self, session: SessionId, handle: uuid::Uuid) -> bool {
+        self.token_use_tap(|| Tap::Conversation {
+            session: session.0.to_string(),
+            conversation: handle.to_string(),
+        });
         match self.lock().catalog.set_conversation(session, handle) {
             Ok(changed) => changed,
             Err(err) => {
@@ -4471,9 +4966,7 @@ impl DaemonState {
     }
 
     /// The structured sessions' turn ends, for [`crate::platform::server::spawn_input_driver`] (#941).
-    pub fn input_feed(
-        &self,
-    ) -> &crate::sessions::plan_usage::Feed<crate::sessions::structured::TurnClosed> {
+    pub fn input_feed(&self) -> &super::runtime::InputFeed {
         &self.input_feed
     }
 
@@ -4547,6 +5040,26 @@ impl DaemonState {
         snapshot
     }
 
+    /// Whether the catalog is to be pushed for the activity times alone (#3157): once in `every`
+    /// while a session works. No change announces that a tool call or an agent run goes on, and the
+    /// orchestrator reads the summary it holds against its own clock.
+    pub fn activity_refresh_due(&self, every: std::time::Duration) -> bool {
+        let mut inner = self.lock();
+        let working = inner
+            .live
+            .lock()
+            .values()
+            .any(|live| *live.activity.signal() == ActivitySignal::Working);
+        let now = micold_core::platform::clock::now();
+        let since = inner.activity_pushed.filter(|_| working);
+        let due = since.is_some_and(|at| now.saturating_sub(at) >= every);
+        inner.activity_pushed = match since {
+            Some(at) if !due => Some(at),
+            _ => working.then_some(now),
+        };
+        due
+    }
+
     fn overlay_live_summaries(inner: &Inner, summaries: &mut [SessionSummary]) {
         for summary in summaries {
             summary.binding_notice = inner.binding_notices.get(&summary.id).cloned();
@@ -4571,9 +5084,24 @@ impl DaemonState {
                 .filter(|_| summary.kind == SessionKind::Structured)
                 .cloned();
             if let Some(live) = inner.live.lock().get(&summary.id) {
-                // Unix seconds of the last activity change or input (#2286 M9): what the stuck
-                // rule reads. Output frames alone do not move it.
-                let idle = micold_core::platform::clock::now().saturating_sub(live.last_active);
+                // Unix seconds of the last activity (#2286 M9): what the stuck rule reads, a change
+                // of the signal, input, a stream event or a tool hook. Terminal output alone does
+                // not move it. A turn that waits for a tool call or an agent run is active now
+                // (#3157).
+                let now = micold_core::platform::clock::now();
+                let (streamed, calls) = match live.procs.get(&SessionProcess::Primary) {
+                    Some(Proc::Structured(child)) => child.stream_activity(),
+                    _ => (None, false),
+                };
+                let streamed = streamed.max(live.tool_hook_at);
+                let waits = *live.activity.signal() == ActivitySignal::Working
+                    && (calls || summary.agents.iter().any(|run| run.is_running()));
+                let idle = now.saturating_sub(live.last_active);
+                let idle = match streamed {
+                    _ if waits => std::time::Duration::ZERO,
+                    Some(at) => idle.min(now.saturating_sub(at)),
+                    None => idle,
+                };
                 summary.last_activity_at = Some(
                     unix_secs().saturating_sub(i64::try_from(idle.as_secs()).unwrap_or(i64::MAX)),
                 );
@@ -4947,6 +5475,16 @@ impl DaemonState {
         &self.held_trackers
     }
 
+    /// The implementation rules held for each task's worker (#3160).
+    pub fn held_rules(
+        &self,
+    ) -> &crate::platform::held_fix_rule::HeldFixRules<
+        micold_core::coordination::work_order::TaskId,
+        String,
+    > {
+        &self.held_rules
+    }
+
     /// The rule each task's order gave its worker (#3072).
     pub fn held_fix_rules(
         &self,
@@ -5297,8 +5835,9 @@ impl DaemonState {
         let sessions: Vec<SessionId> = inner.live.lock().keys().copied().collect();
         let mut deliveries = Vec::new();
         for session in sessions {
-            if let Some(delivery) = Self::pump_locked(inner, session) {
-                deliveries.push((delivery, Self::follow_turn(inner, session, true, false)));
+            if let Some(delivery) = Self::step_locked(inner, session) {
+                let opened = delivery.opens();
+                deliveries.push((delivery, Self::follow_turn(inner, session, opened, false)));
                 Self::save_queue_locked(inner, session);
                 Self::broadcast_input(inner, session);
             }
@@ -6274,6 +6813,15 @@ impl DaemonState {
         }
         drop(live);
         self.mask_session_files(session);
+        self.token_use_gone(session);
+    }
+
+    /// The processes of `session` are gone and what its CLI wrote is whole (#3141).
+    fn token_use_gone(&self, session: SessionId) {
+        self.token_use_tap(|| Tap::Gone {
+            session: session.0.to_string(),
+            at: unix_ms(),
+        });
     }
 
     /// The tools `caller` is offered (#942 FR-001): the prompt tool too when it is a structured
@@ -6334,9 +6882,18 @@ impl DaemonState {
         session: SessionId,
         reason: micold_core::platform::protocol::messages::WithdrawReason,
     ) {
-        let inner = self.lock();
+        use micold_core::platform::protocol::messages::WithdrawReason;
+        let mut guard = self.lock();
+        let inner = &mut *guard;
         let withdrawn = inner.prompts.lock().withdraw_session(session, reason);
-        Self::broadcast_locked(&inner, withdrawn);
+        // The turn after the ended one waits for none of these: a message sent now opened it (#3218).
+        let goes_on = reason == WithdrawReason::TurnEnded
+            && !withdrawn.is_empty()
+            && Self::turn_is_idle(inner, session) == Some(false);
+        let changed = goes_on && Self::apply_activity(inner, session, ActivityEvent::TurnBegan);
+        Self::broadcast_locked(inner, withdrawn);
+        drop(guard);
+        self.after_turn_activity(changed);
     }
 
     /// Apply `hook` to `session`'s activity as the hook receiver does, and push the catalog when
@@ -6455,8 +7012,13 @@ impl DaemonState {
             let Some(child) =
                 Self::structured_child(inner, session).filter(|child| child.is_running())
             else {
+                // Numbered too, so an earlier pick still waiting for its answer is not kept.
+                let picks = inner.model_picks.entry(session).or_default();
+                picks.latest += 1;
+                picks.kept = picks.latest;
+                let kept = Self::keep_model_locked(inner, session, &model);
                 drop(guard);
-                return ModelPick::Answered(self.keep_model(session, &model));
+                return ModelPick::Answered(self.announce_model(kept));
             };
             let busy = !child.turn().is_idle();
             let picks = inner.model_picks.entry(session).or_default();
@@ -6482,8 +7044,9 @@ impl DaemonState {
                         ));
                     }
                 }
+                let kept = Self::keep_model_locked(inner, session, &model);
                 drop(guard);
-                return ModelPick::Answered(self.keep_model(session, &model));
+                return ModelPick::Answered(self.announce_model(kept));
             }
             (child, picks.latest)
         };
@@ -6515,19 +7078,18 @@ impl DaemonState {
             answer,
         } = asked;
         child.model_answer(&request_id, answer).await?;
-        let latest = {
+        // Checked and stored under one lock: answers are waited for in separate tasks, and a
+        // later pick's must not be stored between this one's check and its write.
+        let kept = {
             let mut inner = self.lock();
             let picks = inner.model_picks.entry(session).or_default();
-            let latest = pick > picks.kept;
-            if latest {
-                picks.kept = pick;
+            if pick <= picks.kept {
+                return Ok(());
             }
-            latest
+            picks.kept = pick;
+            Self::keep_model_locked(&mut inner, session, &model)
         };
-        if latest {
-            self.keep_model(session, &model)?;
-        }
-        Ok(())
+        self.announce_model(kept)
     }
 
     /// A session's CLI answered a model change (#943 R7): a deferred pick it refused is put back to
@@ -6551,13 +7113,17 @@ impl DaemonState {
         };
         self.reapply_effort(session);
         if let Some(DeferredPick { chosen, previous }) = restore {
-            let unchanged = self
-                .launch_identity(session)
-                .is_some_and(|(_, model, _)| model == chosen);
-            if unchanged {
-                if let Err(err) = self.keep_model(session, &previous) {
-                    tracing::warn!(session = %session.0, %err, "the refused model choice was not put back");
-                }
+            let put_back = {
+                let mut inner = self.lock();
+                let unchanged = inner
+                    .catalog
+                    .workspace()
+                    .find_session(session)
+                    .is_some_and(|(_, s)| s.model == chosen);
+                unchanged.then(|| Self::keep_model_locked(&mut inner, session, &previous))
+            };
+            if let Some(Err(err)) = put_back.map(|kept| self.announce_model(kept)) {
+                tracing::warn!(session = %session.0, %err, "the refused model choice was not put back");
             }
         }
     }
@@ -6683,12 +7249,25 @@ impl DaemonState {
 
     /// Persist `model` as `session`'s choice, broadcasting the catalog when it changed.
     pub(crate) fn keep_model(&self, session: SessionId, model: &ModelChoice) -> Result<(), String> {
-        let changed = self
-            .lock()
+        let kept = Self::keep_model_locked(&mut self.lock(), session, model);
+        self.announce_model(kept)
+    }
+
+    /// Persist `model` as `session`'s choice under the lock the caller holds: whether it changed.
+    fn keep_model_locked(
+        inner: &mut Inner,
+        session: SessionId,
+        model: &ModelChoice,
+    ) -> Result<bool, String> {
+        inner
             .catalog
             .set_model(session, model)
-            .map_err(|why| why.to_string())?;
-        if changed {
+            .map_err(|why| why.to_string())
+    }
+
+    /// Broadcast the catalog when [`Self::keep_model_locked`] changed it, once the lock is free.
+    fn announce_model(&self, kept: Result<bool, String>) -> Result<(), String> {
+        if kept? {
             self.broadcast_catalog();
         }
         Ok(())
@@ -8088,7 +8667,9 @@ impl DaemonState {
         self.broadcast_origin_events();
         self.revoke_tool_credentials(&ids);
         self.end_vacant_locations();
-        Ok(self.end_leaving(leaving, ptys))
+        let terminals = self.end_leaving(leaving, ptys);
+        ids.into_iter().for_each(|id| self.token_use_gone(id));
+        Ok(terminals)
     }
 
     /// Withdraw the tool-server credentials and binding files of sessions that have left the
@@ -8227,7 +8808,9 @@ impl DaemonState {
         };
         self.revoke_tool_credentials(&ids);
         self.end_vacant_locations();
-        Ok(self.end_leaving(leaving, ptys))
+        let terminals = self.end_leaving(leaving, ptys);
+        ids.into_iter().for_each(|id| self.token_use_gone(id));
+        Ok(terminals)
     }
 
     /// Delete (archive) a session and stop its live processes (T053). Returns the owning project
@@ -8251,7 +8834,9 @@ impl DaemonState {
             self.remove_pasted_images(session, worktree.as_deref());
         }
         self.end_vacant_locations();
-        Ok((owner, self.end_leaving(leaving, ptys)))
+        let terminals = self.end_leaving(leaving, ptys);
+        self.token_use_gone(session);
+        Ok((owner, terminals))
     }
 
     /// Remove a session whose recorded conversation no longer exists (FR-008a, BUG-1795): the
@@ -8857,8 +9442,12 @@ impl DaemonState {
                 let effective_model = self.effective_model_for(plan.provider, plan.model.clone());
                 let mut ai_cli_env =
                     ai_cli_env.expect("the launch gate resolves every AI-CLI start's environment");
-                self.worker_auto_compact_for(&plan.cwd)
-                    .apply(plan.provider, &mut ai_cli_env);
+                match self.coordinator_auto_compact_for(id, &plan.cwd) {
+                    Some(setting) => setting.apply_unless_set(plan.provider, &mut ai_cli_env),
+                    None => self
+                        .worker_auto_compact_for(&plan.cwd)
+                        .apply(plan.provider, &mut ai_cli_env),
+                }
                 let mut spec = LaunchSpec {
                     cwd: plan.cwd.clone(),
                     session_id: id.0,
@@ -9016,6 +9605,8 @@ impl DaemonState {
         let secrets = Arc::clone(&self.secrets);
         let mut masking = micold_core::sessions::secret_mask::EventMask::default();
         let compactions = Arc::clone(&self.lock().compactions);
+        let token_use = self.token_use().cloned();
+        let token_use_end = token_use.clone();
         let on_event = move |event: micold_core::sessions::structured::StructuredEvent| {
             use micold_core::sessions::structured::StructuredEvent;
             if let Some(usage) = assistant_usage(&event) {
@@ -9089,6 +9680,11 @@ impl DaemonState {
                 }
                 _ => {}
             }
+            if let Some(token_use) = &token_use {
+                if let Some(tap) = token_use_of(token_use, id, &event) {
+                    token_use.tap(tap);
+                }
+            }
             let turn_ended = matches!(
                 event,
                 StructuredEvent::Result { .. } | StructuredEvent::TurnEndedWithoutResult
@@ -9103,17 +9699,23 @@ impl DaemonState {
             }
         };
         let on_end = move || {
+            if let Some(token_use) = &token_use_end {
+                token_use.tap(Tap::Gone {
+                    session: id.0.to_string(),
+                    at: unix_ms(),
+                });
+            }
             process_ends.end(
                 id,
                 micold_core::platform::protocol::messages::WithdrawReason::ProcessEnded,
             )
         };
         // A send fails only once the service is stopping.
-        let turn_ends = self.input_feed.sender();
-        let on_turn_end = move |closed| {
-            let _ = turn_ends.send(closed);
+        let reports = self.input_feed.sender();
+        let on_report = move |report| {
+            let _ = reports.send(report);
         };
-        StructuredSession::spawn(id, spec, extra, on_event, on_turn_end, on_end)
+        StructuredSession::spawn(id, spec, extra, on_event, on_report, on_end)
             .map(|child| Proc::Structured(Arc::new(child)))
     }
 
@@ -9441,6 +10043,7 @@ impl DaemonState {
                 ready: tokio::sync::watch::Sender::new(false),
                 last_active: micold_core::platform::clock::now(),
                 state_since: unix_secs(),
+                tool_hook_at: None,
                 closing_question: None,
             },
         );
@@ -9467,7 +10070,9 @@ impl DaemonState {
     /// [`BIND_POLL`] for [`BIND_WINDOW`] on a thread of its own, then gives up: the session stays
     /// unbound and a restart starts fresh. **It never guesses** (FR-006): it binds only when
     /// exactly one unclaimed conversation matches the directory and no other running session of
-    /// the same provider in that directory is still unbound, since either could own it.
+    /// the same provider in that directory is still unbound, since either could own it. A run
+    /// that ever had such a neighbour stays unbound, also after the neighbour is gone: the
+    /// conversation left behind may be the neighbour's (#2768).
     /// A no-op for a provider that assigns its ids.
     pub fn bind_minted_conversation(self: &Arc<Self>, id: SessionId) {
         let Some((provider, cwd)) = ({
@@ -9497,16 +10102,18 @@ impl DaemonState {
             return; // already bound: a resume
         }
         let since = std::time::SystemTime::now();
+        let contested = self.register_binder(id, provider, &config_dir, &cwd);
         let state = Arc::clone(self);
         let spawned = std::thread::Builder::new()
             .name("conversation-bind".into())
             .spawn(move || {
                 let deadline = std::time::Instant::now() + BIND_WINDOW;
                 loop {
-                    if state.primary_pty(id).is_none() {
+                    // A later start of the session has its own bind step.
+                    if state.primary_pty(id).is_none() || !state.is_newest_binder(id, &contested) {
                         return;
                     }
-                    if state.try_bind(id, provider, &config_dir, &cwd, since) {
+                    if state.try_bind(id, provider, &config_dir, &cwd, since, &contested) {
                         return;
                     }
                     if std::time::Instant::now() >= deadline {
@@ -9521,25 +10128,45 @@ impl DaemonState {
         }
     }
 
-    /// One poll of [`Self::bind_minted_conversation`]. `true` when it is over (bound, or refused
-    /// for good), `false` to try again.
-    fn try_bind(
+    /// Record a new bind step for `id`, and mark it and every running unbound neighbour as
+    /// having shared the directory. Each session registers after it is live, so of two that
+    /// overlap, the one registering second sees the first. Returns the step's mark.
+    fn register_binder(
         &self,
         id: SessionId,
         which: AiCli,
         config_dir: &Path,
         cwd: &Path,
-        since: std::time::SystemTime,
-    ) -> bool {
-        // One binder at a time in the process: "exactly one candidate" and the write must not
-        // interleave with another session's.
-        static BINDING: Mutex<()> = Mutex::new(());
-        BIND_POLLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let _one_at_a_time = BINDING
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let provider = which.provider();
-        let peers: Vec<SessionId> = {
+    ) -> Arc<std::sync::atomic::AtomicBool> {
+        use std::sync::atomic::Ordering::SeqCst;
+        let mut binders = self.binders.lock().unwrap_or_else(|p| p.into_inner());
+        let peers = self.unbound_peers(id, which, config_dir, cwd);
+        for peer in &peers {
+            if let Some(contested) = binders.get(peer) {
+                contested.store(true, SeqCst);
+            }
+        }
+        let contested = Arc::new(std::sync::atomic::AtomicBool::new(!peers.is_empty()));
+        binders.insert(id, Arc::clone(&contested));
+        contested
+    }
+
+    fn is_newest_binder(&self, id: SessionId, step: &Arc<std::sync::atomic::AtomicBool>) -> bool {
+        let binders = self.binders.lock().unwrap_or_else(|p| p.into_inner());
+        binders
+            .get(&id)
+            .is_some_and(|newest| Arc::ptr_eq(newest, step))
+    }
+
+    /// The other running sessions of `which` in `cwd` that are not bound to a conversation.
+    fn unbound_peers(
+        &self,
+        id: SessionId,
+        which: AiCli,
+        config_dir: &Path,
+        cwd: &Path,
+    ) -> Vec<SessionId> {
+        let mut peers: Vec<SessionId> = {
             let inner = self.lock();
             inner
                 .catalog
@@ -9557,12 +10184,36 @@ impl DaemonState {
                 })
                 .collect()
         };
-        if peers
-            .iter()
-            .any(|peer| !provider.has_recorded_conversation(config_dir, cwd, peer.0))
+        let provider = which.provider();
+        peers.retain(|peer| !provider.has_recorded_conversation(config_dir, cwd, peer.0));
+        peers
+    }
+
+    /// One poll of [`Self::bind_minted_conversation`]. `true` when it is over (bound, or refused
+    /// for good), `false` to try again.
+    fn try_bind(
+        &self,
+        id: SessionId,
+        which: AiCli,
+        config_dir: &Path,
+        cwd: &Path,
+        since: std::time::SystemTime,
+        contested: &std::sync::atomic::AtomicBool,
+    ) -> bool {
+        // One binder at a time in the process: "exactly one candidate" and the write must not
+        // interleave with another session's.
+        static BINDING: Mutex<()> = Mutex::new(());
+        BIND_POLLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let _one_at_a_time = BINDING
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        // Another running session here could own the conversation, or one that has since gone.
+        if !self.unbound_peers(id, which, config_dir, cwd).is_empty()
+            || contested.load(std::sync::atomic::Ordering::SeqCst)
         {
-            return false; // another running session here could own the conversation
+            return false;
         }
+        let provider = which.provider();
         let candidates = provider.new_conversations(config_dir, cwd, since);
         let Some(found) = micold_core::sessions::provider::sole_candidate(&candidates) else {
             return false;
@@ -9667,6 +10318,10 @@ impl DaemonState {
     /// mode has no primary at all, so the old signature returned nothing for it.
     pub fn remove_session(&self, session: SessionId) -> Vec<Arc<PtySession>> {
         self.call_off_start(session);
+        self.token_use_tap(|| Tap::Gone {
+            session: session.0.to_string(),
+            at: unix_ms(),
+        });
         let removed = {
             let mut inner = self.lock();
             // The grants of a session that is gone are not kept (feature 039).
@@ -10008,6 +10663,14 @@ impl DaemonState {
             == Some(SessionKind::Structured);
         if structured_turn_hook {
             return false;
+        }
+        if matches!(
+            event,
+            ActivityEvent::Hook(HookKind::PreToolUse | HookKind::PostToolUse)
+        ) {
+            if let Some(live) = guard.live.lock().get_mut(&session) {
+                live.tool_hook_at = Some(micold_core::platform::clock::now());
+            }
         }
         Self::apply_activity(&mut guard, session, event)
     }
@@ -10669,8 +11332,12 @@ impl DaemonState {
                 // comment above the same two lines for why the order matters (#1532).
                 let effective_model = self.effective_model_for(provider, model);
                 let effort = self.launch_effort(id, &effective_model, &effort);
+                let mut env = self.ai_cli_env_for(&cwd, provider);
+                if let Some(setting) = self.coordinator_auto_compact_for(id, &cwd) {
+                    setting.apply_unless_set(provider, &mut env);
+                }
                 let mut spec = LaunchSpec {
-                    env: self.ai_cli_env_for(&cwd, provider),
+                    env,
                     cwd,
                     session_id: id.0,
                     resume_handle,
@@ -10943,14 +11610,23 @@ impl DaemonState {
     /// What every window is shown of `session`'s input (#941 contracts/wire.md
     /// *StructuredInput*), when the daemon holds input state for it.
     fn input_message(inner: &Inner, session: SessionId) -> Option<DaemonMsg> {
-        let phase = Self::structured_child(inner, session)
+        let child = Self::structured_child(inner, session);
+        let phase = child
+            .as_ref()
             .map_or(TurnPhase::NotRunning, |child| child.phase());
-        let (queue, hold) = inner.queues.lock().get(session)?.snapshot();
+        let queues = inner.queues.lock();
+        let input = queues.get(session)?;
+        let (queue, hold) = input.snapshot();
+        let handed = match &child {
+            Some(child) => input.handed_summaries(&child.turn()),
+            None => input.handed_summaries(&Default::default()),
+        };
         Some(DaemonMsg::StructuredInput {
             session,
             phase,
             hold,
             queue,
+            handed: Some(handed),
         })
     }
 
@@ -10969,10 +11645,11 @@ impl DaemonState {
         Self::broadcast_input(inner, session);
     }
 
-    /// The queue's head of `session`, popped and its turn opened, when the turn is idle, the
-    /// process runs and the queue is not on hold (#941 R2: called at the end of every lock section
-    /// that changes the queue, the hold or the turn). The caller writes it off the lock.
-    fn pump_locked(inner: &mut Inner, session: SessionId) -> Option<Delivery> {
+    /// What `session`'s input gives its CLI now ([`SessionInput::step`]): the messages sent now
+    /// (#3218), or the queue's head with its turn opened, when the turn is idle, the process runs
+    /// and the queue is not on hold (#941 R2: called at the end of every lock section that changes
+    /// the queue, the hold or the turn). The caller writes it off the lock.
+    fn step_locked(inner: &mut Inner, session: SessionId) -> Option<Delivery> {
         // Before the queues: the live sessions are the earlier lock.
         let child = Self::structured_child(inner, session);
         let mut queues = inner.queues.lock();
@@ -10983,34 +11660,47 @@ impl DaemonState {
         if !child.is_running() {
             return None;
         }
-        let input = queues.get_mut(session)?;
-        let mut turn = child.turn();
-        let (id, queued) = input.pump(&turn)?;
-        if turn.accept(id, true).is_err() {
-            // Not reached: `pump` read the turn idle under the same lock.
-            drop(turn);
-            input.put_back(queued);
-            return None;
-        }
-        drop(turn);
-        Some(Delivery {
-            session,
-            child,
-            turn: id,
-            message: queued.message,
-            queued: Some((queued.id, queued.queued_by)),
-        })
+        let step = queues.get_mut(session)?.step(&mut child.turn());
+        let writes = step.into_iter().map(|out| {
+            let message = if out.handed {
+                Written::Handed {
+                    uuid: out.uuid,
+                    entry: out.entry,
+                    opens: out.opens,
+                }
+            } else {
+                Written::Queued(out.entry)
+            };
+            (out.turn, message)
+        });
+        let delivery = Delivery::new(session, Arc::clone(&child), writes);
+        (!delivery.writes.is_empty()).then_some(delivery)
+    }
+
+    /// The serial of `session`'s structured process, for the tests that report a turn end of it.
+    #[doc(hidden)]
+    pub fn structured_serial(&self, session: SessionId) -> Option<u64> {
+        Self::structured_child(&self.lock(), session).map(|child| child.serial())
+    }
+
+    /// Whether no turn of `session` is open; `None` while no structured process of it runs.
+    fn turn_is_idle(inner: &Inner, session: SessionId) -> Option<bool> {
+        Self::structured_child(inner, session)
+            .filter(|child| child.is_running())
+            .map(|child| child.turn().is_idle())
     }
 
     /// Follow `session`'s turn in its activity, in the lock section that read it (#941 FR-011):
-    /// `TurnBegan` when this section opened a turn, `TurnEnded` when `ended` and the turn is idle
-    /// now. Returns whether the catalog must be broadcast.
+    /// `TurnBegan` when this section opened a turn or the ended one was followed by that of a message
+    /// sent now (#3218), `TurnEnded` when `ended` and the turn is idle now. Returns whether the
+    /// catalog must be broadcast.
     fn follow_turn(inner: &mut Inner, session: SessionId, opened: bool, ended: bool) -> bool {
-        let idle = Self::structured_child(inner, session)
-            .is_some_and(|child| child.is_running() && child.turn().is_idle());
-        if opened {
+        let idle = Self::turn_is_idle(inner, session);
+        // An open turn that asks the user something already waits for the answer.
+        let asks = || inner.prompts.lock().has_pending(session);
+        if opened || ended && idle == Some(false) && !asks() {
             Self::apply_activity(inner, session, ActivityEvent::TurnBegan)
-        } else if ended && idle {
+        } else if ended && idle == Some(true) {
             Self::apply_activity(inner, session, ActivityEvent::TurnEnded)
         } else {
             false
@@ -11065,21 +11755,17 @@ impl DaemonState {
             match input.submit(message, client, held || !turn.is_idle(), running)? {
                 Submit::Deliver(id, message) => {
                     turn.accept(id, running)?;
-                    Some(Delivery {
-                        session,
-                        child: Arc::clone(&child),
-                        turn: id,
-                        message,
-                        queued: None,
-                    })
+                    let write = [(id, Written::Sent(message))];
+                    Some(Delivery::new(session, Arc::clone(&child), write))
                 }
                 Submit::Queued(_) => None,
             }
         };
         if delivery.is_none() {
-            delivery = Self::pump_locked(inner, session);
+            delivery = Self::step_locked(inner, session);
         }
-        let activity = Self::follow_turn(inner, session, delivery.is_some(), false);
+        let opened = delivery.as_ref().is_some_and(Delivery::opens);
+        let activity = Self::follow_turn(inner, session, opened, false);
         Self::save_queue_locked(inner, session);
         Self::broadcast_input(inner, session);
         drop(guard);
@@ -11121,54 +11807,118 @@ impl DaemonState {
         }
     }
 
-    /// Write `delivery` to its CLI (#941 FR-003, FR-019). **Blocking**: the write may wait on a
-    /// full pipe. A failed write of a queued message puts it back at the head of the queue, on
-    /// hold; either way the windows are told and the next delivery, if any, follows. Returns the
-    /// outcome of `delivery`'s own write.
+    /// Write `delivery` to its CLI (#941 FR-003, FR-019), message by message. **Blocking**: a write
+    /// may wait on a full pipe. A failed write of a queued message puts it back at the head of the
+    /// queue, on hold; one of a message sent now returns it marked (#3218). Either way the windows
+    /// are told and the next delivery, if any, follows. Returns the outcome of `delivery`'s first
+    /// write.
     pub fn deliver(&self, delivery: Delivery) -> io::Result<()> {
         let mut outcome = None;
-        let mut next = Some(delivery);
-        while let Some(delivery) = next.take() {
-            let written = delivery
-                .child
-                .write_user_message(delivery.turn, &delivery.message);
-            let failed = written.is_err();
-            outcome.get_or_insert(written);
-            if failed {
-                next = self.delivery_failed(delivery);
+        let mut pending = VecDeque::from([delivery]);
+        while let Some(mut delivery) = pending.pop_front() {
+            while let Some(Write {
+                turn,
+                message,
+                place,
+            }) = delivery.writes.pop_front()
+            {
+                let child = &delivery.child;
+                let written = match &message {
+                    Written::Sent(message) => child.write_user_message(turn, message),
+                    Written::Queued(entry) => child.write_user_message(turn, &entry.message),
+                    Written::Handed { uuid, entry, opens } => {
+                        child.write_hand_over(turn, *uuid, &entry.message, *opens)
+                    }
+                };
+                if written.is_err() {
+                    pending.extend(self.delivery_failed(delivery.session, child, message));
+                }
+                outcome.get_or_insert(written);
+                // Only now may the next message, or an interrupt of this one's turn, be written.
+                drop(place);
             }
         }
         outcome.unwrap_or(Ok(()))
     }
 
-    /// A write of `delivery` failed and its turn was closed again: a queued message goes back to
-    /// the head, held (edge case *Refusal or delivery failure*); the windows are told. The next
-    /// delivery the queue makes, if any.
-    fn delivery_failed(&self, delivery: Delivery) -> Option<Delivery> {
-        let session = delivery.session;
+    /// The write of `message` to `child` failed and the turn it opened was closed again: a queued
+    /// message goes back to the head, held (edge case *Refusal or delivery failure*), one sent now
+    /// returns marked; the windows are told. The next delivery the queue makes, if any.
+    fn delivery_failed(
+        &self,
+        session: SessionId,
+        child: &StructuredSession,
+        message: Written,
+    ) -> Option<Delivery> {
         tracing::warn!(
             session = %session.0,
-            queued = delivery.queued.is_some(),
+            queued = !matches!(message, Written::Sent(_)),
             "a user message could not be written to the structured session's CLI"
         );
         let mut guard = self.lock();
         let inner = &mut *guard;
-        if let (Some((id, queued_by)), Some(input)) =
-            (delivery.queued, inner.queues.lock().get_mut(session))
-        {
-            input.put_back(QueuedMessage {
-                id,
-                message: delivery.message,
-                queued_by,
-            });
+        let mut closed = true;
+        if let Some(input) = inner.queues.lock().get_mut(session) {
+            match message {
+                Written::Sent(_) => {}
+                Written::Queued(entry) => input.put_back(entry),
+                // Nothing left to return when its receipt was read or its process ended meanwhile.
+                Written::Handed { uuid, entry, .. } => {
+                    let mut turn = child.turn();
+                    let open = turn.open_turn();
+                    if turn.write_failed(uuid).is_some() {
+                        input.returned(entry.id);
+                    }
+                    closed = turn.open_turn() != open;
+                }
+            }
         }
-        let next = Self::pump_locked(inner, session);
-        let activity = Self::follow_turn(inner, session, next.is_some(), true);
+        let next = Self::step_locked(inner, session);
+        let opened = next.as_ref().is_some_and(Delivery::opens);
+        let activity = Self::follow_turn(inner, session, opened, closed);
         Self::save_queue_locked(inner, session);
         Self::broadcast_input(inner, session);
         drop(guard);
         self.after_turn_activity(activity);
         next
+    }
+
+    /// Change `session`'s input by what its process `process` reported, then go on with what it gives
+    /// the CLI now. `change` is told whether `process` is the one that runs. `turn_changed`: another
+    /// turn of it is open than before the report, or none. **Blocking**: it writes the delivery.
+    ///
+    /// `change` runs under the locks of the state and of the queues: it must not take either, write to
+    /// the CLI or wait.
+    pub(crate) fn input_reported(
+        &self,
+        session: SessionId,
+        process: u64,
+        turn_changed: bool,
+        change: impl FnOnce(&mut SessionInput, bool),
+    ) {
+        let delivery = {
+            let mut guard = self.lock();
+            let inner = &mut *guard;
+            let current = Self::structured_child(inner, session)
+                .is_some_and(|child| child.serial() == process);
+            if let Some(input) = inner.queues.lock().get_mut(session) {
+                change(input, current);
+            }
+            let delivery = Self::step_locked(inner, session);
+            let opened = delivery.as_ref().is_some_and(Delivery::opens);
+            // One that returned may have closed the turn that was open for it, and one started
+            // after its turn was given up opens it again.
+            let changed = current && turn_changed;
+            let activity = Self::follow_turn(inner, session, opened, changed);
+            Self::save_queue_locked(inner, session);
+            Self::broadcast_input(inner, session);
+            drop(guard);
+            self.after_turn_activity(activity);
+            delivery
+        };
+        if let Some(delivery) = delivery {
+            let _ = self.deliver(delivery);
+        }
     }
 
     /// The input driver's step for one turn end or output end a stdout reader reported (#941 R2,
@@ -11195,9 +11945,10 @@ impl DaemonState {
                     input.on_process_end();
                 }
             }
-            let delivery = Self::pump_locked(inner, session);
+            let delivery = Self::step_locked(inner, session);
             let ended = closed.by == crate::sessions::structured::ClosedBy::Result;
-            let activity = Self::follow_turn(inner, session, delivery.is_some(), ended);
+            let opened = delivery.as_ref().is_some_and(Delivery::opens);
+            let activity = Self::follow_turn(inner, session, opened, ended);
             Self::save_queue_locked(inner, session);
             Self::broadcast_input(inner, session);
             // A model and an effort picked during the turn go out now (#943 FR-015, #1554 R1); a
@@ -11205,11 +11956,13 @@ impl DaemonState {
             let flush = Self::structured_child(inner, session)
                 .filter(|child| ended && child.serial() == closed.process);
             // Also when the activity stayed: a turn that the CLI began itself may not move it.
+            // An open turn is not the one that asked (#3218).
+            let idle = Self::turn_is_idle(inner, session) != Some(false);
             let asks = flush.is_some() && {
                 let mut sessions = inner.live.lock();
                 sessions.get_mut(&session).is_some_and(|live| {
                     let waits = live.activity.signal() == &ActivitySignal::AwaitingInput;
-                    let question = question.filter(|_| waits && delivery.is_none());
+                    let question = question.filter(|_| waits && idle && delivery.is_none());
                     let question = question.map(|text| ClosingQuestion {
                         text,
                         ended_at: unix_secs(),
@@ -11231,9 +11984,9 @@ impl DaemonState {
     }
 
     /// A queue edit of `client` on `session`'s queue (#941 FR-020, FR-022): `change` under the
-    /// state lock, then the `pump` every such section ends with, and one `StructuredInput` to every
+    /// state lock, then the step every such section ends with, and one `StructuredInput` to every
     /// window. A session the daemon holds no input for has no entry: `Gone`. The delivery the
-    /// `pump` made, for [`Self::deliver`] off the lock.
+    /// step made, for [`Self::deliver`] off the lock.
     pub fn change_queue<T>(
         &self,
         session: SessionId,
@@ -11286,13 +12039,48 @@ impl DaemonState {
                 .get_mut(session)
                 .ok_or(QueueRefusal::Gone)?,
         )?;
-        let delivery = Self::pump_locked(inner, session);
-        let activity = Self::follow_turn(inner, session, delivery.is_some(), false);
-        Self::save_queue_locked(inner, session);
-        Self::broadcast_input(inner, session);
+        let (delivery, activity) = Self::after_queue_change(inner, session);
         drop(guard);
         self.after_turn_activity(activity);
         Ok((changed, delivery))
+    }
+
+    /// What ends a lock section that changed `session`'s queue: the step, the activity, the save and
+    /// the windows. The delivery to write, and whether the catalog changed.
+    fn after_queue_change(inner: &mut Inner, session: SessionId) -> (Option<Delivery>, bool) {
+        let delivery = Self::step_locked(inner, session);
+        let opened = delivery.as_ref().is_some_and(Delivery::opens);
+        let activity = Self::follow_turn(inner, session, opened, false);
+        Self::save_queue_locked(inner, session);
+        Self::broadcast_input(inner, session);
+        (delivery, activity)
+    }
+
+    /// **Send now** of the waiting `entries` of `session` from any window (#3218 FR-002 to FR-010):
+    /// refused, and nothing changed, while the service holds the sessions back or the process does
+    /// not run, then as [`SessionInput::send_now`] refuses. The delivery its step made, for
+    /// [`Self::deliver`] off the lock.
+    pub fn send_now(
+        &self,
+        session: SessionId,
+        entries: &[QueueEntryId],
+    ) -> Result<Option<Delivery>, QueueRefusal> {
+        let mut guard = self.lock();
+        let inner = &mut *guard;
+        let child = Self::structured_child(inner, session).filter(|child| child.is_running());
+        {
+            let mut queues = inner.queues.lock();
+            if queues.held() {
+                return Err(QueueRefusal::Held);
+            }
+            let child = child.ok_or(QueueRefusal::Refused(UserMessageRefusal::NotRunning))?;
+            let input = queues.get_mut(session).ok_or(QueueRefusal::Gone)?;
+            input.send_now(entries, &child.turn())?;
+        }
+        let (delivery, activity) = Self::after_queue_change(inner, session);
+        drop(guard);
+        self.after_turn_activity(activity);
+        Ok(delivery)
     }
 
     /// **Send queued** from any window (#941 FR-022): the hold cleared once and the head delivered
@@ -11631,6 +12419,7 @@ impl DaemonState {
                         ready: tokio::sync::watch::Sender::new(false),
                         last_active: micold_core::platform::clock::now(),
                         state_since: unix_secs(),
+                        tool_hook_at: None,
                         closing_question: None,
                     },
                 );
@@ -11841,6 +12630,88 @@ fn mode_switch_end(switching: &mut HashMap<SessionId, usize>, session: SessionId
         if *n == 0 {
             switching.remove(&session);
         }
+    }
+}
+
+#[cfg(test)]
+mod command_text_tests {
+    use super::*;
+    use micold_core::platform::mcp::command::AGENT_TEXT;
+
+    /// The one system prompt that fits exactly with the text for the agent, and one a byte longer
+    /// (#3180, FR-015): the second starts without the text and is otherwise what it was.
+    #[test]
+    fn the_text_is_left_out_when_it_does_not_fit_and_nothing_else_changes() {
+        let claude = AiCli::ClaudeCode.provider();
+        let room = MAX_ARGUMENT_BYTES - "\n\n".len() - AGENT_TEXT.len();
+        let role = |bytes: usize| {
+            let owner = Owner::new(Source::Micold, PartKind::RolePrompt, Thing::Other, "");
+            vec![(owner, "r".repeat(bytes))]
+        };
+        let launch =
+            |bytes: usize, tools| system_prompt_launch(sid(1), claude, &role(bytes), tools).0;
+        let full = launch(room, true);
+        assert_eq!(full[1].len(), MAX_ARGUMENT_BYTES);
+        assert!(full[1].to_str().unwrap().ends_with(AGENT_TEXT));
+        assert_eq!(launch(room + 1, true), launch(room + 1, false));
+        assert_eq!(launch(room + 1, false)[1].len(), room + 1);
+
+        let copilot = AiCli::Copilot.provider();
+        assert!(system_prompt_launch(sid(1), copilot, &[], true)
+            .0
+            .is_empty());
+        assert!(system_prompt_launch(sid(1), claude, &[], false)
+            .0
+            .is_empty());
+    }
+
+    #[test]
+    fn a_text_that_is_left_out_is_logged_once() {
+        let lines = Arc::new(Mutex::new(Vec::new()));
+        #[derive(Clone)]
+        struct Log(Arc<Mutex<Vec<u8>>>);
+        impl io::Write for Log {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let log = Log(Arc::clone(&lines));
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(move || log.clone())
+            .finish();
+        let role = "r".repeat(MAX_ARGUMENT_BYTES);
+        tracing::subscriber::with_default(subscriber, || {
+            let claude = AiCli::ClaudeCode.provider();
+            system_prompt_launch(
+                sid(1),
+                claude,
+                &[(
+                    Owner::new(Source::Micold, PartKind::RolePrompt, Thing::Other, ""),
+                    role.to_string(),
+                )],
+                true,
+            );
+            system_prompt_launch(
+                sid(1),
+                claude,
+                &[(
+                    Owner::new(Source::Micold, PartKind::RolePrompt, Thing::Other, ""),
+                    ("r").to_string(),
+                )],
+                true,
+            );
+        });
+        let text = String::from_utf8(lines.lock().unwrap().clone()).unwrap();
+        assert_eq!(text.matches("INFO").count(), 1, "{text}");
+        assert_eq!(text.lines().count(), 1, "{text}");
+    }
+
+    fn sid(n: u128) -> SessionId {
+        SessionId::from_uuid(uuid::Uuid::from_u128(n))
     }
 }
 

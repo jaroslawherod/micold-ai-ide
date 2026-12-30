@@ -14,7 +14,7 @@ use std::time::Duration;
 use futures_util::SinkExt;
 use micold_core::platform::protocol::codec::Frame;
 use micold_core::platform::protocol::messages::{
-    ClientMsg, DaemonMsg, OperationResult, WireLifecycle,
+    ActivitySignal, ClientMsg, DaemonMsg, OperationResult, WireLifecycle,
 };
 use micold_core::sessions::session::{AiCli, KindRefusal, SessionId, SessionKind, SessionLocation};
 use micold_core::sessions::structured::{StructuredEvent, UserMessageRefusal};
@@ -282,7 +282,8 @@ async fn a_bound_structured_launch_names_the_prompt_tool() {
         .iter()
         .position(|a| *a == "--mcp-config")
         .expect("bound");
-    assert_eq!(config_at, args.len() - 4, "the binding is last: {args:#?}");
+    // Its file, the allowed tools and the `micold` command (#3180) follow.
+    assert_eq!(config_at, args.len() - 5, "the binding is last: {args:#?}");
     assert_eq!(args[tool_at + 1], "mcp__micold__permission_prompt");
     assert!(tool_at < config_at, "before the binding: {args:#?}");
     let binding: serde_json::Value =
@@ -375,6 +376,56 @@ async fn a_turns_result_puts_the_context_it_read_on_the_session_summary() {
         "{:?}",
         summary.context_tokens
     );
+    state.stop_session(id);
+}
+
+/// #3157: a tool call that prints nothing for a long time is activity while it runs; once it has
+/// its result, silence counts again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_silent_tool_call_keeps_the_session_active_until_its_result() {
+    let call = r#"{"type":"assistant","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"cargo test"}}]}}"#;
+    let answer = r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"ok"}]}}"#;
+    let project = tempfile::tempdir().unwrap();
+    let script = format!("await-stdin\n{call}\nawait-file answer\n{answer}\n");
+    let (state, id) = started(project.path(), &script);
+    let mut client = viewer(&state, project.path(), id).await;
+    state.send_user_message(id, "go").expect("sent");
+    let _ = events_until(&mut client, id, |got| {
+        got.iter()
+            .any(|r| matches!(r.event.event, StructuredEvent::Assistant { .. }))
+    })
+    .await;
+    // How long ago the summary says the session was last active, after a silence.
+    let silence = || async {
+        tokio::time::sleep(Duration::from_millis(3_100)).await;
+        let summary = state
+            .catalog_snapshot()
+            .projects
+            .into_iter()
+            .flat_map(|p| p.sessions)
+            .find(|s| s.id == id)
+            .expect("the session is listed");
+        assert_eq!(summary.activity, ActivitySignal::Working);
+        let at = summary.last_activity_at.expect("a live session says when");
+        micold_daemon::platform::state::unix_secs() - at
+    };
+
+    // Nothing changes during the call, so the activity is pushed on a clock of its own.
+    let every = Duration::from_secs(1);
+    assert!(!state.activity_refresh_due(every), "the clock only starts");
+    let during = silence().await;
+    assert!(state.activity_refresh_due(every));
+    assert!(!state.activity_refresh_due(every), "once in that time");
+    assert!(during <= 1, "silent for {during} s during a tool call");
+    std::fs::write(project.path().join("answer"), "").unwrap();
+    let _ = events_until(&mut client, id, |got| {
+        got.iter()
+            .any(|r| matches!(r.event.event, StructuredEvent::User { .. }))
+    })
+    .await;
+    let after = silence().await;
+    // The result itself was activity, so the silence is the one since it, not since the turn began.
+    assert!((2..=5).contains(&after), "silent for {after} s after it");
     state.stop_session(id);
 }
 
@@ -1217,4 +1268,37 @@ async fn a_shutdown_kill_while_idle_adds_no_note() {
     process.kill().unwrap();
     output_ended(&process).await;
     assert_eq!(notes(&events), 0);
+}
+
+/// #3218 R5: a message sent now is written after one that was decided before it, also when its own
+/// thread comes to the write first.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_sent_now_is_written_after_the_ones_decided_before_it() {
+    use micold_core::sessions::structured::{Message, TurnId};
+    let project = tempfile::tempdir().unwrap();
+    let (process, _events) = collected_process(project.path(), &structured::receipting());
+    let message = |text: &str| Message {
+        text: text.into(),
+        images: Vec::new(),
+    };
+    let write =
+        |turn, text| process.write_hand_over(turn, uuid::Uuid::new_v4(), &message(text), false);
+    let first = process.will_write(TurnId(1));
+    let second = process.will_write(TurnId(2));
+    std::thread::scope(|threads| {
+        let later = threads.spawn(|| write(TurnId(2), "second"));
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!later.is_finished(), "it waits for the first");
+        write(TurnId(1), "first").expect("written");
+        drop(first);
+        later.join().expect("no panic").expect("written");
+    });
+    drop(second);
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while stdin_lines(project.path()).len() < 2 {
+        assert!(std::time::Instant::now() < deadline, "both arrive");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let lines = stdin_lines(project.path());
+    assert!(lines[0].contains("first") && lines[1].contains("second"));
 }

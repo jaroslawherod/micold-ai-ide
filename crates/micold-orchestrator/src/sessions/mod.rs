@@ -10,5 +10,6 @@ pub(crate) mod rename_session;
 pub(crate) mod restart_session;
 pub(crate) mod stop_session;
 pub mod terminal;
+pub mod token_use;
 pub mod transcript;
 pub mod view;

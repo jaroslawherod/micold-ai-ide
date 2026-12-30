@@ -1,0 +1,332 @@
+flow: feature
+issue: 3180
+slug: micold-cli
+input: "Issue #3180: Let agents use Micold's tools from a micold command line. jaro: \"add cli as start point\" (beside MCP, not replacing it); a CLI was preferred over a JavaScript or Python library; fewer, larger PRs; every feature needs an end-to-end test."
+labels:
+  - enhancement
+  - "flow:feature"
+  - "area:daemon"
+effort: default
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-ywf7eq
+started: 2026-12-29
+phase: done
+next_step: handoff
+prs:
+  - pr: 3208
+    purpose: Feature
+    state: open
+milestones:
+  - id: M1
+    tasks: T001-T019
+    tier: full
+    deliverable: "An agent in a connected session lists, describes and calls Micold's tools with micold in its shell, under the same rules as over MCP"
+    state: done
+tasks:
+  - id: SPEC
+    unit: Spec 3180
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: CLARIFY
+    unit: Clarify 3180
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: PLAN
+    unit: Plan 3180
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: TASKS
+    unit: Tasks 3180
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: doc-set-complete
+        status: run
+        result: pass
+      - gate: criteria-observables
+        status: run
+        result: pass
+      - gate: rust-build-and-tests
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: M1
+    unit: Milestone M1 3180
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: clippy-and-touched-tests
+        status: run
+        result: pass
+      - gate: doc-set-complete
+        status: run
+        result: pass
+      - gate: command-e2e-and-real-clis
+        status: run
+        result: pass
+      - gate: workspace-test-suite
+        status: excluded
+        reason: CI runs it
+  - id: CLOSE
+    unit: Close 3180
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: clippy-and-touched-tests
+        status: run
+        result: pass on the merge of main
+      - gate: command-e2e-and-real-clis
+        status: run
+        result: pass on the merge of main
+      - gate: doc-set-complete
+        status: run
+        result: pass
+      - gate: criteria-observables
+        status: run
+        result: pass
+      - gate: workspace-test-suite
+        status: excluded
+        reason: CI runs it
+decisions:
+  - id: D1
+    phase: spec
+    question: "Where does a refusal go?"
+    answer: "Standard error, with standard output empty; success alone writes to standard output"
+    by: agent-resolved
+    evidence: "issue scope: output other shell programs can read; a pipe loses the exit status"
+  - id: D2
+    phase: spec
+    question: "May the command run a tool that a coordinator's rules always ask about?"
+    answer: "A tool that has Micold's own dialog before each change is called and shows it; one without (close_unit, cancel_task) is refused with a code and the MCP call to use"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/coordination/coordinator_permissions.rs ASK_TOOLS; close_unit and cancel_task are not in tools.rs CONFIRMING_TOOLS"
+  - id: D3
+    phase: spec
+    question: "Which sessions have the command?"
+    answer: "All find it by name; only connected ones (Claude Code, Copilot) can use it and are told of it"
+    by: agent-resolved
+    evidence: "issue acceptance: a session with no binding gets a clear message; crates/micold-daemon/src/platform/state.rs with_gh_shim_path and tool_server_binding"
+  - id: D4
+    phase: spec
+    question: "Does creating a worktree by the command break constitution Principle III?"
+    answer: "No: it is a call of the application's own tool server, which the exception is about"
+    by: agent-resolved
+    evidence: ".specify/memory/constitution.md Principle III, Exception"
+  - id: D5
+    phase: spec
+    question: "How many build milestones?"
+    answer: "One; the command, its permission and the rules around it are needed together"
+    by: agent-resolved
+    evidence: "jaro prefers fewer, larger PRs"
+  - id: D6
+    phase: spec
+    question: "How is it proven that the command needs no permission question?"
+    answer: "Claude Code: the real program in a test with only the model replaced. Copilot: a test of its start permission and a recorded run of the real program, or a note that it was not run"
+    by: agent-resolved
+    evidence: "scripts/checks/flow-plugin-smoke.py runs the real claude against micold-fake-model; packaging/sandbox/Containerfile installs @github/copilot, which has no such stand-in"
+  - id: D7
+    phase: clarify
+    question: "FR-014: do the user's own rules for Micold's MCP tools and a sub-agent's tool list bind the command?"
+    answer: "No, and the user guide documents the gap; role rules, confirmations and FR-013 refusals still apply"
+    by: user
+    evidence: "jaro answered the question card of 2026-12-29: \"No, document the gap\"; passed on by the coordinator"
+  - id: D8
+    phase: clarify
+    question: "FR-013: which rules make a tool always ask, and in which mode?"
+    answer: "Only the ask list; a rule counts for every tool it covers, in every permission mode; a tool missing from allow does not ask"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/platform/mcp/binding.rs plan; docs/user-guide/daemon-configuration.md [coordinator]"
+  - id: D9
+    phase: clarify
+    question: "FR-012: does a coordinator's command line that names ledger.md still ask?"
+    answer: "Yes, the rule is unchanged"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/coordination/coordinator_permissions.rs defaults"
+  - id: D10
+    phase: plan
+    question: "Where are MCP-only tools refused?"
+    answer: "In the server, on a second route POST /command that only the command uses"
+    by: agent-resolved
+    evidence: "FR-013 must hold for any command line; research.md R3"
+  - id: D11
+    phase: plan
+    question: "How is the agent told of the command?"
+    answer: "Claude Code: end of --append-system-prompt; Copilot: an instructions directory in COPILOT_CUSTOM_INSTRUCTIONS_DIRS. Not the MCP instructions"
+    by: agent-resolved
+    evidence: "measured with claude 2.1.358 and copilot 1.0.80; research.md R6"
+  - id: D12
+    phase: plan
+    question: "Is the real Copilot automated too?"
+    answer: "Yes: with its own model provider setting it runs offline against the fake model, so no signed-in Copilot is needed"
+    by: agent-resolved
+    evidence: "measured with copilot 1.0.80; research.md R7"
+  - id: D13
+    phase: plan
+    question: "What if the text for the agent makes the system prompt too long for one argument?"
+    answer: "The text is left out and the session starts; nothing that starts today is refused. FR-015 says so"
+    by: agent-resolved
+    evidence: "FR-017; crates/micold-daemon/src/platform/state.rs MAX_ARGUMENT_BYTES; plan review round 1 F5"
+  - id: D14
+    phase: tasks
+    question: "May the command call a coordinator's delete_worktree, for which the orchestrator shows no dialog?"
+    answer: "No: it is MCP-only there (refused with the MCP call to use); spec, research, contract and tasks corrected"
+    by: agent-resolved
+    evidence: "speckit-analyze C1; crates/micold-daemon/src/platform/mcp/tools.rs coordinator_route sends it to the orchestrator before ask_user"
+  - id: D15
+    phase: tasks
+    question: "Why one milestone although it has 19 tasks and more than 800 changed lines?"
+    answer: "The command without the always-ask refusals is a way around them, and jaro wants as few PRs as possible"
+    by: agent-resolved
+    evidence: "milestones.md rules 3 and 9; spec US2"
+  - id: D16
+    phase: tasks
+    question: "Does a separate design PR carry spec, plan and tasks?"
+    answer: "No: the milestone's one PR carries spec, plan, tasks and the build"
+    by: user
+    evidence: "jaro asked for fewer, larger PRs; passed on by the coordinator"
+reviews:
+  - review: Spec 3180
+    round: 1
+    scope: design
+    snapshot: "af1dbcae50b4de609e1bdf56b7869df893432963:6cb02c31c7535dd12c58f31e15c7076453ec4afd"
+    head: 0ee975c588919783c74c62ebe87dc4736b760ec3
+    verdict: "CHANGES: 2 MAJOR + 3 MINOR, all fixed"
+  - review: Spec 3180
+    round: 2
+    scope: design
+    snapshot: "4e94db72d90e2b8563e6204819afec5306f897e8:0ee975c588919783c74c62ebe87dc4736b760ec3"
+    head: 0ee975c588919783c74c62ebe87dc4736b760ec3
+    verdict: "CLEAN (1 MINOR fixed: SC-003 names the Copilot run of FR-020 that may be skipped)"
+  - review: Plan 3180
+    round: 1
+    scope: design
+    snapshot: "20efed90909d336877ff833573f279c24297ee30:7380322c6985cec15a26362d8db8543b4d50abe4"
+    head: ac576d9d7ad1d6d113b8180da34ddc1582854f9d
+    verdict: "CHANGES: 2 MAJOR + 3 MINOR, all fixed"
+  - review: Plan 3180
+    round: 2
+    scope: design
+    snapshot: "e0e626aac10fec6f38f65bd7ea8337c96ece8705:ac576d9d7ad1d6d113b8180da34ddc1582854f9d"
+    head: ac576d9d7ad1d6d113b8180da34ddc1582854f9d
+    verdict: pending
+  - review: Plan 3180
+    round: 2
+    scope: design
+    snapshot: "e0e626aac10fec6f38f65bd7ea8337c96ece8705:ac576d9d7ad1d6d113b8180da34ddc1582854f9d"
+    head: ac576d9d7ad1d6d113b8180da34ddc1582854f9d
+    verdict: "CLEAN (2 MINOR fixed in the tasks unit)"
+  - review: Tasks 3180
+    round: 1
+    scope: design
+    snapshot: "922aeb00be1946719d30173d9d340887613be518:61cd6c1dd122c21106ae4dcd5d1233ceb12bd87e"
+    head: b95e7eeab5abb98015d68fc3636bf9734db95bff
+    verdict: "CLEAN (3 MINOR fixed)"
+  - review: Review A M1 3180
+    round: 1
+    scope: M1
+    snapshot: "1d93507c5b22b08bddac4b3ef3d565403022d69b:dcd87ae89be889a75aa84ebe9edde28f3ac6fea8"
+    head: dcd87ae89be889a75aa84ebe9edde28f3ac6fea8
+    verdict: pending
+  - review: Review B M1 3180
+    round: 1
+    scope: M1
+    snapshot: "1d93507c5b22b08bddac4b3ef3d565403022d69b:dcd87ae89be889a75aa84ebe9edde28f3ac6fea8"
+    head: dcd87ae89be889a75aa84ebe9edde28f3ac6fea8
+    verdict: pending
+  - review: Review A M1 3180
+    round: 1
+    scope: M1
+    snapshot: "1d93507c5b22b08bddac4b3ef3d565403022d69b:dcd87ae89be889a75aa84ebe9edde28f3ac6fea8"
+    head: 42f63f5af0cad7f274f86f9fa2fdbc7b5f50f12b
+    verdict: "CHANGES: 6 findings (A1-A6), all fixed"
+  - review: Review B M1 3180
+    round: 1
+    scope: M1
+    snapshot: "1d93507c5b22b08bddac4b3ef3d565403022d69b:dcd87ae89be889a75aa84ebe9edde28f3ac6fea8"
+    head: 42f63f5af0cad7f274f86f9fa2fdbc7b5f50f12b
+    verdict: "CHANGES: 1 MAJOR + 1 MINOR, both fixed"
+  - review: Review A M1 3180
+    round: 2
+    scope: M1
+    snapshot: "0ccd9585022f4565d78e1ddfba9d95ac23010618:42f63f5af0cad7f274f86f9fa2fdbc7b5f50f12b"
+    head: 42f63f5af0cad7f274f86f9fa2fdbc7b5f50f12b
+    verdict: pending
+  - review: Review B M1 3180
+    round: 2
+    scope: M1
+    snapshot: "0ccd9585022f4565d78e1ddfba9d95ac23010618:42f63f5af0cad7f274f86f9fa2fdbc7b5f50f12b"
+    head: 42f63f5af0cad7f274f86f9fa2fdbc7b5f50f12b
+    verdict: pending
+  - review: Review A M1 3180
+    round: 2
+    scope: M1
+    snapshot: "0ccd9585022f4565d78e1ddfba9d95ac23010618:42f63f5af0cad7f274f86f9fa2fdbc7b5f50f12b"
+    head: 42f63f5af0cad7f274f86f9fa2fdbc7b5f50f12b
+    verdict: "CLEAN (1 MINOR, fixed in fb0ee3f6a, test only)"
+  - review: Review B M1 3180
+    round: 2
+    scope: M1
+    snapshot: "0ccd9585022f4565d78e1ddfba9d95ac23010618:42f63f5af0cad7f274f86f9fa2fdbc7b5f50f12b"
+    head: 42f63f5af0cad7f274f86f9fa2fdbc7b5f50f12b
+    verdict: "CLEAN (1 MINOR, fixed in fb0ee3f6a, test only)"
+  - review: close
+    round: 1
+    scope: M1
+    snapshot: "e2a13eae7390b54bd14e42d8afc64555db453972:2c7bb56393942e518f4430424bc1908343b65de0"
+    head: 616f30207c419ebf6a9d2e8321b44770c61212a4
+    verdict: CLEAN
+declined: []
+handover: None.
+escalation: None.
+followups:
+  - "Done in M1 (review A round 1, A6), not to file: a coordinator session resumed after a daemon restart got no [coordinator] permission rules in its settings file, so MCP did not ask. hook_settings_file resolves them again; test a_coordinator_resumed_by_a_new_daemon_keeps_its_permission_rules."
+phase_times:
+  - phase: spec
+    kind: work
+    started_at: "2026-12-29T11:08:06Z"
+    ended_at: "2026-12-29T11:23:55Z"
+    wall_seconds: 949
+  - phase: clarify
+    kind: work
+    started_at: "2026-12-29T11:23:55Z"
+    ended_at: "2026-12-29T11:35:10Z"
+    wall_seconds: 675
+  - phase: plan
+    kind: work
+    started_at: "2026-12-29T11:35:10Z"
+    ended_at: "2026-12-29T11:44:25Z"
+    wall_seconds: 555
+  - phase: tasks
+    kind: work
+    started_at: "2026-12-29T11:44:25Z"
+    ended_at: "2026-12-29T13:49:09Z"
+    wall_seconds: 7484
+  - phase: milestones
+    kind: work
+    started_at: "2026-12-29T13:49:09Z"
+    ended_at: "2026-12-29T15:50:32Z"
+    wall_seconds: 7283

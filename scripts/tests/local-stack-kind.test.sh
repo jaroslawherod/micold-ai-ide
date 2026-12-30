@@ -67,7 +67,8 @@ case "$tool \$*" in
   "kind create cluster"*) cp "\${@: -1}" "\$STUB_LOG.kind-config"
     d="\$(sed -n 's/^.*hostPath: //p' "\${@: -1}" | head -1)"; stat -c '%n %a' "\$d"/daemon-* >"\$STUB_LOG.daemon-dirs" 2>&1 ;;
   *"crictl images") printf 'docker.io/library/micold-orchestrator  local  1  1MB\ndocker.io/library/micold-web  local  2  1MB\n'
-    [ -n "\${STUB_NO_DAEMON_IMAGE:-}" ] || echo 'docker.io/library/micold-daemon  local  3  1MB' ;;
+    [ -n "\${STUB_NO_DAEMON_IMAGE:-}" ] || echo 'docker.io/library/micold-daemon  local  3  1MB'
+    [ -z "\${STUB_MANY_IMAGES:-}" ] || seq -f 'registry.k8s.io/filler-%g  v1  4  1MB' 5000 ;;
 esac
 exit 0
 STUB
@@ -175,6 +176,14 @@ all "a node without micold-daemon:local after kind load exits non-zero with the 
   'has "$tmp/noimg.out" "the node has no docker.io/library/micold-daemon:local after kind load"' \
   'has "$tmp/noimg.out" "containerd'"'"'s image names"' 'has "$tmp/noimg.out" "df -h /var/lib/containerd"' \
   'has "$tmp/noimg" "crictl images"' '! has "$tmp/noimg" "tier=app"'
+# #3099: a reader that leaves at its first match breaks the writer's pipe, and pipefail then reads "no match". A list longer
+# than a pipe holds makes that happen every time.
+run_fg "$tmp/manyimg" STUB_MANY_IMAGES=1 MICOLD_LOCAL_DATA_DIR="$tmp/many-data" && rc=0 || rc=$?
+all "an image listed before many others is found (#3099)" '[ "$rc" = 0 ]' '! has "$tmp/manyimg.out" "the node has no"'
+run_fg "$tmp/manyclusters" STUB_CLUSTERS="micold-local $(seq -s ' ' -f 'other-%g' 5000)" MICOLD_LOCAL_DATA_DIR="$tmp/many-data" \
+  STUB_MOUNTS="/var/micold-local=$tmp/many-data" && rc=0 || rc=$?
+all "a cluster listed before many others is reused (#3099)" '[ "$rc" = 0 ]' 'has "$tmp/manyclusters.out" "reusing cluster micold-local"' \
+  '! has "$tmp/manyclusters" "kind create cluster"'
 # The layout (FR-004, FR-006): modes, files, no sidecar paths.
 all "the layout has dumps (1777), orchestrator-pvc (0777), secrets (0700), data 0700, and no daemon-pvc (#2838)" \
   '[ "$(stat -c %a "$data")" = 700 ]' '[ "$(stat -c %a "$data/dumps")" = 1777 ]' '[ "$(stat -c %a "$data/orchestrator-pvc")" = 777 ]' \

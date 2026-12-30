@@ -93,6 +93,8 @@ impl World {
             registry: None,
             removed: None,
             lost: None,
+            back: None,
+            daemons: None,
             fresh: false,
             now: self.now,
         };
@@ -316,7 +318,8 @@ fn the_answer_about_failed_checks_names_the_conflict_that_came_meanwhile() {
             now: w.now,
         };
         let asked = ["c1".to_owned()];
-        answer_question::by_user(&env, &asked, &request, "jo", Some("go on"), None).unwrap();
+        answer_question::by_user(&w.queue, &env, &asked, &request, "jo", Some("go on"), None)
+            .unwrap();
         w.advance();
         w.advance();
         let told = w.told(&task);
@@ -993,6 +996,15 @@ mod at_a_start {
         let d = daemon_with_room(&api, &s).await;
         crate::support::keeps_flows(&d.state, s.root.path());
         coordinator_of_a_ready_project(&api, PROJECT).await;
+        let mut ws = api.client().await;
+        // #3160: the project's rules are the worker's from its start, and a change reaches it.
+        let got = ws
+            .ask(json!({"id":1,"type":"get_implementation_rules","project":PROJECT}))
+            .await;
+        let base = got["rules"]["version"].clone();
+        let rules = |base: &serde_json::Value, text: &str| json!({"id":2,"type":"set_implementation_rules","project":PROJECT,"text":text,"base":base});
+        let saved = ws.ask(rules(&base, "Write the test first.")).await;
+        assert_eq!(saved["saved"], true, "{saved}");
         let gateway = d.state.peer_gateway().expect("a linked daemon");
         let call = |tool: &str, args: serde_json::Value| {
             gateway.coordinator_call(SESSION.to_owned(), tool.to_owned(), args.to_string())
@@ -1001,7 +1013,6 @@ mod at_a_start {
         let made = call("enqueue_task", new).await.unwrap();
         let made: serde_json::Value = serde_json::from_str(&made).unwrap();
         let task = made["id"].as_str().unwrap().to_owned();
-        let mut ws = api.client().await;
         let set = ws.ask(super::set_one(&task, "off")).await;
         assert_eq!(set["type"], "task", "{set}");
         let mut last = Ok(String::new());
@@ -1025,6 +1036,7 @@ mod at_a_start {
         let argv = record(&at, "argv-record");
         let ask = "do not fix failed checks or merge conflicts of your";
         assert!(argv.contains(ask), "{argv}");
+        assert!(argv.contains("Write the test first."), "{argv}");
 
         // The session runs on; the order sent again carries the new value.
         let held = d.state.task_tokens().held();
@@ -1038,6 +1050,14 @@ mod at_a_start {
         assert_eq!(set["type"], "task", "{set}");
         eventually("the new rule", || {
             d.state.held_fix_rules().of(&of_worker) == Some(true)
+        })
+        .await;
+        let changed = ws
+            .ask(rules(&saved["rules"]["version"], "Then refactor."))
+            .await;
+        assert_eq!(changed["saved"], true, "{changed}");
+        eventually("the new rules", || {
+            d.state.held_rules().of(&of_worker).as_deref() == Some("Then refactor.")
         })
         .await;
         assert_eq!(starts(&at), 1);
