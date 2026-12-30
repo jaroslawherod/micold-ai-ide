@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-9fd9bc69
 started: 2026-12-29
 phase: milestones
-next_step: "milestone M3: PR #3278 red CI fixed (two racy interrupt tests) and main merged, protocol 146; wait for CI and merge"
+next_step: "milestone M3: PR #3278 red CI fixed (two racy interrupt tests) and main merged, protocol 147; wait for CI and merge"
 prs:
   - pr: 3222
     purpose: design
