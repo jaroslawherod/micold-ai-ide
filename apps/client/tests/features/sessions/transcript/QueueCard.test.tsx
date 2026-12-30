@@ -561,6 +561,13 @@ describe("QueueCard: Interrupt and send now (#3218)", () => {
     expect(screen.queryByTestId("queue-notice")).toBeNull();
   });
 
+  it("cannot be chosen for a message that is being taken back", async () => {
+    await open(interrupting(input(busy(), false, waits(1, "first"))));
+    await press("Take back into the prompt: first");
+    await press("More actions: first");
+    expect(screen.getByTestId("queue-interrupt").props.accessibilityState?.disabled).toBe(true);
+  });
+
   it("is in the menu of a handed-over message", async () => {
     const s = await open(interrupting(input(busy()), goes(1, "first")));
     await choose("first");

@@ -62,7 +62,7 @@ export function QueueRow({ message, narrow, mayChange, enabled, sends, beingTake
     { id: "queue-take-back", icon: "undo-variant", label: t("queue.takeBack", { text: name }), reason: takeBlocked, onPress: onTakeBack },
     { id: "queue-remove-open", icon: "trash-can-outline", label: t("queue.remove", { text: name }), reason: undefined, onPress: onRemove, destructive: true },
   ];
-  const interrupt = onInterrupt ? [interruptItem(t("queue.interrupt"), onInterrupt)] : [];
+  const interrupt = onInterrupt ? [{ ...interruptItem(t("queue.interrupt"), onInterrupt), disabled: beingTaken }] : [];
   const more = (items: readonly OverflowMenuItem[]) => (
     <View ref={at("more")}>
       <OverflowMenu testID="queue-more" label={t("queue.more", { text: name })} disabled={!enabled} items={items} />
