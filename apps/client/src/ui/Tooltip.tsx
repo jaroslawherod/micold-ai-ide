@@ -131,7 +131,9 @@ export function Tooltip({ title, children, press = false, fit = false }: Tooltip
       : {}),
   });
   const placed = box !== null && tip.width > 0;
-  const { top, start } = box ? tipPlace(box, tip, win) : { top: 0, start: EDGE };
+  // Until it is measured the tip waits, unseen, at the window's corner: by its button it could reach past
+  // the window and scroll the page, and would be measured in the room right of the button only (#3184).
+  const { top, start } = placed ? tipPlace(box, tip, win) : { top: 0, start: 0 };
   return (
     <>
       <View ref={anchor} collapsable={false} style={fit ? FIT : undefined}>
