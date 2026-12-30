@@ -166,7 +166,6 @@ impl CoordinatorEvent {
             | Self::AnswerUndelivered
             | Self::Escalated
             | Self::WorkerLost
-            // Not in the spec's table, so *now* (FR-001).
             | Self::MainCiFailed
             | Self::MainCiRecovered
             | Self::RulesChanged
@@ -351,7 +350,6 @@ mod tests {
         "answer_undelivered",
         "escalated",
         "worker_lost",
-        // Newer than the spec's table (FR-001).
         "main_ci_failed",
         "main_ci_recovered",
         "rules_changed",
