@@ -43,5 +43,5 @@ not an error. Refused `not_open` for a proposal that is not open, `not_a_larger_
 ## Agent tools and messages
 
 - `worker_back` after a choice that ended *back*: `cause` says that the workspace is up again with its last size, and which, because a user chose that in the app; `next` adds that the larger value waits for its next workspace. One message with the key of the absence, as today. After *had room* the message is today's, without the last size.
-- `get_worker_diagnostics`, `list_queue`: from the choice until the worker is back `state: "starting"` and `last_size: true`. Afterwards the diagnostics show the size it runs with and the larger value in force that waits for its next pod.
+- `get_worker_diagnostics`, `list_queue`: while the choice is asked `state: "starting"` and `last_size: true`; after *had room* `last_size` is absent. Afterwards the diagnostics show the size it runs with and the larger value in force that waits for its next pod.
 - `worker_waiting_for_room`: `next` adds that a user can let it go on at its last size in the app. No tool does that.

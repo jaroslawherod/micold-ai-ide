@@ -142,8 +142,8 @@ what it says.
   discard it.
 - **The pod of the last size is placed, but fails or is evicted before the worker is back**: the choice still holds, and the
   pod that follows asks for the last size too. A failure is reported as #2915 FR-034 has it.
-- **The choice cannot be stored in the cluster**: the user is told so, the worker goes on waiting, and the user can choose
-  again.
+- **The cluster refuses to store the choice**: the user is told so, the worker goes on waiting, and the user can choose
+  again. When it is not clear whether the cluster stored it, the choice stays and is carried out once the cluster takes it.
 - **The orchestrator or the listener restarts after the choice**: the choice is not lost, and it is carried out once.
 - **A part of the installation is older and does not know the choice**: the user is told that it did not work. The worker
   goes on waiting and does not lose anything.

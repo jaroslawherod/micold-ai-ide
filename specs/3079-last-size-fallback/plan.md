@@ -85,7 +85,7 @@ its stage ([data-model.md](data-model.md)). In `worker_resize.rs`:
 
 - `waiting` and `no_room_for` write the last size from `sizes.applied`; not readable any more: `None`, and no choice.
 - With a choice *asked*, `waiting_or_away` never answers `WaitingForRoom`: after the relink bound the worker is
-  unreachable as after a revert (FR-011), and is back when its daemon links.
+  unreachable as after a revert (FR-011), and is back once its session is up in the new pod (see the ends below).
 - The size of the bound pod is judged before the link: when it asks for more than the last size, the choice ends as *had room*, also when the
   daemon is linked in the same look.
 - Else it ends as *back* in the step that gives `Change::Back`, not on the link: a linked daemon whose session has not resumed is not back, and
@@ -214,7 +214,7 @@ One pull request; each milestone is one session, reviewed on its own.
 |---|---|
 | "Not known" on most clusters | the coordinator's decision (FR-021); the way out of story 1 does not depend on it |
 | The scheduler's words change | what is not understood is *not known*; the messages in the tests are of the kind stack's version |
-| A worker's pod ends in the moment between its link and the flag's removal | that one pod may be of the last size once more; the flag goes on the next tick |
+| A worker's pod ends in the moment between its being back and the flag's removal | that one pod may be of the last size once more; the flag goes on the next tick |
 | A listener older than the CRD ignores the flag | both come with one chart; until it is new the larger pod waits, shown as starting, and the flag stays |
 | Migration number taken by another branch | the next free one at merge |
 
