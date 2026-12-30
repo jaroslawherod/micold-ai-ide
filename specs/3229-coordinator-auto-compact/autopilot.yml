@@ -194,6 +194,18 @@ reviews:
     snapshot: "e48878f9f5d740145b612d77205f4401d6a7dca7:9a4ea53a849c8d7356707489b9ed9ede271e096b"
     head: 9a4ea53a849c8d7356707489b9ed9ede271e096b
     verdict: "MINOR-ONLY: no important findings; 8 candidates in its working notes, 4 fixed, 4 declined"
+  - review: Review A
+    round: 2
+    scope: M1
+    snapshot: "b2d4b20fed28fde37f1659ee0da1bf110244a23b:15130e227325333f80467d305e03869ffa3e0c3c"
+    head: a19ce5d2f0c48749ceef601318dca3e005a05944
+    verdict: "CHANGES: 1 MAJOR, fixed"
+  - review: Review B
+    round: 1
+    scope: M1
+    snapshot: "b2d4b20fed28fde37f1659ee0da1bf110244a23b:15130e227325333f80467d305e03869ffa3e0c3c"
+    head: a19ce5d2f0c48749ceef601318dca3e005a05944
+    verdict: "CHANGES: 1 MAJOR (the same as A round 2), fixed"
 declined:
   - milestone: M1
     review: "Review A"
