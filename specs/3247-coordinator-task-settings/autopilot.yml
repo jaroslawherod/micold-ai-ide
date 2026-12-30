@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: task-4388f0b7
 started: 2026-12-30
 phase: plan
-next_step: "plan unit: review round 1, then the UI question (see handover)"
+next_step: "plan unit: review round 2, then the UI question (see handover)"
 prs: []
 milestones: []
 tasks:
@@ -123,16 +123,22 @@ reviews:
     snapshot: "a186ee3d7f9571c0099931fd639572768ae5d8a1:cf52154fff12716d784a6228e7b877fb8e676caa"
     head: cf52154fff12716d784a6228e7b877fb8e676caa
     verdict: "ACCEPTED: the fix of round 4 held; three additions given with the verdict are applied (D9)"
+  - review: Plan
+    round: 1
+    scope: design
+    snapshot: "5ca9c099a0d74c98e31c81bba138a6683ee237cf:362ea9679ee112c19163d26bd4c37713ccd86157"
+    head: f690cf4b5fd0d53099246ea3902a3965939de596
+    verdict: "CHANGES: 1 BLOCKER, 2 MAJOR, 2 MINOR (all fixed)"
 declined: []
 handover: |
   Done: plan.md, research.md, data-model.md, contracts/, quickstart.md written and committed (ui-design ran, its rules are in plan.md, Design 6).
-  Next: review round 1 of the plan (tasks/review.md, rubrics/plan.md, model opus), fix, record the verdict. No round has run yet.
+  Review round 1 ran and its five findings are fixed (R4, R5, R8, R9, data-model Approval); both open assumptions of R11 are checked and written there.
+  Next: scoped review round 2 of the fix diff (model sonnet; snapshot of round 1 in reviews), fix, record the verdict.
   Then escalate the open UI question (category 1; plan.md, "Question for the user"; not asked yet): how the settings of a task are opened.
   Options: A (Recommended) a Settings button on the card, 3 presses wide and 4 on a phone, deviates from R-CARD-1 and relaxes SC-004 on a phone;
   B an item in the card's menu, no deviation from R-CARD-1, 4 presses wide and 5 on a phone, relaxes SC-004 everywhere;
   C all controls on the card, meets SC-004, up to six controls per card, against R-PRIN-1 and R-CARD-1.
   After the answer: adjust plan.md, R13 and SC-004, set next_step to "tasks unit", return DONE with PR none.
-  Not verified in code: that a changed source hash makes the operator ask again for a pod that waits for room (R11, reconcile.rs near line 483); that worker_pods.rs can patch a DaemonInstance spec as R11 says.
 escalation: None.
 followups: []
 phase_times:
