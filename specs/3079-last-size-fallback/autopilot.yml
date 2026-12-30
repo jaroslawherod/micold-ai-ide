@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: task-1f5e7c99
 started: 2026-12-30
 phase: milestones
-next_step: "M1: T001-T005 (flag, CRD, adapters), then T006-T007, T008-T016, T017-T024"
+next_step: "M1: finish T006-T007, then T008-T016, T017-T024"
 prs:
   - pr: 3265
     purpose: design
@@ -224,7 +224,17 @@ reviews:
     head: 992ddc9a0e184c681534179751f3f3bb65e091c6
     verdict: CLEAN
 declined: []
-handover: None.
+handover: |
+  M1 in progress. Done and committed: T001-T005; T006/T007 core (coordination/last_size.rs, hooks in
+  worker_resize.rs/worker_pod.rs, step tests at the end of tests/worker_resize.rs).
+  Core is green (worker_ 112, lib coordination 457). Orchestrator has placeholders: no-op driver arm
+  for Effect::{Keep,Drop}LastSize (T016) and `last_size: None` in the store row reader (T009).
+  BLOCKER (infra): disk /var/lib/micold-daemon is 100% full (87M free); `mise run sweep` freed
+  nothing. `cargo check -p micold-orchestrator --all-targets` has not run since the placeholders.
+  Next: free disk, run that check, T006 leftovers (flag drop for a kept worker; SizesSeen.keeps_last
+  is set by the driver in T016; tick T006/T007), then T008-T024.
+  Notes: tests are filtered by module (`--test main <module>`); detach builds and use hold.sh.
+  `spares` (T020) not done, so a finished choice still sees the old kill.
 escalation: None.
 followups: []
 phase_times:

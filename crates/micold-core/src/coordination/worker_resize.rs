@@ -3,7 +3,10 @@
 //! memory gets a pod with the memory in force after its turn, and when its next pod waits for room.
 //! Pure, as the rest of [`super::worker_pod::step`], which asks here first.
 
+use serde::{Deserialize, Serialize};
+
 use super::coordinator_pod::text_enum;
+use super::last_size;
 use super::worker_pod::{
     relinked, unlinked, Bounds, Change, Effect, InstanceSeen, Seen, SessionSeen, Stepped,
     WorkerCause, WorkerRecord, WorkerState,
@@ -44,7 +47,7 @@ text_enum!(Resize {
 });
 
 /// The size of a worker's pod.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Size {
     /// Its memory limit: whole MiB, which is all that a daemon can tell of it.
     pub memory_mib: u64,
@@ -57,7 +60,7 @@ pub struct Size {
 }
 
 /// The limits that the quota that refused a pod counts, so that room is counted by them too.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Counted {
     /// The memory limit (#3110).
     pub memory: bool,
@@ -173,6 +176,8 @@ pub struct SizesSeen {
     pub crash_loop: bool,
     /// The last end of the container of the pod that is there.
     pub end: Option<EndSeen>,
+    /// Whether the instance is told to keep its last size (#3079); `None` while it is not read.
+    pub keeps_last: Option<bool>,
 }
 
 impl SizesSeen {
@@ -217,6 +222,7 @@ impl SizesSeen {
                 }
             },
             // The last two are said beside a pod that comes.
+            keeps_last: None,
             fails: reason.is_some_and(|reason| {
                 !reason.is_room()
                     && !matches!(reason, Reason::RolloutPending | Reason::StorageDrift)
@@ -487,23 +493,28 @@ fn suspending(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
 /// Its pod is away: unreachable after the bound, or without room if that is why.
 fn waiting_or_away(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
     let away = unlinked(record, seen, bounds);
+    // Its pod of the last size is on its way: it waits for no room (#3079).
+    if record.choosing().is_some() {
+        return away;
+    }
     let larger = seen.sizes.as_ref().filter(|sizes| sizes.no_room);
     let larger = larger.and_then(|sizes| Some((sizes.larger_as_confirmed()?, sizes.counted)));
     match larger {
         Some((size, counted)) if away.record.state == WorkerState::Unreachable => Stepped {
             change: Some(Change::WaitingForRoom),
-            ..Stepped::stay(&no_room_for(&away.record, size, counted))
+            ..Stepped::stay(&no_room_for(&away.record, seen, size, counted))
         },
         _ => away,
     }
 }
 
-fn no_room_for(record: &WorkerRecord, size: Size, counted: Counted) -> WorkerRecord {
+fn no_room_for(record: &WorkerRecord, seen: &Seen, size: Size, counted: Counted) -> WorkerRecord {
     let words = format!("{}, {} CPU", size.room(counted), size.cpu(counted));
     WorkerRecord {
         resize: Resize::WaitingForRoom,
         resize_memory: Some(size.room(counted)),
         resize_cpu: Some(size.cpu(counted)),
+        last_size: last_size::waits(record, seen),
         ..record.with_cause(WorkerCause::WaitingForRoom, Some(words))
     }
 }
@@ -538,8 +549,11 @@ fn waiting(record: &WorkerRecord, seen: &Seen) -> Stepped {
         });
     }
     match sizes.larger() {
-        Some(size) => Stepped::stay(&no_room_for(record, size, sizes.counted)),
-        None => Stepped::stay(record),
+        Some(size) => Stepped::stay(&no_room_for(record, seen, size, sizes.counted)),
+        None => Stepped::stay(&WorkerRecord {
+            last_size: last_size::waits(record, seen),
+            ..record.clone()
+        }),
     }
 }
 
@@ -547,6 +561,10 @@ fn waiting(record: &WorkerRecord, seen: &Seen) -> Stepped {
 /// session went on in another pod. A session that the pod's daemon did not resume by itself is
 /// started here (#3080).
 fn back(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
+    // Which size it is back in decides how a choice of its last one ended (#3079).
+    if record.choosing().is_some() && !seen.sizes.as_ref().is_some_and(|sizes| sizes.bound) {
+        return Stepped::stay(record);
+    }
     let down = seen.session == Some(SessionSeen::Ended) && !seen.at_rest;
     let online = record.online_at.unwrap_or(seen.now);
     let waited = seen.now.saturating_sub(online);

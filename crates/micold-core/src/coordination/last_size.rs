@@ -1,0 +1,215 @@
+//! A worker that waits for room goes on at its last size (#3079, data-model.md): what its row holds
+//! about that, the choice, and how it ends. Pure; [`super::worker_pod::step`] asks [`settle`] last.
+
+use serde::{Deserialize, Serialize};
+
+use super::worker_place::PodAt;
+use super::worker_pod::{
+    Change, Effect, InstanceSeen, Seen, Stepped, WorkerCause, WorkerRecord, WorkerState,
+};
+use super::worker_resize::{Counted, Resize, Size, SizesSeen};
+
+/// What the row holds about the last size of its worker.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LastSize {
+    /// The last size while the worker waits; `None` when it cannot be read any more.
+    pub size: Option<Size>,
+    /// Its last failure is a kill for want of memory under at most this size.
+    pub out_of_memory: bool,
+    /// The last choice made.
+    pub choice: Option<Choice>,
+}
+
+/// A user's choice to go on at the last size.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Choice {
+    /// The user's name.
+    pub by: String,
+    /// Unix seconds.
+    pub at: i64,
+    /// The last size.
+    pub size: Size,
+    /// The size in force then, which found no room.
+    pub in_force: Size,
+    /// The limits that the refusing quota counted.
+    pub counted: Counted,
+    /// How far it got.
+    pub stage: Stage,
+    /// Whether the instance may still be told to keep its last size.
+    pub flag_may_be_set: bool,
+}
+
+/// How far a choice got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Stage {
+    /// Its pod of the last size is on its way.
+    Asked,
+    /// It is back in one.
+    Back,
+    /// Its larger pod got a node before that.
+    HadRoom,
+    /// There is nothing to go on at it for any more.
+    Over,
+    /// The cluster definitely did not take it.
+    NotStored,
+}
+
+impl WorkerRecord {
+    /// The choice that is under way.
+    #[must_use]
+    pub fn choosing(&self) -> Option<&Choice> {
+        let choice = self.last_size.as_ref()?.choice.as_ref()?;
+        (choice.stage == Stage::Asked).then_some(choice)
+    }
+
+    /// Whether its instance may still be told to keep its last size, so it is looked at.
+    #[must_use]
+    pub fn flag_may_be_set(&self) -> bool {
+        let choice = self
+            .last_size
+            .as_ref()
+            .and_then(|last| last.choice.as_ref());
+        choice.is_some_and(|choice| choice.flag_may_be_set)
+    }
+
+    /// The row once the user `by` chose its last size, with the size `in_force` and the limits
+    /// `counted` by what refused it; `None` while it does not wait or its last size is not known.
+    #[must_use]
+    pub fn chosen(&self, by: &str, now: i64, in_force: Size, counted: Counted) -> Option<Self> {
+        if !self.waits_for_room() || self.pod != PodAt::Present || self.choosing().is_some() {
+            return None;
+        }
+        let size = self.last_size.as_ref()?.size?;
+        let choice = Choice {
+            by: by.to_owned(),
+            at: now,
+            size,
+            in_force,
+            counted,
+            stage: Stage::Asked,
+            flag_may_be_set: true,
+        };
+        Some(Self {
+            state: WorkerState::Running,
+            cause: None,
+            cause_detail: None,
+            resize: Resize::Starting,
+            resize_memory: Some(size.memory()),
+            resize_cpu: Some(size.cpu_limit()),
+            unlinked_since: Some(now),
+            online_at: None,
+            last_size: self.last_size.clone().map(|last| LastSize {
+                choice: Some(choice),
+                ..last
+            }),
+            updated_at: now,
+            ..self.clone()
+        })
+    }
+
+    /// The row once the cluster definitely did not take the choice: it waits as before. `None`
+    /// when no choice is under way.
+    #[must_use]
+    pub fn not_stored(&self, now: i64) -> Option<Self> {
+        let choice = self.choosing()?.clone();
+        let words = format!(
+            "{}, {} CPU",
+            choice.in_force.room(choice.counted),
+            choice.in_force.cpu(choice.counted)
+        );
+        let mut row = WorkerRecord {
+            state: WorkerState::Unreachable,
+            resize: Resize::WaitingForRoom,
+            resize_memory: Some(choice.in_force.room(choice.counted)),
+            resize_cpu: Some(choice.in_force.cpu(choice.counted)),
+            updated_at: now,
+            ..self.with_cause(WorkerCause::WaitingForRoom, Some(words))
+        };
+        row.end_choice(Stage::NotStored);
+        Some(row)
+    }
+
+    fn end_choice(&mut self, stage: Stage) {
+        if let Some(choice) = self.last_size.as_mut().and_then(|l| l.choice.as_mut()) {
+            choice.stage = stage;
+        }
+    }
+}
+
+/// What a worker that waits for room keeps: the size of its last pod, and the choice made before.
+pub(super) fn waits(record: &WorkerRecord, seen: &Seen) -> Option<LastSize> {
+    let size = seen.sizes.as_ref().and_then(|sizes| sizes.applied);
+    let killed_here = seen.sizes.as_ref().and_then(|sizes| sizes.end);
+    let killed = seen.killed_mib.or_else(|| {
+        killed_here
+            .filter(|end| end.out_of_memory)
+            .and(size.map(|size| size.memory_mib))
+    });
+    Some(LastSize {
+        size,
+        out_of_memory: matches!((killed, size), (Some(killed), Some(size)) if killed <= size.memory_mib),
+        choice: record.last_size.as_ref().and_then(|l| l.choice.clone()),
+    })
+}
+
+/// The choice of `stepped`, a step of `record` for what was `seen`: how it ends, and what the
+/// instance is told.
+pub(super) fn settle(stepped: &mut Stepped, seen: &Seen) {
+    let came_back = matches!(stepped.change, Some(Change::Back { .. }));
+    let row = &mut stepped.record;
+    if let Some(choice) = row.choosing().cloned() {
+        if let Some(stage) = ends(row, &choice, seen.sizes.as_ref(), came_back) {
+            row.end_choice(stage);
+        }
+    }
+    let asked = row.choosing().is_some();
+    if row.instance.is_none() || !row.flag_may_be_set() && !asked {
+        return;
+    }
+    let flag = match seen.instance {
+        Some(InstanceSeen::Absent) => Some(false),
+        _ => seen.sizes.as_ref().and_then(|sizes| sizes.keeps_last),
+    };
+    match (asked, flag) {
+        (true, Some(false)) => stepped.effects.push(Effect::KeepLastSize),
+        (false, Some(true)) => stepped.effects.push(Effect::DropLastSize),
+        (false, Some(false)) => {
+            if let Some(choice) = row.last_size.as_mut().and_then(|l| l.choice.as_mut()) {
+                choice.flag_may_be_set = false;
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The stage that `choice` ends at now, if it does. A pod that failed or was evicted ends nothing:
+/// the next one has the last size, too.
+fn ends(
+    row: &WorkerRecord,
+    choice: &Choice,
+    sizes: Option<&SizesSeen>,
+    came_back: bool,
+) -> Option<Stage> {
+    let has_work = matches!(row.state, WorkerState::Running | WorkerState::Unreachable);
+    if !has_work || row.pod != PodAt::Present || row.over.is_some() {
+        return Some(Stage::Over);
+    }
+    // Judged before the link: its larger pod got a node before the listener saw the flag.
+    let every = Counted {
+        memory: true,
+        cpu: true,
+    };
+    let larger = sizes
+        .filter(|sizes| sizes.bound)
+        .and_then(|sizes| sizes.applied)
+        .is_some_and(|pod| pod.asks_more_than(choice.size, every));
+    if larger {
+        return Some(Stage::HadRoom);
+    }
+    if came_back {
+        return Some(Stage::Back);
+    }
+    let in_force = sizes.and_then(|sizes| sizes.in_force)?;
+    (!in_force.asks_more_than(choice.size, choice.counted)).then_some(Stage::Over)
+}

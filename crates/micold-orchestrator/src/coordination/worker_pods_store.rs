@@ -716,6 +716,8 @@ fn decode(row: &AnyRow) -> Result<WorkerRecord, sqlx::Error> {
         resize: known(Some(row.try_get("resize")?), Resize::parse)?.unwrap_or_default(),
         resize_memory: row.try_get("resize_memory")?,
         resize_cpu: row.try_get("resize_cpu")?,
+        // #3079 T009: the column comes with its migration.
+        last_size: None,
         pod: known(Some(row.try_get("pod")?), PodAt::parse)?.unwrap_or_default(),
         away_since: row.try_get("away_since")?,
         active_at: row.try_get("active_at")?,

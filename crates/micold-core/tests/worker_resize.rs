@@ -1,6 +1,7 @@
 //! #2996 T060 to T062: whether a held daemon resumes in its pod, and every transition of a worker that
 //! gets a pod of another size (FR-028 to FR-030, research R4 and R5).
 
+use micold_core::coordination::last_size::Stage;
 use micold_core::coordination::worker_pod::{
     step, Accepted, Bounds, Change, Effect, Ended, InstanceSeen, Seen, SessionSeen, StartStep,
     Stepped, WorkerCause, WorkerRecord, WorkerState,
@@ -1047,4 +1048,160 @@ fn a_raised_processor_limit_that_frees_the_templates_request_is_waited_for() {
         };
     });
     assert_eq!(run(&down, &seen).change, Some(Change::WaitingForRoom));
+}
+
+// #3079: a worker that waits for room goes on at its last size.
+
+/// A worker that waits for room, as [`run`] leaves it.
+fn waiting() -> WorkerRecord {
+    let down = WorkerRecord {
+        unlinked_since: Some(T0),
+        ..worker()
+    };
+    run(&down, &no_room(T0 + 180)).record
+}
+
+/// The waiting worker, with its last size chosen at `T0 + 500`.
+fn chosen() -> WorkerRecord {
+    waiting()
+        .chosen("ann", T0 + 500, LARGE, Counted::default())
+        .expect("it waits")
+}
+
+/// Its pod of `applied` is there, bound or not, and the instance has the flag or not.
+fn pod_of(now: i64, applied: Size, bound: bool, flag: bool) -> Seen {
+    with(unlinked(killed(now)), |s| {
+        (s.applied, s.bound, s.keeps_last) = (Some(applied), bound, Some(flag));
+        s.wanted = (!bound).then_some(applied);
+    })
+}
+
+fn up(now: i64, applied: Size, flag: bool) -> Seen {
+    Seen {
+        linked: Some(true),
+        session: Some(SessionSeen::Idle),
+        ..pod_of(now, applied, true, flag)
+    }
+}
+
+fn stage(row: &WorkerRecord) -> Stage {
+    row.last_size
+        .as_ref()
+        .unwrap()
+        .choice
+        .as_ref()
+        .unwrap()
+        .stage
+}
+
+#[test]
+fn a_wait_keeps_the_last_size_and_no_clock_chooses_it() {
+    let waits = waiting();
+    let last = waits.last_size.clone().unwrap();
+    assert_eq!((last.size, last.choice), (Some(SMALL), None));
+    assert!(last.out_of_memory);
+    let days = run(&waits, &no_room(T0 + 1_000_000));
+    assert!(days.record.waits_for_room());
+    assert_eq!(days.effects, []);
+    let unread = with(no_room(T0 + 600), |s| s.applied = None);
+    let now = run(&waits, &unread).record;
+    assert_eq!(now.last_size.as_ref().unwrap().size, None);
+    assert_eq!(now.chosen("ann", T0 + 700, LARGE, Counted::default()), None);
+}
+
+#[test]
+fn a_choice_asks_for_the_flag_and_is_unreachable_until_the_session_is_up() {
+    let row = chosen();
+    assert_eq!(
+        (row.state, row.resize),
+        (WorkerState::Running, Resize::Starting)
+    );
+    assert_eq!(row.cause, None);
+    assert_eq!(row.unlinked_since, Some(T0 + 500));
+    assert!(row.flag_may_be_set() && row.choosing().is_some());
+    assert_eq!(row.chosen("bob", T0 + 501, LARGE, Counted::default()), None);
+    // The larger pod still waits and the listener saw nothing yet.
+    let before = with(no_room(T0 + 501), |s| s.keeps_last = Some(false));
+    let asks = run(&row, &before);
+    assert_eq!(asks.effects, [Effect::KeepLastSize]);
+    let late = run(
+        &row,
+        &with(no_room(T0 + 680), |s| s.keeps_last = Some(true)),
+    );
+    assert_eq!(late.change, Some(Change::Unreachable));
+    assert_eq!(late.record.resize, Resize::Starting);
+    assert_eq!(stage(&late.record), Stage::Asked);
+    // Linked, the session not there yet: still asked.
+    let linked = Seen {
+        session: Some(SessionSeen::Ended),
+        ..up(T0 + 700, SMALL, true)
+    };
+    assert_eq!(stage(&run(&late.record, &linked).record), Stage::Asked);
+    // A pod that failed or was evicted ends nothing.
+    let failed = with(pod_of(T0 + 710, SMALL, false, true), |s| s.fails = true);
+    assert_eq!(stage(&run(&late.record, &failed).record), Stage::Asked);
+    let back = run(&late.record, &up(T0 + 720, SMALL, true));
+    assert_eq!(back.change, Some(Change::Back { resumed: true }));
+    assert_eq!(stage(&back.record), Stage::Back);
+    assert_eq!(back.effects, [Effect::DropLastSize]);
+    // The old kill is spared from T020 on; here it is left out.
+    let later = Seen {
+        killed_mib: None,
+        ..up(T0 + 730, SMALL, false)
+    };
+    let gone = run(&back.record, &later);
+    assert!(!gone.record.flag_may_be_set());
+    assert_eq!(gone.effects, []);
+}
+
+#[test]
+fn a_larger_pod_on_a_node_is_had_room_also_when_it_is_linked_at_once() {
+    for seen in [
+        pod_of(T0 + 510, LARGE, true, true),
+        up(T0 + 510, LARGE, true),
+    ] {
+        let ends = run(&chosen(), &seen);
+        assert_eq!(stage(&ends.record), Stage::HadRoom);
+        assert!(ends.effects.contains(&Effect::DropLastSize));
+    }
+}
+
+#[test]
+fn a_choice_is_over_when_nothing_larger_is_in_force_or_the_worker_goes() {
+    let reverted = with(pod_of(T0 + 510, SMALL, false, true), |s| {
+        s.in_force = Some(SMALL)
+    });
+    assert_eq!(stage(&run(&chosen(), &reverted).record), Stage::Over);
+    for end in [Ended::Closed, Ended::Discarded { by: "ann".into() }] {
+        let ended = chosen().ended(end, T0 + 505).unwrap();
+        let after = run(&ended, &pod_of(T0 + 510, SMALL, false, true));
+        assert_eq!(stage(&after.record), Stage::Over);
+        assert!(after.effects.contains(&Effect::DropLastSize));
+    }
+}
+
+#[test]
+fn a_choice_that_was_not_stored_leaves_the_worker_waiting_and_can_be_made_again() {
+    let back = chosen().not_stored(T0 + 501).unwrap();
+    assert!(back.waits_for_room());
+    assert_eq!(stage(&back), Stage::NotStored);
+    assert_eq!(back.resize_memory.as_deref(), Some("8Gi"));
+    assert_eq!(back.not_stored(T0 + 502), None);
+    let again = run(
+        &back,
+        &with(no_room(T0 + 600), |s| s.keeps_last = Some(false)),
+    );
+    assert!(!again.record.flag_may_be_set());
+    assert!(again
+        .record
+        .chosen("ann", T0 + 700, LARGE, Counted::default())
+        .is_some());
+}
+
+#[test]
+fn a_second_waiting_worker_is_not_touched_by_the_choice() {
+    let other = waiting();
+    let same = run(&other, &no_room(T0 + 600));
+    assert_eq!(same.record, other);
+    assert_eq!(same.effects, []);
 }

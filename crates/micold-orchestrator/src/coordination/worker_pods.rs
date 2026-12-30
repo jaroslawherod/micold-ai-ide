@@ -948,6 +948,8 @@ impl WorkerPods {
             }
             Effect::Suspend => self.suspend(row, true).await,
             Effect::Unsuspend => self.suspend(row, false).await,
+            // #3079 T016: not driven yet; no request makes a choice before T014.
+            Effect::KeepLastSize | Effect::DropLastSize => {}
             Effect::EndSession => {
                 if seen.task == Some(TaskSeen::OnHold) {
                     self.look_again(row, seen).await;
