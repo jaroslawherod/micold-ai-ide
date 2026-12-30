@@ -12,18 +12,22 @@ supervised: false
 worktree_branch: task-3cb0808e
 started: 2026-12-30
 phase: milestones
-next_step: "M1: T001 to T017 done; scoped gate, reviews A and B, then the PR (user approves the merge); T018 is for the close unit"
+next_step: "PR #3248 (M1, draft): CI, then the merge after the user approved it; then the close unit (T018) and the follow-ups"
 prs:
   - pr: 3238
     purpose: Design
     state: merged
     sha: c9d27111b482ace47245be6b5a01b07859159ae1
+  - pr: 3248
+    purpose: M1
+    state: open
 milestones:
   - id: M1
     tasks: T001-T017
     tier: full
     deliverable: "A Claude Code coordinator starts with an auto-compact window of 180,000 tokens, or with what [session.coordinator_auto_compact] says"
     state: running
+    pr: 3248
 tasks:
   - id: spec
     unit: Spec 3229
@@ -76,7 +80,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: scoped-gate
         status: run
@@ -235,7 +239,7 @@ declined:
     review: "Review A"
     finding: "the printout of the resolved configuration lacks the setting"
     why: "It lacks worker_auto_compact too; no requirement asks for it. In followups"
-handover: "Reviews A (3 rounds) and B (2 rounds) are clean. Next: push, open the draft PR, record its number."
+handover: None.
 escalation: None.
 followups:
   - "To file (from the recorded plan, not verified in this unit): the workers' threshold_pct on models with a 1M window probably compacts later than the CLI's default"
