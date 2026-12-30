@@ -24,7 +24,7 @@ describe("NavigationDrawer", () => {
     const style = StyleSheet.flatten(screen.getByTestId("drawer").props.style as never) as Record<string, unknown>;
     expect(style.width).toBe(300);
     expect(style.backgroundColor).toBe(buildTheme("light").extraColors.surfaceContainerLow);
-    expect(style.borderEndWidth).toBe(StyleSheet.hairlineWidth);
+    expect(style.borderEndWidth).toBe(1);
     expect(style.borderLeftWidth ?? style.borderRightWidth).toBeUndefined();
   });
 

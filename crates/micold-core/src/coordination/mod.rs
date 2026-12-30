@@ -10,6 +10,7 @@ pub mod hand_off;
 pub mod kanban;
 /// A worker that waits for room goes on at its last size (#3079).
 pub mod last_size;
+pub mod main_ci;
 pub mod message;
 pub mod placement;
 pub mod places;

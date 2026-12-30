@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use micold_core::coordination::message::MAX_BODY_BYTES;
+use micold_core::coordination::message::{clipped, MAX_BODY_BYTES};
 use micold_core::coordination::queue::{
     auto_start_pick, first_start_pick, AutoStart, Candidate, TaskState,
 };
@@ -17,7 +17,7 @@ use super::start_task;
 use crate::coordination::announce::room_to_start;
 use crate::coordination::coordinator_calls::{deliver_pointers, store_error};
 use crate::coordination::daemons::SendPrompt;
-use crate::coordination::messages::{clipped, store_event, Pointer};
+use crate::coordination::messages::{store_event, Pointer};
 use crate::coordination::queue::{candidate, internal, loaded, running_coordinators, QueueEnv};
 use crate::coordination::queue_store::StoredTask;
 use crate::coordination::service::CoordinationService;

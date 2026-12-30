@@ -34,7 +34,7 @@ pub(crate) async fn run<H: GithubReads + DaemonAsk>(
 }
 
 /// Pull request `number` of the worktree's branch, as a send names it.
-async fn pr_head<H: GithubReads>(
+pub(crate) async fn pr_head<H: GithubReads>(
     host: &H,
     at: &mut Opened<H::Link>,
     number: u64,

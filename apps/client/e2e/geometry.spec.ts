@@ -32,6 +32,57 @@ test.describe("regions at 1280", () => {
   });
 });
 
+// #3127: the app frame's regions, under the top bar: the side column (drawer, or the rail it collapses to)
+// at the start edge, the content pane in the rest; a phone has the content pane alone and a modal drawer.
+const box = async (page: Page, id: string) => (await page.getByTestId(id).boundingBox())!;
+async function expectColumnAndPane(page: Page, column: "drawer" | "rail") {
+  const [bar, side, pane] = [await box(page, "top-app-bar"), await box(page, column), await box(page, "content-pane")];
+  expect(side.x).toBe(0);
+  expect(side.y).toBe(bar.y + bar.height);
+  expect(side.y + side.height).toBe(800);
+  expect(pane.x).toBe(side.width);
+  expect(pane.y).toBe(side.y);
+  expect(pane.height).toBe(side.height);
+  expect(pane.x + pane.width).toBe(1280);
+}
+
+test.describe("the frame at 1280", () => {
+  test.use({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
+  test("has the drawer beside the content pane, and the rail once collapsed", async ({ page }) => {
+    await openScreen(page, screens.find((s) => s.name === "overview")!, false);
+    await expectColumnAndPane(page, "drawer");
+    await page.getByTestId("nav-toggle").click();
+    await expect(page.getByTestId("drawer")).toHaveCount(0);
+    await expectColumnAndPane(page, "rail");
+    expect((await box(page, "rail")).width).toBeLessThanOrEqual(80);
+    const tile = page.getByTestId("rail-destination-overview");
+    const fill = () => tile.evaluate((el) => getComputedStyle(el).backgroundColor);
+    const selected = await fill();
+    expect(selected).not.toBe("rgba(0, 0, 0, 0)");
+    await tile.hover();
+    expect(await fill()).toBe(selected);
+    const other = page.getByTestId("rail-destination-coordinators");
+    const rest = () => other.evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(await rest()).toBe("rgba(0, 0, 0, 0)");
+    await other.hover();
+    await expect.poll(rest).not.toBe("rgba(0, 0, 0, 0)");
+  });
+});
+
+test.describe("the frame at 390", () => {
+  test.use({ viewport: { width: 390, height: 800 }, reducedMotion: "reduce" });
+  test("is the content pane alone, with the drawer over it on demand", async ({ page }) => {
+    await openScreen(page, screens.find((s) => s.name === "overview")!, true);
+    await expect(page.getByTestId("rail")).toHaveCount(0);
+    await expect(page.getByTestId("drawer")).toHaveCount(0);
+    const pane = await box(page, "content-pane");
+    expect([pane.x, pane.width]).toEqual([0, 390]);
+    await page.getByTestId("nav-toggle").click();
+    await expect(page.getByTestId("modal-drawer")).toBeVisible();
+    await expect.poll(async () => (await box(page, "modal-drawer")).x).toBe(0);
+  });
+});
+
 // #2381 M5.7: the sign-in card, and the token dialog's long command and configuration lines.
 for (const width of [1280, 390]) {
   test.describe(`setup screens at ${width}`, () => {

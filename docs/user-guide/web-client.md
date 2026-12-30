@@ -766,10 +766,11 @@ Each worktree with a pull request shows it under its name: its number and state,
 (running, passing or failing), its review decision and a merge conflict. A worktree named from an
 issue that has since been closed says so.
 
-GitHub is read by the daemon that owns the project, with that machine's own `gh` sign-in; the web
-client never sees a GitHub token. Pull request status is off on a daemon until it is turned on in its
-settings: until then the project says **PR status off** (not that its worktrees have no pull
-request). When the daemon cannot read GitHub (no `gh`, not signed in, no GitHub remote, offline,
+GitHub is read with the GitHub token mapped to the project or declared for its repository's owner;
+the web client never sees the token. Pull request status is on by default: a project with a token
+shows it without any switch being flipped, and a project without one sends nothing to GitHub. It can
+be turned off in the daemon's settings, and then the project says **PR status off** (not that its
+worktrees have no pull request). When the daemon cannot read GitHub (no `gh`, not signed in, no GitHub remote, offline,
 rate-limited) the issue list and the project say why instead (**GitHub status unavailable: …**). The
 status is read again every few minutes, not after a refusal that would only repeat (no `gh`, no
 GitHub remote, GitHub issues off) until the project's worktrees change.
@@ -949,7 +950,8 @@ and the widest. The client remembers the width in this browser.
 The navigation icon collapses the drawer to a rail 80 px wide holding, from the top, **New session**
 as a plus-only button, **Coordinators**, **Overview**, and an expand button (**Show navigation**) at its foot. On the
 desk it holds an icon for each coordinator, with its badge, **All sessions** with the number that wait for you, and
-a [mark for the connection](coordinators.md#connection-and-plan-usage). The page
+a [mark for the connection](coordinators.md#connection-and-plan-usage). The one you are on
+is filled, icon and name together. The page
 takes the room the drawer gave up. To reach the filter, the tree or **Add project**, expand the rail
 again with that button or the navigation icon: the drawer comes back at the width you left it.
 
@@ -1160,6 +1162,11 @@ Who you are signed in as, and **Sign out**.
 For each online daemon:
 
 - **Switches.** Pull request status, GitHub issues and Jira, each saved on the daemon as you flip it.
+  Pull request status is on until you turn it off. It reads each worktree's pull request from GitHub
+  (state, checks, review and merge conflicts) about every 3 minutes while the project is shown, and
+  its changed files when you open them. It sends the repository name, branch names and the project's
+  GitHub token; a project without a token sends nothing. A daemon that had it off only because that
+  was the old default now has it on: turn it off again if you want it off.
   While pull request status is off, the section says **PR status off** (and the sidebar says so under
   each project): nothing is wrong, the daemon just does not read pull requests.
 - **Branch type from issue label.** The daemon's mapping from an issue label to a branch type

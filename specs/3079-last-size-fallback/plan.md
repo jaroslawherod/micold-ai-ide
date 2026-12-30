@@ -54,7 +54,7 @@ crates/micold-orchestrator/
 ├── src/coordination/proposal_room.rs                           # NEW: use case of the answer
 ├── src/coordination/{worker_resize,worker_proposals,worker_pods,worker_pods_store,worker_diagnostics,worker_calls,worker_state,web}.rs
 ├── src/platform/ws.rs                                          # translates
-├── migrations/{sqlite,postgres}/0051_last_size.sql             # NEW (next free number at merge)
+├── migrations/{sqlite,postgres}/0053_last_size.sql             # NEW (next free number at merge)
 └── tests/orchestrator/worker_pods/last_size.rs                 # NEW
 crates/micold-e2e/tests/workers/tuning.rs                       # one case more
 deploy/helm/micold/crds/daemoninstances.yaml                    # generated from the types
