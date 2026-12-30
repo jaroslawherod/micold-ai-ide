@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-9fd9bc69
 started: 2026-12-29
 phase: milestones
-next_step: "milestone M2: the reviews and the PR"
+next_step: "milestone M2: the failing conflict test, then the PR"
 prs:
   - pr: 3222
     purpose: design
@@ -97,10 +97,16 @@ tasks:
     gates:
       - gate: "client lint, typecheck and Jest"
         status: run
-        result: "running per task"
+        result: "lint and typecheck exit 0, Jest 3691 of 3691 on the fixes of the reviews; the full Jest run did not exit by itself afterwards and was ended by hand, the transcript and kit suites alone do exit"
       - gate: scoped-gate
         status: run
-        result: "send_now_e2e passes; clippy and the targeted tests of micold-daemon and micold-orchestrator run"
+        result: "run by hand: fmt and clippy of both crates green, send_now 9 of 9, send_now_e2e green; micold-daemon --lib 584 of 585 (the oom_score_adj test fails in this shell, as in M1); hold_and_first auto_fix 4 of 5, see the handover"
+      - gate: ui-review
+        status: run
+        result: "CLEAN, 2 MINOR; 20 captures in /tmp/u3218/after2, before the fix of F1"
+      - gate: client-visual
+        status: excluded
+        reason: "no baseline of the base ref here; ui-review looked at the captures of this head"
       - gate: "client-e2e, chromium"
         status: run
         result: "send-now and turn-queue 33 of 33, the queue cases of geometry, desk and desk-bottom 44 of 44; the rest is left to CI"
@@ -277,19 +283,46 @@ reviews:
     snapshot: "153e72f4d71edc7ebb487d386d020e9d8a8dffe5:b5ed5d6aeeb08638d692253784c2270376de7b97"
     head: 960fa5ec4764e049b45860837ce7b5d939b651e9
     verdict: "CHANGES: 3 MAJOR, 3 MINOR, all fixed"
+  - review: Review A
+    round: 2
+    scope: M2
+    snapshot: "5da75481e672a34000cc4243e6768258b5c3d811:b6f225689895022e406b670a2b1b2c6b1dfe08f5"
+    head: 2fe421012e6a8565d38a41e1e4a2e063fc60acd3
+    verdict: "CLEAN: 1 MINOR, fixed with a test"
+  - review: Review B
+    round: 1
+    scope: M2
+    snapshot: "5da75481e672a34000cc4243e6768258b5c3d811:b6f225689895022e406b670a2b1b2c6b1dfe08f5"
+    head: 2fe421012e6a8565d38a41e1e4a2e063fc60acd3
+    verdict: "CHANGES: 2 MAJOR (drift record, gate results) and 1 MINOR (guide), fixed, prose only; 1 MINOR (CI does not run send_now_e2e), for the PR body"
+  - review: UI review
+    round: 1
+    scope: M2
+    snapshot: "5da75481e672a34000cc4243e6768258b5c3d811:b6f225689895022e406b670a2b1b2c6b1dfe08f5"
+    head: 2fe421012e6a8565d38a41e1e4a2e063fc60acd3
+    verdict: "CLEAN: 2 MINOR, F1 fixed, F2 declined"
 declined:
+  - milestone: M2
+    review: UI
+    finding: "F2: the labels of the narrow row's menu carry the message's text and are cut off"
+    why: "The verb stays readable and the text is each item's accessible name, as on the wide card's buttons; another visible label needs a new field of the menu item"
   - milestone: M1
     review: A
     finding: "round 1 F2: a late started of a returned message while another turn is open does not take that turn over"
     why: "When both wait in the CLI it answers them in one turn with one result (research S-5, S-8), so ending the open turn there is right; taking it over would leave a turn open with no result to come. Only a message written in the instant between the CLI's result and its started differs, and then the session reads as in any turn that the CLI began itself (#2995)"
 handover: |
-  M2, part 4. T021 to T031 are done and ticked (send_now_e2e passes). Review A round 1 found 3 MAJOR and 3 MINOR: all
-  fixed in 960fa5ec4 and the commit after it. No PR yet; all is pushed.
-  Next: review A round 2 (scoped, sonnet; snapshot of round 1 in `reviews`), review B, ui-review; then the PR with the
-  labels run-e2e and visual-update, body `Refs #3218`, ready for review.
-  - The Rust checks: /tmp/u3218/gate.sh, its log /tmp/u3218/gate.log ends with GATE_EXIT.
-  - Disk: 11 GB free and `mise run sweep` finds nothing. /dev/shm has only 64 MB: logs and TMPDIR go to /tmp/u3218.
-  Runs: export PATH="$HOME/.cargo/bin:$HOME/.local/share/mise/shims:$PATH"; the mock export dist-mock is of this head.
+  M2, part 5. T021 to T031 are done; reviews A (2 rounds), B and ui-review are done and their fixes are pushed. No PR yet.
+  Next:
+  1. OPEN: `auto_fix_e2e::a_conflict_goes_back_to_the_worker_until_it_is_resolved` (hold_and_first) fails here 6 of 6:
+     the cause is `checks_failed`, `conflict` is expected (auto_fix_e2e.rs:141). The cause is not known. M2 changes in
+     that file only the start of the browser, which this test does not use. Not checked: whether it fails on origin/main
+     too (main's latest CI runs were cancelled or still running; 96c29c9ed was green). Look at the CI run of main at
+     f721cc50e first. If main has it, it goes to the parent, not into this PR.
+  2. The PR: labels run-e2e and visual-update, `Refs #3218`, ready for review. Its body says that no workflow runs
+     send_now_e2e (`mise run client-e2e-real`): it was run here, and again by review B. Screens: /tmp/u3218/after2.
+  3. Not run after the last fix (Send all now without a message being taken back; the menu's reason): Playwright. Jest covers
+     the first. The mock export may be of the head before.
+  - Cargo runs as in /tmp/u3218/gate.sh. Disk: 11 GB free, `mise run sweep` finds nothing; logs and TMPDIR in /tmp/u3218.
 escalation: None.
 followups: []
 phase_times:
