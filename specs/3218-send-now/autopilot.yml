@@ -113,7 +113,7 @@ tasks:
         reason: "no baseline of the base ref here; ui-review looked at the captures of this head"
       - gate: "client-e2e, chromium"
         status: run
-        result: "on the last fix: send-now and turn-queue 33 of 33, the queue cases of geometry, desk and desk-bottom 27 of 27 (44 of 44 with a wider filter before it); the rest is left to CI"
+        result: "on the last fix: send-now and turn-queue 33 of 33, the queue cases of geometry, desk and desk-bottom 27 of 27 (filter: queue, waiting, send now; 44 of 44 in the run before that fix, whose filter is not recorded); the rest is left to CI"
       - gate: mise run gate
         status: excluded
         reason: "CI runs it"
