@@ -51,11 +51,11 @@ crates/micold-orchestrator/
   migrations/{postgres,sqlite}/*_task_settings.sql, *_model_source.sql   # NEW (M1, M3)
   src/coordination/auto_fix.rs                            # keeps the go-ahead and the fix rule
   src/coordination/settings.rs, settings_store.rs         # NEW: setters, preview, rows
-  src/coordination/{board_store,decisions_store,merge_gate,queue,queue_store,announce,coordinators,coordinators_store,pr_monitors_store}.rs
+  src/coordination/{board,board_store,decisions_store,merge_gate,queue,queue_store,announce,coordinators,coordinators_store,pr_monitors_store}.rs
   src/coordination/operations/{auto_start,start_task,create_worktree,create_session}.rs
   src/coordination/{worker_pods,worker_pods_store,worker_resize,worker_diagnostics,worker_evidence,worker_proposals,worker_settings}.rs   # M3
   src/fleet/provisioning/{crd,fake_instances,worker_settings}.rs, src/fleet/listener/executor.rs   # M3: taskSizes
-  src/platform/ws.rs
+  src/platform/ws.rs, src/workspaces/projects_store.rs
   tests/orchestrator/settings.rs, tests/hold_and_first/settings_e2e.rs    # NEW
 apps/client/src/features/coordination/
   settings/{SettingControl,ApprovalConfirm,CoordinatorSettings,TaskSettings}.tsx   # NEW
@@ -71,7 +71,7 @@ deploy/helm/micold/crds/daemoninstances.yaml            # M3, generated
 
 ### 1. Resolver and store (M1)
 
-`resolve` and the types: data-model.md. `Loaded` reads the two tables, `task_prs`, the coordinators' columns and the projects' values in the board's transaction, and offers one method per setting that returns `InForce`. The three old carriers go: `Loaded.auto_fix`, `Loaded.approval_off` and the four pace values read from `Board.limits`. `fix_rule_of_task` and `fix_rule_of_unit` use the same resolver.
+`resolve` and the types: data-model.md. `Loaded` reads the two tables, `task_prs`, the coordinators' columns and the projects' values in the board's transaction, and offers one method per setting that returns `InForce`. The three old carriers go: `Loaded.auto_fix`, `Loaded.approval_off` and the four pace values in `Board.limits`. `fix_rule_of_task` and `fix_rule_of_unit` use the same resolver.
 
 The setters in `settings.rs` follow `set_task_auto_fix` and `set_coordinator_auto_fix`: compare, store and audit in one transaction with the board's step, then wake the feed. Those two become thin callers of the general one. Only `ws.rs` calls them.
 
@@ -79,9 +79,9 @@ The setters in `settings.rs` follow `set_task_auto_fix` and `set_coordinator_aut
 
 ### 2. Approval (M1)
 
-- `approvals(..)` computes all tasks of the store at once: groups by union-find, then base and stale waivers. Its result fills `Facts::approval_off`, so the core's gate, `merged_without_approval` and the decisions need no other change.
+- `approvals(..)` computes all tasks of the store at once: groups by union-find, then base and stale waivers. Waivers that became void are stored before anything else changes (`settle`, R5), also in `update_project` of `projects_store.rs`. Its result fills `Facts::approval_off`, so the core's gate, `merged_without_approval` and the decisions need no other change.
 - `merges_alone` reads the task's value. `end_auto` thereby ends the runtime's own decisions of tasks that need the approval now.
-- `claim` decides in the board transaction, `send` reads the value once more (R8). `record` writes the source into `item.merged`.
+- `claim` decides in the board transaction, `send` reads the value once more for a decision of the runtime (R8). `claim` stores the source with the decision, `record` writes that one into `item.merged`.
 - Approve, Withdraw and the refusal `merges_without_approval` use the task's value.
 - Roles: `classify.rs` lets operators send the new requests; `ws.rs` refuses the approval with `may_approve`, as for `UpdateProject`. `set_coordinator_projects` refuses in the transaction (R7).
 - Preview and confirmation: R6, data-model.md *Preview*.
@@ -90,7 +90,8 @@ FR-013 follows from the storage: creating a coordinator takes no approval; remov
 
 ### 3. Pace (M2)
 
-- `max_ci_bounces`: `Item.max_ci_bounces` is filled at load, `apply_to` reads it. The counter is untouched.
+- `Limits` loses the four values to `Pace` (R9).
+- `max_ci_bounces`: `Item.max_ci_bounces` is filled at load. `apply_to`, the message to a returned worker (`board.rs`) and the cut of `failure_log` (`Loaded::moved`) read it. The counter is untouched.
 - `auto_start`, `max_waiting_in_plan`: on the `Candidate`, for its coordinator in its project. `auto_start_target`, and with it `room_to_start` and `announce`, reads them there, so a coordinator whose tasks do not start by themselves is told about free room.
 - `review_reminder_hours`: passed to `ReviewClock::is_due` per task.
 - A change of one of them wakes the same pass as a changed project value (`capacity_changed`).
@@ -159,8 +160,8 @@ Rules of `docs/development/ui-design-rules.md`, from the `ui-design` skill:
 
 ## Test strategy
 
-- **T1, core unit** (`settings.rs`, `settings/approval.rs`, `queue.rs`, `worker_settings.rs`): every combination of present and absent levels per setting (SC-001); linked tasks as a table of the spec's scenarios (US3 6 to 10, both edge cases of a stale waiver) and a property test over random tasks: the result does not depend on their order, a lift leaves no "required" in the group, a value of one coordinator changes no task of another (SC-008); preview against before and after; `choice` for the four levels; sizes over the project's values; the CRD's rules and the status field (`tests/daemon_instance_crd.rs`), a waiting and a placed worker with changed task sizes (`reconcile.rs`).
-- **T2, orchestrator with a store** (`tests/orchestrator/settings.rs`, both dialects): a store from before the feature gives the values of before (SC-002), from the fixtures in `tests/fixtures/orchestrator`; two coordinators in one project for the merge gate, the bounce question, the reminder and automatic starts; a change to "required" between claim and send; links after a rejection, an ended task and a removed coordinator; a restart; `taskSizes` in `tests/kube_adapters.rs` and `tests/listener_reconcile.rs`, with a CRD that drops the field and an operator that does not repeat it.
+- **T1, core unit** (`settings.rs`, `settings/approval.rs`, `queue.rs`, `worker_settings.rs`): every combination of present and absent levels per setting (SC-001); linked tasks as a table of the spec's scenarios (US3 6 to 10, both edge cases of a stale waiver, and a void waiver that stays void after the other task is waived, its coordinator or project changes) and a property test over random tasks: the result does not depend on their order, a lift leaves no "required" in the group, a value of one coordinator changes no task of another (SC-008); preview against before and after; `choice` for the four levels; sizes over the project's values; the CRD's rules and the status field (`tests/daemon_instance_crd.rs`), a waiting and a placed worker with changed task sizes (`reconcile.rs`).
+- **T2, orchestrator with a store** (`tests/orchestrator/settings.rs`, both dialects): a store from before the feature gives the values of before (SC-002), from the fixtures in `tests/fixtures/orchestrator`; two coordinators in one project for the merge gate, the bounce question, the reminder and automatic starts; a change to "required" between claim and send, for a decision of the runtime and for one of the owner, and between send and record; a task limit of failed attempts above the project's, with all failures in the question; a store from before the feature and then a second report; links after a rejection, an ended task and a removed coordinator; a restart; `taskSizes` in `tests/kube_adapters.rs` and `tests/listener_reconcile.rs`, with a CRD that drops the field and an operator that does not repeat it.
 - **T3, client API** (same file, `ws_viewer.rs`): roles, ranges, unchanged values, audit, outdated and missing confirmations, adding a project against a concurrent switch, older requests without `confirm`.
 - **T4, tools**: no schema of a coordinator or worker tool names a setting of the table, except the session's own `model` and `effort` and the proposal of project values, and each tool called with one leaves all values as they were (SC-003); `list_queue`; the refusals of FR-028.
 - **T5, end to end** (`tests/hold_and_first/settings_e2e.rs`: real orchestrator and linked daemon over sockets, `fake_github`):

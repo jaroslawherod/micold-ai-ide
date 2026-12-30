@@ -22,16 +22,18 @@ Each entry: decision, why, what was rejected.
 
 ## R4 The links outlive a rejection
 
-**Decision**: a new table `task_prs`, only ever added to, written in the transaction of `PrMonitorStore::register` that links a pull request to a unit of a task. Until a task has rows there, `Follow::reported` counts too.
+**Decision**: a new table `task_prs`, only ever added to, written in the transaction of `PrMonitorStore::register` that links a pull request to a unit of a task. The pull requests of a task are always the union of its rows there and of `Follow::reported`; `starts_anew`, the only place that resets `Follow`, first copies `Follow::reported` into `task_prs` in the same transaction.
 **Why**: `Follow` is reset when a task goes back to TODO (`board_store.rs`), and `pr_monitor_units` loses rows when a coordinator is removed; "a link never ends". Written with `register`, there is no moment in which the board can merge a pull request whose link is not known yet.
 **Effect**: a pull request that the runtime found for a worker that did not report it links too. That is the strict side.
+**Rejected**: `Follow::reported` only until the task has a row (a second report after the upgrade would end the links of the first, so a worker could loosen the approval).
 **Limit**: a report from before the upgrade by a task that was rejected before the upgrade is not known. No task had an override of the approval then.
 
 ## R5 A stale "not required"
 
-**Decision**: a waiver does not count while the task has a pull request that is not in the waiver's list and that a task which needs the approval has too. "Needs" is the least fixed point: start with the tasks that need it without this rule, add waived tasks that meet the condition, repeat until nothing is added.
-**Why**: two waived tasks that share a late pull request must not make each other need the approval, but a chain that starts at a task that needs it must reach both.
-**Rejected**: one pass (the result would depend on the order of the tasks).
+**Decision**: a waiver becomes void when the task has a pull request that is not in the waiver's list and that a task which needs the approval has too. "Needs" is the least fixed point: start with the tasks that need it without this rule, among them those whose waiver is void already, add waived tasks that meet the condition, repeat until nothing is added. Void is stored on the waiver with the other task, and stays until the owner chooses anew: "not required" stores a new waiver, "required" and "default" remove it, and a lift at a linked task removes it too.
+**When it is stored**: `settle` finds the waivers that are void now and are not marked. It runs when the board is loaded, so each board transaction, the setters' too, stores the marks before its own change, and in the transaction of `UpdateProject` before the approval changes, under the board's lock. Nothing else can make a task stop needing the approval (FR-013), so no void waiver is missed, whichever transaction made it void.
+**Why**: FR-038: the task needs the approval "until the owner sets "not required" again", also when the other task no longer needs it. Two waived tasks that share a late pull request must not make each other need the approval, but a chain that starts at a task that needs it must reach both.
+**Rejected**: one pass (the result would depend on the order of the tasks); computing it at each load without a mark (the waiver would count again when the owner waives the other task or its coordinator's value changes).
 
 ## R6 Confirmation
 
@@ -47,14 +49,15 @@ Each entry: decision, why, what was rejected.
 
 ## R8 When a merge counts as sent
 
-**Decision**: the claim in `merge_gate.rs#claim` reads the value in force inside the board transaction. `send` reads it once more directly before the request, beside its check of the claim's age, and drops the claim when the approval is required now.
+**Decision**: the claim in `merge_gate.rs#claim` reads the value in force inside the board transaction. `send` reads it once more directly before the request, beside its check of the claim's age, and ends the claim when the approval is required now and the decision is the runtime's own (`DecisionKind::Auto`); a merge that the owner approved goes out. `claim` stores the source of the value with the decision (`task_decisions.approval_source`), and `record` writes that one into the audit, whatever the value is by then.
 **Why**: FR-015: the claim and the request are at most 20 s apart. After the second read only the request itself is left.
 **Rejected**: holding the transaction open during the GitHub request (blocks the board).
 
 ## R9 Pace per coordinator and project
 
-**Decision**: `Limits` stays the project's and keeps the phase limits. The four values leave the rules that read `Limits`: `apply_to` gets the task's limit of failed attempts, `ReviewClock::is_due` the hours, `auto_start_target` reads `auto_start` and `max_waiting_in_plan` from the `Candidate`. `waiting_in_plan` does not change.
-**Why**: these are the only production readers. Removing the arguments makes a forgotten reader a compile error.
+**Decision**: `Limits` stays the project's and keeps the phase limits, `return_overflow`, `fast_path_label` and `no_checks_green`. The four values move out of it into a new type `Pace`; `KanbanOverride::resolve` gives both, and the board carries only `Limits`. `apply_to` gets the task's limit of failed attempts, `ReviewClock::is_due` the hours, `auto_start_target` reads `auto_start` and `max_waiting_in_plan` from the `Candidate`. `waiting_in_plan` does not change.
+Two more readers take `Item.max_ci_bounces`: what a returned worker is told (`board.rs`, `max_ci_bounces` beside `bounces`) and `Loaded::moved` in `board_store.rs`, which cuts `failure_log` to that length for the question. `list_queue`'s `rules` and `ProjectBoard.rules` show the project's own `Pace`.
+**Why**: `Limits` without the fields makes a forgotten reader a compile error.
 **Rejected**: a copy of `Limits` per coordinator (would make the phase limits look like a coordinator's).
 
 ## R10 Model and effort
