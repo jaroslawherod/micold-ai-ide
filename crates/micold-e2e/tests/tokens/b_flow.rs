@@ -16,13 +16,17 @@ const GLOBEX: &str = "fake-good-globex-9876543210";
 const ACME_URL: &str = "https://github.com/acme/lib";
 const GLOBEX_URL: &str = "https://github.com/globex/app";
 
-fn held(api: &Api, daemon: &str) -> Vec<Value> {
+/// The tokens `daemon` holds for `projects`. The daemon is the suite's: a token it holds for
+/// another test's project is not counted.
+fn held(api: &Api, daemon: &str, projects: &[&str]) -> Vec<Value> {
     let mut ws = api.connect();
     let reply = ws
         .ask(json!({"type":"get_held_tokens","daemon":daemon}))
         .expect("get_held_tokens");
     assert_eq!(reply["type"], "held_tokens", "{reply}");
-    reply["tokens"].as_array().expect("tokens").clone()
+    let mut tokens = reply["tokens"].as_array().expect("tokens").clone();
+    tokens.retain(|t| projects.iter().any(|p| t["project"] == *p));
+    tokens
 }
 
 /// Every git request for `repo` carried `own` and nothing else, and there were some.
@@ -176,7 +180,8 @@ fn each_project_clones_fetches_and_works_with_its_own_token() {
     only_own(&api, "globex/app", GLOBEX, globex_clone);
 
     // FR-017: the daemon reports three tasks, each with the token of its project, no value.
-    let rows = held(&api, daemon);
+    let own = [acme.as_str(), globex.as_str()];
+    let rows = held(&api, daemon, &own);
     let of = |project: &str, name: &str| {
         rows.iter()
             .filter(|r| r["project"] == project && r["name"] == name)
@@ -233,7 +238,7 @@ fn each_project_clones_fetches_and_works_with_its_own_token() {
     api.until(
         "the held tokens to be released",
         Duration::from_secs(60),
-        || held(&api, daemon).is_empty().then_some(()),
+        || held(&api, daemon, &own).is_empty().then_some(()),
     );
     let left = api.exec_daemon(
         0,
