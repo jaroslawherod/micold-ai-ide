@@ -74,8 +74,8 @@ only the tiers that exist in the code are applied.
 
 **Decision**: look at the assembled environment, not at the configuration. A variable in `[session.env]` does not reach the coordinator, so it is
 not one that it "would start with" (spec, *The user's compaction variable*), and the setting applies. When `[session.env]` is delivered one day,
-before the same point, it counts without a change here. The guide does not name `[session.env]` as a way to override this setting. US2 scenario 6 is tested
-with `[[ai.cli]].env` and an allowlisted variable.
+before the same point, it counts without a change here. The guide's section on this setting says that `[session.env]` does not override it today, because the same page says
+elsewhere that it reaches every session. US2 scenario 6 is tested with `[[ai.cli]].env` and an allowlisted variable.
 
 **Rejected**:
 - Deliver `[session.env]` here: changes what every session is started with, against SC-003; it is a defect of its own.
@@ -87,4 +87,11 @@ with `[[ai.cli]].env` and an allowlisted variable.
 
 **Rationale**: the issue asks for one mechanism, shared with #2940. A struct per table lets serde refuse the other table's key.
 
-**Rejected**: a second enum for coordinators (two copies of the modes and of `env`); one struct with both keys (a check by hand for what serde does).
+The coordinator's struct is declared in `platform/daemon_config` and gets its `setting()` in `sessions/auto_compact.rs`. Principle IX, rule 4, forbids a
+new import of a domain from `platform`, and `scripts/checks/check-platform-imports.py` refuses one by the item's full path: seen with the struct in
+`sessions`, it exits 1 and names `crate::sessions::auto_compact::CoordinatorAutoCompactConfig`.
+
+**Rejected**:
+- A second enum for coordinators: two copies of the modes and of `env`.
+- One struct with both keys: a check by hand for what serde does.
+- The struct beside the workers' one in `sessions`: a new import from `platform`. The workers' one is in the check's baseline, which may only shrink.

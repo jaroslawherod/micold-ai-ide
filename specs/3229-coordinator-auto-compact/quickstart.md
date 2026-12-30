@@ -8,7 +8,9 @@ Keys and messages: [contracts/daemon-toml.md](contracts/daemon-toml.md). Which s
 scripts/dev/build-lock.sh cargo test -p micold-core auto_compact
 scripts/dev/build-lock.sh cargo test -p micold-core --test role_prompt_contract
 scripts/dev/build-lock.sh cargo test -p micold-daemon --test mcp_binding_spawn
+scripts/dev/build-lock.sh cargo test -p micold-daemon --test respawn_backoff_ladder
 scripts/dev/build-lock.sh cargo test -p micold-orchestrator --test orchestrator -- ws_coordinator_runtime
+scripts/checks/check-platform-imports.py
 ```
 
 All pass. The first one covers both the setting and its validation (`v21_…auto_compact…`).

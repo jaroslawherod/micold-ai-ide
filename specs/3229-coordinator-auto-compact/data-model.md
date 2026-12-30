@@ -1,6 +1,6 @@
 # Data model: auto-compact threshold for coordinator sessions
 
-All in `crates/micold-core/src/sessions/auto_compact.rs`. Nothing is stored and nothing crosses the wire.
+In `crates/micold-core/src/sessions/auto_compact.rs`, but for the coordinator's table. Nothing is stored and nothing crosses the wire.
 
 | Type | State | Content |
 |---|---|---|
@@ -8,7 +8,7 @@ All in `crates/micold-core/src/sessions/auto_compact.rs`. Nothing is stored and 
 | `Threshold` | new | `Pct(u8)`, 1 to 95; `Tokens(u64)`, at least 100,000 |
 | `AutoCompactError` | changed | plus `WindowTokens(i64)`: below 100,000 |
 | `AutoCompactConfig` | unchanged | the workers' table: `mode`, `threshold_pct` |
-| `CoordinatorAutoCompactConfig` | new | the coordinator's table: `mode: Option<String>`, `window_tokens: Option<i64>`, `deny_unknown_fields` |
+| `CoordinatorAutoCompactConfig` | new | the coordinator's table: `mode: Option<String>`, `window_tokens: Option<i64>`, `deny_unknown_fields`. The struct is in `platform/daemon_config/mod.rs`, its `setting()` in `auto_compact.rs` (research R6) |
 
 Constants: `MIN_WINDOW_TOKENS = 100_000`, `COORDINATOR_WINDOW_TOKENS = 180_000`.
 

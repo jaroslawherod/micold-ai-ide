@@ -97,8 +97,8 @@ with. Then write bad values and see that each is refused with a reason.
    what is allowed.
 5. **Given** a coordinator that is running, **When** the user changes the setting, **Then** the running coordinator
    goes on as it was started, and the change applies the next time it is started or resumed. The user guide says so.
-6. **Given** a compaction variable of the user's, for example a percentage of 70 in the configuration for all
-   sessions, **When** a coordinator starts, **Then** it starts with the user's variable alone, and this setting adds
+6. **Given** a compaction variable of the user's, for example a percentage of 70 in the configuration for
+   that CLI, **When** a coordinator starts, **Then** it starts with the user's variable alone, and this setting adds
    nothing to it.
 
 ---
