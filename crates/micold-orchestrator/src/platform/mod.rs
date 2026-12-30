@@ -1,5 +1,6 @@
 //! Platform: the technical kernel every other domain uses: protocol, storage, configuration, process.
 
+pub mod approval_consent;
 pub mod config;
 pub mod feed;
 pub mod fix_rule;

@@ -3,11 +3,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
-
 use super::{resolve, Approval, InForce};
 use crate::coordination::board::Phase;
+pub use crate::platform::setting_wire::{ApprovalChange, ApprovalPreview};
 
 /// What the approval of a task depends on.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,47 +75,6 @@ pub fn approvals(
         .iter()
         .map(|t| (t.id.clone(), values.in_force(&t.coordinator, &t.project)))
         .collect()
-}
-
-/// A change of the approval that an owner is about to make.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum ApprovalChange {
-    /// Set or remove a coordinator's value.
-    Coordinator {
-        /// Its id.
-        coordinator: String,
-        /// The value; absent removes it.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        value: Option<Approval>,
-    },
-    /// Replace a coordinator's project selection.
-    Projects {
-        /// Its id.
-        coordinator: String,
-        /// The whole selection.
-        projects: Vec<String>,
-    },
-    /// Set a project's `require_approval`.
-    Project {
-        /// Its registry identity.
-        project: String,
-        /// The value.
-        required: bool,
-    },
-}
-
-/// What an [`ApprovalChange`] reaches (FR-014). Every list is sorted.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct ApprovalPreview {
-    /// The identities of the projects it reaches.
-    pub projects: Vec<String>,
-    /// The ids of the open tasks in REVIEW/SHIP that would no longer need the approval.
-    pub tasks: Vec<String>,
-    /// The projects of `projects` that count pull requests without checks as green.
-    pub no_checks_green: Vec<String>,
-    /// Whether the change needs the owner's confirmation.
-    pub needs_confirm: bool,
 }
 
 /// What `change` reaches, from the values before and after it.

@@ -15,8 +15,7 @@ use micold_core::coordination::settings::Approval;
 use micold_core::coordination::unit::CoordinatorId;
 use micold_core::fleet::store::CoordinatorStore;
 use micold_core::platform::client_api::messages::{
-    ApprovalConfirmation, CoordinatorChoicesWire, CoordinatorRow, DefaultModelRole,
-    DefaultModelsWire,
+    CoordinatorChoicesWire, CoordinatorRow, DefaultModelRole, DefaultModelsWire,
 };
 use micold_core::sessions::structured::model::{ModelChoice, MODEL_SHORTCUTS};
 
@@ -34,14 +33,8 @@ pub const COORDINATOR_CHOICES_SET: &str = "coordinator.choices_set";
 /// The audit action of a changed default model of Settings (#2992 FR-011); its target is the role.
 pub const DEFAULT_MODEL_SET: &str = "default_model.set";
 
-/// What a user brings to a change that can let merges go without approval (#3247).
-#[derive(Debug, Clone, Default)]
-pub struct ApprovalConsent {
-    /// Whether the user may approve.
-    pub owner: bool,
-    /// What the user confirmed.
-    pub confirm: Option<ApprovalConfirmation>,
-}
+// Part of the platform, which may not import it from here.
+pub use crate::platform::approval_consent::ApprovalConsent;
 
 /// Why a selection was not written.
 enum Refusal {

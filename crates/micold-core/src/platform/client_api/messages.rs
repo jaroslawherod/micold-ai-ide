@@ -4,12 +4,13 @@
 
 pub use crate::coordination::child_state::ChildState;
 pub use crate::coordination::message::QuestionStatus;
-pub use crate::coordination::settings::approval::{ApprovalChange, ApprovalPreview};
-pub use crate::coordination::settings::{Approval, CoordinatorSetting, Source as SettingSource};
 use crate::platform::client_api::worker_tuning::{
     Cited, Mark, PodMemoryChange, ProposalState, ScriptRun, SettingView, SizeRange, Source,
 };
 use crate::platform::mcp::binding::BindingNotice;
+pub use crate::platform::setting_wire::{
+    Approval, ApprovalChange, ApprovalPreview, CoordinatorSetting, Source as SettingSource,
+};
 use crate::workspaces::unsaved::UnsavedWork;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

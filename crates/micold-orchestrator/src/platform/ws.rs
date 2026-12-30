@@ -41,9 +41,9 @@ use super::feed::{Feed, Subscribed, Subscription, BACKLOG, POLL};
 use crate::access::authz;
 use crate::access::enroll_api;
 use crate::access::user_ops::wire_role;
-use crate::coordination::coordinators::ApprovalConsent;
 use crate::fleet::directory::{ApiError, CreateOptions, LinkDirectory};
 use crate::fleet::provisioned_store::{MadeFor, ProvisionedRow};
+use crate::platform::approval_consent::ApprovalConsent;
 use crate::platform::runtime::Services;
 use crate::platform::runtime::{self, Coordinating};
 use crate::sessions::lifecycle::{
@@ -55,8 +55,6 @@ use crate::sessions::view::ViewHandle;
 use crate::trackers::tokens::TokenFailure;
 use crate::workspaces::setup::SetupHandle;
 use micold_core::access::auth::{Role, UserId};
-use micold_core::coordination::settings::approval::ApprovalPreview;
-use micold_core::coordination::settings::CoordinatorSetting;
 use micold_core::platform::client_api::attach::prompt_images;
 use micold_core::platform::client_api::messages::{CoordinatorRow, CoordinatorSettingChange};
 use micold_core::platform::client_api::messages::{
@@ -65,6 +63,7 @@ use micold_core::platform::client_api::messages::{
 use micold_core::platform::limits::{KeyedLimiter, Limit, TokenBucket};
 use micold_core::platform::metrics::{Channel, Direction, Gauge, Metrics, RefusalKind};
 use micold_core::platform::ratelimit::{Limited, RateLimiter};
+use micold_core::platform::setting_wire::{ApprovalPreview, CoordinatorSetting};
 use micold_core::sessions::session::SessionId;
 
 use crate::access::auth_http::{self, AuthHttp};
