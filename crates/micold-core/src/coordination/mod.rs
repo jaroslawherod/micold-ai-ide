@@ -6,6 +6,7 @@ pub mod child_state;
 pub mod coordinator;
 pub mod coordinator_permissions;
 pub mod coordinator_pod;
+pub mod hand_off;
 pub mod kanban;
 pub mod main_ci;
 pub mod message;

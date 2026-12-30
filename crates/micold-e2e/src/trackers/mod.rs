@@ -4,3 +4,4 @@ pub mod fake_github;
 pub mod fake_github_runs;
 pub mod fake_jira;
 pub mod fake_upstream;
+pub mod gh;

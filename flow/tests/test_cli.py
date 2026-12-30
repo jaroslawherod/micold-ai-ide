@@ -127,13 +127,11 @@ class Copy(unittest.TestCase):
         self.assertNotIn("framework", out)
 
     def test_every_default_step_can_be_copied_and_used(self):
-        fixed = ".micold/flow/flow.toml:4: hand-off cannot be changed yet\n"
         for source in sorted((FLOW_FOLDER / "steps").iterdir()):
             root = project(self, {FLOW: HEAD})
             _, out, _ = call(root, "copy", source.name)
             write(root, {FLOW: HEAD + out.split("\n\n", 1)[1]})
-            expected = (1, fixed) if source.name == "hand-off" else (0, "")
-            self.assertEqual(call(root, "check")[:2], expected, source.name)
+            self.assertEqual(call(root, "check")[:2], (0, ""), source.name)
 
     def test_nothing_is_overwritten(self):
         root = project(self, step("review", {"mine.txt": "x"}))

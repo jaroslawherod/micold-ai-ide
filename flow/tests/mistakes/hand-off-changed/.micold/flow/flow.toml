@@ -1,6 +1,0 @@
-framework = 1
-preset = "light"
-
-[actions.hand-off]
-before = [{ run = "make announce" }]
-after = [{ run = "make sweep" }]

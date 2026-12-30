@@ -5,7 +5,7 @@ use micold_core::coordination::unit::{StoredUnit, UnitId};
 use micold_core::fleet::store::StoreError;
 use sqlx::Row;
 
-use crate::coordination::holds::{HoldNote, Told};
+use crate::coordination::holds::{HoldNote, Named, Told};
 use crate::coordination::queue_store::SqlQueueStore;
 
 impl SqlQueueStore {
@@ -105,6 +105,14 @@ impl SqlQueueStore {
         self.on_unit(unit, &sql, Some(now))
     }
 
+    /// The parked `unit` is needed no more while its session runs or starts: its stop is due, and a start
+    /// may still come up for a while after `now` (#3060 FR-030).
+    pub fn stop_later(&self, unit: &UnitId, now: i64) -> Result<bool, StoreError> {
+        let sql = "UPDATE units SET stop_due = 1, resume_started_at = $3 \
+                   WHERE tenant_id = $1 AND id = $2 AND parked_at IS NOT NULL";
+        self.on_unit(unit, sql, Some(now))
+    }
+
     /// The due stop of `unit` showed: its session is down.
     pub fn clear_stop_due(&self, unit: &UnitId) -> Result<bool, StoreError> {
         let sql = "UPDATE units SET stop_due = 0 WHERE tenant_id = $1 AND id = $2 AND stop_due = 1";
@@ -116,10 +124,41 @@ impl SqlQueueStore {
         self.on_unit(
             unit,
             "UPDATE units SET parked_at = NULL, resume_started_at = NULL, resume_failures = 0, \
-             brief_due = 0, replace_known = NULL, stop_due = 0 \
+             brief_due = 0, replace_known = NULL, stop_due = 0, go_on_due = 0 \
              WHERE tenant_id = $1 AND id = $2 AND parked_at IS NOT NULL",
             None,
         )
+    }
+
+    /// A person starts the session of the worker `named` at `now`, whose task is Done: it is theirs until
+    /// they end it, and is parked no more (#3060 FR-035). The unit; none when its task is not Done.
+    pub fn person_starts(&self, named: Named<'_>, now: i64) -> Result<Option<UnitId>, StoreError> {
+        let Some((unit, _)) = self.finished_worker(named)? else {
+            return Ok(None);
+        };
+        let sql =
+            "UPDATE units SET person_since = $3, parked_at = NULL, resume_started_at = NULL, \
+                   resume_failures = 0, stop_due = 0 WHERE tenant_id = $1 AND id = $2";
+        self.on_unit(&unit, sql, Some(now))?;
+        Ok(Some(unit))
+    }
+
+    /// The session of `unit` that a person started at `since` is over.
+    pub(super) fn person_left(&self, unit: &UnitId, since: i64) -> Result<bool, StoreError> {
+        let sql = "UPDATE units SET person_since = NULL \
+                   WHERE tenant_id = $1 AND id = $2 AND person_since = $3";
+        self.on_unit(unit, sql, Some(since))
+    }
+
+    /// A person ended `session`, which they had started when its task was finished.
+    pub fn person_ended(&self, session: &str) -> Result<(), StoreError> {
+        self.db.run(async {
+            let sql = "UPDATE units SET person_since = NULL \
+                       WHERE tenant_id = $1 AND session_id = $2 AND person_since IS NOT NULL";
+            let query = sqlx::query(sql).bind(self.tenant());
+            let query = query.bind(session.to_owned());
+            query.execute(self.db.pool()).await.map(|_| ())
+        })
     }
 
     /// Marks `unit` as to be told to go on (`due`), or notes that it was told (#2884).
@@ -141,6 +180,31 @@ impl SqlQueueStore {
             "UPDATE units SET seen_down = 0 WHERE tenant_id = $1 AND id = $2 AND seen_down = 1"
         };
         self.on_unit(unit, sql, None)
+    }
+
+    /// Notes that `daemon` is back as another process, with which every session it had went: each of its
+    /// failed units that is live again was started again (#2904).
+    pub fn note_daemon_restarted(&self, daemon: &str) -> Result<(), StoreError> {
+        self.note_failed_restarted(daemon, None)
+    }
+
+    /// Notes that `daemon` was asked to start `session` again, and to end it first when it was live: a
+    /// failed unit of it that is live again was started again, whether or not the daemon was watched
+    /// then (#2904).
+    pub fn note_session_restarted(&self, daemon: &str, session: &str) -> Result<(), StoreError> {
+        self.note_failed_restarted(daemon, Some(session))
+    }
+
+    fn note_failed_restarted(&self, daemon: &str, session: Option<&str>) -> Result<(), StoreError> {
+        let sql = "UPDATE units SET seen_down = 1 WHERE tenant_id = $1 AND daemon_id = $2 \
+                   AND state = 'failed' AND seen_down = 0 \
+                   AND session_id = COALESCE($3, session_id)";
+        self.db.run(async {
+            let query = sqlx::query(sql).bind(self.tenant()).bind(daemon.to_owned());
+            let query = query.bind(session.map(str::to_owned));
+            query.execute(self.db.pool()).await
+        })?;
+        Ok(())
     }
 
     /// The worker of `task` was told of the hold since `held_at`, and of `told` with it.

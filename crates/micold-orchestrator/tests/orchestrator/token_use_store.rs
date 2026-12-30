@@ -7,13 +7,16 @@ use std::sync::Arc;
 use micold_core::sessions::token_use::day::DayUse;
 use micold_core::sessions::token_use::{
     Entry, EntryKind, Extra, Incomplete, Kinds, Opener, Owner, Part, PartKind, Source, Thing,
-    UseBatch, UseRecord,
+    ToolUse, UseBatch, UseRecord,
 };
 use micold_orchestrator::platform::store::StoreHandle;
 use micold_orchestrator::sessions::token_use::{Stored, TokenUse};
+use serde_json::json;
 use sqlx::Row;
 
 use super::store_support::{PostgresBackend, SqliteBackend};
+use crate::coordinator_pods::read;
+use crate::ws_support::{fast, Api};
 
 const T: &str = "default";
 const DAY: i64 = 86_400_000;
@@ -432,3 +435,155 @@ on_each_backend!(
     stored_days_stay_as_they_are,
     over_many_batches_parts_and_sources_sum_to_the_total,
 );
+
+/// The bound of SC-005 in a debug build. In a release build the page has 2 s. Measured on
+/// 2026-12-29: at most 0.44 s in a release build and 1.12 s in a debug build (ledger, D59).
+const SC005_DEBUG: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// A day of a session: `full` reaches the limits of a stored body (data-model.md *DayUse*),
+/// otherwise it is one of a few requests.
+fn view_day(full: bool) -> String {
+    let (names, lists) = if full { (101, 20) } else { (10, 3) };
+    let mut day = DayUse::default();
+    let k = kinds(4_000, 4_000);
+    let name = |p: &str, i: usize| format!("{p}{i:03}{}", "n".repeat(60));
+    for i in 0..names {
+        let mut request = record(&format!("r{i}"), NOW, k);
+        request.model = name("m", i % 25);
+        request.sources = [
+            Thing::Tool,
+            Thing::Server,
+            Thing::Skill,
+            Thing::Agent,
+            Thing::Hook,
+            Thing::Command,
+            Thing::File,
+        ]
+        .into_iter()
+        .map(|thing| {
+            let owner = Owner::new(Source::Harness, PartKind::Instructions, thing, name("x", i));
+            (owner, k)
+        })
+        .collect();
+        request.tools = vec![(
+            name("t", i),
+            ToolUse {
+                calls: 1,
+                added: 4_000,
+                carried: 4_000,
+                ..ToolUse::default()
+            },
+        )];
+        day.add_record(Part::CiFixes(i as u32 % 20), &request);
+    }
+    for i in 0..lists {
+        for kind in [
+            EntryKind::Output,
+            EntryKind::Read,
+            EntryKind::Rebuild,
+            EntryKind::Compaction,
+            EntryKind::Agent,
+        ] {
+            let mut of = entry(&format!("e{i}"), "r0").1;
+            of.label = "l".repeat(96);
+            day.add_entry(kind, &of);
+        }
+    }
+    day.limit();
+    day.to_json().unwrap()
+}
+
+/// `tasks` tasks of `project`, each a session of `days` days with `body`, the sessions of
+/// coordinator `coordinator` when it is one's own.
+async fn a_history(
+    db: &StoreHandle,
+    project: Option<&str>,
+    coordinator: Option<&str>,
+    tasks: usize,
+    days: i64,
+    body: &str,
+) {
+    let mut conn = db.pool().acquire().await.unwrap();
+    sqlx::query("BEGIN").execute(&mut *conn).await.unwrap();
+    let today = micold_orchestrator::coordination::board::wall_ms() / DAY;
+    for n in 0..tasks {
+        let session = format!("{}-{n}", coordinator.or(project).unwrap());
+        let task = project.map(|_| format!("task-{n}"));
+        if let Some(task) = &task {
+            sqlx::query(
+                "INSERT INTO queue_tasks (tenant_id, id, coordinator_id, project, title, brief, \
+                 position, state, version, created_at, updated_at) \
+                 VALUES ('default',$1,'c1','p500','a task of the board','',1,'started',1,1,1)",
+            )
+            .bind(task.clone())
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        }
+        sqlx::query(
+            "INSERT INTO token_use_sessions (tenant_id, session_id, daemon_id, project, \
+             coordinator_id, task_id, first_at, last_at) VALUES ('default',$1,'d',$2,$3,$4,$5,$5)",
+        )
+        .bind(session.clone())
+        .bind(project.map(str::to_owned))
+        .bind(coordinator.map(str::to_owned))
+        .bind(task)
+        .bind(today * DAY)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+        for day in 0..days {
+            sqlx::query(
+                "INSERT INTO token_use_days (tenant_id, session_id, day, body) \
+                 VALUES ('default',$1,$2,$3)",
+            )
+            .bind(session.clone())
+            .bind(today - day)
+            .bind(body.to_owned())
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        }
+    }
+    sqlx::query("COMMIT").execute(&mut *conn).await.unwrap();
+}
+
+/// SC-005: a project with 500 tasks and a coordinator with 90 full days show within 2 s in a
+/// release build.
+#[tokio::test(flavor = "multi_thread")]
+async fn sc005_a_view_of_a_large_history_is_shown_in_time() {
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let bound = match cfg!(debug_assertions) {
+        true => SC005_DEBUG,
+        false => std::time::Duration::from_secs(2),
+    };
+    read(api.orchestrator.dir.path(), |db| {
+        db.block_on(async {
+            sqlx::query("INSERT INTO coordinators (tenant_id, id) VALUES ('default','c1')")
+                .execute(db.pool())
+                .await
+                .unwrap();
+            a_history(&db, Some("p500"), None, 500, 3, &view_day(false)).await;
+            let full = view_day(true);
+            println!("a full day: {} bytes", full.len());
+            a_history(&db, None, Some("c90"), 1, 90, &full).await;
+        })
+        .unwrap();
+    })
+    .await;
+
+    let mut ws = api.client().await;
+    for (kind, id) in [("project", "p500"), ("coordinator", "c90")] {
+        for period in ["d90", "all"] {
+            let asked = json!({"id": 1, "type": "get_token_use",
+                "subject": {"kind": kind, "id": id}, "period": period});
+            let started = std::time::Instant::now();
+            let said = ws.ask(asked).await;
+            let took = started.elapsed();
+            println!("SC-005 {kind} {period}: {took:?}");
+            assert_eq!(said["type"], "token_use", "{said}");
+            assert!(said["view"]["total"]["total"].as_u64() > Some(0), "{said}");
+            assert!(took < bound, "{kind} {period}: {took:?}");
+        }
+    }
+}

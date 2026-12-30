@@ -61,11 +61,13 @@ impl Stand {
         .await;
     }
 
-    /// Somebody merges pull request 7 on GitHub and the runtime reads it.
+    /// Somebody merges pull request 7 on GitHub and the runtime reads it. The new version turns away a read that
+    /// began before.
     async fn merged_on_github(&self) {
         self.github_reads_fail();
         self.sql(
-            "UPDATE pr_monitors SET state = 'merged', ci = 'passing', read_at = created_at + 1",
+            "UPDATE pr_monitors SET state = 'merged', ci = 'passing', read_at = created_at + 1, \
+             version = version + 1",
         )
         .await;
     }
@@ -85,6 +87,7 @@ async fn a_merge_on_github_removes_the_files_of_a_worker_without_a_pod() {
     assert!(at.exists());
 
     stand.merged_on_github().await;
+    stand.hands_off(&row).await;
     stand.nothing_left(&office).await;
     assert!(!at.exists());
     assert_eq!(stand.task(&office, &task).await["phase"], "done");
@@ -99,6 +102,7 @@ async fn a_merge_on_github_keeps_the_pod_that_holds_unsaved_work() {
     let (row, _) = stand.with_pull_request(&office).await;
     std::fs::write(stand.worktree(&row).join("draft"), "").unwrap();
     stand.merged_on_github().await;
+    stand.hands_off(&row).await;
     let kept = stand
         .worker_when("it is kept", |w| w.state == WorkerState::Kept)
         .await;
@@ -114,6 +118,7 @@ async fn a_task_that_is_done_without_a_pull_request_gives_its_pod_back() {
     let (row, task) = stand.briefed(&office).await;
     let done = json!({"outcome": "succeeded"});
     stand.worker_calls(&row, "report_done", done).await;
+    stand.hands_off(&row).await;
     stand.nothing_left(&office).await;
     assert_eq!(stand.task(&office, &task).await["phase"], "done");
     assert_eq!(stand.unit(&row).await.record.state, UnitState::Done);
@@ -156,7 +161,8 @@ impl Stand {
         stand.clean().await
     }
 
-    async fn clean(self) -> (Self, Office) {
+    /// The stand with an [`Office`] as in [`Self::clean_with`].
+    pub(super) async fn clean(self) -> (Self, Office) {
         let (stand, office) = self.furnished().await;
         let turn = crate::structured::fixture("text-turn.jsonl");
         let script = format!("on-message {}\n", turn.display());

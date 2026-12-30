@@ -431,7 +431,7 @@ async fn a_change_is_taken_back_and_a_confirmed_model_binds() {
 }
 
 /// The process of `row`'s daemon in its `pod`, which the listener made with `file`.
-fn daemon_process(
+pub(super) fn daemon_process(
     stand: &Stand,
     row: &WorkerRecord,
     pod: &Path,
@@ -524,7 +524,7 @@ async fn a_daemon_that_starts_a_second_time_in_its_pod_waits_for_the_orchestrato
 }
 
 /// The processes that run in `dir`.
-fn processes_in(dir: &Path) -> Vec<PathBuf> {
+pub(super) fn processes_in(dir: &Path) -> Vec<PathBuf> {
     let all = std::fs::read_dir("/proc").unwrap().flatten();
     let all = all.map(|process| process.path());
     all.filter(|p| std::fs::read_link(p.join("cwd")).is_ok_and(|at| at == dir))

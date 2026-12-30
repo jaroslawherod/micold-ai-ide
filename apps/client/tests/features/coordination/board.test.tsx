@@ -93,7 +93,14 @@ describe("boardOf (#2814 FR-050)", () => {
 
   it("shows a count without a limit until the project's board is known", () => {
     const s = snap([row("a", "plan", 0)]);
-    expect(boardOf({ ...s, projectBoards: [] }, PROJECT, "c1")[1]).toEqual({ id: "plan", items: [expect.anything()], count: 1, paused: 0, onHold: 0 });
+    expect(boardOf({ ...s, projectBoards: [] }, PROJECT, "c1")[1]).toEqual({ id: "plan", items: [expect.anything()], count: 1, paused: 0, released: 0, onHold: 0 });
+  });
+
+  it("counts released items apart from the paused ones, and only in a phase (#2904 FR-006)", () => {
+    const gone = { holds_slot: false, slot_released: true };
+    const s = snap([row("a", "ci", 0, gone), row("b", "ci", 1, { holds_slot: false }), row("c", "ci", 2), row("d", "done", 3)]);
+    expect(column(s, "ci")).toMatchObject({ count: 1, paused: 1, released: 1, onHold: 0 });
+    for (const id of ["todo", "done"]) expect(column(s, id)).toMatchObject({ paused: 0, released: 0 });
   });
 
   it("shows a board for a project that left the selection while it holds an unended item", () => {
@@ -790,5 +797,124 @@ describe("tasks on hold and first tasks (#2956 US4)", () => {
       expect(screen.getByTestId("run-first-none")).toBeTruthy();
       expect(screen.getByTestId("run-first-dialog")).toHaveTextContent(/taken by kept pods/);
     });
+  });
+});
+
+describe("a dead worker (#2904)", () => {
+  beforeEach(() => {
+    width(1280);
+    localeStore.getState().setLocale("en");
+  });
+
+  const dead = (cause: BlockCause = "worker_stopped"): Partial<TaskRow> => ({ unit: "u1", holds_slot: false, slot_released: true, blocks: [{ cause }] });
+
+  it("says that a released item holds no place, and counts it in the column", async () => {
+    const { task, push } = await mounted();
+    await push(task("a", "implement", 0, dead()), task("b", "ci", 1, { ...dead(), slot_released: undefined, holds_slot: true }), task("c", "ci", 2, { holds_slot: false }));
+    expect(screen.getByTestId("task-released-a")).toHaveTextContent(/Holds no place$/);
+    const marks = inColumn("implement").getAllByTestId(/^task-(block|released)-a/);
+    expect(marks.map((m) => m.props.testID)).toEqual(["task-block-a-worker_stopped", "task-released-a"]);
+    expect(screen.getByTestId(`${BOARD}-implement-count`)).toHaveTextContent("0/2");
+    expect(screen.getByTestId(`${BOARD}-implement-released`)).toHaveTextContent("1 without a place");
+    expect(screen.queryByTestId(`${BOARD}-implement-paused`)).toBeNull();
+    // The column is not empty, though nothing counts in it.
+    expect(inColumn("implement").queryByText("No items")).toBeNull();
+    expect(screen.queryByTestId("task-released-b")).toBeNull();
+    expect(screen.queryByTestId(`${BOARD}-ci-released`)).toBeNull();
+    expect(screen.getByTestId(`${BOARD}-ci-paused`)).toHaveTextContent("1 paused");
+  });
+
+  it("says that a released item whose worker runs again waits for a free place", async () => {
+    const { task, push } = await mounted();
+    await push(task("a", "implement", 0, dead()));
+    await push(task("a", "implement", 0, { unit: "u1", holds_slot: false, waits_since: 1_700_000_000, waiting: { cause: "phase", phase: "implement" } }));
+    expect(screen.queryByTestId("task-released-a")).toBeNull();
+    expect(screen.queryByTestId("task-block-a-worker_stopped")).toBeNull();
+    expect(screen.getByTestId("task-resumed-a")).toHaveTextContent(/Waits for a free place$/);
+    expect(screen.getByTestId("task-wait-a")).toHaveTextContent(/Paused: waits for a free place in Implement$/);
+  });
+
+  it("offers the restart for a stopped or failed worker only, on another coordinator's item too", async () => {
+    const { mock, id, second, task, push } = await mounted();
+    await act(async () => {
+      mock.control.pushBatch([{ kind: "upsert", entity: { type: "child", value: { unit: "u1", coordinator: id, project: PROJECT, session: "s1", state: "stopped", last_activity: 1, prs: [], ready_to_close: false, workspace: [] } } }]);
+    });
+    const offered = async (over: Partial<TaskRow>, phase: TaskPhase = "implement") => {
+      await push(task("a", phase, 0, over));
+      if (!screen.queryByTestId("task-first-a") && !screen.queryByTestId("task-open-a")) await openTaskMenu("a");
+      return screen.queryByTestId("task-restart-a") !== null;
+    };
+    expect(await offered(dead())).toBe(true);
+    const entries = screen.getAllByTestId(/^task-(open|restart|hold)-a$/).map((e) => e.props.testID);
+    expect([...new Set(entries)]).toEqual(["task-open-a", "task-restart-a", "task-hold-a"]);
+    expect(await offered(dead("worker_failed"))).toBe(true);
+    expect(await offered({ ...dead(), coordinator: second })).toBe(true);
+    expect(await offered(dead("unreachable"))).toBe(false);
+    expect(await offered(dead("workspace_lost"))).toBe(false);
+    expect(await offered({ ...dead(), unit: undefined })).toBe(false);
+    expect(await offered({ ...dead(), ...held() })).toBe(false);
+    expect(await offered(dead(), "failed")).toBe(false);
+    expect(await offered(dead())).toBe(true);
+    await act(async () => mock.control.setRole("viewer"));
+    expect(await offered(dead())).toBe(false);
+  });
+
+  /** `startWorkerSession` that the test answers. */
+  const answered = (mock: ReturnType<typeof createMockApi>) => {
+    const answers: { resolve(): void; reject(e: unknown): void }[] = [];
+    const start = jest.spyOn(mock.api.orchestrator, "startWorkerSession").mockImplementation(() => new Promise<void>((resolve, reject) => void answers.push({ resolve, reject })));
+    return { start, answers };
+  };
+
+  it("restarts with one press, and says so until the answer, also in another column", async () => {
+    const { mock, task, push, press } = await mounted();
+    const { start, answers } = answered(mock);
+    await push(task("a", "implement", 0, dead()), task("b", "implement", 1, { ...dead(), unit: "u2" }));
+    await press("task-restart-a");
+    expect(start.mock.calls).toEqual([["u1"]]);
+    expect(screen.getByTestId("task-restarting-a")).toHaveAccessibleName("Restarting the worker…");
+    expect(screen.queryByTestId("task-restarting-b")).toBeNull();
+    await push(task("a", "ci", 0, dead()));
+    expect(inColumn("ci").getByTestId("task-restarting-a")).toBeTruthy();
+    await openTaskMenu("a");
+    expect(screen.getByTestId("task-restart-a")).toBeDisabled();
+    await press("task-restart-b");
+    expect(start.mock.calls).toEqual([["u1"], ["u2"]]);
+    await act(async () => answers[0]!.resolve());
+    expect(screen.queryByTestId("task-restarting-a")).toBeNull();
+    expect(screen.getByTestId("task-restarting-b")).toBeTruthy();
+  });
+
+  it("shows a refusal until the next try, or until the mark is gone", async () => {
+    const { mock, task, push, press } = await mounted();
+    const { answers } = answered(mock);
+    const refuse = (at: number) => act(async () => answers[at]!.reject(new ApiError("refused", "waits_for_room")));
+    await push(task("a", "implement", 0, dead()));
+    await press("task-restart-a");
+    await refuse(0);
+    const alert = screen.getByTestId("task-restart-failure-a");
+    expect(alert).toHaveTextContent(en["refusal.hold.waitsForRoom"]);
+    expect(alert.props.accessibilityRole ?? alert.props.role).toBe("alert");
+    await press("task-restart-a");
+    expect(screen.queryByTestId("task-restart-failure-a")).toBeNull();
+    await refuse(1);
+    expect(screen.getByTestId("task-restart-failure-a")).toBeTruthy();
+    await push(task("a", "implement", 0, { unit: "u1" }));
+    expect(screen.queryByTestId("task-restart-failure-a")).toBeNull();
+    // The worker dies again: the old refusal is not about that.
+    await push(task("a", "implement", 0, dead()));
+    expect(screen.queryByTestId("task-restart-failure-a")).toBeNull();
+  });
+
+  it("forgets a restart when the caller may change nothing any more", async () => {
+    const { mock, task, push, press } = await mounted();
+    const { answers } = answered(mock);
+    await push(task("a", "implement", 0, dead()));
+    await press("task-restart-a");
+    await act(async () => mock.control.setRole("viewer"));
+    expect(screen.queryByTestId("task-restarting-a")).toBeNull();
+    await act(async () => answers[0]!.reject(new ApiError("refused", "on_hold")));
+    await act(async () => mock.control.setRole("owner"));
+    expect(screen.queryByTestId("task-restart-failure-a")).toBeNull();
   });
 });

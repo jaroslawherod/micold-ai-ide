@@ -13,6 +13,7 @@ import { openPanels, openSettings } from "../../support/settings";
 import { PROJECT, proposalQuestion, proposalRow } from "../../support/workerTuning";
 
 jest.setTimeout(20_000);
+jest.mock("expo-router", () => require("../../support/mockRouter").expoRouter);
 beforeEach(() => localeStore.getState().setLocale("en"));
 
 const change = (id: string, over: Partial<WorkerChangeRow> = {}): WorkerChangeRow => ({ id, setting: "memory", old_value: null, new_value: "8Gi", coordinator: "coord-1", by: "Ann", reason: "The build was killed.", at: 60, in_force: false, ...over });

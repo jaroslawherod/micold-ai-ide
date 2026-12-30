@@ -126,7 +126,11 @@ that rewrites tags, and a project's CI would change without a commit.
 **Decision.** The orchestrator reads through GitHub's REST API with the project's token, by the sender it
 already uses (`GhRest`, `trackers/github_writes.rs`): the default branch, its head commit, then the trees of
 that commit down to `.micold` and `.claude/skills`, then the blobs of `.micold/flow/**`,
-`.micold/prompts/worker.md`, `.mcp.json` and of the skills that steps name, at most eight at once. A tree entry
+`.micold/prompts/worker.md`, `.mcp.json` and of the skills that steps name, at most eight at once. The branch's head
+is read at every start; a tree or a blob that was read before is not asked for again, since what stands under an id
+never changes (kept in memory up to 8 MiB, #3228). So a start that GitHub's slowness refused gets further the next
+time. All requests share their connections, and in a pod the default branch is the one the access check's answer
+named. A refused start logs how long each phase took. A tree entry
 that is a link or a submodule is passed on as such, and the check refuses it. In the same 10 s it reads the
 issue's labels and the default branch of each repository that has none of its own set in the project. A worker with a
 pod is answered within 8 s, so there GitHub has 5 s, and the check and the place in the cluster keep 1 s and 2 s. A
@@ -207,8 +211,8 @@ as for a failed start (`queue_store::set_held`) and ends the **First** mark. No 
 (`board_sessions.rs`). `clear_away` in `merge_gate.rs` and `unclosed` in `board_sessions.rs` leave out a unit
 whose hand-off is open; `Loaded::wants_session` is true for it. So resuming, waiting for room and delivering
 messages are the paths of today. Two rules are the hand-off's own, since a worker of an open task may try for ever
-and a hand-off may not: a start that failed counts as a try, so the second try makes a new session at once instead
-of after three failed resumes (`RESUME_TRIES`), and waiting for the session has a limit that stands still only
+and a hand-off may not: a start that failed counts as a try, so the try after it makes a new session at once (after any other
+failed try the same conversation is resumed) instead of after three failed resumes (`RESUME_TRIES`), and waiting for the session has a limit that stands still only
 while there is no room (data-model.md, `task_hand_offs`). The worker ends it with a new tool `report_hand_off(outcome, body)`; the
 runtime then reads the issue itself and tells the coordinator when it is open. Limits: 30 minutes for a try,
 counted from the delivered prompt; two tries.

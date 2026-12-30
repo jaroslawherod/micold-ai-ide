@@ -544,6 +544,7 @@ impl UnitStore for MemoryUnitStore {
             session_id: new.session_id().map(str::to_owned),
             workspace: new.workspace().cloned(),
             parking: Default::default(),
+            person_since: None,
         };
         state.units.push(unit.clone());
         Ok(unit)

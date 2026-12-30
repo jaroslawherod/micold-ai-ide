@@ -132,6 +132,9 @@ pub struct StoredUnit {
     pub workspace: Option<UnitWorkspace>,
     /// Whether the board stopped its session (#2814 FR-030).
     pub parking: Parking,
+    /// Since when a person runs its session after its task was finished, Unix seconds: the runtime stops
+    /// neither that nor its pod (#3060 FR-035).
+    pub person_since: Option<i64>,
 }
 
 impl StoredUnit {

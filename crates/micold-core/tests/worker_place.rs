@@ -661,6 +661,180 @@ fn a_pod_given_back_starts_no_session_by_itself() {
     }
 }
 
+/// #3060 FR-035: the pod in which a person runs the session of a finished task.
+fn by_person(at: i64, session: Option<SessionSeen>) -> Seen {
+    Seen {
+        unit_closed: true,
+        by_person: true,
+        ..linked(at, session)
+    }
+}
+
+const LIVE: [SessionSeen; 2] = [SessionSeen::InTurn, SessionSeen::Idle];
+
+/// US6.9: it stays however long its session rests, also with nothing unsaved, and goes once the person
+/// has ended the session.
+#[test]
+fn a_kept_pod_stays_while_a_person_runs_its_session() {
+    for by_hand in [true, false] {
+        for session in LIVE {
+            let mut worker = WorkerRecord {
+                by_hand,
+                active_at: by_hand.then_some(T0),
+                ..row(WorkerState::Kept, PodAt::Present)
+            };
+            for (at, unsaved) in [
+                (601, UnsavedSeen::Left("new".into())),
+                (7_200, UnsavedSeen::Nothing),
+                (72_000, UnsavedSeen::Nothing),
+            ] {
+                let asked = run(&worker, &by_person(at, Some(session)));
+                assert_eq!(asked.effects, [Effect::Check], "{at}");
+                let read = Seen {
+                    unsaved: Some(unsaved),
+                    ..by_person(at, Some(session))
+                };
+                let stepped = run(&asked.record, &read);
+                assert_eq!((stepped.effects, stepped.change), (vec![], None), "{at}");
+                worker = stepped.record;
+                assert_eq!(
+                    (worker.state, worker.pod),
+                    (WorkerState::Kept, PodAt::Present)
+                );
+            }
+            // The person ended it: the last check counts, and the pod goes.
+            let asked = run(&worker, &linked(72_100, ENDED));
+            assert_eq!(asked.effects, [Effect::Check]);
+            let read = Seen {
+                unsaved: Some(UnsavedSeen::Nothing),
+                ..linked(72_100, ENDED)
+            };
+            let gone = run(&asked.record, &read).record;
+            assert_eq!(gone.state, WorkerState::Releasing);
+        }
+    }
+}
+
+/// A session that is only just being started, or a daemon that does not answer, ends nothing.
+#[test]
+fn a_persons_start_and_a_pod_out_of_reach_keep_the_pod() {
+    for by_hand in [true, false] {
+        let worker = WorkerRecord {
+            by_hand,
+            ..row(WorkerState::Kept, PodAt::Present)
+        };
+        for unsaved in [None, Some(UnsavedSeen::Nothing)] {
+            for seen in [
+                by_person(1, ENDED),
+                by_person(1, None),
+                by_person(5_000, ENDED),
+                Seen {
+                    by_person: true,
+                    ..offline(5_000)
+                },
+            ] {
+                let seen = Seen {
+                    unsaved: unsaved.clone(),
+                    ..seen
+                };
+                let mut worker = worker.clone();
+                worker.unlinked_since = (seen.linked == Some(false)).then_some(T0);
+                let stepped = run(&worker, &seen);
+                let at = (stepped.record.state, stepped.record.pod);
+                assert_eq!(at, (WorkerState::Kept, PodAt::Present), "{seen:?}");
+                let ends = stepped.effects.contains(&Effect::EndSession);
+                assert!(!ends, "{seen:?}");
+            }
+        }
+    }
+}
+
+/// Nobody works in a pod that failed: it is given back after the time in which its daemon may come back, and
+/// what was read last is what is known. The person starts it again on the files.
+#[test]
+fn a_persons_pod_that_failed_is_given_back() {
+    let look = |at, unsaved| Seen {
+        unsaved,
+        linked: Some(false),
+        by_person: true,
+        ..counted(at)
+    };
+    for unsaved in [Some("old"), None] {
+        let worker = WorkerRecord {
+            by_hand: true,
+            unlinked_since: Some(T0),
+            unsaved: unsaved.map(str::to_owned),
+            ..row(WorkerState::Kept, PodAt::Present)
+        };
+        let waits = run(&worker, &look(100, None));
+        assert_eq!((waits.record.pod, waits.effects), (PodAt::Present, vec![]));
+        let mut gone = run(&worker, &look(181, None));
+        if unsaved.is_none() {
+            assert_eq!(gone.effects, [Effect::Check]);
+            let unknown = Some(UnsavedSeen::Unknown("it does not answer".into()));
+            gone = run(&gone.record, &look(181, unknown));
+        }
+        assert_eq!(gone.record.pod, PodAt::Suspending, "{unsaved:?}");
+        assert_eq!(gone.effects, [Effect::GiveBack], "{unsaved:?}");
+        assert_eq!(gone.record.state, WorkerState::Kept);
+        assert!(gone.record.unsaved.is_some());
+    }
+}
+
+/// US6.8: the unit is closed with its hand-off while a person has its session. The session is not ended;
+/// its pod is kept, with nothing said unless something is unsaved.
+#[test]
+fn a_worker_that_is_over_while_a_person_runs_its_session_is_kept() {
+    let told = Some(Change::Kept);
+    for session in LIVE {
+        for (unsaved, left, change) in [
+            (UnsavedSeen::Nothing, None, None),
+            (UnsavedSeen::Left("new".into()), Some("new"), told),
+        ] {
+            let running = row(WorkerState::Running, PodAt::Present);
+            let mut checking = run(&running, &by_person(1, Some(session))).record;
+            assert_eq!(checking.state, WorkerState::Checking);
+            // Longer than a last turn may go on.
+            let asked = run(&checking, &by_person(700, Some(session)));
+            assert_eq!(asked.effects, [Effect::Check]);
+            checking = asked.record;
+            let read = Seen {
+                unsaved: Some(unsaved),
+                ..by_person(700, Some(session))
+            };
+            let kept = run(&checking, &read);
+            assert_eq!(kept.record.state, WorkerState::Kept);
+            assert_eq!(
+                (kept.record.by_hand, kept.record.pod),
+                (true, PodAt::Present)
+            );
+            assert_eq!(kept.record.unsaved.as_deref(), left);
+            assert_eq!(kept.change, change);
+        }
+    }
+    // One that is only just being started is waited for.
+    let checking = WorkerRecord {
+        state: WorkerState::Checking,
+        ..row(WorkerState::Running, PodAt::Present)
+    };
+    for session in [ENDED, None] {
+        let read = Seen {
+            unsaved: Some(UnsavedSeen::Nothing),
+            ..by_person(700, session)
+        };
+        let stepped = run(&checking, &read);
+        assert_eq!(stepped.record.state, WorkerState::Checking);
+        assert!(!stepped.effects.contains(&Effect::EndSession));
+    }
+    // A deleted worktree takes the session with it.
+    let deleted = WorkerRecord {
+        over: Some(Over::Deleted),
+        ..checking
+    };
+    let ended = run(&deleted, &by_person(700, Some(SessionSeen::Idle)));
+    assert_eq!(ended.effects, [Effect::EndSession]);
+}
+
 /// A worker whose unit is not over, in a pod.
 fn at_work() -> WorkerRecord {
     WorkerRecord {
@@ -897,4 +1071,130 @@ fn the_come_back_of_an_open_worker_is_the_boards_or_a_users() {
     };
     let again = again.admitted_by_board(T0 + 8);
     assert_eq!((again.attempts, again.cause), (0, None));
+}
+
+/// #3060 FR-028: the pod of a finished worker comes back for its hand-off by its driver, for the task holds no slot,
+/// and with its session down: the hand-off resumes that, or makes a new one. A person's start waits for it.
+#[test]
+fn a_pod_comes_back_for_a_hand_off_without_a_slot_and_without_its_session() {
+    let hands_off = |seen| asked_of(TaskSeen::HandsOff, seen);
+    let away = WorkerRecord {
+        by_hand: true,
+        ..wanted(PodAt::Away)
+    };
+    let away = WorkerRecord {
+        state: WorkerState::Running,
+        over: None,
+        ..away
+    };
+    assert_eq!(run(&away, &hands_off(seen(1))).effects, [Effect::TakePlace]);
+    let back = away.admitted(T0 + 2);
+    // Whether the board parked it or not.
+    for at_rest in [true, false] {
+        let up = Seen {
+            at_rest,
+            ..hands_off(linked(9, ENDED))
+        };
+        let there = run(&back, &up);
+        assert_eq!(
+            (there.record.pod, there.record.wanted_since),
+            (PodAt::Present, None),
+            "at rest: {at_rest}"
+        );
+        assert_eq!(there.effects, []);
+        let theirs = Seen {
+            by_person: true,
+            ..up
+        };
+        let waits = run(&back, &theirs);
+        assert_eq!(waits.record.pod, PodAt::Resuming);
+        assert_eq!(waits.effects, [Effect::RestartSession]);
+    }
+
+    for by_hand in [false, true] {
+        let worker = WorkerRecord {
+            by_hand,
+            ..at_work()
+        };
+        for session in [SessionSeen::Idle, SessionSeen::Ended] {
+            let stays = run(&worker, &hands_off(linked(5_000, Some(session))));
+            assert_eq!(
+                (stays.record.pod, stays.record.state),
+                (PodAt::Present, WorkerState::Running)
+            );
+            assert_eq!((stays.record.by_hand, stays.effects), (false, vec![]));
+        }
+    }
+}
+
+/// #3060 FR-035: whatever the look at its task says, the pod in which a person runs the session stays.
+#[test]
+fn the_pod_of_a_persons_session_is_not_given_back_for_its_task() {
+    for task in [TaskSeen::OnHold, TaskSeen::Parked] {
+        for session in [SessionSeen::Idle, SessionSeen::Ended] {
+            for by_hand in [false, true] {
+                let worker = WorkerRecord {
+                    by_hand,
+                    active_at: by_hand.then_some(T0),
+                    ..at_work()
+                };
+                let seen = Seen {
+                    by_person: true,
+                    ..asked_of(task, linked(5_000, Some(session)))
+                };
+                let stays = run(&worker, &seen);
+                assert_eq!((stays.record, stays.effects), (worker, vec![]), "{task:?}");
+            }
+        }
+    }
+}
+
+/// #3060 FR-035: the unit ends while a pod is on its way that a person asked for: it comes all the same, also
+/// when nothing in it is unsaved. Any other one goes no further.
+#[test]
+fn a_persons_start_goes_on_when_the_unit_ends_before_the_pod_is_back() {
+    for pod in [PodAt::Suspending, PodAt::Away, PodAt::Resuming] {
+        for unsaved in [None, Some("draft".to_owned())] {
+            let worker = WorkerRecord {
+                state: WorkerState::Running,
+                over: None,
+                over_at: None,
+                by_hand: true,
+                unsaved: unsaved.clone(),
+                checked_at: Some(T0),
+                ..wanted(pod)
+            };
+            let closed = Seen {
+                unit_closed: true,
+                by_person: true,
+                ..seen(5)
+            };
+            let kept = run(&worker, &closed);
+            assert_eq!(kept.record.state, WorkerState::Kept, "{pod:?}");
+            assert_eq!((kept.record.pod, kept.record.by_hand), (pod, true));
+            assert_eq!(kept.record.over, Some(Over::Closed));
+            assert!(kept.record.wanted_since.is_some());
+            let told = unsaved.is_some().then_some(Change::Kept);
+            assert_eq!((kept.change, &kept.record.unsaved), (told, &unsaved));
+
+            let next = run(&kept.record, &closed);
+            assert_eq!(next.record.state, WorkerState::Kept, "{pod:?}");
+            assert!(next.record.wanted_since.is_some());
+            if pod == PodAt::Away {
+                assert_eq!(next.effects, [Effect::TakePlace]);
+            }
+
+            let nobodys = Seen {
+                by_person: false,
+                ..closed
+            };
+            let over = run(&worker, &nobodys).record;
+            assert_eq!(over.state, WorkerState::Checking);
+            // They ended it before its pod was there.
+            let left = run(&kept.record, &nobodys);
+            if pod == PodAt::Away && unsaved.is_none() {
+                assert_eq!(left.record.state, WorkerState::Releasing);
+            }
+        }
+    }
 }

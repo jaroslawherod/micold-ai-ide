@@ -299,6 +299,14 @@ impl BlockCause {
         Self::GoAhead,
     ];
 
+    /// The causes that say that its worker is dead (#2904).
+    pub const DEAD: [Self; 4] = [
+        Self::WorkerFailed,
+        Self::WorkerStopped,
+        Self::WorkspaceLost,
+        Self::Unreachable,
+    ];
+
     /// The stored text.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -391,7 +399,14 @@ pub enum Slot {
         /// Since when, Unix seconds.
         since: i64,
     },
+    /// It was taken back, as its worker was dead for [`DEAD_SECS`] (#2904): it takes none and moves
+    /// nowhere but to TODO until its worker runs again.
+    Released,
 }
+
+/// How long the worker of an item may be dead before the item gives its slot up, seconds (#2904
+/// FR-001).
+pub const DEAD_SECS: i64 = 900;
 
 /// The mark of an item that runs before all others (#2956 FR-015).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -479,6 +494,9 @@ pub struct Item {
     pub judged: Judged,
     /// Its worker waits for room on its machine to go on.
     pub machine_wait: bool,
+    /// When the first cause of [`BlockCause::DEAD`] marked it since its worker last ran, Unix
+    /// seconds.
+    pub dead_since: Option<i64>,
     /// Its state.
     pub state: ItemState,
 }
@@ -499,6 +517,7 @@ impl Item {
             start: StartState::Ready,
             judged: Judged::Accepted,
             machine_wait: false,
+            dead_since: None,
             state,
         }
     }
@@ -547,12 +566,14 @@ impl Item {
         true
     }
 
-    /// Puts it in `phase` with a slot, without a pending move. One that is on hold stays on hold.
+    /// Puts it in `phase` with a slot, without a pending move, and forgets since when its worker is
+    /// dead. One that is on hold stays on hold.
     pub fn enter(&mut self, phase: Phase, now: i64) {
         let blocks = self.open().map(|o| o.blocks.clone()).unwrap_or_default();
         let on_hold = self.open().is_some_and(Open::on_hold);
         self.judged = Judged::Accepted;
         self.uncounted = false;
+        self.dead_since = None;
         self.state = ItemState::Open(Open {
             phase,
             since: now,
@@ -1137,6 +1158,23 @@ pub enum Worker {
     Closed,
 }
 
+/// The machine of a worker (#2904 FR-018); what [`Worker`] says still holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Machine {
+    /// It answers, or nothing says that it does not.
+    #[default]
+    Answers,
+    /// The worker's own pod is there and cannot be reached.
+    Unreachable,
+    /// The daemon without a pod of its own that the worker runs on is offline for too long.
+    Away {
+        /// The board stopped the worker's session, because its item did not need it.
+        parked: bool,
+    },
+    /// Nothing is known now: a mark that is there stays, and none is added.
+    Unknown,
+}
+
 /// What [`observe`] reads about one item.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Facts {
@@ -1150,10 +1188,12 @@ pub struct Facts {
     pub prs: Vec<PrFacts>,
     /// Its worker.
     pub worker: Worker,
-    /// Its worker's pod is there and cannot be reached; what `worker` says still holds.
-    pub unreachable: bool,
-    /// The size of its worker's next pod, which is larger and finds no room; it is not `unreachable`
-    /// then.
+    /// The machine its worker is on.
+    pub machine: Machine,
+    /// Its worker was dead and runs again (#2904 R4).
+    pub back: bool,
+    /// The size of its worker's next pod, which is larger and finds no room; its machine is not
+    /// [`Machine::Unreachable`] then.
     pub waits_for_room: Option<String>,
     /// It has no unit: when it is started, its worker starts, or was claimed and nothing more.
     pub no_unit: bool,
@@ -1310,6 +1350,8 @@ pub struct Observation {
     pub forget: Evidence,
     /// How its wait for the user's go-ahead ended with this look.
     pub hold_ended: Option<HoldEnd>,
+    /// [`Facts::back`].
+    pub back: bool,
     /// The pull requests of the part that is over with this look, with more to follow (FR-039).
     pub part: Vec<String>,
 }
@@ -1418,6 +1460,7 @@ fn blocks(
     open: &Open,
     facts: &Facts,
     record: &TroubleRecord,
+    judged: Judged,
 ) -> BTreeSet<BlockCause> {
     let started = open.phase != Phase::Todo;
     let dependency_lost = item.after.as_ref().is_some_and(|after| {
@@ -1425,6 +1468,15 @@ fn blocks(
             |dep| matches!(&dep.state, ItemState::Ended(ending) if *ending != Ending::Done),
         )
     });
+    // A pod's row stands beside the end of its worker; of a shared machine the end tells more.
+    let runs = facts.worker == Worker::Running;
+    let marked = open.blocks.contains(&BlockCause::Unreachable);
+    let away = match facts.machine {
+        Machine::Answers => false,
+        Machine::Unreachable => true,
+        Machine::Away { parked } => runs && (!parked || marked || needs_worker(item, judged)),
+        Machine::Unknown => runs && marked,
+    };
     [
         (started && facts.open_question, BlockCause::Question),
         (dependency_lost, BlockCause::Dependency),
@@ -1460,7 +1512,7 @@ fn blocks(
                     .any(|pr| pr.state == PrState::Closed),
             BlockCause::PrClosed,
         ),
-        (started && facts.unreachable, BlockCause::Unreachable),
+        (started && away, BlockCause::Unreachable),
         (
             started && facts.waits_for_room.is_some(),
             BlockCause::WaitingForRoom,
@@ -1631,7 +1683,7 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
         return Some(Observation {
             ending: None,
             want: None,
-            blocks: blocks(board, item, open, facts, &facts.trouble),
+            blocks: blocks(board, item, open, facts, &facts.trouble, judged),
             checks,
             passed,
             evidence,
@@ -1643,6 +1695,7 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
             tell_conflict: Evidence::default(),
             forget: cleared(facts),
             hold_ended: None,
+            back: facts.back,
             part,
         });
     }
@@ -1729,7 +1782,7 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
         _ => None,
     };
     let approval = facts.approval().filter(|_| !held);
-    let blocks = blocks(board, item, open, facts, &record);
+    let blocks = blocks(board, item, open, facts, &record, judged);
     let mut tell_conflict = Evidence::default();
     // A conflict during the work (#3072 FR-009). One that nobody can be told of now stays new.
     let at_work = open.phase == Phase::Implement
@@ -1765,6 +1818,7 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
         tell_conflict,
         forget: cleared(facts),
         hold_ended,
+        back: facts.back,
         part,
     })
 }
@@ -1794,7 +1848,8 @@ pub enum Change {
         /// Why.
         cause: MoveCause,
     },
-    /// It gave up its slot for its dependency, or has one again (FR-019).
+    /// It gave up its slot for its dependency, or because its worker is dead (#2904), or has one
+    /// again (FR-019).
     Slot {
         /// The item.
         item: String,
@@ -1803,7 +1858,8 @@ pub enum Change {
     },
 }
 
-/// Puts `seen` into the item `id`: its ending, its marks and the phase it waits for. The time since
+/// Puts `seen` into the item `id`: its ending, its marks, the phase it waits for and what a dead
+/// worker means for its slot. The time since
 /// when it waits is kept while it waits for the same phase.
 pub fn absorb(board: &mut Board, id: &str, seen: &Observation, now: i64) -> Option<Change> {
     let item = board.items.iter_mut().find(|i| i.id == id)?;
@@ -1824,6 +1880,7 @@ pub fn absorb(board: &mut Board, id: &str, seen: &Observation, now: i64) -> Opti
     if let Some((ending, cause)) = seen.ending {
         let from = open.phase;
         item.state = ItemState::Ended(ending);
+        item.dead_since = None;
         return Some(Change::Ended {
             item: id.to_owned(),
             from,
@@ -1841,7 +1898,43 @@ pub fn absorb(board: &mut Board, id: &str, seen: &Observation, now: i64) -> Opti
         cause,
         since: open.want.filter(|w| w.to == to).map_or(now, |w| w.since),
     });
-    None
+    release(item, seen.back, now).then(|| Change::Slot {
+        item: id.to_owned(),
+        holds: false,
+    })
+}
+
+/// Keeps since when the worker of `item` is dead, by its marks, and takes the slot from an item
+/// whose worker is dead for [`DEAD_SECS`] (#2904 FR-001). `back` says that the worker runs again.
+/// Whether the item gave up its slot, or the claim to one that a paused item has.
+fn release(item: &mut Item, back: bool, now: i64) -> bool {
+    let Some(open) = item.open() else {
+        return false;
+    };
+    let has = |cause: &BlockCause| open.blocks.contains(cause);
+    let ended = has(&BlockCause::WorkerFailed) || has(&BlockCause::WorkerStopped);
+    let slot = open.slot;
+    if !BlockCause::DEAD.iter().any(has) {
+        if back {
+            item.dead_since = None;
+            if let Some(open) = item.open_mut().filter(|o| o.slot == Slot::Released) {
+                open.slot = Slot::AfterHold { since: now };
+            }
+        }
+        return false;
+    }
+    let since = *item.dead_since.get_or_insert(now);
+    let gives_up = match slot {
+        Slot::Taken | Slot::Paused => now - since >= DEAD_SECS,
+        // Nothing starts the session of an item that waits for room, so only a restart from
+        // outside can bring this worker back (R3).
+        Slot::AfterHold { .. } => ended,
+        Slot::OnHold | Slot::Released => false,
+    };
+    if let Some(open) = item.open_mut().filter(|_| gives_up) {
+        open.slot = Slot::Released;
+    }
+    gives_up && matches!(slot, Slot::Taken | Slot::Paused)
 }
 
 /// Whether FR-019 pauses `item`: its own work is done, or it is in review, and the item it comes
@@ -1863,7 +1956,7 @@ fn take_slots(board: &mut Board, changes: &mut Vec<Change>) {
         Slot::AfterHold { .. } => {
             open.blocks.is_empty() && !open.want.is_some_and(|w| w.cause.is_return())
         }
-        Slot::Paused | Slot::OnHold => false,
+        Slot::Paused | Slot::OnHold | Slot::Released => false,
     };
     while let Some(at) = board
         .items
@@ -1943,7 +2036,10 @@ fn movable(board: &Board, item: &Item, open: &Open) -> Option<Want> {
 fn apply_to(item: &mut Item, limits: &Limits, now: i64) -> Option<Change> {
     let (from, want) = item.open().and_then(|o| Some((o.phase, o.want?)))?;
     let uncounted = item.uncounted;
+    // The move does not bring the worker back (#2904 FR-002); in TODO the item has none.
+    let dead_since = item.dead_since.filter(|_| want.to != Phase::Todo);
     item.enter(want.to, now);
+    item.dead_since = dead_since;
     if want.cause == MoveCause::ChecksFailed && !uncounted {
         item.bounces += 1;
         if item.bounces >= limits.max_ci_bounces {
@@ -2180,13 +2276,28 @@ pub fn wants_session(item: &Item, judged: Judged) -> bool {
     })
 }
 
+/// Whether `item` needs its worker, dead or not (#2904 FR-018): [`wants_session`] as if none of
+/// [`BlockCause::DEAD`] was there and, where only room keeps the slot from it, as if it had one.
+pub fn needs_worker(item: &Item, judged: Judged) -> bool {
+    let mut item = item.clone();
+    if let Some(open) = item.open_mut() {
+        for cause in BlockCause::DEAD {
+            open.blocks.remove(&cause);
+        }
+        if matches!(open.slot, Slot::Released | Slot::AfterHold { .. }) {
+            open.slot = Slot::Taken;
+        }
+    }
+    wants_session(&item, judged)
+}
+
 /// Whether an unread answer resumes the parked worker of `item` for one turn (#2899): its item waits
-/// for checks, a review or its merge, so it needs no session of its own. One that waits for room, or
-/// is on hold, lost or bounced too often, stays stopped.
+/// for checks, a review or its merge, so it needs no session of its own. One that waits for room, gave
+/// its slot up (#2904), is on hold, lost or bounced too often, stays stopped.
 pub fn answer_resumes(item: &Item) -> bool {
     item.open().is_some_and(|open| {
         matches!(open.phase, Phase::Ci | Phase::ReviewShip)
-            && !open.on_hold()
+            && matches!(open.slot, Slot::Taken | Slot::Paused)
             && open.want.is_none()
             && !stays_stopped(open)
     })
@@ -2227,6 +2338,8 @@ pub use trouble::{
 
 #[cfg(test)]
 mod approval;
+#[cfg(test)]
+mod dead;
 #[cfg(test)]
 mod holds;
 #[cfg(test)]

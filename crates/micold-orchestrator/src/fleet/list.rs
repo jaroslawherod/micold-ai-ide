@@ -270,6 +270,11 @@ impl Conversation {
         Ok(conversation)
     }
 
+    /// The daemon it is with.
+    pub(crate) fn daemon(&self) -> &WireDaemonId {
+        &self.key.daemon
+    }
+
     /// A new conversation with the same daemon, under the same build name, its `Hello` sent.
     pub(crate) fn reopen(&self) -> Result<Self, MissingReason> {
         Self::open_as(&self.shared, &self.key.daemon, &self.build)

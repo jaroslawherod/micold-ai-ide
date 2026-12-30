@@ -24,11 +24,11 @@ Short paths below: `core/` is `crates/micold-core/src/coordination/`, `orch/` is
   round-trip over a reopened store; `state` is none before the first list; state and events are saved in one
   transaction, and a message that cannot be inserted saves nothing; a state that cannot be read is an error and
   is not replaced
-- [X] T003 Migration `0050_main_ci.sql` (next free number at the merge) in
+- [X] T003 Migration `0051_main_ci.sql` (next free number at the merge) in
   `crates/micold-orchestrator/migrations/{sqlite,postgres}/`: table `main_ci` with `tenant_id TEXT NOT NULL`,
   `repository TEXT NOT NULL` (`owner/name`, lower case), `state TEXT`, `requests TEXT NOT NULL`, primary key
   (`tenant_id`, `repository`); its upgrade fixtures
-  `crates/micold-orchestrator/tests/fixtures/orchestrator/{sqlite,postgres}/v0050.sql` with a row in `main_ci`
+  `crates/micold-orchestrator/tests/fixtures/orchestrator/{sqlite,postgres}/v0051.sql` with a row in `main_ci`
   (same number as the migration), so that `store_migrations::every_shipped_version_upgrades_to_the_newest_with_its_data_intact` passes
 - [X] T004 `SqlMainCiStore` in `orch/main_ci_store.rs` (`load`, `save_requests` before a request is sent,
   `save` with `messages_store::insert_in`, rolled back whole when it answers `None`), a field of

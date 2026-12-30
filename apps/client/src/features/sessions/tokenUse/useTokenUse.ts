@@ -1,6 +1,6 @@
-// The token use of a task or a session, asked again when the feed says it changed, at most every 5 s;
+// The token use of a task, a session, a project or a coordinator, asked again when the feed says it changed, at most every 5 s;
 // the old figures stay meanwhile (contracts/client-api.md §3).
-import type { Change, TokenSubject, TokenUseView } from "@micold/protocol";
+import type { Change, Period, TokenSubject, TokenUseView } from "@micold/protocol";
 import { useCallback, useEffect, useRef } from "react";
 import { useApi } from "../../../platform/api/ApiProvider";
 import { useRead, type Read } from "../../../platform/api/useRead";
@@ -8,10 +8,12 @@ import { useSnapshot } from "../../platform/sidebar/SnapshotProvider";
 
 const ASK_AGAIN_MS = 5000;
 
+/** A coordinator's page also shows the tasks it handed out. */
 const touches = (change: Change, { kind, id }: TokenSubject) =>
-  change.kind === "token-use" && (kind === "task" ? change.task === id : change.session === id);
+  change.kind === "token-use" && (kind === "coordinator" ? change.coordinator === id || change.handedBy === id : change[kind] === id);
 
-export function useTokenUse({ kind, id }: TokenSubject): Read<TokenUseView> {
+/** A task and a session have no period. */
+export function useTokenUse({ kind, id }: TokenSubject, period: Period): Read<TokenUseView> {
   const { orchestrator } = useApi();
   const asked = useRef(0);
   const seq = useSnapshot((s) => s.snapshot?.seq);
@@ -22,8 +24,8 @@ export function useTokenUse({ kind, id }: TokenSubject): Read<TokenUseView> {
     useCallback(() => {
       if (!ready) return new Promise<TokenUseView>(() => {});
       asked.current = Date.now();
-      return orchestrator.getTokenUse({ kind, id }, "all");
-    }, [orchestrator, ready, kind, id]),
+      return orchestrator.getTokenUse({ kind, id }, period);
+    }, [orchestrator, ready, kind, id, period]),
   );
   const { reload } = read;
   const since = useRef(seq);
