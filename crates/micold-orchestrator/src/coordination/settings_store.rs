@@ -1,5 +1,5 @@
 //! The settings of coordinators and tasks and the links of tasks to pull requests (#3247, migration
-//! 0052). A value is one row; a link is only ever added.
+//! 0053). A value is one row; a link is only ever added.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;

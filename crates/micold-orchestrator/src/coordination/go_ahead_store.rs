@@ -3,13 +3,13 @@
 
 use micold_core::coordination::board::GoAhead;
 use micold_core::coordination::message::{
-    AnsweredBy, MessageKind, NewMessage, MAX_BODY_BYTES, MAX_SUBJECT_BYTES, RUNTIME_SENDER,
+    clipped, AnsweredBy, MessageKind, NewMessage, MAX_BODY_BYTES, MAX_SUBJECT_BYTES, RUNTIME_SENDER,
 };
 use micold_core::coordination::unit::StoredUnit;
 use sqlx::AnyConnection;
 
 use super::auto_fix::{go_ahead_question, go_ahead_request};
-use super::messages::{clipped, GO_AHEAD_QUESTION};
+use super::messages::GO_AHEAD_QUESTION;
 use super::messages_store::insert_in;
 use super::queue_store::{SqlQueueStore, StoredTask};
 
