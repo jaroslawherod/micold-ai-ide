@@ -675,6 +675,18 @@ reviews:
     snapshot: "d1351b655ca728b522e866e90da63832d07d32d4:b3035f91ec6b73d737adf003d8c2ef4b80cd195f"
     head: b3035f91ec6b73d737adf003d8c2ef4b80cd195f
     verdict: "CLEAN: the red-CI fix of d1351b655 alone, no finding"
+  - review: Review A M2
+    round: 1
+    scope: M2
+    snapshot: "1ac1c9c1eaa5c451dc59dab7753bf2fbfda115c6:1b10290844c624b4ef8b67da513af410a318e009"
+    head: 1b10290844c624b4ef8b67da513af410a318e009
+    verdict: "pending: the orchestrator dispatches it"
+  - review: Review B M2
+    round: 1
+    scope: M2
+    snapshot: "1ac1c9c1eaa5c451dc59dab7753bf2fbfda115c6:1b10290844c624b4ef8b67da513af410a318e009"
+    head: 1b10290844c624b4ef8b67da513af410a318e009
+    verdict: "pending: the orchestrator dispatches it"
 declined: []
 handover: None.
 escalation: None.
