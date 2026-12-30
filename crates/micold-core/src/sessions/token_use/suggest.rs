@@ -273,11 +273,17 @@ fn evidence(subject: &SubjectUse, rule: Rule, place: Place) -> Evidence {
                         .find(|e| e.id == id)
                 })
             };
-            // A return's saving names the output; the page's row is its agent's, under the call.
+            // A return's saving names the output; the page's row is its agent's, under the call,
+            // where a background agent's launch result stands too.
             let agent = (rule == Rule::SubagentReturn)
                 .then(|| id.strip_suffix(RETURN_SUFFIX))
                 .flatten()
-                .and_then(listed);
+                .and_then(|call| {
+                    session
+                        .days
+                        .iter()
+                        .find_map(|(_, day)| day.agents.iter().find(|e| e.id == call))
+                });
             let entry = agent.or_else(|| listed(id));
             Evidence {
                 session: session.id.clone(),
@@ -1084,6 +1090,11 @@ mod tests {
             tool: "Agent".into(),
         };
         held.outputs.push(listed("c1:return", 50, extra));
+        // A background agent's launch result is listed under the call itself.
+        let extra = Extra::Output {
+            tool: "Agent".into(),
+        };
+        held.outputs.push(listed("c1", 3, extra));
         let extra = Extra::Agent {
             agent_type: "reviewer".into(),
             own_total: 1,
