@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-3cb0808e
 started: 2026-12-30
 phase: plan
-next_step: "plan unit"
+next_step: "plan unit (continued): review round 1 of the plan"
 prs: []
 milestones: []
 tasks:
@@ -36,6 +36,16 @@ tasks:
       - gate: scoped-gate
         status: excluded
         reason: specification only, no code
+  - id: plan
+    unit: Plan 3229
+    model: opus
+    effort: high
+    executes: unit
+    state: in_progress
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: plan only, no code
 decisions:
   - id: D1
     phase: spec
@@ -73,6 +83,18 @@ decisions:
     answer: "Yes: that it is set is enough, its value is not read"
     by: agent-resolved
     evidence: "crates/micold-core/src/sessions/auto_compact.rs AutoCompact::apply matches on the key; its test uses DISABLE_AUTO_COMPACT=0"
+  - id: D7
+    phase: plan
+    question: "Does the respawn after a crash get the setting?"
+    answer: "Yes for a coordinator (FR-007). A worker loses its own setting there today; that stays (FR-009, SC-003) and is a follow-up"
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/platform/state.rs: worker_auto_compact_for is called in start_session only; respawn_primary uses ai_cli_env_for"
+  - id: D8
+    phase: plan
+    question: "Does a compaction variable in [session.env] put the setting aside (US2 scenario 6)?"
+    answer: "Only once [session.env] is delivered to sessions: today no launch reads it, so the coordinator does not start with it. The check looks at the assembled environment"
+    by: agent-resolved
+    evidence: "research.md R5; session.env is read by session_extras Egress::of and resolved.rs only"
 reviews:
   - review: Spec review
     round: 1
@@ -93,10 +115,12 @@ reviews:
     head: b246fe869c16a546a4aa35c05e4464a7986b2f94
     verdict: "MINOR-ONLY: 2 MINOR, fixed"
 declined: []
-handover: None.
+handover: "Done: plan.md, research.md, data-model.md, quickstart.md and contracts/daemon-toml.md are written and committed; no review yet. Next: tasks/plan.md step 2 (review round 1, model opus, rubrics/plan.md; the constitution has nine principles, the rubric says eight), fix, record the verdict, then set task plan to done and next_step to 'tasks unit'. No PR. Point the reviewer at research R4 and R5 (respawn_primary; [session.env] reaches no session, so US2 scenario 6 is tested with [[ai.cli]].env). Not checked: whether the platform-imports baseline in CI counts the new type name in daemon_config/mod.rs."
 escalation: None.
 followups:
   - "To file (from the recorded plan, not verified in this unit): the workers' threshold_pct on models with a 1M window probably compacts later than the CLI's default"
+  - "To file (found in plan, research R4): a worker respawned after a crash loses [session.worker_auto_compact]; respawn_primary does not apply it"
+  - "To file (found in plan, research R5): [session.env] and [session.secret_env] are documented for every session but no launch reads them"
 phase_times:
   - phase: spec
     kind: work
