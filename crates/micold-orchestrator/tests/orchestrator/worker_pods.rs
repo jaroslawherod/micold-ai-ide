@@ -1284,7 +1284,10 @@ async fn a_worker_in_its_own_pod_pushes_asks_and_reports_with_its_own_projects_a
     }
 }
 
-async fn run_sql(dir: &Path, sql: &'static str) {
+/// What was stored until now, was stored a second more than a minute earlier: a grouped event is due.
+pub(crate) const A_MINUTE_AGO: &str = "UPDATE messages SET created_at = created_at - 61";
+
+pub(crate) async fn run_sql(dir: &Path, sql: &'static str) {
     read(dir, move |db| {
         let done = db.block_on(async { sqlx::query(sql).execute(db.pool()).await });
         done.unwrap().unwrap();

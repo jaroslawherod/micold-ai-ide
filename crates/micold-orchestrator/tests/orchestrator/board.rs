@@ -2729,7 +2729,8 @@ fn an_order_is_stored_with_its_event_and_its_audit_entry() {
     each(|w| {
         let a = w.add("a", "A", None);
         w.start(&a);
-        assert_eq!(hold_task::run(&w.env(), &jaro(), &a).unwrap().len(), 1);
+        // Quiet: the coordinator reads it the next time that something wakes it.
+        assert_eq!(hold_task::run(&w.env(), &jaro(), &a).unwrap(), []);
         let told = format!("task_on_hold:{a}:1");
         assert_eq!(w.events("task_on_hold"), [(None, told)]);
         // A hold of a held task and a resume of one that is not held say and store nothing.

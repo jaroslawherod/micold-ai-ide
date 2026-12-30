@@ -10,8 +10,6 @@ use super::*;
 /// Long enough for two looks at the coordinators.
 const LOOKS: Duration = Duration::from_secs(5);
 
-/// What was stored until now, was stored a second more than a minute earlier.
-const A_MINUTE_AGO: &str = "UPDATE messages SET created_at = created_at - 61";
 /// What was stored until now, was stored a second more than half an hour earlier.
 const HALF_AN_HOUR_AGO: &str = "UPDATE messages SET created_at = created_at - 1801";
 
@@ -25,14 +23,14 @@ impl Stand {
             .join(&office.coordinator)
             .join(".claude/worktrees/state");
         crate::ws_stateless_restart::leave_conversation(&area, office.session.parse().unwrap());
-        self.is_back(office).await;
+        self.dies_and_returns(office).await;
         self.all_read().await;
         tokio::time::sleep(LOOKS).await;
         typed
     }
 
     /// The pod of the coordinator of `office` dies and is made again, and its session goes on.
-    async fn is_back(&self, office: &Office) {
+    async fn dies_and_returns(&self, office: &Office) {
         self.listener.kill(&office.daemon);
         self.goes_offline(&office.daemon).await;
         self.listener.revive(&office.daemon).await;
@@ -174,7 +172,7 @@ async fn what_waits_outlives_both_restarts_and_is_told_once() {
             stand = stand.restart().await;
             stand.settle().await;
         } else {
-            stand.is_back(&office).await;
+            stand.dies_and_returns(&office).await;
         }
         stays(&typed, before).await;
         stand.sql(A_MINUTE_AGO).await;

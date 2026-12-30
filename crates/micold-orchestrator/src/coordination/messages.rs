@@ -708,9 +708,6 @@ const AWAY_SECS: i64 = micold_core::fleet::resume::RESUME_WINDOW.as_secs() as i6
 /// told, in seconds (#2995 FR-038): as long as a worker in a pod of its own.
 const UNREACHABLE_SECS: i64 = 180;
 
-/// For how long after such a message its pointer is made again when that failed, in seconds.
-const POINT_AGAIN_SECS: i64 = 60;
-
 /// The sessions each daemon that was asked and answered holds, by daemon id.
 pub type Answers = std::collections::BTreeMap<String, std::collections::BTreeSet<String>>;
 
@@ -909,13 +906,6 @@ fn tell_away_or_back(
                 Some(CoordinatorEvent::WorkerUnreachable | CoordinatorEvent::WorkerBack)
             )
         });
-    if let Some(told) =
-        last.filter(|(m, _)| env.now.saturating_sub(m.created_at) < POINT_AGAIN_SECS)
-    {
-        if let Some(pointer) = pointer_again(env, told)? {
-            return Ok(Some(pointer));
-        }
-    }
     let last = last.map(|(m, _)| m).filter(|m| {
         m.message.event_type.as_deref() == Some(CoordinatorEvent::WorkerUnreachable.as_str())
     });
