@@ -22,6 +22,9 @@ prs:
     purpose: M1
     state: merged
     sha: bb5fde794
+  - pr: 3256
+    purpose: M2
+    state: open
 milestones:
   - id: M1
     pr: 3241
@@ -30,6 +33,7 @@ milestones:
     deliverable: "send_now on /api/ws delivers waiting messages at the worker's next pause, once; an unconfirmed one comes back on hold and marked. Kept whole above the split threshold: the daemon announces send-now/1, so a part without US4 would let a later client lose messages"
     state: done
   - id: M2
+    pr: 3256
     tasks: T021-T031
     tier: full
     deliverable: "Send now and Send all now on the queue card of the web client"
@@ -100,7 +104,7 @@ tasks:
         result: "lint and typecheck exit 0, Jest 3691 of 3691 on the fixes of the reviews; the full Jest run did not exit by itself afterwards and was ended by hand, the transcript and kit suites alone do exit"
       - gate: scoped-gate
         status: run
-        result: "run by hand: fmt and clippy of both crates green, send_now 9 of 9, send_now_e2e green; micold-daemon --lib 584 of 585 (the oom_score_adj test fails in this shell, as in M1); hold_and_first auto_fix 5 of 5 with --test-threads=1; run in parallel in one process its tests share the scripted pull request 3072, so the conflict case fails; that test and its helpers are unchanged from main; CI's nextest gives each test a process of its own and passes"
+        result: "run by hand: fmt and clippy of both crates green, send_now 9 of 9, send_now_e2e green on the head of the PR; micold-daemon --lib 584 of 585 (the oom_score_adj test fails in this shell, as in M1); hold_and_first auto_fix 5 of 5 with --test-threads=1; run in parallel in one process its tests share the scripted pull request 3072, so the conflict case fails; that test and its helpers are unchanged from main; CI's nextest gives each test a process of its own and passes"
       - gate: ui-review
         status: run
         result: "CLEAN, 2 MINOR; 20 captures in /tmp/u3218/after2, before the fix of F1"
@@ -109,7 +113,7 @@ tasks:
         reason: "no baseline of the base ref here; ui-review looked at the captures of this head"
       - gate: "client-e2e, chromium"
         status: run
-        result: "send-now and turn-queue 33 of 33, the queue cases of geometry, desk and desk-bottom 44 of 44; the rest is left to CI"
+        result: "on the last fix: send-now and turn-queue 33 of 33, the queue cases of geometry, desk and desk-bottom 27 of 27 (44 of 44 with a wider filter before it); the rest is left to CI"
       - gate: mise run gate
         status: excluded
         reason: "CI runs it"
