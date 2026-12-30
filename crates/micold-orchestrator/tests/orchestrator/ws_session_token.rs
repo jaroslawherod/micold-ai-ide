@@ -292,6 +292,14 @@ impl TaskFlows for HeldFirst {
         Err("it keeps none".to_owned())
     }
 
+    fn steps(&self, _: &TaskFlowRef) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+
+    fn steps_stamp(&self, _: &TaskFlowRef) -> Option<(std::time::SystemTime, u64)> {
+        None
+    }
+
     fn remove(&self, _: &Path, _: &[TaskFlowRef]) {}
 }
 

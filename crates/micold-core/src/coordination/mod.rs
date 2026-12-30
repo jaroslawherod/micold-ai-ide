@@ -17,6 +17,7 @@ pub mod queue;
 pub mod role_prompt;
 pub mod settings;
 pub mod task_flow;
+pub mod task_steps;
 pub mod turn_lookup;
 pub mod unit;
 pub mod unit_ladder;

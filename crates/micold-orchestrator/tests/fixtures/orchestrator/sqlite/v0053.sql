@@ -1,4 +1,4 @@
--- Schema version 53 seed (#3247): version 52's rows, with the settings of a coordinator and a task.
+-- Schema version 53 seed (#3061): version 52's rows, and what a task's worker did and reported.
 -- Never edited once shipped: the chain test upgrades a database seeded with it to the newest schema.
 INSERT INTO daemons VALUES ('default','d1','host','alpha',81,'["fs"]','online',100,'u1');
 INSERT INTO projects VALUES ('default','p1','d1','proj','/srv/proj','u1',101);
@@ -54,6 +54,7 @@ INSERT INTO task_plans VALUES ('default','5c4b3a29-1807-4f6e-9d5c-4b3a29180700',
 INSERT INTO issue_approvals VALUES ('default','c1','s1','acme-org/tool',134);
 INSERT INTO issue_unknowns VALUES ('default','c1','s1','6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d',135);
 INSERT INTO capacity_refusals VALUES ('default','c1',130);
+-- #2915 M1: a worker pod whose start just began, and a tenant that is not silenced.
 INSERT INTO worker_pods (tenant_id, unit_id, coordinator, project, branch, worktree, task_id,
   start_id, state, step, created_at, updated_at) VALUES
   ('default', 'unit-pod', 'c1', 'remote:github.com/acme-org/tool', 'feat/x', 'x', 'task-pod',
@@ -87,7 +88,6 @@ INSERT INTO token_use_days VALUES ('default','s1',0,'{"v":1}');
 INSERT INTO token_use_requests VALUES ('default','msg_1','s1');
 INSERT INTO token_use_marks VALUES ('default','project','p1','never_used','tool','done',0,'u1',152);
 INSERT INTO implementation_rules VALUES ('default','remote:github.com/acme-org/app','Write the test first.','Ada',147);
-INSERT INTO task_decisions VALUES ('default','2f1e0d9c-8b7a-4695-8f43-2e1d0c9b8a70','5c4b3a29-1807-4f6e-9d5c-4b3a29180700','reject_todo','u1','ann','Do it over','[{"repository":"tool","number":12,"head":"0123456789abcdef","result":"closed"}]',132,NULL,NULL,NULL,NULL,133,NULL,'coordinator');
-INSERT INTO coordinator_settings VALUES ('default','c1','approval','not_required');
-INSERT INTO task_settings VALUES ('default','5c4b3a29-1807-4f6e-9d5c-4b3a29180700','approval_required','150');
-INSERT INTO task_prs VALUES ('default','5c4b3a29-1807-4f6e-9d5c-4b3a29180700','tool#12');
+INSERT INTO task_steps VALUES ('default','5c4b3a29-1807-4f6e-9d5c-4b3a29180700','d1g',1798329600000,4,'{"standing":null,"actions":[]}','{"standing":null,"passed":0,"total":0}',153);
+INSERT INTO step_reports VALUES ('default','5c4b3a29-1807-4f6e-9d5c-4b3a29180700','tool',5,'d1g','c0ffee',152000,NULL,NULL,NULL);
+INSERT INTO step_reports VALUES ('default','5c4b3a29-1807-4f6e-9d5c-4b3a29180700','tool',6,'d1g',NULL,NULL,'beef','[]',153000);

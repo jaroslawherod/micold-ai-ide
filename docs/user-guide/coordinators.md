@@ -477,6 +477,18 @@ The board follows the value that holds: a project that merges without approval f
 card. No agent can change the approval; a coordinator can
 [read it](agent-tools.md#the-coordinators-task-queue).
 
+### A refused report
+
+A worker reports its pull request only after the check and the review of [the project's flow](project-flows.md#how-a-flow-runs) passed for its
+commit. When one of them did not, the report is refused with the missing steps named, and the task stays in **Implement**. The worker runs
+them and reports again; you need to do nothing. If it ends its turn instead, its coordinator is told which steps are missing. Its own
+`watch_pr` for the task is refused in the same way, so it cannot get round them. The coordinator answers a worker whose step
+cannot pass, or closes it and queues the work again after the flow was corrected.
+
+The card says *Not accepted* with the pull request, its commit and each missing step, until the report is accepted or the pull request is
+closed. How far the task is with its steps stands above it, and **⋮** › **Steps** lists all of them
+([What the card shows of the steps](project-flows.md#what-the-card-shows-of-the-steps)).
+
 ### Failed checks and conflicts
 
 You choose whether workers fix failed checks and merge conflicts without asking. Every coordinator has

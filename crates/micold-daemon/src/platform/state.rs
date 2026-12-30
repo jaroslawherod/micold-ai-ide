@@ -3181,6 +3181,27 @@ impl DaemonState {
         Ok(waited)
     }
 
+    /// Which steps of `flow` ran (`ReadTaskSteps`, #3061), as [`TaskFlows::steps`]. **Blocking**.
+    pub fn task_steps(&self, flow: &TaskFlowRef) -> Result<Option<String>, String> {
+        self.task_flows()?.steps(flow)
+    }
+
+    /// The flows that sessions here run by, each once, and who keeps them.
+    pub fn flows_in_use(&self) -> Option<(Arc<dyn TaskFlows>, Vec<TaskFlowRef>)> {
+        let flows = self.task_flows().ok()?;
+        let mut in_use = Vec::new();
+        for flow in self
+            .sessions_for_resume()
+            .into_iter()
+            .filter_map(|s| s.flow)
+        {
+            if !in_use.contains(&flow) {
+                in_use.push(flow);
+            }
+        }
+        Some((flows, in_use))
+    }
+
     /// Why this daemon starts no session on `flow`: it does not have it.
     pub fn flow_refusal(&self, flow: Option<&TaskFlowRef>) -> Option<String> {
         let flow = flow?;

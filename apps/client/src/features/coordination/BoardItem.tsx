@@ -31,8 +31,10 @@ import { workerHref } from "./desk/address";
 import { Mark } from "./Mark";
 import { PrChip } from "./PrChip";
 import { ReviewTaskButton } from "../review/ReviewTaskButton";
+import { RefusedReports } from "./RefusedReports";
 import { FlowRefused, StartRefusal } from "./StartRefusal";
 import { TaskAutoFix } from "./TaskAutoFix";
+import { StepsLine } from "./TaskSteps";
 import { useItemText } from "./useItemText";
 import type { WorkerRestart } from "./useWorkerRestarts";
 import { WorkerPodState } from "./WorkerPod";
@@ -48,12 +50,14 @@ export interface BoardItemProps {
   onDecide(task: TaskRow, ask: DecisionAsk): void;
   /** Asks which tasks to put on hold so that it runs before all others (#2956). */
   onRunFirst(task: TaskRow): void;
+  /** Opens the list of its steps (#3061). */
+  onSteps(task: string): void;
   /** The restart of its worker that is on its way or was refused (#2904). */
   restart?: WorkerRestart;
   onRestart(task: TaskRow): void;
 }
 
-export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst, restart, onRestart }: BoardItemProps) {
+export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst, onSteps, restart, onRestart }: BoardItemProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const mayChange = useMayChange();
@@ -97,6 +101,7 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
   const action = (name: "plan" | "open" | "restart" | "up" | "down" | "cancel" | "dependency" | "approve" | "changes" | "reject" | "withdraw" | "retry" | "hold" | "resume" | "first" | "unfirst", label: MessageId, disabled: boolean, onPress: () => void, destructive = false) =>
     items.push({ id: `task-${name}-${id}`, label: t(label), disabled: busy || disabled, destructive, onPress });
   if (task.plan) action("plan", "board.plan", false, () => run(() => orchestrator.getTaskPlan(id), setPlan));
+  if (task.steps) items.push({ id: `task-steps-${id}`, label: t("board.steps.menu"), onPress: () => onSteps(id) });
   if (child?.session) items.push({ id: `task-open-${id}`, label: t("board.worker"), onPress: () => onOpenChild(child) });
   if (mayChange && mayRestart(task)) action("restart", "board.restart.short", restarting, () => onRestart(task));
   items.push({ id: `task-tokens-${id}`, label: t("tokenUse.menu"), onPress: () => openTokenUse({ kind: "task", id }) });
@@ -192,6 +197,8 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
       ) : null}
       {task.start_refusal ? <StartRefusal task={id} refusal={task.start_refusal} /> : null}
       {task.flow_refusal ? <FlowRefused task={id} refusal={task.flow_refusal} /> : null}
+      {task.steps && !isEnded(task) ? <StepsLine task={id} steps={task.steps} /> : null}
+      <RefusedReports task={task} />
       <WorkerPodState pod={podOnBoard(task)} ended={task.pod ? null : task.start_cause} testID={`task-pod-${id}`} />
       {bounces > 0 ? <Mark testID={`task-bounces-${id}`} icon="undo-variant" text={t("board.bounces", { count: bounceCount })} /> : null}
       {task.returning ? <Mark testID={`task-returning-${id}`} icon="arrow-u-left-top" text={t("board.returning")} /> : null}

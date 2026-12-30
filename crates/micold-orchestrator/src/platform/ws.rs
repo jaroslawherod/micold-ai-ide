@@ -1887,6 +1887,14 @@ impl Connection {
                 })
                 .await?
             }
+            RequestBody::GetTaskSteps { task } => {
+                self.messages(id, move |s| {
+                    s.coordination
+                        .task_steps(&task)
+                        .map(|(version, steps)| ServerBody::TaskSteps { version, steps })
+                })
+                .await?
+            }
             RequestBody::ReorderQueueTask { task, position } => {
                 self.messages(id, move |s| {
                     s.coordination

@@ -279,6 +279,8 @@ pub struct Pushes {
     pub backup: Option<super::area_backup::BackupTiming>,
     /// Its token use, when it listed `token-use/1` (#3141).
     pub token_use: bool,
+    /// The steps of its tasks, when it listed `task-steps/1` (#3061).
+    pub task_steps: bool,
 }
 
 /// [`steady_link`], with a peer gateway for daemon `peer` installed in the state for as long as
@@ -314,6 +316,7 @@ where
         facts,
         backup,
         token_use,
+        task_steps,
     } = pushes;
     let mut reporter = facts
         .zip(state.clone())
@@ -331,6 +334,15 @@ where
             outbox,
             answered,
             backup_tx.clone(),
+            control_frame,
+        )))
+    });
+    // Only when the verdict listed `task-steps/1` (#3061).
+    let _task_steps = state.clone().filter(|_| task_steps).map(|state| {
+        let out = out_tx.clone();
+        AbortOnDrop(tokio::spawn(super::task_steps::send(
+            state,
+            out,
             control_frame,
         )))
     });

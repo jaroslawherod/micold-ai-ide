@@ -520,6 +520,7 @@ impl World {
             messages: &self.messages,
             units: &*self.units,
             now: self.now,
+            facts: &micold_orchestrator::coordination::operations::judge_report::NoFacts,
         }
     }
 

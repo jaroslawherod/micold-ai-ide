@@ -133,6 +133,7 @@ pub const KINDS: &[&str] = &[
     "withdraw_approval",
     "retry_merge",
     "get_task_plan",
+    "get_task_steps",
     "get_first_room",
     "answer_question",
     "answer_worker_proposal",
@@ -225,6 +226,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ListChildren { .. }
         | RequestBody::ListQueue { .. }
         | RequestBody::GetTaskPlan { .. }
+        | RequestBody::GetTaskSteps { .. }
         | RequestBody::GetFirstRoom { .. }
         | RequestBody::ListPrs { .. }
         | RequestBody::GetLabelMapping { .. }
@@ -516,6 +518,7 @@ pub fn changes_daemon(request: &RequestBody) -> Option<Changes<'_>> {
         | RequestBody::WithdrawApproval { .. }
         | RequestBody::RetryMerge { .. }
         | RequestBody::GetTaskPlan { .. }
+        | RequestBody::GetTaskSteps { .. }
         | RequestBody::GetFirstRoom { .. }
         | RequestBody::ListPrs { .. }
         | RequestBody::AnswerQuestion { .. }
@@ -658,7 +661,8 @@ pub fn sample(kind: &str) -> ClientRequest {
         | "get_first_room"
         | "withdraw_approval"
         | "retry_merge"
-        | "get_task_plan" => r#","task":"t""#,
+        | "get_task_plan"
+        | "get_task_steps" => r#","task":"t""#,
         "answer_question" => r#","request_id":"q","text":"yes""#,
         "answer_worker_proposal" => r#","proposal":"p","answer":"decline""#,
         "worker_settings" => r#","project":"remote:x/y""#,
@@ -861,6 +865,7 @@ mod tests {
             "list_questions",
             "list_children",
             "get_task_plan",
+            "get_task_steps",
             "get_first_room",
             "list_queue",
             "list_prs",
