@@ -1303,7 +1303,7 @@ mod tests {
     use micold_core::coordination::coordinator::NewCoordinator;
     use micold_core::coordination::unit::{CoordinatorId, NewUnit};
 
-    use crate::coordination::daemons::ListSessions;
+    use crate::coordination::daemons::{ListSessions, ReadSteps};
     use crate::coordination::service::alone;
     use crate::workspaces::projects_store::ProjectRow;
     use micold_core::platform::client_api::messages::Snapshot;
