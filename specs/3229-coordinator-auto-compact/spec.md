@@ -16,7 +16,8 @@ limit. Wanted: a setting that makes a coordinator compact earlier." The target i
 
 - **Coordinator session**: a session that acts in the coordinator role, in the structured view or in a terminal.
 - **Worker session**: a session in the worktree of a coordinator's task that does not act as a coordinator. The runtime
-  starts it, or a user opens one more there. This is what the workers' setting covers today.
+  starts it, or a user opens one more there. Today the workers' setting covers every session in such a worktree. A
+  session there that acts as a coordinator moves to the coordinator's setting.
 - **Ordinary session**: any other session, one that a user opened for their own work.
 - **CLI**: the AI command-line program that runs in a session, for example Claude Code.
 - **Compaction**: the CLI replaces its conversation with a summary and goes on. An **automatic** compaction starts by
@@ -24,6 +25,10 @@ limit. Wanted: a setting that makes a coordinator compact earlier." The target i
 - **Compaction point**: the context size at which an automatic compaction starts.
 - **Compaction variable**: an environment variable that the CLI reads to decide whether or when it compacts by itself,
   whether it names a size, a percentage or an off switch.
+- **The user's compaction variable**: a compaction variable that a session starts with because of the user: from the
+  daemon's configuration (for that CLI or for all sessions), from the project's environment, or from the daemon's own
+  environment when the user allowed it to pass. What is written in the CLI's own settings is not one: Micold does not
+  read those.
 - **The CLI's own behaviour**: what the CLI does when Micold tells it nothing about compaction.
 
 ## User Scenarios & Testing *(mandatory)*
@@ -32,8 +37,8 @@ limit. Wanted: a setting that makes a coordinator compact earlier." The target i
 
 A user runs a coordinator for days. It wakes for every message of its workers. The user has set nothing about
 compaction. The coordinator compacts near 150K tokens, not near 367K, so each wake-up reads less than half of what it
-read before. After a compaction the coordinator still knows its role, and it reads its own notes again before it goes
-on.
+read before. After a compaction a Claude Code coordinator still knows its role, and it reads its own notes again
+before it goes on.
 
 **Why this priority**: This is the cost that the issue measured: cache reads were about 70% of the estimated cost of
 one coordinator session. The default alone brings the gain to every user.
@@ -79,9 +84,9 @@ with. Then write bad values and see that each is refused with a reason.
    what is allowed.
 5. **Given** a coordinator that is running, **When** the user changes the setting, **Then** the running coordinator
    goes on as it was started, and the change applies the next time it is started or resumed. The user guide says so.
-6. **Given** the user already sets a compaction variable for that CLI or for all sessions in the configuration, for
-   example a percentage of 70, **When** a coordinator starts, **Then** it starts with the user's variable alone, and
-   this setting adds nothing to it.
+6. **Given** a compaction variable of the user's, for example a percentage of 70 in the configuration for all
+   sessions, **When** a coordinator starts, **Then** it starts with the user's variable alone, and this setting adds
+   nothing to it.
 
 ---
 
@@ -118,8 +123,11 @@ session and a coordinator on another CLI, and compare each with what it was star
   other setting. A start of a coordinator does not fail because of it.
 - **A resumed coordinator whose context is already above the threshold**: it compacts early in its next turn. Nothing
   is lost that a compaction would not lose at any other moment.
-- **A compaction point that the user chose inside the CLI, in the CLI's own settings**: the coordinator's setting wins
-  while it is on. With `default` the user's choice inside the CLI applies again. The user guide says so.
+- **A size that the user chose inside the CLI, in the CLI's own settings**: the coordinator's setting wins while it is
+  on. With `default` the user's choice inside the CLI applies again. The user guide says so.
+- **A percentage or a variable that the user wrote in the CLI's own settings**: Micold does not see it, and the CLI
+  combines it with this setting by its own rules, so the coordinator can compact earlier than the threshold says. The
+  user guide says so and names `default` as the way out.
 - **A compaction variable of the user's that is not the one this setting uses**: a percentage beside a token threshold
   would count twice and compact far too early. So any compaction variable of the user's puts this setting aside, also
   the default one.
@@ -159,8 +167,8 @@ session and a coordinator on another CLI, and compare each with what it was star
   its next start.
 - **FR-009**: Worker sessions MUST keep the workers' setting and its present behaviour. Ordinary sessions MUST get
   nothing from either setting.
-- **FR-010**: When the user's configuration sets any compaction variable of the CLI, for that CLI or for all sessions,
-  a coordinator MUST start with the user's variables alone, and this setting MUST add nothing.
+- **FR-010**: When a coordinator would start with any compaction variable of the user's, it MUST start with the user's
+  variables alone, and this setting MUST add nothing.
 - **FR-011**: A coordinator on a CLI without a known control MUST start as before, without an error and without an
   added variable.
 - **FR-012**: `off` MUST NOT turn off a manual compaction.
@@ -190,7 +198,8 @@ session and a coordinator on another CLI, and compare each with what it was star
 
 ### Measurable Outcomes
 
-- **SC-001**: With no setting and no compaction variable of the user's, on a model with a context window of 200K tokens or more, a coordinator's automatic
+- **SC-001**: With no setting, no compaction variable of the user's and nothing about compaction in the CLI's own
+  settings, on a model with a context window of 200K tokens or more, a coordinator's automatic
   compaction starts at a context between 135K and 165K tokens. The one exception is a single step that itself adds more
   than that range.
 - **SC-002**: The largest context that a coordinator reads again at a wake-up falls from about 367K tokens (measured in
