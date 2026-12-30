@@ -159,6 +159,16 @@ e2e_wait_state() {
   return 1
 }
 
+# e2e_remove_daemon <daemon>: a confirmed remove; non-zero, printing the reply, unless it was done. A refusal
+# is a reply like any other, so e2e_client_call's status says nothing of it (#3279).
+e2e_remove_daemon() {
+  local reply
+  reply="$(e2e_client_call "$(jq -nc --arg d "$1" '{id: 11, type: "remove_provisioned_daemon", daemon: $d, confirm: true}')")" || reply=""
+  [ "$(jq -r '.type // empty' <<<"$reply")" = removed ] && return 0
+  echo "remove of $1 answered: ${reply:-nothing}" >&2
+  return 1
+}
+
 # Check reporting (#2657, contracts/e2e-inventory.md): one `check: <ID> ok|skip <why>|FAILED <why>` line per inventory row,
 # recorded in $CHECKS_LOG, compared at the end with the rows of scripts/e2e/e2e-inventory.txt for the shard.
 CHECKS_LOG="${CHECKS_LOG:-$(mktemp "${TMPDIR:-/tmp}/micold-checks-XXXXXX")}"

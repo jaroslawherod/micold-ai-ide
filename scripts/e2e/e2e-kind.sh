@@ -503,8 +503,7 @@ if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
     e2e_wait_state "$did" stopped || prov_fail "R3: $did is not stopped after stop"
 
     say "provisioner: removing $did; pod, claim and Secrets must go"
-    removed="$(prov_call "{\"id\": 11, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$did\", \"confirm\": true}")" || removed=""
-    [ "$(jq -r '.type // empty' <<<"$removed")" = removed ] || prov_fail "R4: remove answered: ${removed:-nothing}"
+    e2e_remove_daemon "$did" || prov_fail "R4: the remove of $did was not done"
     for kind in pod pvc secret; do
       prov_wait_gone "$kind" "$sel" || prov_fail "R4: a $kind labelled $sel is left after remove"
     done
