@@ -204,7 +204,7 @@ tasks:
     model: sonnet
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: scoped-gate
         status: run
@@ -481,10 +481,10 @@ reviews:
     verdict: "CLEAN: 2 MINOR, both fixed in tasks.md only"
 declined: []
 handover: |
-  Done: T001, T002, T007 (92577e46b), T008 written (56ad9f49a) but not verified: mise run check not re-run after two match fixes, no test-core, clippy or client tsc.
+  Done: T001, T002, T007, T008 (92577e46b, 56ad9f49a, 6dd4af073); core lib and main tests and client tsc green. terminal_history_store 0700 test fails in this pod (untouched code).
   Placeholders: settings None in coordination/coordinators.rs, core From<CoordinatorRecord>, coordination/queue.rs; ProjectBoard.overridden_by default in queue.rs; ws.rs refuses set_coordinator_setting and preview_approval as unsupported and ignores confirm on set_coordinator_projects.
   core resolve takes project as Option<(identity, value)>; CoordinatorView also carries settings.
-  Next: verify T008, then T003, T004 (migration number 0052 if still free). Disk: the node filesystem was full (27M free); check df before any build.
+  Next: client (T011-T013), then T003, T004 (migration number 0052 if still free), T005, T006, T009, T010, T014, T015. Disk: the node filesystem was full (27M free); check df before any build.
 escalation: None.
 followups: []
 phase_times:
@@ -503,6 +503,11 @@ phase_times:
     started_at: "2026-12-30T10:46:50Z"
     ended_at: "2026-12-30T11:29:46Z"
     wall_seconds: 2576
+  - phase: tasks
+    kind: work
+    started_at: "2026-12-30T11:29:46Z"
+    ended_at: "2026-12-30T13:13:53Z"
+    wall_seconds: 6247
 tokens:
   - phase: spec
     kind: unit
@@ -968,4 +973,169 @@ tokens:
     wall_s: 102994
     tool_calls: 191
     rebuilds: 3
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: self
+    input: 26
+    cache_read: 1316190
+    cache_write: 6372
+    output: 2793
+    cost_eq: 158354
+    wall_s: 6634
+    tool_calls: 10
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "M1 core: resolver, approval, API [a22a1b]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 68
+    cache_read: 3561593
+    cache_write: 158626
+    output: 65951
+    cost_eq: 884265
+    wall_s: 1133
+    tool_calls: 45
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Tasks 3247 [a8d80f]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 8
+    cache_read: 514642
+    cache_write: 6683
+    output: 2976
+    cost_eq: 74706
+    wall_s: 36
+    tool_calls: 4
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "M1 client: settings view, marks [aa2941]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 30
+    cache_read: 1169569
+    cache_write: 153897
+    output: 20792
+    cost_eq: 413318
+    wall_s: 2462
+    tool_calls: 25
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Milestone M1 3247 [ab18aa]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 72
+    cache_read: 2673647
+    cache_write: 93900
+    output: 25409
+    cost_eq: 511857
+    wall_s: 20733
+    tool_calls: 42
+    rebuilds: 1
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "general-purpose [abe3ae]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 20
+    cache_read: 531669
+    cache_write: 90220
+    output: 16102
+    cost_eq: 246472
+    wall_s: 223
+    tool_calls: 17
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "M1 client A: API layer, settings view [ac807b]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 2
+    cache_read: 5184
+    cache_write: 12824
+    output: 352
+    cost_eq: 18310
+    wall_s: 2701
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 870
+    cache_read: 31507224
+    cache_write: 2827353
+    output: 551413
+    cost_eq: 9605719
+    wall_s: 236196
+    tool_calls: 623
+    rebuilds: 11
+    review_rounds: "10"
+  - phase: tasks
+    kind: model
+    unit: "model:haiku-5-5"
+    model_name: haiku-5-5
+    effort_level: -
+    executes: -
+    input: 132
+    cache_read: 6195752
+    cache_write: 302444
+    output: 79317
+    cost_eq: 1394347
+    wall_s: 24347
+    tool_calls: 85
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 212
+    cache_read: 7104579
+    cache_write: 1065763
+    output: 186745
+    cost_eq: 2976598
+    wall_s: 74933
+    tool_calls: 203
+    rebuilds: 7
+    review_rounds: -
+  - phase: tasks
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 526
+    cache_read: 18206893
+    cache_write: 1459146
+    output: 285351
+    cost_eq: 5234774
+    wall_s: 136916
+    tool_calls: 335
+    rebuilds: 4
     review_rounds: -
