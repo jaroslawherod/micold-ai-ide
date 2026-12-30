@@ -56,8 +56,8 @@ decisions:
     phase: spec
     question: Is a start that names another model or effort refused when only the coordinator has a worker value?
     answer: No, it runs as today. It is refused only when the task has an override or the project a confirmed value, and is then compared with the value in force (task, coordinator, project).
-    by: coordinator
-    evidence: "answer given with the dispatch of the spec unit, part 2; specs/2996-coordinator-worker-tuning/spec.md#FR-020"
+    by: agent-resolved
+    evidence: "answer of the coordinator with the dispatch of the spec unit, part 2; specs/2996-coordinator-worker-tuning/spec.md#FR-020"
 reviews: []
 declined: []
 handover: None.
