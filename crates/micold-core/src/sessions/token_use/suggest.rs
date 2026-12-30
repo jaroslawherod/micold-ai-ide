@@ -7,8 +7,9 @@
 use super::compare::compare;
 use super::day::{DayUse, OTHER};
 use super::kinds::Kinds;
+use super::outputs::RETURN_SUFFIX;
 use super::owner::{Owner, Part, PartKind, Rule, Source, Thing};
-use super::view::{plus, thing_name, whole, SessionUse, SubjectUse};
+use super::view::{plus, thing_name, whole, SessionUse, SubjectUse, MICOLD_TOOL};
 use crate::platform::client_api::token_use::{
     DoneRow, Evidence, SubjectKind, SuggestionOwner, SuggestionRow, TokenRule,
 };
@@ -66,10 +67,10 @@ enum Place<'a> {
 }
 
 impl<'a> Finding<'a> {
-    fn add(&mut self, session: &'a SessionUse, source: Source, tokens: u64, weighted: u64) {
+    fn add(&mut self, session: &'a SessionUse, micold: bool, tokens: u64, weighted: u64) {
         self.tokens += tokens;
         self.weighted += weighted;
-        if source == Source::Micold {
+        if micold {
             self.micold += weighted;
         }
         self.sessions.insert(&session.id);
@@ -90,6 +91,17 @@ fn days(session: &SessionUse, first: i64) -> impl Iterator<Item = &(i64, DayUse)
     session.days.iter().filter(move |(on, _)| *on >= first)
 }
 
+/// Micold's own: its parts, and what its tools put out, which counts as the conversation's text.
+fn micolds(owner: &Owner) -> bool {
+    owner.source == Source::Micold
+        || (owner.part == PartKind::ToolOutputs && owner.name.starts_with(MICOLD_TOOL))
+}
+
+/// A rebuild that something can be done about: after a pause or a change (FR-021).
+fn avoidable(cause: &str) -> bool {
+    matches!(cause, "pause" | "changed")
+}
+
 /// The savings the records hold.
 fn recorded<'a>(subject: &'a SubjectUse, first: i64, found: &mut Findings<'a>) {
     for session in &subject.sessions {
@@ -104,12 +116,13 @@ fn recorded<'a>(subject: &'a SubjectUse, first: i64, found: &mut Findings<'a>) {
         for (_, day) in days(session, first) {
             for (key, saving) in &day.savings {
                 let few = key.rule == Rule::CacheRebuilt
-                    && rebuilds.get(key.key.as_str()).copied().unwrap_or_default() < REBUILDS;
+                    && (!avoidable(&key.key)
+                        || rebuilds.get(key.key.as_str()).copied().unwrap_or_default() < REBUILDS);
                 if few || key.key == OTHER {
                     continue;
                 }
                 let finding = found.entry((key.rule, key.key.clone())).or_default();
-                finding.add(session, key.owner.source, saving.tokens, saving.weighted);
+                finding.add(session, micolds(&key.owner), saving.tokens, saving.weighted);
                 finding.cases += saving.cases;
                 let size = (saving.largest, saving.weighted);
                 finding.case(size, Place::Entry(session, &saving.id));
@@ -166,7 +179,7 @@ fn ci_fixes<'a>(subject: &'a SubjectUse, first: i64, found: &mut Findings<'a>) {
         finding.cases += 1;
         let mut size = (0, 0);
         for (session, kinds) in &fixes.sessions {
-            finding.add(session, Source::Harness, kinds.total(), kinds.weighted());
+            finding.add(session, false, kinds.total(), kinds.weighted());
             size = (size.0 + kinds.total(), size.1 + kinds.weighted());
         }
         if let Some((session, _)) = fixes.sessions.first() {
@@ -236,14 +249,14 @@ fn never_used<'a>(subject: &'a SubjectUse, first: i64, found: &mut Findings<'a>)
         }
         let finding = found.entry((Rule::NeverUsed, part_key(owner))).or_default();
         for (session, kinds) in seen.by {
-            finding.add(session, owner.source, kinds.total(), kinds.weighted());
+            finding.add(session, micolds(owner), kinds.total(), kinds.weighted());
         }
         finding.cases = finding.sessions.len() as u64;
     }
 }
 
 /// What the entry `id` of `session` says of itself, where a list keeps it.
-fn evidence(subject: &SubjectUse, place: Place) -> Evidence {
+fn evidence(subject: &SubjectUse, rule: Rule, place: Place) -> Evidence {
     match place {
         Place::Task(session, task) => Evidence {
             session: session.id.clone(),
@@ -252,12 +265,20 @@ fn evidence(subject: &SubjectUse, place: Place) -> Evidence {
             at: None,
         },
         Place::Entry(session, id) => {
-            let entry = session.days.iter().find_map(|(_, day)| {
-                [&day.outputs, &day.reads, &day.rebuilds, &day.agents]
-                    .into_iter()
-                    .flatten()
-                    .find(|e| e.id == id)
-            });
+            let listed = |id: &str| {
+                session.days.iter().find_map(|(_, day)| {
+                    [&day.outputs, &day.reads, &day.rebuilds, &day.agents]
+                        .into_iter()
+                        .flatten()
+                        .find(|e| e.id == id)
+                })
+            };
+            // A return's saving names the output; the page's row is its agent's, under the call.
+            let agent = (rule == Rule::SubagentReturn)
+                .then(|| id.strip_suffix(RETURN_SUFFIX))
+                .flatten()
+                .and_then(listed);
+            let entry = agent.or_else(|| listed(id));
             Evidence {
                 session: session.id.clone(),
                 task: None,
@@ -317,7 +338,9 @@ fn suggestion(subject: &SubjectUse, (rule, key): &Key, finding: Option<&Finding>
         sessions: found.sessions.len() as u32,
         tokens: found.tokens,
         weighted: whole(found.weighted),
-        evidence: found.largest.map(|(_, place)| evidence(subject, place)),
+        evidence: found
+            .largest
+            .map(|(_, place)| evidence(subject, *rule, place)),
     }
 }
 
@@ -332,9 +355,10 @@ fn occurs_after(subject: &SubjectUse, (rule, key): &Key, day: i64, found: bool) 
         Rule::NeverUsed => {
             found
                 && later.any(|(_, d)| {
-                    d.sources
-                        .keys()
-                        .any(|owner| removable(owner) && part_key(owner) == *key)
+                    // A context that only goes on from before the day has not started after it.
+                    d.sources.iter().any(|(owner, used)| {
+                        used.contexts > 0 && removable(owner) && part_key(owner) == *key
+                    })
                 })
         }
         rule => later.any(|(_, d)| {
@@ -947,5 +971,131 @@ mod tests {
         view.subject.kind = SubjectKind::Task;
         assert_eq!(open(&view).len(), 2);
         assert_eq!(run(&view).done, []);
+    }
+
+    /// FR-021: only a pause and a changed model or effort are asked to be avoided.
+    #[test]
+    fn only_a_pause_and_a_change_give_a_rebuild_suggestion() {
+        for (cause, expected) in [
+            ("pause", 1),
+            ("changed", 1),
+            ("compaction", 0),
+            ("unknown", 0),
+        ] {
+            let of = |id| Saving {
+                key: cause.into(),
+                ..rebuild(harness(), id, 5_000)
+            };
+            let view = one(SubjectKind::Session, &[of("a"), of("b")]);
+            assert_eq!(open(&view).len(), expected, "{cause}");
+        }
+    }
+
+    /// FR-022: Micold's own tools' outputs are the conversation's text, and still Micold's.
+    #[test]
+    fn an_oversized_output_of_a_micold_tool_is_micolds() {
+        let name = "mcp__micold__read_inbox";
+        let owner = owner(
+            Source::Conversation,
+            PartKind::ToolOutputs,
+            Thing::Tool,
+            name,
+        );
+        let view = one(
+            SubjectKind::Project,
+            &[saving(Rule::OversizedOutput, name, owner, "a", 7_000)],
+        );
+        assert_eq!(
+            open(&view),
+            [row(
+                TokenRule::OversizedOutput,
+                name,
+                SuggestionOwner::Micold
+            )]
+        );
+    }
+
+    #[test]
+    fn a_part_marked_done_still_occurs_only_in_work_that_started_after() {
+        let marked = |contexts: u64| {
+            let mut view = sessions_with(SubjectKind::Project, 5, &server(), 1_000);
+            let mut later = startup(server(), 1_000, 0);
+            later
+                .sources
+                .values_mut()
+                .for_each(|u| u.contexts = contexts);
+            view.sessions[0].days.push((DAY + 1, later));
+            let key = (Rule::NeverUsed, "server:jira".to_owned());
+            view.marks.insert(key, Mark::Done(DAY));
+            run(&view).done[0].still_occurs
+        };
+        // A context of before the day that only carries it on.
+        assert!(!marked(0));
+        assert!(marked(1));
+    }
+
+    fn listed(id: &str, began_at: i64, extra: Extra) -> Entry {
+        Entry {
+            id: id.into(),
+            began_at,
+            extra,
+            ..output(id, "reviewer", 0)
+        }
+    }
+
+    #[test]
+    fn the_evidence_of_rebuilds_is_the_largest_of_them() {
+        let mut held = day(&[
+            rebuild(harness(), "a", 5_000),
+            rebuild(harness(), "b", 9_000),
+        ]);
+        for (id, at) in [("a", 1), ("b", 2)] {
+            let extra = Extra::Rebuild {
+                cause: "pause".into(),
+                owner: "harness".into(),
+            };
+            held.rebuilds.push(listed(id, at, extra));
+        }
+        let view = subject(
+            SubjectKind::Session,
+            vec![session("s", None, vec![(DAY, held)])],
+        );
+        let found = run(&view).suggestions;
+        assert_eq!(found[0].evidence.as_ref().unwrap().at, Some(2));
+    }
+
+    /// The row of the page is the agent's, which began before its return was sent.
+    #[test]
+    fn the_evidence_of_a_large_return_is_its_agent() {
+        let reviewer = owner(
+            Source::Conversation,
+            PartKind::ToolOutputs,
+            Thing::Tool,
+            "Agent",
+        );
+        let mut held = day(&[saving(
+            Rule::SubagentReturn,
+            "reviewer",
+            reviewer,
+            "c1:return",
+            9_000,
+        )]);
+        let extra = Extra::Output {
+            tool: "Agent".into(),
+        };
+        held.outputs.push(listed("c1:return", 50, extra));
+        let extra = Extra::Agent {
+            agent_type: "reviewer".into(),
+            own_total: 1,
+            returned: 1,
+            model: "m".into(),
+        };
+        held.agents.push(listed("c1", 7, extra));
+        let view = subject(
+            SubjectKind::Session,
+            vec![session("s", None, vec![(DAY, held)])],
+        );
+        let found = run(&view).suggestions;
+        assert_eq!(found[0].evidence.as_ref().unwrap().at, Some(7));
     }
 }

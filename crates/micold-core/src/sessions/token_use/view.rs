@@ -19,7 +19,7 @@ const DAY_MS: i64 = 86_400_000;
 const LISTED: usize = 20;
 const ROWS: usize = 500;
 /// Micold's own tools, whose outputs count as conversation.
-const MICOLD_TOOL: &str = "mcp__micold__";
+pub(super) const MICOLD_TOOL: &str = "mcp__micold__";
 
 /// One session's record.
 #[derive(Debug, Clone, Default)]

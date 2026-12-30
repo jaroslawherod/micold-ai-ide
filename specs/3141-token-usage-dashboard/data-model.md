@@ -79,7 +79,7 @@ Serialized with `serde_json`, `"v": 1`, rows as arrays. Each name stands once, i
 | `sa`, `x` | `Kinds` of all subagents; `Kinds` that R3 gave as excess (said as *estimated split*) | – |
 | `s` sources | `Owner`, `Kinds`, startup tokens, contexts with it at the start, uses | by names |
 | `o` tools | tool, calls, failed, added, carried, their two weighted sums, added + carried of failed calls | by names |
-| `g` savings | `Rule`, key (a name), owner, cases, tokens, weighted, id of the largest case and its size (of its first request) | by names |
+| `g` savings | `Rule`, key (a name), owner, cases, tokens, weighted, id of the largest case and its size (of its first request; a rebuild, which has no tokens: its weighted) | by names |
 | `lo` outputs, `lr` reads, `lb` rebuilds, `lc` compactions, `la` agents | `Entry` | 20 each, the smallest go, and `cut` says so |
 | `k` peak | the largest context and its time (a maximum, not a sum) | – |
 

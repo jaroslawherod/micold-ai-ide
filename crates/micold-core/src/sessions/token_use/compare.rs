@@ -123,6 +123,7 @@ fn tasks(subject: &SubjectUse, rule: Rule, key: &str, done_on: i64) -> Vec<(bool
     }
     spent
         .into_iter()
+        .filter(|(_, spent)| spent.requests)
         .map(|((started, _), spent)| (started.div_euclid(DAY_S) < done_on, spent))
         .collect()
 }
@@ -354,6 +355,24 @@ mod tests {
         assert_eq!(of(&view).after.map(|s| s.n), Some(3));
         view.ended.remove("t03");
         assert_eq!(of(&view).missing_after, 1);
+    }
+
+    #[test]
+    fn an_ended_task_without_a_request_is_not_compared() {
+        let mut view = project(&[
+            (-2, 1, "Read", 1),
+            (-1, 1, "Read", 1),
+            (1, 1, "Read", 1),
+            (2, 1, "Read", 1),
+            (3, 1, "Read", 1),
+        ]);
+        view.ended.insert("t90".into(), (DAY - 3) * DAY_S);
+        view.sessions.push(SessionUse {
+            id: "s90".into(),
+            task: Some("t90".into()),
+            ..SessionUse::default()
+        });
+        assert_eq!(of(&view).missing_before, 1);
     }
 
     #[test]
