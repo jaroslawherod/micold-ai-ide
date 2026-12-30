@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use micold_core::access::worker_access::{ProjectAccess, RepositoryAccess};
+use micold_core::coordination::last_size;
 use micold_core::coordination::board::Pool;
 use micold_core::coordination::board::{Ending, MoveCause, Phase, StartRefusal};
 use micold_core::coordination::child_state::ChildState;
@@ -770,6 +771,7 @@ pub(super) fn pod_view(row: &WorkerRecord) -> WorkerPodView {
         unsaved: unsaved.and_then(|text| serde_json::from_str(text).ok()),
         can_discard: kept || unreachable,
         without_pod,
+        last_size: last_size::view(row),
     }
 }
 

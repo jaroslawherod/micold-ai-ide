@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/checks/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type CoordinatorChoicesWire, type QuestionRow, type ProposalOutcome, type WorkerChangeRow, type WorkerProposal, type WorkerSettingRow, type WorkerSettingsView, type ImplementationRules, type TaskRow, type FirstLacks, type FirstRoom, type RoomKind, type Taker, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PermissionResolution, type PendingConfirmation, type SessionInputView, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult } from "../api";
+import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type CoordinatorChoicesWire, type QuestionRow, type ProposalOutcome, type WorkerChangeRow, type WorkerProposal, type WorkerSettingRow, type WorkerSettingsView, type ImplementationRules, type TaskRow, type FirstLacks, type FirstRoom, type RoomKind, type Taker, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PermissionResolution, type PendingConfirmation, type SessionInputView, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerPodView, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Session, Snapshot } from "../types";
 import type { DecidedHead, ClaudeStateReport, MemorySnapshot, RepositoryView } from "../generated/client-api";
@@ -119,6 +119,8 @@ export interface MockControl {
   endTranscript(session: SessionId): void;
   /** Gives a session the tool-card edge cases: a call that never gets a result, a result whose call is not in the history, a failed result, and a truncated one (2296 FR-003). */
   seedToolEdgeCases(session: SessionId): void;
+  /** Adds a child whose worker waits for room for a larger pod, with its last size known (#3079). */
+  seedWaitingWorker(unit: string): void;
   /** Adds prompts to a session's transcript as another window sends them, with no reply (2376). */
   addPrompts(session: SessionId, texts: string[]): void;
   /** Empties a session's transcript, as that of a session nothing was sent to (2376). */
@@ -1931,6 +1933,17 @@ export function createMockApi(): { api: Api; control: MockControl } {
         pushBatch([{ kind: "upsert", entity: { type: "child", value: released } }]);
         return { outcome: "discarded" };
       },
+      async continueAtLastSize(unit) {
+        if (!isOwner || role === "viewer") throw new ApiError("forbidden");
+        const child = (snap.children ?? []).find((c) => c.unit === unit);
+        const last = child?.pod?.last_size;
+        if (child && last?.stage === "starting") return;
+        if (last?.stage === "had_room") throw new ApiError("refused", "has_room");
+        if (!child?.pod || last?.stage !== "waits") throw new ApiError("refused", "not_waiting_for_room");
+        if (!last.can_choose) throw new ApiError("refused", "last_size_unknown");
+        const starting = { stage: "starting" as const, size: last.size, out_of_memory: last.out_of_memory };
+        pushBatch([{ kind: "upsert", entity: { type: "child", value: { ...child, pod: { ...child.pod, state: "starting", cause: null, last_size: starting } } } }]);
+      },
       async startWorkerSession(unit) {
         if (!isOwner) throw new ApiError("forbidden");
         awake((t) => t.unit === unit);
@@ -2356,6 +2369,13 @@ export function createMockApi(): { api: Api; control: MockControl } {
         addEntry(session, "assistant", "tool_call", `Bash {"command":"check ${i}"}`, id);
         addEntry(session, "user", "tool_result", `check ${i} ok`, id);
       }
+    },
+    seedWaitingWorker: (unit) => {
+      const size = { memory: "2Gi", memory_request: "2Gi", cpu: "2", cpu_request: "2" };
+      const larger = { ...size, memory: "4Gi", memory_request: "4Gi" };
+      const pod: WorkerPodView = { state: "unreachable", cause: "worker.pod.waiting_for_room", last_size: { stage: "waits", size, waits_for: larger, can_choose: true } };
+      const child: ChildRow = { unit, coordinator: "coord-1", project: "remote:github.com/acme-org/app", pod, state: "working", workspace: [], prs: [], ready_to_close: false, last_activity: 0 };
+      pushBatch([{ kind: "upsert", entity: { type: "child", value: child } }]);
     },
     seedLargeDiff: (lines) => {
       largeDiffLines = lines;

@@ -1,8 +1,9 @@
 //! #2996 T060 to T062: whether a held daemon resumes in its pod, and every transition of a worker that
 //! gets a pod of another size (FR-028 to FR-030, research R4 and R5).
 
-use micold_core::coordination::last_size::Stage;
+use micold_core::coordination::last_size::{view, Stage};
 use micold_core::coordination::worker_place::PodAt;
+use micold_core::platform::client_api::messages::LastSizeStage;
 use micold_core::coordination::worker_pod::{
     step, Accepted, Bounds, Change, Effect, Ended, InstanceSeen, Seen, SessionSeen, StartStep,
     Stepped, WorkerCause, WorkerRecord, WorkerState,
@@ -1205,6 +1206,30 @@ fn a_second_waiting_worker_is_not_touched_by_the_choice() {
     let same = run(&other, &no_room(T0 + 600));
     assert_eq!(same.record, other);
     assert_eq!(same.effects, []);
+}
+
+#[test]
+fn the_view_offers_the_choice_in_the_wait_and_shows_it_until_it_is_back() {
+    let shown = view(&waiting()).expect("it waits");
+    assert_eq!(shown.stage, LastSizeStage::Waits);
+    assert_eq!(shown.size.as_ref().unwrap().memory, SMALL.memory());
+    assert_eq!(shown.waits_for.as_ref().unwrap().memory, LARGE.memory());
+    assert!(shown.can_choose && shown.out_of_memory && !shown.not_stored);
+    let starting = view(&chosen()).expect("chosen");
+    assert_eq!(
+        (starting.stage, starting.can_choose, starting.waits_for),
+        (LastSizeStage::Starting, false, None)
+    );
+    let refused = view(&chosen().not_stored(T0 + 501).unwrap()).unwrap();
+    assert_eq!(refused.stage, LastSizeStage::Waits);
+    assert!(refused.not_stored && refused.can_choose);
+    let had_room = run(&chosen(), &pod_of(T0 + 510, LARGE, true, true)).record;
+    assert_eq!(view(&had_room).unwrap().stage, LastSizeStage::HadRoom);
+    let back = run(&chosen(), &up(T0 + 720, SMALL, true)).record;
+    assert_eq!(view(&back), None);
+    let unread = with(no_room(T0 + 600), |s| s.applied = None);
+    let unknown = view(&run(&waiting(), &unread).record).unwrap();
+    assert_eq!((unknown.size, unknown.can_choose), (None, false));
 }
 
 #[test]

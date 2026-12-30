@@ -1241,6 +1241,13 @@ pub enum RequestBody {
         #[serde(default)]
         seen: String,
     },
+    /// Let a worker that waits for room go on at its last size (#3079); answered `ok`, also when
+    /// the choice is already made. User-only; refused `not_waiting_for_room`, `has_room`,
+    /// `last_size_unknown`, `cluster_unavailable` or `not_stored`.
+    ContinueAtLastSize {
+        /// The unit's id.
+        unit: String,
+    },
     /// Start the session of a worker again, in a kept pod too (#2915 FR-019); answered `ok`.
     /// User-only.
     StartWorkerSession {
@@ -2259,6 +2266,7 @@ impl RequestBody {
             | Self::StartCoordinator { .. }
             | Self::RemoveCoordinator { .. }
             | Self::DiscardWorkerPod { .. }
+            | Self::ContinueAtLastSize { .. }
             | Self::StartWorkerSession { .. }
             | Self::GetCoordinatorRuntime { .. }
             | Self::CreateEnrollmentToken { .. }
@@ -3784,6 +3792,56 @@ pub struct WorkerPodView {
     /// Its pod was given back, or comes back: its files are kept and take no place (#2968).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub without_pod: Option<WithoutPod>,
+    /// What a worker that waits for room can go on at, and how far that got (#3079).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_size: Option<LastSizeView>,
+}
+
+/// Where a worker is with its last size (#3079).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LastSizeStage {
+    /// It waits for room for a larger pod.
+    Waits,
+    /// A user chose its last size, and that pod is on its way.
+    Starting,
+    /// Its larger pod got a node before that.
+    HadRoom,
+}
+
+/// The size of a worker's pod, as quantities.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PodSize {
+    /// The memory limit.
+    pub memory: String,
+    /// The memory request.
+    pub memory_request: String,
+    /// The processor limit.
+    pub cpu: String,
+    /// The processor request.
+    pub cpu_request: String,
+}
+
+/// The last size of a worker that waits or waited for room (#3079).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LastSizeView {
+    /// How far it is.
+    pub stage: LastSizeStage,
+    /// The last size; absent when it is not known, and then there is no choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<PodSize>,
+    /// The size of the next pod, while it waits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits_for: Option<PodSize>,
+    /// The last choice was not stored; it waits and can be chosen for again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub not_stored: bool,
+    /// It ran out of memory at `size`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub out_of_memory: bool,
+    /// The choice is offered, to who may change a coordinator.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub can_choose: bool,
 }
 
 /// A worker whose files are kept without a pod (#2968 FR-012).

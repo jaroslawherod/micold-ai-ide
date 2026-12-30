@@ -295,6 +295,8 @@ export interface OrchestratorApi {
   removeCoordinator(coordinator: string, acceptLoss?: string[]): Promise<CoordinatorRemoveResult>;
   /** Releases the kept pod of a closed worker with its unsaved work (#2915 FR-019). `seen` is the digest of what the user was shown, empty to ask; answers `loss` while it is not of what is unsaved now. Refused `not_kept`; `forbidden` for a viewer. */
   discardWorkerPod(unit: string, seen: string): Promise<WorkerDiscardResult>;
+  /** Lets a worker that waits for room go on at its last size (#3079), also when the choice is already made. Refused `not_waiting_for_room`, `has_room`, `last_size_unknown`, `cluster_unavailable` or `not_stored`; `forbidden` for a viewer. */
+  continueAtLastSize(unit: string): Promise<void>;
   /** Starts the session of a worker's kept pod again, so that its work can be saved (#2915 FR-019). Refused `not_kept`. */
   startWorkerSession(unit: string): Promise<void>;
   /** A coordinator's children, every page (#2778 M4, FR-020). Refused `not_found`. The feed keeps the snapshot's `children` current. */

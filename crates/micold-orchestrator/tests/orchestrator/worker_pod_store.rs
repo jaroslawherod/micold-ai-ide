@@ -61,6 +61,7 @@ fn last_size() -> LastSize {
     LastSize {
         size: Some(size),
         out_of_memory: true,
+        waits_for: Some(size),
         choice: Some(Choice {
             by: "ada".into(),
             at: 219,

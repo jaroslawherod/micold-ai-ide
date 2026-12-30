@@ -8,6 +8,7 @@ use super::worker_pod::{
     Change, Effect, InstanceSeen, Seen, Stepped, WorkerCause, WorkerRecord, WorkerState,
 };
 use super::worker_resize::{Counted, Resize, Size, SizesSeen};
+use crate::platform::client_api::messages::{LastSizeStage, LastSizeView, PodSize};
 
 /// What the row holds about the last size of its worker.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -16,6 +17,8 @@ pub struct LastSize {
     pub size: Option<Size>,
     /// Its last failure is a kill for want of memory under at most this size.
     pub out_of_memory: bool,
+    /// The size in force, which found no room.
+    pub waits_for: Option<Size>,
     /// The last choice made.
     pub choice: Option<Choice>,
 }
@@ -137,6 +140,48 @@ impl WorkerRecord {
     }
 }
 
+fn quantities(size: Size) -> PodSize {
+    let request = Counted::default();
+    PodSize {
+        memory: size.memory(),
+        memory_request: size.room(request),
+        cpu: size.cpu_limit(),
+        cpu_request: size.cpu(request),
+    }
+}
+
+/// What a user sees of the last size of `row`: the wait and the offer, or the choice under way.
+#[must_use]
+pub fn view(row: &WorkerRecord) -> Option<LastSizeView> {
+    let last = row.last_size.as_ref()?;
+    let stage = last.choice.as_ref().map(|choice| choice.stage);
+    if row.waits_for_room() {
+        return Some(LastSizeView {
+            stage: LastSizeStage::Waits,
+            size: last.size.map(quantities),
+            waits_for: last.waits_for.map(quantities),
+            not_stored: stage == Some(Stage::NotStored),
+            out_of_memory: last.out_of_memory,
+            can_choose: last.size.is_some() && row.pod == PodAt::Present,
+        });
+    }
+    let choice = last.choice.as_ref()?;
+    let stage = match choice.stage {
+        Stage::Asked => LastSizeStage::Starting,
+        // Until it is back: the absence is still the one that the choice was made in.
+        Stage::HadRoom if row.unlinked_since == Some(choice.at) => LastSizeStage::HadRoom,
+        _ => return None,
+    };
+    Some(LastSizeView {
+        stage,
+        size: Some(quantities(choice.size)),
+        waits_for: None,
+        not_stored: false,
+        out_of_memory: last.out_of_memory,
+        can_choose: false,
+    })
+}
+
 /// What a worker that waits for room keeps: the size of its last pod, and the choice made before.
 pub(super) fn waits(record: &WorkerRecord, seen: &Seen) -> Option<LastSize> {
     let size = seen.sizes.as_ref().and_then(|sizes| sizes.applied);
@@ -149,6 +194,7 @@ pub(super) fn waits(record: &WorkerRecord, seen: &Seen) -> Option<LastSize> {
     Some(LastSize {
         size,
         out_of_memory: matches!((killed, size), (Some(killed), Some(size)) if killed <= size.memory_mib),
+        waits_for: seen.sizes.as_ref().and_then(|sizes| sizes.in_force),
         choice: record.last_size.as_ref().and_then(|l| l.choice.clone()),
     })
 }
