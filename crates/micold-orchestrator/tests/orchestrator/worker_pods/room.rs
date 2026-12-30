@@ -275,11 +275,13 @@ impl Stand {
         }
     }
 
-    /// The daemon of `office` links again, and only then is its coordinator told to read its inbox.
+    /// What waits for the coordinator of `office` is due while its daemon is away. The daemon links
+    /// again, and only then is the coordinator told to read its inbox.
     async fn typed_when_it_links(&self, office: &Office) {
         let typed = self.typed_to(office);
         let before = typed();
-        // The look's own delivery is over by the next tick.
+        self.sql(A_MINUTE_AGO).await;
+        // Longer than two looks at the coordinators.
         tokio::time::sleep(Duration::from_millis(2_500)).await;
         assert_eq!(typed(), before);
         self.listener.revive(&office.daemon).await;

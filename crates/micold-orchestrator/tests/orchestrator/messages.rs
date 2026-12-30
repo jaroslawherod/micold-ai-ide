@@ -182,7 +182,7 @@ fn a_closed_question_cannot_be_claimed() {
 }
 
 mod service {
-    use micold_core::coordination::message::{MemoryMessageStore, MessageStore};
+    use micold_core::coordination::message::{MemoryMessageStore, MessageStore, StatePatch};
     use micold_core::coordination::unit::{CoordinatorId, NewUnit, UnitState};
     use micold_core::fleet::store::{MemoryUnitStore, UnitStore};
     use micold_orchestrator::coordination::messages::{
@@ -291,6 +291,13 @@ mod service {
         assert_eq!(out["request_id"], "r1");
         assert_eq!(pointers.len(), 1);
         assert_eq!(pointers[0].session, None);
+        // Its line was typed, which marks it.
+        let id = w.messages.list("c1").unwrap()[0].0.id.clone();
+        let typed = StatePatch {
+            pointer_pending: Some(true),
+            ..Default::default()
+        };
+        w.messages.patch(&id, &typed).unwrap();
         // A second message while the pointer is outstanding types none.
         let (_, more) = w
             .call(
@@ -418,6 +425,13 @@ mod service {
             patch: &micold_core::coordination::message::StatePatch,
         ) -> Result<bool, micold_core::fleet::store::StoreError> {
             self.0.patch(id, patch)
+        }
+        fn mark(
+            &self,
+            ids: &[String],
+            patch: &micold_core::coordination::message::StatePatch,
+        ) -> Result<(), micold_core::fleet::store::StoreError> {
+            self.0.mark(ids, patch)
         }
         fn claim_answer(
             &self,
@@ -755,6 +769,7 @@ mod service {
     /// orchestrator too; those of their own pod, or on their coordinator's daemon, are not told here.
     #[test]
     fn workers_on_a_shared_daemon_are_told_as_unreachable_and_back_once() {
+        use micold_core::coordination::wake::first_line;
         use micold_core::platform::client_api::messages::{DaemonStatus, Session, Snapshot};
         use micold_orchestrator::coordination::unit_supervision::About;
         let w = World::new();
@@ -797,9 +812,13 @@ mod service {
         look(&mut watch, &offline, 200);
         assert!(look(&mut watch, &offline, 380).is_empty());
         assert!(told().is_empty());
-        let pointers = look(&mut watch, &offline, 381);
-        assert_eq!(pointers.len(), 1, "it wakes the coordinator");
-        assert_eq!(pointers[0].session, None);
+        assert!(look(&mut watch, &offline, 381).is_empty());
+        let wakes = |now| first_line(&w.messages.list("c1").unwrap(), now);
+        assert_eq!(
+            (wakes(441), wakes(442)),
+            (false, true),
+            "it wakes the coordinator after its minute (#3230)"
+        );
         look(&mut watch, &offline, 391);
         assert_eq!(
             told(),
@@ -864,35 +883,7 @@ mod service {
         assert!(told.is_empty());
     }
 
-    /// #2995: a message whose pointer could not be made after it was stored gets it on the next look.
-    #[test]
-    fn a_worker_told_as_unreachable_without_a_pointer_gets_one() {
-        use micold_core::coordination::message::StatePatch;
-        use micold_core::platform::client_api::messages::DaemonStatus;
-        let w = World::new();
-        let units = w.units.units().unwrap();
-        let offline = seen(Some(DaemonStatus::Offline));
-        let mut watch = LostWatch::default();
-        watch.look(&offline, &units, &Answers::new(), 0);
-        let look = |now: i64| {
-            let about = |_: &_| Some(Default::default());
-            let first = &units[..1];
-            tell_away(&w.env(now), &watch, &offline, first, &|_| false, &about).len()
-        };
-        assert_eq!(look(181), 1);
-        let id = w.messages.list("c1").unwrap()[0].0.id.clone();
-        let lacks = StatePatch {
-            pointer_pending: Some(false),
-            ..Default::default()
-        };
-        w.messages.patch(&id, &lacks).unwrap();
-        assert_eq!((look(191), look(201)), (1, 0));
-        w.messages.patch(&id, &lacks).unwrap();
-        assert_eq!(look(241), 0, "one that its reader let go of is left");
-        assert_eq!(w.messages.list("c1").unwrap().len(), 1);
-    }
-
-    /// #2995: a unit that cannot be told of takes no pointer from the others.
+    /// #2995: a unit that cannot be told of takes no message from the others.
     #[test]
     fn one_worker_that_cannot_be_told_of_silences_no_other() {
         use micold_core::platform::client_api::messages::DaemonStatus;
@@ -913,9 +904,9 @@ mod service {
             now: 181,
         };
         let about = |_: &_| Some(Default::default());
-        let told = tell_away(&env, &watch, &offline, &units, &|_| false, &about);
-        let told: Vec<&str> = told.iter().map(|p| p.coordinator.as_str()).collect();
-        assert_eq!(told, ["c1"]);
+        tell_away(&env, &watch, &offline, &units, &|_| false, &about);
+        let told = |coordinator| failing.list(coordinator).unwrap().len();
+        assert_eq!((told("c1"), told("c2")), (2, 0));
     }
 
     /// BUG-2829: where unlinked daemons are kept, a unit is never ended for its daemon being offline,

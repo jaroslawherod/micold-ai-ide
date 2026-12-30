@@ -13,6 +13,7 @@ use micold_core::coordination::main_ci::{
 };
 use micold_core::coordination::message::{MessageStore, NewMessage, StoredMessage};
 use micold_core::coordination::pr_monitor::CiReason;
+use micold_core::coordination::wake::CoordinatorEvent;
 use micold_core::fleet::store::{CoordinatorStore as _, StoreError, UnitStore};
 use micold_core::platform::process::RunOutcome;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
@@ -335,15 +336,9 @@ impl Read<'_> {
                 };
                 new.extend(self.state.tell(cycle, reader).into_iter().map(|e| {
                     let id = new_id();
-                    event(
-                        coordinator,
-                        None,
-                        None,
-                        &id,
-                        e.event_type,
-                        &e.subject,
-                        &e.body,
-                    )
+                    let kind = CoordinatorEvent::parse(e.event_type)
+                        .expect("every type of main_ci is a coordinator event");
+                    event(coordinator, None, &id, kind, &e.subject, &e.body)
                 }));
             }
         }

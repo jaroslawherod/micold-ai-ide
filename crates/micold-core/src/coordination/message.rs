@@ -235,8 +235,13 @@ pub struct MessageState {
     pub asker_gone_at: Option<i64>,
     /// The reader acknowledged it.
     pub acked_at: Option<i64>,
-    /// A pointer was typed for it and not acknowledged.
+    /// A pointer was typed for it and not acknowledged. In a coordinator's inbox: a line that was
+    /// typed told of it (#3230), set on every message that the line counted.
     pub pointer_pending: bool,
+    /// When `read_inbox` last returned it to the coordinator (#3230).
+    pub listed_at: Option<i64>,
+    /// When it left the coordinator's inbox as out of date (#3230).
+    pub withdrawn_at: Option<i64>,
 }
 
 /// A change to [`MessageState`]; `None` fields stay as they are.
@@ -252,10 +257,14 @@ pub struct StatePatch {
     pub acked_at: Option<i64>,
     /// Set `pointer_pending`.
     pub pointer_pending: Option<bool>,
+    /// Set `listed_at`, also when it is set.
+    pub listed_at: Option<i64>,
+    /// Set `withdrawn_at` when unset.
+    pub withdrawn_at: Option<i64>,
 }
 
 impl MessageState {
-    /// Apply `patch`: a time already set is kept.
+    /// Apply `patch`: a time already set is kept, but `listed_at` is the last one.
     pub fn apply(&mut self, patch: &StatePatch) {
         self.escalated_at = self.escalated_at.or(patch.escalated_at);
         self.dismissed_at = self.dismissed_at.or(patch.dismissed_at);
@@ -264,6 +273,8 @@ impl MessageState {
         if let Some(p) = patch.pointer_pending {
             self.pointer_pending = p;
         }
+        self.listed_at = patch.listed_at.or(self.listed_at);
+        self.withdrawn_at = self.withdrawn_at.or(patch.withdrawn_at);
     }
 }
 
@@ -377,28 +388,32 @@ impl Inbox {
     }
 }
 
+/// Whether the message `m` in state `s` is in the inbox of `reader` (`None` = the coordinator's
+/// session), as [`inbox`] lists it.
+pub fn listed(m: &StoredMessage, s: &MessageState, reader: Option<&str>) -> bool {
+    m.message.to_session.as_deref() == reader
+        && s.asker_gone_at.is_none()
+        && s.acked_at.is_none()
+        && s.withdrawn_at.is_none()
+        && (m.message.kind != MessageKind::Question
+            || (reader.is_none() && question_status(s) == QuestionStatus::Pending))
+}
+
 /// The inbox of `reader` (`None` = the coordinator's session) over one coordinator's `messages`.
 /// A question is listed while it is open and not acknowledged; every other kind is listed until
-/// acknowledged (contracts/mcp-tools.md, `read_inbox`). A message whose `asker_gone_at` is set is not delivered.
+/// acknowledged (contracts/mcp-tools.md, `read_inbox`). A message whose `asker_gone_at` is set is not
+/// delivered, and neither is a withdrawn one (#3230).
 pub fn inbox(messages: &[(StoredMessage, MessageState)], reader: Option<&str>) -> Inbox {
     let mut out = Inbox::default();
     let mut sorted: Vec<&(StoredMessage, MessageState)> = messages.iter().collect();
     sorted.sort_by_key(|(m, _)| m.seq);
     for (m, s) in sorted {
-        if m.message.to_session.as_deref() != reader || s.asker_gone_at.is_some() {
+        if !listed(m, s, reader) {
             continue;
         }
         let item = m.clone();
         match m.message.kind {
-            MessageKind::Question => {
-                if reader.is_none()
-                    && s.acked_at.is_none()
-                    && question_status(s) == QuestionStatus::Pending
-                {
-                    out.questions.push(item);
-                }
-            }
-            _ if s.acked_at.is_some() => {}
+            MessageKind::Question => out.questions.push(item),
             MessageKind::Done => out.dones.push(item),
             MessageKind::Event => out.events.push(item),
             MessageKind::Answer if reader.is_none() => out.notices.push(item),
@@ -430,6 +445,9 @@ pub trait MessageStore: Send + Sync {
     fn list_all(&self) -> Result<Vec<(StoredMessage, MessageState)>, StoreError>;
     /// Apply `patch` to message `id`; false when there is none.
     fn patch(&self, id: &str, patch: &StatePatch) -> Result<bool, StoreError>;
+    /// Apply `patch` to every message of `ids`, to all or to none. An id that is not there is passed
+    /// over.
+    fn mark(&self, ids: &[String], patch: &StatePatch) -> Result<(), StoreError>;
     /// Record `by` and `answer_id` on question `id` when nobody answered it yet (the conditional
     /// update of FR-033); false when someone did.
     fn claim_answer(&self, id: &str, by: &AnsweredBy, answer_id: &str) -> Result<bool, StoreError>;
@@ -507,6 +525,16 @@ impl MessageStore for MemoryMessageStore {
             }
             None => false,
         })
+    }
+
+    fn mark(&self, ids: &[String], patch: &StatePatch) -> Result<(), StoreError> {
+        let mut inner = self.lock();
+        for id in ids {
+            if let Some((_, state)) = inner.rows.get_mut(id) {
+                state.apply(patch);
+            }
+        }
+        Ok(())
     }
 
     fn claim_answer(&self, id: &str, by: &AnsweredBy, answer_id: &str) -> Result<bool, StoreError> {

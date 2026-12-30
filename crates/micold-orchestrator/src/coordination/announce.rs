@@ -8,7 +8,8 @@ use std::sync::Arc;
 
 use micold_core::coordination::coordinator_pod::TemplateSeen;
 use micold_core::coordination::places::Asks;
-use micold_core::coordination::queue::{auto_start_target, look, Looked, CAPACITY_FREE_EVENT};
+use micold_core::coordination::queue::{auto_start_target, look, Looked};
+use micold_core::coordination::wake::CoordinatorEvent;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use serde_json::json;
 
@@ -141,7 +142,8 @@ fn announce(
     for coordinator in &running {
         let all = env.messages.list(coordinator).map_err(internal)?;
         let open = all.iter().any(|(m, s)| {
-            m.message.event_type.as_deref() == Some(CAPACITY_FREE_EVENT) && s.acked_at.is_none()
+            m.message.event_type.as_deref() == Some(CoordinatorEvent::CapacityFree.as_str())
+                && s.acked_at.is_none()
         });
         if open {
             unread.insert(coordinator.clone());
@@ -181,9 +183,12 @@ fn announce(
             messages: vec![event(
                 &coordinator,
                 None,
-                None,
-                &format!("{CAPACITY_FREE_EVENT}:{coordinator}:t{}", env.now),
-                CAPACITY_FREE_EVENT,
+                &format!(
+                    "{}:{coordinator}:t{}",
+                    CoordinatorEvent::CapacityFree.as_str(),
+                    env.now
+                ),
+                CoordinatorEvent::CapacityFree,
                 "capacity free: you can start a queued task",
                 &json!({ "tasks": list }).to_string(),
             )],
