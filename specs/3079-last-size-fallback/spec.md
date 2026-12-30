@@ -200,6 +200,7 @@ what it says.
 - **FR-013**: A kill for want of memory from before the choice MUST NOT start the worker again while the memory limit in force
   is at most the one that was in force at the choice, also when it was lowered since and is still above the last size. It MUST count again,
   as #2996 FR-028 says, once a memory limit above the one at the choice is confirmed. A kill after the choice MUST count as FR-028 says.
+  This MUST hold over a restart of the orchestrator and of the listener, also after the worker is back.
 - **FR-014**: The worker's diagnostics MUST show the size that it runs with, and that a larger value waits for its next pod.
 
 **Who is told**
@@ -252,7 +253,8 @@ what it says.
 ### Key Entities
 
 - **Choice of the last size**: for one worker; who made it and when, the last size, and the value in force at that moment.
-  It is spent when the worker is back in a pod of the last size.
+  It is spent when the worker is back in a pod of the last size; the memory limit in force at the choice is kept
+  for as long as FR-013 needs it.
 - **Last size**: for each worker that ran; memory and processor, request and limit, of the pod that was last on a node.
 - **Room answer**: for an open proposal of a larger size; room, no room or not known, and when it was found. Not stored as
   part of the proposal.
@@ -268,9 +270,8 @@ what it says.
 - **SC-003**: In every test, the project's value and its list of changes are the same before and after the choice.
 - **SC-004**: In every test without a choice, 0 workers go on at their last size.
 - **SC-005**: While no memory limit above the one at the choice is confirmed, the worker is started again 0 times for a kill from
-  before the choice, and 100% of its pods after it is back
-  ask for the value in force.
-- **SC-006**: The coordinator gets exactly one message for a choice whose pod is placed within the relink bound.
+  before the choice, and 100% of its pods after it is back ask for the value in force.
+- **SC-006**: The coordinator gets exactly one message for a choice after which the worker is back within the relink bound.
 - **SC-007**: In tests with a known free size and known quotas, 0 answers say that there is room when there is none, or the
   reverse.
 
