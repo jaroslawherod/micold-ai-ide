@@ -15,17 +15,20 @@ const ACME: &str = "fake-good-acme-0123456789";
 const GLOBEX: &str = "fake-good-globex-9876543210";
 const ACME_URL: &str = "https://github.com/acme/lib";
 const GLOBEX_URL: &str = "https://github.com/globex/app";
+/// How a held token names its project: without the daemon the project's id starts with.
+const ACME_PROJECT: &str = "remote:github.com/acme/lib";
+const GLOBEX_PROJECT: &str = "remote:github.com/globex/app";
 
-/// The tokens `daemon` holds for `projects`. The daemon is the suite's: a token it holds for
-/// another test's project is not counted.
-fn held(api: &Api, daemon: &str, projects: &[&str]) -> Vec<Value> {
+/// The tokens `daemon` holds for this test's two projects. The daemon is the suite's: a token it
+/// holds for another test's project is not counted.
+fn held(api: &Api, daemon: &str) -> Vec<Value> {
     let mut ws = api.connect();
     let reply = ws
         .ask(json!({"type":"get_held_tokens","daemon":daemon}))
         .expect("get_held_tokens");
     assert_eq!(reply["type"], "held_tokens", "{reply}");
     let mut tokens = reply["tokens"].as_array().expect("tokens").clone();
-    tokens.retain(|t| projects.iter().any(|p| t["project"] == *p));
+    tokens.retain(|t| t["project"] == ACME_PROJECT || t["project"] == GLOBEX_PROJECT);
     tokens
 }
 
@@ -180,24 +183,15 @@ fn each_project_clones_fetches_and_works_with_its_own_token() {
     only_own(&api, "globex/app", GLOBEX, globex_clone);
 
     // FR-017: the daemon reports three tasks, each with the token of its project, no value.
-    let own = [acme.as_str(), globex.as_str()];
-    let rows = held(&api, daemon, &own);
+    let rows = held(&api, daemon);
     let of = |project: &str, name: &str| {
         rows.iter()
             .filter(|r| r["project"] == project && r["name"] == name)
             .count()
     };
     assert_eq!(rows.len(), 3, "three tasks hold a token: {rows:?}");
-    assert_eq!(
-        of("remote:github.com/acme/lib", "acme-token"),
-        2,
-        "{rows:?}"
-    );
-    assert_eq!(
-        of("remote:github.com/globex/app", "globex-token"),
-        1,
-        "{rows:?}"
-    );
+    assert_eq!(of(ACME_PROJECT, "acme-token"), 2, "{rows:?}");
+    assert_eq!(of(GLOBEX_PROJECT, "globex-token"), 1, "{rows:?}");
     only_own(&api, "acme/lib", ACME, acme_clone);
 
     // SC-003: no reply, log, argv or environment held a value.
@@ -238,7 +232,7 @@ fn each_project_clones_fetches_and_works_with_its_own_token() {
     api.until(
         "the held tokens to be released",
         Duration::from_secs(60),
-        || held(&api, daemon, &own).is_empty().then_some(()),
+        || held(&api, daemon).is_empty().then_some(()),
     );
     let left = api.exec_daemon(
         0,
