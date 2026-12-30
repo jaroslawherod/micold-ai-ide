@@ -3207,6 +3207,7 @@ impl DaemonState {
         let launch = uuid::Uuid::new_v4().to_string();
         let project = self.project_name_of(id);
         let worktrees = self.worktrees_of(id);
+        let rules = self.task_at(cwd).and_then(|task| self.held_rules.of(&task));
         let launch = FlowLaunch {
             id: &launch,
             workspace: cwd,
@@ -3215,6 +3216,7 @@ impl DaemonState {
             auto_fix: self
                 .task_at(cwd)
                 .and_then(|task| self.held_fix_rules.of(&task)),
+            rules: rules.as_deref(),
         };
         self.task_flows()?.launch(&flow, &launch).map(Some)
     }
@@ -5471,6 +5473,16 @@ impl DaemonState {
     /// The issue tracker handed to this daemon for `project` with a work order, if any (#2341).
     pub fn held_trackers(&self) -> &crate::trackers::held_trackers::HeldTrackers {
         &self.held_trackers
+    }
+
+    /// The implementation rules held for each task's worker (#3160).
+    pub fn held_rules(
+        &self,
+    ) -> &crate::platform::held_fix_rule::HeldFixRules<
+        micold_core::coordination::work_order::TaskId,
+        String,
+    > {
+        &self.held_rules
     }
 
     /// The rule each task's order gave its worker (#3072).

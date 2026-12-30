@@ -368,6 +368,7 @@ fn a_flow_goes_with_its_workspace_and_one_that_never_ran_with_the_next_start() {
         worktrees: &worktrees,
         project: None,
         auto_fix: None,
+        rules: None,
     };
     kept.flows.launch(&second, &launch).unwrap();
     let third = next(3);
