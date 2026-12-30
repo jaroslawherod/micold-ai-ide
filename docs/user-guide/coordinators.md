@@ -630,6 +630,17 @@ The coordinator is told only when something is left:
 | `hand_off_given_up` | The worker did not finish the hand-off, or its pod did not come back for it, with the `reason`. The task stays Done | Check the acceptance lines yourself and close the issue, or make a new task |
 | `answer_undelivered` | The hand-off is over, and the worker did not confirm that it read this answer or message; `text` is what was sent | Make a new task when it asked for more work |
 
+### Review a task's changes
+
+Every task whose worker has started has a **Review changes** button, beside its pull request where it
+has one: on the board card, the workers' lists, the decision dialog and a question about its failed
+checks. It opens the changes of the worker's worktree, per file, on its pull request where there is one.
+
+Write a note, comment on lines, and press **Send feedback**: both reach the task's worker, a parked one
+is brought back, and the task stays in its phase. In CI and REVIEW/SHIP, **Request changes** sends the
+same and returns the task to IMPLEMENT. In REVIEW/SHIP an owner can also **Approve** here. The feedback
+stays in Micold; nothing is posted to the pull request. A viewer reads the changes only.
+
 ### Pull requests
 
 A pull request chip reads `project/repository #number · state · CI status` once a worker

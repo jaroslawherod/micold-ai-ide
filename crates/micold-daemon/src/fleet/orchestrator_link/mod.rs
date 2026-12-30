@@ -91,6 +91,8 @@ const CAPABILITIES: &[&str] = &[
     micold_core::coordination::work_order::CAP_TOKEN_USE_DRAIN,
     // It hands a waiting message over during a turn, and tells when the agent has it (#3218).
     micold_core::coordination::work_order::CAP_SEND_NOW,
+    // It renders draft comments without sending them, and marks them sent (#3178).
+    micold_core::coordination::work_order::CAP_REVIEW_RENDER,
 ];
 
 /// The project identities a link announces: every catalog project's but a coordinator state
