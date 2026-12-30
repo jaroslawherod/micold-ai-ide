@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-duu3a2
 started: 2026-12-28
 phase: milestones
-next_step: "M2: review round 1 findings fixed; round 2 on the fix diff, then the PR from /tmp/s/pr-title and pr-body.md. T064 waits for the owner's real-sizes.json; its constants and test follow in M3."
+next_step: "M3: T079-T091. Also M2 round-2 MINOR: TotalCard.tsx tokenUse.subagents and SourcesCard.tsx tokenUse.micoldOutputs lack whole-figure labels. T064 waits for the owner's real-sizes.json."
 prs:
   - pr: 3148
     purpose: design
@@ -21,6 +21,9 @@ prs:
     purpose: M1
     state: merged
     sha: 007daa47
+  - pr: 3239
+    purpose: M2
+    state: merged
 milestones:
   - id: M1
     tasks: T001-T063
@@ -31,7 +34,7 @@ milestones:
     tasks: T064-T078
     tier: full
     deliverable: "A coordinator's page shows what woke it, whose text fills it and what its tasks cost; a project's page lists its tasks by cost; both have the measurements"
-    state: queued
+    state: merged
   - id: M3
     tasks: T079-T091
     tier: full
