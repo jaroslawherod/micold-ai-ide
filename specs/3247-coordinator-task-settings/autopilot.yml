@@ -12,18 +12,19 @@ model: opus
 supervised: false
 worktree_branch: task-4388f0b7
 started: 2026-12-30
-phase: tasks
-next_step: "design PR open; after the merge: milestone M1"
+phase: M1
+next_step: "M1: verify T008 (mise run check, test-core, client tsc), then T003-T006, T009-T015"
 prs:
   - pr: 3264
     purpose: design
-    state: open
+    state: merged
+    merge: 9e5f311bcec41e705393e4cfc06f5b15d4489cab
 milestones:
   - id: M1
     tasks: T001-T015
     tier: full
     deliverable: "An owner sets on a coordinator's settings view whether its merges need approval, and merge, board and agents follow it"
-    state: queued
+    state: running
   - id: M2
     tasks: T016-T025
     tier: full
@@ -65,6 +66,291 @@ tasks:
       - gate: scoped-gate
         status: excluded
         reason: documents only
+  - id: T001
+    unit: M1
+    model: sonnet
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: pending
+      - gate: client-e2e
+        status: excluded
+        reason: no visible change in this task
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
+  - id: T002
+    unit: M1
+    model: sonnet
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: pending
+      - gate: client-e2e
+        status: excluded
+        reason: no visible change in this task
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
+  - id: T003
+    unit: M1
+    model: sonnet
+    effort: high
+    executes: unit
+    state: queued
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: pending
+      - gate: client-e2e
+        status: excluded
+        reason: no visible change in this task
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
+  - id: T004
+    unit: M1
+    model: sonnet
+    effort: high
+    executes: unit
+    state: queued
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: pending
+      - gate: client-e2e
+        status: excluded
+        reason: no visible change in this task
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
+  - id: T005
+    unit: M1
+    model: sonnet
+    effort: high
+    executes: unit
+    state: queued
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: pending
+      - gate: client-e2e
+        status: excluded
+        reason: no visible change in this task
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
+  - id: T006
+    unit: M1
+    model: sonnet
+    effort: high
+    executes: unit
+    state: queued
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: pending
+      - gate: client-e2e
+        status: excluded
+        reason: no visible change in this task
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
+  - id: T007
+    unit: M1
+    model: sonnet
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: pending
+      - gate: client-e2e
+        status: excluded
+        reason: no visible change in this task
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
+  - id: T008
+    unit: M1
+    model: sonnet
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: pending
+      - gate: client-e2e
+        status: excluded
+        reason: no visible change in this task
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
+  - id: T009
+    unit: M1
+    model: sonnet
+    effort: high
+    executes: unit
+    state: queued
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: pending
+      - gate: client-e2e
+        status: excluded
+        reason: no visible change in this task
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
+  - id: T010
+    unit: M1
+    model: sonnet
+    effort: high
+    executes: unit
+    state: queued
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: pending
+      - gate: client-e2e
+        status: excluded
+        reason: no visible change in this task
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
+  - id: T011
+    unit: M1
+    model: sonnet
+    effort: high
+    executes: unit
+    state: queued
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: pending
+      - gate: client-e2e
+        status: run
+        result: pending
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
+  - id: T012
+    unit: M1
+    model: sonnet
+    effort: high
+    executes: unit
+    state: queued
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: pending
+      - gate: client-e2e
+        status: run
+        result: pending
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
+  - id: T013
+    unit: M1
+    model: sonnet
+    effort: high
+    executes: unit
+    state: queued
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: pending
+      - gate: client-e2e
+        status: run
+        result: pending
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
+  - id: T014
+    unit: M1
+    model: sonnet
+    effort: high
+    executes: unit
+    state: queued
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: pending
+      - gate: client-e2e
+        status: run
+        result: pending
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
+  - id: T015
+    unit: M1
+    model: sonnet
+    effort: high
+    executes: unit
+    state: queued
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: pending
+      - gate: client-e2e
+        status: excluded
+        reason: no visible change in this task
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
 decisions:
   - id: D1
     phase: spec
@@ -195,7 +481,10 @@ reviews:
     verdict: "CLEAN: 2 MINOR, both fixed in tasks.md only"
 declined: []
 handover: |
-  None.
+  Done: T001, T002, T007 (92577e46b), T008 written (56ad9f49a) but not verified: mise run check not re-run after two match fixes, no test-core, clippy or client tsc.
+  Placeholders: settings None in coordination/coordinators.rs, core From<CoordinatorRecord>, coordination/queue.rs; ProjectBoard.overridden_by default in queue.rs; ws.rs refuses set_coordinator_setting and preview_approval as unsupported and ignores confirm on set_coordinator_projects.
+  core resolve takes project as Option<(identity, value)>; CoordinatorView also carries settings.
+  Next: verify T008, then T003, T004 (migration number 0052 if still free). Disk: the node filesystem was full (27M free); check df before any build.
 escalation: None.
 followups: []
 phase_times:
