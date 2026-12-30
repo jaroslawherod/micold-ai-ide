@@ -11,7 +11,7 @@ use super::*;
 const LOOKS: Duration = Duration::from_secs(5);
 
 /// What was stored until now, was stored a second more than half an hour earlier.
-const HALF_AN_HOUR_AGO: &str = "UPDATE messages SET created_at = created_at - 1801";
+pub(super) const HALF_AN_HOUR_AGO: &str = "UPDATE messages SET created_at = created_at - 1801";
 
 impl Stand {
     /// The coordinator of `office` in no turn, with an empty inbox: how many lines tell it to read.
