@@ -13,13 +13,14 @@ import { ConfirmDialog } from "../../../ui/ConfirmDialog";
 import type { OverflowMenuItem } from "../../../ui/OverflowMenu";
 import { UnsavedWorkList } from "../../../ui/UnsavedWorkList";
 import { useSnapshot } from "../../platform/sidebar/SnapshotProvider";
+import { useOpenTokenUse } from "../../sessions/tokenUse/open";
 import { composerState, projectLabel } from "../coordinatorCauseKey";
 import { NewCoordinatorDialog } from "../NewCoordinatorDialog";
 
 export interface CoordinatorActions {
   /** Start or Start again, where the state allows it and the user may. */
   start?: OverflowMenuItem;
-  /** Every action of the menu; none for who may only read. */
+  /** Every action of the menu; who may only read has Token use alone. */
   items: OverflowMenuItem[];
   /** Why the last start was refused, in words. */
   failure: string | null;
@@ -41,6 +42,9 @@ export function useCoordinatorActions(c: CoordinatorView): CoordinatorActions {
     setLoss(null);
     setDialog(which);
   };
+  const openTokenUse = useOpenTokenUse();
+  // Every role may read it (#3141), so it stands before what only changes.
+  const tokens: OverflowMenuItem = { id: "coordinator-token-use", label: t("tokenUse.menu"), icon: "chart-box-outline", onPress: () => openTokenUse({ kind: "coordinator", id: c.id }) };
   const close = () => {
     clear();
     setDialog(null);
@@ -58,10 +62,11 @@ export function useCoordinatorActions(c: CoordinatorView): CoordinatorActions {
     items: mayChange
       ? [
           ...(start ? [start] : []),
+          tokens,
           { id: "coordinator-edit", label: t("coordinator.action.editProjects"), icon: "pencil-outline", disabled: busy, onPress: () => open("edit") },
           { id: "coordinator-remove", label: t("coordinator.action.remove"), icon: "delete-outline", destructive: true, disabled: busy, onPress: () => open("remove") },
         ]
-      : [],
+      : [tokens],
     failure: failure && dialog === null ? t(failure) : null,
     dialogs: (
       <>

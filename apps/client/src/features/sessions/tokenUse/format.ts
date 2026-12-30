@@ -11,7 +11,7 @@ export const formatLocale = (locale: string) => (locale === PSEUDO_LOCALE ? "en"
 
 export function formatTokens(locale: string, n: number): { shown: string; whole: string } {
   const whole = new Intl.NumberFormat(formatLocale(locale)).format(n);
-  if (n <= WHOLE_UP_TO) return { shown: whole, whole };
+  if (Math.abs(n) <= WHOLE_UP_TO) return { shown: whole, whole };
   const compact = new Intl.NumberFormat(formatLocale(locale), { notation: "compact", minimumFractionDigits: 1, maximumFractionDigits: 1 });
   return { shown: compact.format(n), whole };
 }
@@ -25,7 +25,8 @@ export const wireMessage = (of: string, name: string) => `tokenUse.${of}.${name.
 
 export const partName = (t: Translator["t"], part: string) => t(wireMessage("part", part));
 
-export const sourceName = (t: Translator["t"], source: string) => t(wireMessage("source", source));
+/** A coordinator's harness is its own, not a project's (US4.3). */
+export const sourceName = (t: Translator["t"], source: string, coordinator = false) => t(coordinator && source === "harness" ? "tokenUse.source.harnessOwn" : wireMessage("source", source));
 
 export const kindName = (t: Translator["t"], kind: string) => t(wireMessage("kind", kind));
 

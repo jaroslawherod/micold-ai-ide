@@ -6,7 +6,7 @@
 //! writer tasks own the socket sink. That keeps a slow or stuck client from blocking the state lock.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -299,7 +299,7 @@ pub struct DaemonState {
     prompt_endings: Arc<crate::sessions::permission::Endings>,
     /// The turns structured sessions' stdout readers ended, and the ends of their output, on
     /// their way to the input driver (#941 research R2): a reader never takes the state's lock.
-    input_feed: crate::sessions::plan_usage::Feed<crate::sessions::structured::TurnClosed>,
+    input_feed: super::runtime::InputFeed,
     /// Held across keeping a reading and telling the windows, so two sources offering at once
     /// push in the order they were kept (feature 944).
     plan_usage_offer: RankedMutex<()>,
@@ -602,16 +602,60 @@ fn holds_failure(cell: &EnvIncludeCell) -> bool {
     cell.get().is_some_and(ResolvedEnv::failed)
 }
 
-/// A user message whose turn a lock section opened, to be written off the lock
-/// ([`DaemonState::deliver`], #941 R2). Its text and pictures are never logged.
+/// The user messages one lock section decided to write to a session's CLI, in order, to be written
+/// off the lock ([`DaemonState::deliver`], #941 R2): the one whose turn it opened, and the messages
+/// sent now that go into a turn (#3218). Never empty; its texts and pictures are never logged.
 pub struct Delivery {
     session: SessionId,
     child: Arc<StructuredSession>,
-    /// The turn the section opened for it.
+    writes: VecDeque<Write>,
+}
+
+/// One of them.
+struct Write {
     turn: micold_core::sessions::structured::TurnId,
-    message: Message,
-    /// The queue entry it was, and who queued it: put back at the head should the write fail.
-    queued: Option<(QueueEntryId, u64)>,
+    message: Written,
+    place: super::write_order::WritePlace<micold_core::sessions::structured::TurnId>,
+}
+
+/// What a [`Write`] writes, and so what a failure does with it.
+enum Written {
+    /// Sent to an idle session: its sender is told.
+    Sent(Message),
+    /// The queue's head: put back there.
+    Queued(QueuedMessage),
+    /// Sent now (#3218): it may have been received in part, so it returns marked.
+    Handed {
+        uuid: uuid::Uuid,
+        entry: QueuedMessage,
+        opens: bool,
+    },
+}
+
+impl Delivery {
+    fn new(
+        session: SessionId,
+        child: Arc<StructuredSession>,
+        writes: impl IntoIterator<Item = (micold_core::sessions::structured::TurnId, Written)>,
+    ) -> Self {
+        let writes = writes.into_iter().map(|(turn, message)| Write {
+            turn,
+            message,
+            place: child.will_write(turn),
+        });
+        let writes = writes.collect();
+        Self {
+            session,
+            child,
+            writes,
+        }
+    }
+
+    /// Whether one of them opened a turn.
+    fn opens(&self) -> bool {
+        let opens = |write: &Write| !matches!(write.message, Written::Handed { opens: false, .. });
+        self.writes.iter().any(opens)
+    }
 }
 
 /// An interrupt the daemon wrote, for its overdue timer (#941 FR-015).
@@ -1570,6 +1614,25 @@ impl DaemonState {
             .map(|runtime| runtime.current())
             .and_then(|config| config.session.worker_auto_compact.setting().ok())
             .unwrap_or_default()
+    }
+
+    /// The auto-compact setting of the session `id` when it is a coordinator's (#3229):
+    /// `[session.coordinator_auto_compact]` as it is now, or its default without a configuration.
+    /// Takes the state lock ([`Self::role_of_launch`]).
+    fn coordinator_auto_compact_for(
+        &self,
+        id: SessionId,
+        cwd: &Path,
+    ) -> Option<micold_core::sessions::auto_compact::AutoCompact> {
+        use micold_core::workspaces::depth::Role;
+        if !matches!(self.role_of_launch(id, cwd), Some(Role::Coordinator)) {
+            return None;
+        }
+        let table = self
+            .config_current()
+            .map(|config| config.session.coordinator_auto_compact.clone())
+            .unwrap_or_default();
+        Some(table.setting().unwrap_or_default())
     }
 
     fn configured_ai_cli(
@@ -4864,9 +4927,7 @@ impl DaemonState {
     }
 
     /// The structured sessions' turn ends, for [`crate::platform::server::spawn_input_driver`] (#941).
-    pub fn input_feed(
-        &self,
-    ) -> &crate::sessions::plan_usage::Feed<crate::sessions::structured::TurnClosed> {
+    pub fn input_feed(&self) -> &super::runtime::InputFeed {
         &self.input_feed
     }
 
@@ -5725,8 +5786,9 @@ impl DaemonState {
         let sessions: Vec<SessionId> = inner.live.lock().keys().copied().collect();
         let mut deliveries = Vec::new();
         for session in sessions {
-            if let Some(delivery) = Self::pump_locked(inner, session) {
-                deliveries.push((delivery, Self::follow_turn(inner, session, true, false)));
+            if let Some(delivery) = Self::step_locked(inner, session) {
+                let opened = delivery.opens();
+                deliveries.push((delivery, Self::follow_turn(inner, session, opened, false)));
                 Self::save_queue_locked(inner, session);
                 Self::broadcast_input(inner, session);
             }
@@ -6771,9 +6833,18 @@ impl DaemonState {
         session: SessionId,
         reason: micold_core::platform::protocol::messages::WithdrawReason,
     ) {
-        let inner = self.lock();
+        use micold_core::platform::protocol::messages::WithdrawReason;
+        let mut guard = self.lock();
+        let inner = &mut *guard;
         let withdrawn = inner.prompts.lock().withdraw_session(session, reason);
-        Self::broadcast_locked(&inner, withdrawn);
+        // The turn after the ended one waits for none of these: a message sent now opened it (#3218).
+        let goes_on = reason == WithdrawReason::TurnEnded
+            && !withdrawn.is_empty()
+            && Self::turn_is_idle(inner, session) == Some(false);
+        let changed = goes_on && Self::apply_activity(inner, session, ActivityEvent::TurnBegan);
+        Self::broadcast_locked(inner, withdrawn);
+        drop(guard);
+        self.after_turn_activity(changed);
     }
 
     /// Apply `hook` to `session`'s activity as the hook receiver does, and push the catalog when
@@ -9322,8 +9393,12 @@ impl DaemonState {
                 let effective_model = self.effective_model_for(plan.provider, plan.model.clone());
                 let mut ai_cli_env =
                     ai_cli_env.expect("the launch gate resolves every AI-CLI start's environment");
-                self.worker_auto_compact_for(&plan.cwd)
-                    .apply(plan.provider, &mut ai_cli_env);
+                match self.coordinator_auto_compact_for(id, &plan.cwd) {
+                    Some(setting) => setting.apply_unless_set(plan.provider, &mut ai_cli_env),
+                    None => self
+                        .worker_auto_compact_for(&plan.cwd)
+                        .apply(plan.provider, &mut ai_cli_env),
+                }
                 let mut spec = LaunchSpec {
                     cwd: plan.cwd.clone(),
                     session_id: id.0,
@@ -9587,11 +9662,11 @@ impl DaemonState {
             )
         };
         // A send fails only once the service is stopping.
-        let turn_ends = self.input_feed.sender();
-        let on_turn_end = move |closed| {
-            let _ = turn_ends.send(closed);
+        let reports = self.input_feed.sender();
+        let on_report = move |report| {
+            let _ = reports.send(report);
         };
-        StructuredSession::spawn(id, spec, extra, on_event, on_turn_end, on_end)
+        StructuredSession::spawn(id, spec, extra, on_event, on_report, on_end)
             .map(|child| Proc::Structured(Arc::new(child)))
     }
 
@@ -11208,8 +11283,12 @@ impl DaemonState {
                 // comment above the same two lines for why the order matters (#1532).
                 let effective_model = self.effective_model_for(provider, model);
                 let effort = self.launch_effort(id, &effective_model, &effort);
+                let mut env = self.ai_cli_env_for(&cwd, provider);
+                if let Some(setting) = self.coordinator_auto_compact_for(id, &cwd) {
+                    setting.apply_unless_set(provider, &mut env);
+                }
                 let mut spec = LaunchSpec {
-                    env: self.ai_cli_env_for(&cwd, provider),
+                    env,
                     cwd,
                     session_id: id.0,
                     resume_handle,
@@ -11482,14 +11561,23 @@ impl DaemonState {
     /// What every window is shown of `session`'s input (#941 contracts/wire.md
     /// *StructuredInput*), when the daemon holds input state for it.
     fn input_message(inner: &Inner, session: SessionId) -> Option<DaemonMsg> {
-        let phase = Self::structured_child(inner, session)
+        let child = Self::structured_child(inner, session);
+        let phase = child
+            .as_ref()
             .map_or(TurnPhase::NotRunning, |child| child.phase());
-        let (queue, hold) = inner.queues.lock().get(session)?.snapshot();
+        let queues = inner.queues.lock();
+        let input = queues.get(session)?;
+        let (queue, hold) = input.snapshot();
+        let handed = match &child {
+            Some(child) => input.handed_summaries(&child.turn()),
+            None => input.handed_summaries(&Default::default()),
+        };
         Some(DaemonMsg::StructuredInput {
             session,
             phase,
             hold,
             queue,
+            handed: Some(handed),
         })
     }
 
@@ -11508,10 +11596,11 @@ impl DaemonState {
         Self::broadcast_input(inner, session);
     }
 
-    /// The queue's head of `session`, popped and its turn opened, when the turn is idle, the
-    /// process runs and the queue is not on hold (#941 R2: called at the end of every lock section
-    /// that changes the queue, the hold or the turn). The caller writes it off the lock.
-    fn pump_locked(inner: &mut Inner, session: SessionId) -> Option<Delivery> {
+    /// What `session`'s input gives its CLI now ([`SessionInput::step`]): the messages sent now
+    /// (#3218), or the queue's head with its turn opened, when the turn is idle, the process runs
+    /// and the queue is not on hold (#941 R2: called at the end of every lock section that changes
+    /// the queue, the hold or the turn). The caller writes it off the lock.
+    fn step_locked(inner: &mut Inner, session: SessionId) -> Option<Delivery> {
         // Before the queues: the live sessions are the earlier lock.
         let child = Self::structured_child(inner, session);
         let mut queues = inner.queues.lock();
@@ -11522,34 +11611,47 @@ impl DaemonState {
         if !child.is_running() {
             return None;
         }
-        let input = queues.get_mut(session)?;
-        let mut turn = child.turn();
-        let (id, queued) = input.pump(&turn)?;
-        if turn.accept(id, true).is_err() {
-            // Not reached: `pump` read the turn idle under the same lock.
-            drop(turn);
-            input.put_back(queued);
-            return None;
-        }
-        drop(turn);
-        Some(Delivery {
-            session,
-            child,
-            turn: id,
-            message: queued.message,
-            queued: Some((queued.id, queued.queued_by)),
-        })
+        let step = queues.get_mut(session)?.step(&mut child.turn());
+        let writes = step.into_iter().map(|out| {
+            let message = if out.handed {
+                Written::Handed {
+                    uuid: out.uuid,
+                    entry: out.entry,
+                    opens: out.opens,
+                }
+            } else {
+                Written::Queued(out.entry)
+            };
+            (out.turn, message)
+        });
+        let delivery = Delivery::new(session, Arc::clone(&child), writes);
+        (!delivery.writes.is_empty()).then_some(delivery)
+    }
+
+    /// The serial of `session`'s structured process, for the tests that report a turn end of it.
+    #[doc(hidden)]
+    pub fn structured_serial(&self, session: SessionId) -> Option<u64> {
+        Self::structured_child(&self.lock(), session).map(|child| child.serial())
+    }
+
+    /// Whether no turn of `session` is open; `None` while no structured process of it runs.
+    fn turn_is_idle(inner: &Inner, session: SessionId) -> Option<bool> {
+        Self::structured_child(inner, session)
+            .filter(|child| child.is_running())
+            .map(|child| child.turn().is_idle())
     }
 
     /// Follow `session`'s turn in its activity, in the lock section that read it (#941 FR-011):
-    /// `TurnBegan` when this section opened a turn, `TurnEnded` when `ended` and the turn is idle
-    /// now. Returns whether the catalog must be broadcast.
+    /// `TurnBegan` when this section opened a turn or the ended one was followed by that of a message
+    /// sent now (#3218), `TurnEnded` when `ended` and the turn is idle now. Returns whether the
+    /// catalog must be broadcast.
     fn follow_turn(inner: &mut Inner, session: SessionId, opened: bool, ended: bool) -> bool {
-        let idle = Self::structured_child(inner, session)
-            .is_some_and(|child| child.is_running() && child.turn().is_idle());
-        if opened {
+        let idle = Self::turn_is_idle(inner, session);
+        // An open turn that asks the user something already waits for the answer.
+        let asks = || inner.prompts.lock().has_pending(session);
+        if opened || ended && idle == Some(false) && !asks() {
             Self::apply_activity(inner, session, ActivityEvent::TurnBegan)
-        } else if ended && idle {
+        } else if ended && idle == Some(true) {
             Self::apply_activity(inner, session, ActivityEvent::TurnEnded)
         } else {
             false
@@ -11604,21 +11706,17 @@ impl DaemonState {
             match input.submit(message, client, held || !turn.is_idle(), running)? {
                 Submit::Deliver(id, message) => {
                     turn.accept(id, running)?;
-                    Some(Delivery {
-                        session,
-                        child: Arc::clone(&child),
-                        turn: id,
-                        message,
-                        queued: None,
-                    })
+                    let write = [(id, Written::Sent(message))];
+                    Some(Delivery::new(session, Arc::clone(&child), write))
                 }
                 Submit::Queued(_) => None,
             }
         };
         if delivery.is_none() {
-            delivery = Self::pump_locked(inner, session);
+            delivery = Self::step_locked(inner, session);
         }
-        let activity = Self::follow_turn(inner, session, delivery.is_some(), false);
+        let opened = delivery.as_ref().is_some_and(Delivery::opens);
+        let activity = Self::follow_turn(inner, session, opened, false);
         Self::save_queue_locked(inner, session);
         Self::broadcast_input(inner, session);
         drop(guard);
@@ -11660,54 +11758,115 @@ impl DaemonState {
         }
     }
 
-    /// Write `delivery` to its CLI (#941 FR-003, FR-019). **Blocking**: the write may wait on a
-    /// full pipe. A failed write of a queued message puts it back at the head of the queue, on
-    /// hold; either way the windows are told and the next delivery, if any, follows. Returns the
-    /// outcome of `delivery`'s own write.
+    /// Write `delivery` to its CLI (#941 FR-003, FR-019), message by message. **Blocking**: a write
+    /// may wait on a full pipe. A failed write of a queued message puts it back at the head of the
+    /// queue, on hold; one of a message sent now returns it marked (#3218). Either way the windows
+    /// are told and the next delivery, if any, follows. Returns the outcome of `delivery`'s first
+    /// write.
     pub fn deliver(&self, delivery: Delivery) -> io::Result<()> {
         let mut outcome = None;
-        let mut next = Some(delivery);
-        while let Some(delivery) = next.take() {
-            let written = delivery
-                .child
-                .write_user_message(delivery.turn, &delivery.message);
-            let failed = written.is_err();
-            outcome.get_or_insert(written);
-            if failed {
-                next = self.delivery_failed(delivery);
+        let mut pending = VecDeque::from([delivery]);
+        while let Some(mut delivery) = pending.pop_front() {
+            while let Some(Write {
+                turn,
+                message,
+                place,
+            }) = delivery.writes.pop_front()
+            {
+                let child = &delivery.child;
+                let written = match &message {
+                    Written::Sent(message) => child.write_user_message(turn, message),
+                    Written::Queued(entry) => child.write_user_message(turn, &entry.message),
+                    Written::Handed { uuid, entry, opens } => {
+                        child.write_hand_over(turn, *uuid, &entry.message, *opens)
+                    }
+                };
+                if written.is_err() {
+                    pending.extend(self.delivery_failed(delivery.session, child, message));
+                }
+                outcome.get_or_insert(written);
+                // Only now may the next message, or an interrupt of this one's turn, be written.
+                drop(place);
             }
         }
         outcome.unwrap_or(Ok(()))
     }
 
-    /// A write of `delivery` failed and its turn was closed again: a queued message goes back to
-    /// the head, held (edge case *Refusal or delivery failure*); the windows are told. The next
-    /// delivery the queue makes, if any.
-    fn delivery_failed(&self, delivery: Delivery) -> Option<Delivery> {
-        let session = delivery.session;
+    /// The write of `message` to `child` failed and the turn it opened was closed again: a queued
+    /// message goes back to the head, held (edge case *Refusal or delivery failure*), one sent now
+    /// returns marked; the windows are told. The next delivery the queue makes, if any.
+    fn delivery_failed(
+        &self,
+        session: SessionId,
+        child: &StructuredSession,
+        message: Written,
+    ) -> Option<Delivery> {
         tracing::warn!(
             session = %session.0,
-            queued = delivery.queued.is_some(),
+            queued = !matches!(message, Written::Sent(_)),
             "a user message could not be written to the structured session's CLI"
         );
         let mut guard = self.lock();
         let inner = &mut *guard;
-        if let (Some((id, queued_by)), Some(input)) =
-            (delivery.queued, inner.queues.lock().get_mut(session))
-        {
-            input.put_back(QueuedMessage {
-                id,
-                message: delivery.message,
-                queued_by,
-            });
+        let mut closed = true;
+        if let Some(input) = inner.queues.lock().get_mut(session) {
+            match message {
+                Written::Sent(_) => {}
+                Written::Queued(entry) => input.put_back(entry),
+                // Nothing left to return when its receipt was read or its process ended meanwhile.
+                Written::Handed { uuid, entry, .. } => {
+                    let mut turn = child.turn();
+                    let open = turn.open_turn();
+                    if turn.write_failed(uuid).is_some() {
+                        input.returned(entry.id);
+                    }
+                    closed = turn.open_turn() != open;
+                }
+            }
         }
-        let next = Self::pump_locked(inner, session);
-        let activity = Self::follow_turn(inner, session, next.is_some(), true);
+        let next = Self::step_locked(inner, session);
+        let opened = next.as_ref().is_some_and(Delivery::opens);
+        let activity = Self::follow_turn(inner, session, opened, closed);
         Self::save_queue_locked(inner, session);
         Self::broadcast_input(inner, session);
         drop(guard);
         self.after_turn_activity(activity);
         next
+    }
+
+    /// Change `session`'s input by what its process `process` reported, then go on with what it gives
+    /// the CLI now. `change` is told whether `process` is the one that runs. `turn_changed`: another
+    /// turn of it is open than before the report, or none. **Blocking**: it writes the delivery.
+    pub fn input_reported(
+        &self,
+        session: SessionId,
+        process: u64,
+        turn_changed: bool,
+        change: impl FnOnce(&mut SessionInput, bool),
+    ) {
+        let delivery = {
+            let mut guard = self.lock();
+            let inner = &mut *guard;
+            let current = Self::structured_child(inner, session)
+                .is_some_and(|child| child.serial() == process);
+            if let Some(input) = inner.queues.lock().get_mut(session) {
+                change(input, current);
+            }
+            let delivery = Self::step_locked(inner, session);
+            let opened = delivery.as_ref().is_some_and(Delivery::opens);
+            // One that returned may have closed the turn that was open for it, and one started
+            // after its turn was given up opens it again.
+            let changed = current && turn_changed;
+            let activity = Self::follow_turn(inner, session, opened, changed);
+            Self::save_queue_locked(inner, session);
+            Self::broadcast_input(inner, session);
+            drop(guard);
+            self.after_turn_activity(activity);
+            delivery
+        };
+        if let Some(delivery) = delivery {
+            let _ = self.deliver(delivery);
+        }
     }
 
     /// The input driver's step for one turn end or output end a stdout reader reported (#941 R2,
@@ -11734,9 +11893,10 @@ impl DaemonState {
                     input.on_process_end();
                 }
             }
-            let delivery = Self::pump_locked(inner, session);
+            let delivery = Self::step_locked(inner, session);
             let ended = closed.by == crate::sessions::structured::ClosedBy::Result;
-            let activity = Self::follow_turn(inner, session, delivery.is_some(), ended);
+            let opened = delivery.as_ref().is_some_and(Delivery::opens);
+            let activity = Self::follow_turn(inner, session, opened, ended);
             Self::save_queue_locked(inner, session);
             Self::broadcast_input(inner, session);
             // A model and an effort picked during the turn go out now (#943 FR-015, #1554 R1); a
@@ -11744,11 +11904,13 @@ impl DaemonState {
             let flush = Self::structured_child(inner, session)
                 .filter(|child| ended && child.serial() == closed.process);
             // Also when the activity stayed: a turn that the CLI began itself may not move it.
+            // An open turn is not the one that asked (#3218).
+            let idle = Self::turn_is_idle(inner, session) != Some(false);
             let asks = flush.is_some() && {
                 let mut sessions = inner.live.lock();
                 sessions.get_mut(&session).is_some_and(|live| {
                     let waits = live.activity.signal() == &ActivitySignal::AwaitingInput;
-                    let question = question.filter(|_| waits && delivery.is_none());
+                    let question = question.filter(|_| waits && idle && delivery.is_none());
                     let question = question.map(|text| ClosingQuestion {
                         text,
                         ended_at: unix_secs(),
@@ -11770,9 +11932,9 @@ impl DaemonState {
     }
 
     /// A queue edit of `client` on `session`'s queue (#941 FR-020, FR-022): `change` under the
-    /// state lock, then the `pump` every such section ends with, and one `StructuredInput` to every
+    /// state lock, then the step every such section ends with, and one `StructuredInput` to every
     /// window. A session the daemon holds no input for has no entry: `Gone`. The delivery the
-    /// `pump` made, for [`Self::deliver`] off the lock.
+    /// step made, for [`Self::deliver`] off the lock.
     pub fn change_queue<T>(
         &self,
         session: SessionId,
@@ -11825,13 +11987,48 @@ impl DaemonState {
                 .get_mut(session)
                 .ok_or(QueueRefusal::Gone)?,
         )?;
-        let delivery = Self::pump_locked(inner, session);
-        let activity = Self::follow_turn(inner, session, delivery.is_some(), false);
-        Self::save_queue_locked(inner, session);
-        Self::broadcast_input(inner, session);
+        let (delivery, activity) = Self::after_queue_change(inner, session);
         drop(guard);
         self.after_turn_activity(activity);
         Ok((changed, delivery))
+    }
+
+    /// What ends a lock section that changed `session`'s queue: the step, the activity, the save and
+    /// the windows. The delivery to write, and whether the catalog changed.
+    fn after_queue_change(inner: &mut Inner, session: SessionId) -> (Option<Delivery>, bool) {
+        let delivery = Self::step_locked(inner, session);
+        let opened = delivery.as_ref().is_some_and(Delivery::opens);
+        let activity = Self::follow_turn(inner, session, opened, false);
+        Self::save_queue_locked(inner, session);
+        Self::broadcast_input(inner, session);
+        (delivery, activity)
+    }
+
+    /// **Send now** of the waiting `entries` of `session` from any window (#3218 FR-002 to FR-010):
+    /// refused, and nothing changed, while the service holds the sessions back or the process does
+    /// not run, then as [`SessionInput::send_now`] refuses. The delivery its step made, for
+    /// [`Self::deliver`] off the lock.
+    pub fn send_now(
+        &self,
+        session: SessionId,
+        entries: &[QueueEntryId],
+    ) -> Result<Option<Delivery>, QueueRefusal> {
+        let mut guard = self.lock();
+        let inner = &mut *guard;
+        let child = Self::structured_child(inner, session).filter(|child| child.is_running());
+        {
+            let mut queues = inner.queues.lock();
+            if queues.held() {
+                return Err(QueueRefusal::Held);
+            }
+            let child = child.ok_or(QueueRefusal::Refused(UserMessageRefusal::NotRunning))?;
+            let input = queues.get_mut(session).ok_or(QueueRefusal::Gone)?;
+            input.send_now(entries, &child.turn())?;
+        }
+        let (delivery, activity) = Self::after_queue_change(inner, session);
+        drop(guard);
+        self.after_turn_activity(activity);
+        Ok(delivery)
     }
 
     /// **Send queued** from any window (#941 FR-022): the hold cleared once and the head delivered

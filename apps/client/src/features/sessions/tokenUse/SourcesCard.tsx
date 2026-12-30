@@ -7,9 +7,9 @@ import { AppText, ShareBar } from "../../../ui";
 import { FoldToggle } from "../../../ui/FoldToggle";
 import { useTranslator } from "../../../i18n/IntlProvider";
 import { spacing } from "../../../theme/tokens.generated";
-import { Figure } from "./Figure";
+import { Figure, TokensSentence } from "./Figure";
 import { Nothing, Section } from "./Section";
-import { formatPercent, formatTokens, kindName, shareOf, sourceName } from "./format";
+import { formatPercent, kindName, shareOf, sourceName } from "./format";
 
 function Estimate() {
   const { t } = useTranslator();
@@ -37,10 +37,10 @@ function Item({ item }: { item: SourceItem }) {
   );
 }
 
-function Source({ row, total }: { row: SourceRow; total: number }) {
+function Source({ row, total, coordinator }: { row: SourceRow; total: number; coordinator: boolean }) {
   const { locale, t } = useTranslator();
   const [open, setOpen] = useState(false);
-  const name = sourceName(t, row.source);
+  const name = sourceName(t, row.source, coordinator);
   const share = shareOf(row.figures.total, total);
   return (
     <View testID={`token-use-source-${row.source}`} style={{ gap: spacing.xs }}>
@@ -59,18 +59,18 @@ function Source({ row, total }: { row: SourceRow; total: number }) {
   );
 }
 
-export function SourcesCard({ sources, total, micoldOutputs }: { sources: readonly SourceRow[]; total: number; micoldOutputs: number }) {
-  const { locale, t } = useTranslator();
+export function SourcesCard({ sources, total, micoldOutputs, coordinator }: { sources: readonly SourceRow[]; total: number; micoldOutputs: number; coordinator: boolean }) {
+  const { t } = useTranslator();
   const rows = sources.filter((s) => s.figures.total > 0);
   return (
     <Section title={t("tokenUse.sources")} help={t("tokenUse.help.sources")} testID="token-use-sources">
       {rows.length === 0 ? <Nothing text={t("tokenUse.noSources")} /> : null}
       {rows.map((row) => (
         <View key={row.source} style={{ gap: spacing.xs }}>
-          <Source row={row} total={total} />
+          <Source row={row} total={total} coordinator={coordinator} />
           {row.source === "micold" && micoldOutputs > 0 ? (
             <View testID="token-use-micold-outputs" style={rowStyle}>
-              <AppText role="caption">{t("tokenUse.micoldOutputs", { tokens: formatTokens(locale, micoldOutputs).shown })}</AppText>
+              <TokensSentence role="caption" id="tokenUse.micoldOutputs" numbers={{ tokens: micoldOutputs }} />
               <Estimate />
             </View>
           ) : null}

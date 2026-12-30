@@ -739,6 +739,7 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::TerminalInput { session, .. }
         // They put waiting messages, or a new text for one, into the session (#3001).
         | RequestBody::ReleaseQueue { session, .. }
+        | RequestBody::SendNow { session, .. }
         | RequestBody::EditQueued { session, .. }
         | RequestBody::AnswerPermission { session, .. } => Some(Named::Session(session)),
         RequestBody::StartWorkerSession { unit } => Some(Named::Unit(unit)),
@@ -843,6 +844,7 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::ListQueue { .. }
         | RequestBody::ReorderQueueTask { .. }
         | RequestBody::CancelQueueTask { .. }
+        | RequestBody::MarkSuggestion { .. }
         | RequestBody::HoldTask { .. }
         | RequestBody::SetTaskAutoFix { .. }
         | RequestBody::ResumeTask { .. }

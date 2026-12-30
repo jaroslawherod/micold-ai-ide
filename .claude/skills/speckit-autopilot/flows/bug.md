@@ -6,7 +6,7 @@ Columns: [phases](../rules/phases.md). No Spec Kit skill runs.
 
 | Phase (unit) | Executes | Model | Effort | Task files, in order |
 |---|---|---|---|---|
-| Bug | unit | `effort:low` or none: `"sonnet"`. `effort:high`: omit (session model) | `"sonnet"`: medium; omit: high | [bug](../tasks/bug.md), [gate](../tasks/gate.md), [pr](../tasks/pr.md) |
+| Bug | unit | `"sonnet"` | `effort:low` or none: medium; `effort:high`: high | [bug](../tasks/bug.md), [gate](../tasks/gate.md), [pr](../tasks/pr.md) |
 | Dispatch, merge, handoff | self | session | session | the orchestrator's merge and handoff |
 
 Continued with a red CI log, the unit also reads [red-ci](../tasks/red-ci.md).

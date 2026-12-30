@@ -673,6 +673,23 @@ pub struct Session {
     /// own context when it fills, and at what percent of the window. Absent: the CLI's own.
     #[serde(default)]
     pub worker_auto_compact: crate::sessions::auto_compact::AutoCompactConfig,
+    /// `[session.coordinator_auto_compact]` (#3229): the same for a coordinator session, by a window
+    /// in tokens. Absent: on, at the default window.
+    #[serde(default)]
+    pub coordinator_auto_compact: CoordinatorAutoCompactConfig,
+}
+
+/// `[session.coordinator_auto_compact]` as written (#3229). What it means:
+/// `CoordinatorAutoCompactConfig::setting` in `sessions::auto_compact`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CoordinatorAutoCompactConfig {
+    /// `on` (also when absent), `default` or `off`.
+    #[serde(default)]
+    pub mode: Option<String>,
+    /// The window in tokens the CLI is told, with `on`.
+    #[serde(default)]
+    pub window_tokens: Option<i64>,
 }
 
 impl Session {

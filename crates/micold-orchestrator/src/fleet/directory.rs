@@ -6,6 +6,7 @@
 use std::collections::{BTreeSet, HashSet};
 use std::sync::{Arc, Mutex};
 
+use crate::sessions::token_use::MarkError;
 use futures_util::future::{BoxFuture, FutureExt};
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::fleet::record::{DaemonRecord, Health};
@@ -24,7 +25,9 @@ use micold_core::platform::client_api::messages::{
 use micold_core::platform::client_api::models::ModelTracker;
 use micold_core::platform::client_api::permission::PermissionChoice;
 use micold_core::platform::client_api::session_input::{QueueChange, TakenMessage, WholeInput};
-use micold_core::platform::client_api::token_use::{Subject, SubjectKind, TokenUseView};
+use micold_core::platform::client_api::token_use::{
+    MarkState, Period, Subject, SubjectKind, TokenUseView,
+};
 use micold_core::sessions::agent_run::{AgentRun, AgentRunState};
 use micold_core::sessions::plan_usage::UsageReading;
 use micold_core::workspaces::project_identity::ProjectIdentity;
@@ -225,8 +228,21 @@ pub trait LinkDirectory: Send + Sync {
     fn get_token_use<'a>(
         &'a self,
         subject: &'a Subject,
+        _period: Period,
     ) -> BoxFuture<'a, Result<TokenUseView, ApiError>> {
         let _ = subject;
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Mark the suggestion of `rule` and `key` of `subject`, by the user `by` (#3141).
+    fn mark_suggestion<'a>(
+        &'a self,
+        subject: &'a Subject,
+        rule: &'a str,
+        key: &'a str,
+        state: MarkState,
+        by: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = (subject, rule, key, state, by);
         async { Err(unsupported()) }.boxed()
     }
     /// The feed polls: `list` may start watches (BUG-2213).
@@ -1391,6 +1407,8 @@ fn queue_refusal(kind: ErrorKind, detail: Option<String>) -> String {
     match detail.as_deref() {
         Some("gone") => "queue_gone".into(),
         Some("pictures_changed") => "queue_pictures_changed".into(),
+        Some("needs_turn_end") => "needs_turn_end".into(),
+        Some("held") => "session_held".into(),
         _ => prompt_refusal(kind, detail),
     }
 }
@@ -1399,7 +1417,10 @@ fn queue_refusal(kind: ErrorKind, detail: Option<String>) -> String {
 fn queue_deadline(change: &QueueChange) -> std::time::Duration {
     match change {
         QueueChange::Take(_) => CREATE_DEADLINE,
-        QueueChange::Edit { .. } | QueueChange::Remove(_) | QueueChange::Release => LIST_DEADLINE,
+        QueueChange::Edit { .. }
+        | QueueChange::Remove(_)
+        | QueueChange::Release
+        | QueueChange::SendNow(_) => LIST_DEADLINE,
     }
 }
 
@@ -1521,7 +1542,11 @@ async fn ask_drain(shared: &Arc<Shared>, daemon: &str) -> Option<u32> {
 
 impl InProcess {
     /// The token use of `subject`: its sessions' record, with what the list and the daemons say.
-    async fn token_use_view(&self, subject: &Subject) -> Result<TokenUseView, ApiError> {
+    async fn token_use_view(
+        &self,
+        subject: &Subject,
+        period: Period,
+    ) -> Result<TokenUseView, ApiError> {
         use micold_core::coordination::work_order::CAP_TOKEN_USE_DRAIN;
         let services = self.services.as_ref().ok_or_else(unsupported)?;
         let records_none = self
@@ -1554,13 +1579,14 @@ impl InProcess {
                     }
                 })
             }
-            SubjectKind::Task => None,
+            SubjectKind::Task | SubjectKind::Project | SubjectKind::Coordinator => None,
         };
         let writer = Arc::clone(&services.token_use);
         let asked = subject.clone();
-        let read =
-            tokio::task::spawn_blocking(move || writer.view(&asked, listed, &records_none, &names))
-                .await;
+        let read = tokio::task::spawn_blocking(move || {
+            writer.view(&asked, period, listed, &records_none, &names)
+        })
+        .await;
         match read {
             Ok(Ok(Some(view))) => Ok(view),
             Ok(Ok(None)) => Err(ApiError::new(
@@ -1570,6 +1596,43 @@ impl InProcess {
             Ok(Err(error)) => {
                 tracing::warn!(%error, "token use was not read");
                 Err(ApiError::new(ErrorCode::Internal, "token use was not read"))
+            }
+            Err(error) => Err(ApiError::new(ErrorCode::Internal, error.to_string())),
+        }
+    }
+
+    async fn set_mark(
+        &self,
+        subject: &Subject,
+        rule: &str,
+        key: &str,
+        state: MarkState,
+        by: &str,
+    ) -> Result<(), ApiError> {
+        let services = self.services.as_ref().ok_or_else(unsupported)?;
+        let writer = Arc::clone(&services.token_use);
+        let (subject, rule, key, by) = (
+            subject.clone(),
+            rule.to_owned(),
+            key.to_owned(),
+            by.to_owned(),
+        );
+        let marked =
+            tokio::task::spawn_blocking(move || writer.mark(&subject, &rule, &key, state, &by))
+                .await;
+        match marked {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(MarkError::Invalid(why))) => Err(ApiError::refused("invalid", why)),
+            Ok(Err(MarkError::NotFound)) => Err(ApiError::new(
+                ErrorCode::NotFound,
+                "nothing is known of this project or coordinator",
+            )),
+            Ok(Err(MarkError::Store(error))) => {
+                tracing::warn!(%error, "a suggestion was not marked");
+                Err(ApiError::new(
+                    ErrorCode::Internal,
+                    "the mark was not stored",
+                ))
             }
             Err(error) => Err(ApiError::new(ErrorCode::Internal, error.to_string())),
         }
@@ -2636,6 +2699,14 @@ impl InProcess {
                 "the daemon is too old to edit a message with pictures",
             ));
         }
+        if matches!(change, QueueChange::SendNow(_))
+            && !self.announced(daemon, micold_core::coordination::work_order::CAP_SEND_NOW)
+        {
+            return Err(ApiError::refused(
+                "send_now_outdated",
+                "the daemon is too old to send a waiting message now",
+            ));
+        }
         let deadline = queue_deadline(&change);
         let (mut conversation, session) = self.session_on(daemon, session, true).await?;
         let request = match change {
@@ -2663,6 +2734,11 @@ impl InProcess {
                 entry: QueueEntryId(entry),
             },
             QueueChange::Release => ClientMsg::QueueRelease { req: REQ, session },
+            QueueChange::SendNow(entries) => ClientMsg::SendNow {
+                req: REQ,
+                session,
+                entries: entries.into_iter().map(QueueEntryId).collect(),
+            },
         };
         let done = Self::operation_with(&mut conversation, &request, deadline, queue_refusal).await;
         let done = done.map_err(unanswered)?;
@@ -4605,8 +4681,20 @@ impl LinkDirectory for InProcess {
     fn get_token_use<'a>(
         &'a self,
         subject: &'a Subject,
+        period: Period,
     ) -> BoxFuture<'a, Result<TokenUseView, ApiError>> {
-        self.token_use_view(subject).boxed()
+        self.token_use_view(subject, period).boxed()
+    }
+
+    fn mark_suggestion<'a>(
+        &'a self,
+        subject: &'a Subject,
+        rule: &'a str,
+        key: &'a str,
+        state: MarkState,
+        by: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.set_mark(subject, rule, key, state, by).boxed()
     }
 
     fn start_watching(&self) {

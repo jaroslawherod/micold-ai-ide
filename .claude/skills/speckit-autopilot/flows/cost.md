@@ -32,11 +32,13 @@ is the starting point; refine it from measured cost and quality.
 |---|---|---|---|
 | chore, docs-only or `effort:low` | sonnet | low | sonnet; `Explore` and workers may use haiku |
 | chore, CI or scripts | sonnet | medium | sonnet |
-| bug | sonnet | medium | reviewers sonnet |
-| bugfix | opus | medium | first-round review opus, re-review sonnet |
-| feature, `effort:high` | opus | high | CLAUDE.md: spec, plan and non-trivial Rust stay on the session model |
-| plan | opus | high | plan review round 1 opus, re-review sonnet; task creation on a sonnet unit at low effort |
+| bug | sonnet | medium | unit and reviewers sonnet |
+| bugfix | opus | medium | bugfix unit opus (`effort:low` or a known fix: sonnet); milestone unit and reviewers sonnet |
+| feature, `effort:high` | opus | high | spec, clarify and plan units and first-round artifact reviews opus; tasks, milestone and close units, code reviews and re-reviews sonnet |
+| plan | opus | high | plan unit and its review round 1 opus, re-review sonnet; task creation on a sonnet unit at low effort |
 
+- **Opus is for planning, implementation runs on Sonnet**, whatever the session model: every dispatch
+  passes the flow file's model ([dispatch](../tasks/dispatch.md)).
 - **Haiku is never a session or a unit model.** Only an agent inside a unit (`Explore`, a worker)
   may run on it.
 - A parent session sets the session `model` and `effort` in `create_session` from the labels, and passes the

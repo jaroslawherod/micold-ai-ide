@@ -362,7 +362,12 @@ impl StructuredBackend for AcpBackend {
 
     /// The prompt when the session exists; otherwise the message is held and the handshake (restarted
     /// after a failed one) writes it once the session opens. Pictures are not sent yet.
-    fn encode_user_message(&self, text: &str, _images: &[ImageAttachment]) -> String {
+    fn encode_user_message(
+        &self,
+        text: &str,
+        _images: &[ImageAttachment],
+        _uuid: uuid::Uuid,
+    ) -> String {
         let mut state = lock(&self.state);
         if let Some(line) = state.send_prompt(&self.options, text) {
             return line;

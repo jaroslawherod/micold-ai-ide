@@ -1438,6 +1438,17 @@ impl Connection {
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
             }
+            RequestBody::SendNow {
+                daemon,
+                session,
+                entries,
+            } => {
+                self.directory
+                    .change_queue(&daemon, &session, QueueChange::SendNow(entries))
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
             RequestBody::TakeQueued {
                 daemon,
                 session,
@@ -2236,15 +2247,27 @@ impl Connection {
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?,
             },
-            // A task and a session show all there is: the period is for M2's subjects.
-            RequestBody::GetTokenUse { subject, .. } => ServerBody::TokenUse {
+            RequestBody::GetTokenUse { subject, period } => ServerBody::TokenUse {
                 view: Box::new(
                     self.directory
-                        .get_token_use(&subject)
+                        .get_token_use(&subject, period)
                         .await
                         .map_err(|e| Box::new(e.to_message(id)))?,
                 ),
             },
+            RequestBody::MarkSuggestion {
+                subject,
+                rule,
+                key,
+                state,
+            } => {
+                let (by, _) = self.decider();
+                self.directory
+                    .mark_suggestion(&subject, &rule, &key, state, &by)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::SuggestionMarked
+            }
             RequestBody::GetPlanUsage { daemon } => ServerBody::PlanUsage {
                 usage: self
                     .directory
