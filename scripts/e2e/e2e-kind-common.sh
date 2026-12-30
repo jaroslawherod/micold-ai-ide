@@ -146,6 +146,19 @@ e2e_wait_gone() {
   return 1
 }
 
+# e2e_wait_state <daemon> <state> [tries]: the provisioned daemon's row is in that state within
+# tries*2 seconds plus the calls (default 60). A pod gone is not yet a daemon stopped (#3279).
+e2e_wait_state() {
+  local i st=""
+  for i in $(seq 1 "${3:-60}"); do
+    st="$(e2e_client_call '{"id": 3, "type": "list_provisioned_daemons"}' | jq -r --arg d "$1" '.rows[]? | select(.id == $d) | .state')"
+    [ "$st" = "$2" ] && return 0
+    sleep "${E2E_POLL:-2}"
+  done
+  echo "the daemon $1 is ${st:-unlisted}, not $2, after the wait" >&2
+  return 1
+}
+
 # Check reporting (#2657, contracts/e2e-inventory.md): one `check: <ID> ok|skip <why>|FAILED <why>` line per inventory row,
 # recorded in $CHECKS_LOG, compared at the end with the rows of scripts/e2e/e2e-inventory.txt for the shard.
 CHECKS_LOG="${CHECKS_LOG:-$(mktemp "${TMPDIR:-/tmp}/micold-checks-XXXXXX")}"

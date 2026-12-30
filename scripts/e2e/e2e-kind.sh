@@ -499,9 +499,12 @@ if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
     prov_call "{\"id\": 10, \"type\": \"stop_provisioned_daemon\", \"daemon\": \"$did\", \"confirm_sessions\": []}" >/dev/null || prov_fail "R3: stop request failed"
     prov_wait_gone pod "$sel" || prov_fail "R3: the pod of $did is still there after stop"
     [ -n "$(provk get pvc -l "$sel" -o name 2>/dev/null)" ] || prov_fail "R3: the volume claim of $did was deleted by stop (it must remain)"
+    # The orchestrator refuses a remove while the row is still stopping, after the pod has gone (#3279).
+    e2e_wait_state "$did" stopped || prov_fail "R3: $did is not stopped after stop"
 
     say "provisioner: removing $did; pod, claim and Secrets must go"
-    prov_call "{\"id\": 11, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$did\", \"confirm\": true}" >/dev/null || prov_fail "R4: remove request failed"
+    removed="$(prov_call "{\"id\": 11, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$did\", \"confirm\": true}")" || removed=""
+    [ "$(jq -r '.type // empty' <<<"$removed")" = removed ] || prov_fail "R4: remove answered: ${removed:-nothing}"
     for kind in pod pvc secret; do
       prov_wait_gone "$kind" "$sel" || prov_fail "R4: a $kind labelled $sel is left after remove"
     done
