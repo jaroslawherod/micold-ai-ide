@@ -206,6 +206,18 @@ reviews:
     snapshot: "b2d4b20fed28fde37f1659ee0da1bf110244a23b:15130e227325333f80467d305e03869ffa3e0c3c"
     head: a19ce5d2f0c48749ceef601318dca3e005a05944
     verdict: "CHANGES: 1 MAJOR (the same as A round 2), fixed"
+  - review: Review A
+    round: 3
+    scope: M1
+    snapshot: "ea24c93bf14d47ac3e7912d288c2dcb71f92fe7b:7fc173d660a910663113d444fc0aad4c5c095aac"
+    head: 7fc173d660a910663113d444fc0aad4c5c095aac
+    verdict: CLEAN
+  - review: Review B
+    round: 2
+    scope: M1
+    snapshot: "ea24c93bf14d47ac3e7912d288c2dcb71f92fe7b:7fc173d660a910663113d444fc0aad4c5c095aac"
+    head: 7fc173d660a910663113d444fc0aad4c5c095aac
+    verdict: CLEAN
 declined:
   - milestone: M1
     review: "Review A"
@@ -223,7 +235,7 @@ declined:
     review: "Review A"
     finding: "the printout of the resolved configuration lacks the setting"
     why: "It lacks worker_auto_compact too; no requirement asks for it. In followups"
-handover: "Review A round 2 and review B round 1 found one MAJOR, the same: the guide named two sources that do not reach a coordinator. Fixed. Next: scoped re-reviews (A round 3, B round 2, sonnet), record the verdicts, then the draft PR. No PR open yet."
+handover: "Reviews A (3 rounds) and B (2 rounds) are clean. Next: push, open the draft PR, record its number."
 escalation: None.
 followups:
   - "To file (from the recorded plan, not verified in this unit): the workers' threshold_pct on models with a 1M window probably compacts later than the CLI's default"
