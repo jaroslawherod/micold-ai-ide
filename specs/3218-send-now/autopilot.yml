@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-9fd9bc69
 started: 2026-12-29
 phase: milestones
-next_step: "milestone M2: implement T021-T031"
+next_step: "milestone M2: T021, then T024 to T031"
 prs:
   - pr: 3222
     purpose: design
@@ -71,7 +71,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: handover
+    state: done
     gates:
       - gate: scoped-gate
         status: run
@@ -88,6 +88,25 @@ tasks:
       - gate: sandbox and kind suites
         status: excluded
         reason: "on demand only (#2475)"
+  - id: M2
+    unit: "Milestone M2 3218"
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: "client lint, typecheck and Jest"
+        status: run
+        result: "running per task"
+      - gate: scoped-gate
+        status: run
+        result: "to run: input_reported in micold-daemon, send_now_e2e in micold-orchestrator"
+      - gate: "client-e2e, chromium"
+        status: run
+        result: "to run"
+      - gate: mise run gate
+        status: excluded
+        reason: "CI runs it"
 decisions:
   - id: D1
     phase: spec
@@ -149,6 +168,12 @@ decisions:
     answer: "The order cannot be redone. It is a recorded deviation, named in the body of PR #3241. The user accepted it for M1 on 2026-12-30 (option A), as the coordinator reports. From M2 on each test is written and seen red first"
     by: user
     evidence: "review B round 1 F1; tdd/cycle-log.md, Deviation from constitution I"
+  - id: D11
+    phase: milestones
+    question: "Can the item of `InputFeed` (platform/runtime.rs) be free of the session domain?"
+    answer: "Not cheaply; it stays an alias. The item would have to be a boxed closure over the state, and tests/structured_effort.rs reads the reports themselves. `input_reported` is now pub(crate), with its locks named"
+    by: agent-resolved
+    evidence: "sessions/input_driver.rs matches on InputReport; platform/server.rs only passes the receiver on"
 reviews:
   - review: Spec review
     round: 1
@@ -252,9 +277,31 @@ declined:
     finding: "round 1 F2: a late started of a returned message while another turn is open does not take that turn over"
     why: "When both wait in the CLI it answers them in one turn with one result (research S-5, S-8), so ending the open turn there is right; taking it over would leave a turn open with no result to come. Only a message written in the instant between the CLI's result and its started differs, and then the session reads as in any turn that the CLI began itself (#2995)"
 handover: |
-  M2 started from main at bb5fde794. Test runs here: TMPDIR in /dev/shm,
-  `env -u CLAUDE_CODE_FORWARD_SUBAGENT_TEXT`, cargo only through
-  `mise exec -- scripts/dev/build-lock.sh cargo`, detached.
+  M2, part 1. Done, each seen red first (tdd/cycle-log.md, M2): T022 (sendNow, mock) and T023
+  (menu: item `disabledReason` and `divider`, button `disabled`); both MINORs of M1 (D11). No PR yet.
+  Next: T021 (one html file as specs/3001-web-stop-turn-queue/mockups/turn-and-queue.html), then T024 to T031,
+  the reviews and the PR. Commit each red test before its code.
+  Plan from `ui-design` (no need to run it again):
+  - The card's own width by onLayout against BREAKPOINT; before the first layout take the window's width,
+    so the present tests, which look for the wide row's buttons, still hold. No menu on a wide card in M2, none
+    on a handed-over row (its only item is M3's).
+  - Rows: IconAction `send-outline`; the names carry the message. Narrow: Send now, then OverflowMenu with edit
+    (queue.editBusy), take back (its blocked reasons), remove (destructive).
+  - `queue.length` gates the card, its title and the fold: count handed-over messages there too.
+  - Focus: register each row's first control, also in the narrow row; `focusNext` needs a case for a message
+    that was handed over; Send all now goes to the composer. Set it once the controls are enabled again.
+  - Send all now: AppButton compact, tonal alone, text beside Send queued. Sentences: AppText caption muted, one per
+    run of messages that share it, a polite live region. Unsure: AppIcon alert-outline 16, colour `warning`, with words.
+    Divider between the groups: a View of 1 px in outlineVariant.
+  - "A command runs": toolCards() of the main flow has a `running` card and no prompt waits (TranscriptView has both).
+  - The mock offers sendNow only when a test sets `handed` in setSessionInput; during a turn it stays handed over
+    until the test pushes the next input. tests/support/turnQueue.tsx needs `sendNow` in its list and `handed` in input().
+  - `sent now` texts and refusals: contracts/ui.md, contracts/client-api.md; errors.ts lacks needs_turn_end,
+    session_held, send_now_outdated.
+  Runs: export PATH="$HOME/.cargo/bin:$HOME/.local/share/mise/shims:$PATH"; Jest with
+  `pnpm --filter @micold/client exec jest <file>` (all of tests/features takes over 4 minutes: detach it).
+  Rust: TMPDIR on /dev/shm, `env -u CLAUDE_CODE_FORWARD_SUBAGENT_TEXT`, cargo only through
+  `mise exec -- scripts/dev/build-lock.sh cargo`, detached. No Rust was built yet in M2. Disk: 22 GB free.
 escalation: None.
 followups: []
 phase_times:
