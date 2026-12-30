@@ -124,6 +124,16 @@ impl WorkerRecord {
     #[must_use]
     pub fn not_stored(&self, now: i64) -> Option<Self> {
         let choice = self.choosing()?.clone();
+        // One closed or discarded since the choice only ends it: there is nothing to wait for.
+        let has_work = matches!(self.state, WorkerState::Running | WorkerState::Unreachable);
+        if !has_work || self.pod != PodAt::Present || self.over.is_some() {
+            let mut row = Self {
+                updated_at: now,
+                ..self.clone()
+            };
+            row.end_choice(Stage::NotStored, now);
+            return Some(row);
+        }
         let words = format!(
             "{}, {} CPU",
             choice.in_force.room(choice.counted),
@@ -230,7 +240,16 @@ pub(super) fn waits(record: &WorkerRecord, seen: &Seen) -> Option<LastSize> {
             .as_ref()
             .and_then(|sizes| sizes.wanted.or(sizes.in_force))
             .or_else(|| record.last_size.as_ref().and_then(|last| last.waits_for)),
-        choice: record.last_size.as_ref().and_then(|l| l.choice.clone()),
+        // A new wait says nothing of a choice that an earlier one did not store.
+        choice: record
+            .last_size
+            .as_ref()
+            .and_then(|l| l.choice.clone())
+            .filter(|choice| {
+                record.waits_for_room()
+                    || choice.stage != Stage::NotStored
+                    || choice.flag_may_be_set
+            }),
     })
 }
 

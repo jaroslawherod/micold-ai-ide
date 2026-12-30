@@ -181,6 +181,16 @@ pub struct SizesSeen {
 }
 
 impl SizesSeen {
+    /// The limits that count for a worker that waits for room. While no refusal is named, as after
+    /// each change of a value, nobody knows yet whether a quota counts them, so both do.
+    #[must_use]
+    pub fn counted_in_wait(&self) -> Counted {
+        Counted {
+            memory: self.counted.memory || !self.no_room,
+            cpu: self.counted.cpu || !self.no_room,
+        }
+    }
+
     /// What `status` says of an instance that is `suspended` or not, with the size `in_force` now.
     #[must_use]
     pub fn of(
@@ -530,12 +540,7 @@ fn waiting(record: &WorkerRecord, seen: &Seen) -> Stepped {
     let Some(sizes) = &seen.sizes else {
         return Stepped::stay(record);
     };
-    // While no refusal is named, as after each change of a value, nobody knows yet whether a quota
-    // counts the limits: one that is larger goes on waiting.
-    let counted = Counted {
-        memory: sizes.counted.memory || !sizes.no_room,
-        cpu: sizes.counted.cpu || !sizes.no_room,
-    };
+    let counted = sizes.counted_in_wait();
     let not_larger = matches!((sizes.wanted, sizes.applied),
         (Some(wanted), Some(applied)) if !wanted.asks_more_than(applied, counted));
     let fails = sizes.fails && !sizes.no_room;

@@ -1206,6 +1206,32 @@ fn a_choice_that_was_not_stored_leaves_the_worker_waiting_and_can_be_made_again(
 }
 
 #[test]
+fn a_refused_choice_does_not_undo_a_close_made_meanwhile() {
+    let closed = chosen().ended(Ended::Closed, T0 + 501).unwrap();
+    let back = closed.not_stored(T0 + 502).unwrap();
+    assert_eq!(stage(&back), Stage::NotStored);
+    assert_eq!(
+        (back.state, back.resize, back.over),
+        (closed.state, closed.resize, closed.over)
+    );
+    assert!(!back.waits_for_room());
+}
+
+#[test]
+fn a_new_wait_does_not_say_that_an_earlier_choice_was_not_stored() {
+    let mut last = chosen().not_stored(T0 + 501).unwrap().last_size.unwrap();
+    last.choice.as_mut().unwrap().flag_may_be_set = false;
+    let down = WorkerRecord {
+        unlinked_since: Some(T0 + 1000),
+        last_size: Some(last),
+        ..worker()
+    };
+    let waits = run(&down, &no_room(T0 + 1180)).record;
+    assert!(waits.waits_for_room());
+    assert_eq!(waits.last_size.unwrap().choice, None);
+}
+
+#[test]
 fn a_second_waiting_worker_is_not_touched_by_the_choice() {
     let other = waiting();
     let same = run(&other, &no_room(T0 + 600));

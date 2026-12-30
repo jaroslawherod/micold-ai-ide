@@ -83,7 +83,8 @@ pub(crate) async fn choose(
         };
         let cluster = Cluster::read(&pods, &coordination, &row.project).await;
         let in_force = cluster.in_force().ok_or_else(unavailable)?;
-        if !in_force.asks_more_than(applied, sizes.counted) {
+        let counted = sizes.counted_in_wait();
+        if !in_force.asks_more_than(applied, counted) {
             return Err(not_waiting());
         }
         let stored = blocking({
@@ -92,7 +93,7 @@ pub(crate) async fn choose(
             with_size.last_size.get_or_insert_default().size = Some(applied);
             move || {
                 let now = coordination.queue_env().now;
-                let Some(chosen) = with_size.chosen(&actor, now, in_force, sizes.counted) else {
+                let Some(chosen) = with_size.chosen(&actor, now, in_force, counted) else {
                     return Ok(false);
                 };
                 let detail = detail(&row.project, applied, in_force);
