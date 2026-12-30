@@ -75,7 +75,7 @@ Your session has the git identity and the GitHub access the runtime gave this ta
 
 ## After the merge
 
-A merged pull request does not end your task: once its last one is merged, or once you reported success for a task without one, the task is in HANDOFF. The runtime then types one more turn into your session, the hand-off. Not before that, call `{{micold-flow}} at done`, then `next`, and do its steps. When the program says that the flow is at its end, call `report_hand_off(prs_merged, issue, body, changes_needed?, remaining?)`:
+A merged pull request does not end your task: once its last one is merged, or once you reported success for a task without one, the runtime types one more turn into your session, the hand-off. Not before that, call `{{micold-flow}} at done`, then `next`, and do its steps. When the program says that the flow is at its end, call `report_hand_off(prs_merged, issue, body, changes_needed?, remaining?)`:
 
 - `prs_merged`: are all your pull requests merged?
 - `changes_needed`: the changes of this task's own scope that are still needed. With any, the task returns to IMPLEMENT: make them on a new branch from the base branch and report its pull request.
