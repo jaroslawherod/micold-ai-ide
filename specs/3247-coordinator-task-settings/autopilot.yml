@@ -147,7 +147,7 @@ tasks:
     model: sonnet
     effort: high
     executes: unit
-    state: queued
+    state: done
     gates:
       - gate: scoped-gate
         status: run
@@ -166,7 +166,7 @@ tasks:
     model: sonnet
     effort: high
     executes: unit
-    state: queued
+    state: done
     gates:
       - gate: scoped-gate
         status: run
@@ -481,8 +481,8 @@ reviews:
     verdict: "CLEAN: 2 MINOR, both fixed in tasks.md only"
 declined: []
 handover: |
-  Done: T001-T004, T007, T008, T011-T013; core and client tests and tsc green. Part 2 committed the merge of origin/main (96d62ae2e, b3d2793a3; our migration is 0053, main has 0052_main_ci); compile check of micold-core and micold-orchestrator with all targets green at 96d62ae2e. No part 2 code change yet. terminal_history_store 0700 test fails in this pod (untouched code).
-  Next: T005 (failing tests), T006, T009, T010, T014, T015, then verify, review, PR. Disk 103G free.
+  Done: T001-T008, T011-T013. origin/main merged again (part 4). T005/T006 tests (tests/orchestrator/settings{.rs,/agents,/gate,/requests}.rs) compile and are red for the right reason.
+  Next: T009, T010, T014, T015 (docs edits are in b2770d0d9, check them), then verify, review, PR.
   Placeholders: settings None in coordination/coordinators.rs, core From<CoordinatorRecord>, coordination/queue.rs; ProjectBoard.overridden_by default in queue.rs; platform/ws.rs ~2130 refuses SetCoordinatorSetting and PreviewApproval as unsupported and ignores confirm on SetCoordinatorProjects.
   Design worked out for T009/T010 (verified against the code):
   - classify.rs: PreviewApproval is owner-only there (viewer and operator get forbidden); SetCoordinatorSetting is a Write: ws.rs refuses the approval with authz::may_approve as ServerMessage::refused(id, "owner_only", why). Invalid value: change.value() Err -> ServerBody::InvalidSetting{setting, choices}. Outdated/missing confirm -> ServerBody::ConfirmationOutdated{preview}. core coordination/settings/approval.rs has preview(change, tasks, values) and ApprovalValues{coordinators:{approval, projects}, projects:{required, no_checks_green}}.

@@ -150,8 +150,9 @@ fn a_reported_pull_request_survives_a_rejection_and_a_second_report() {
 fn coordinators(w: &World, ids: &[&str]) {
     let tenant = TenantId::default();
     for id in ids {
-        let insert = sqlx::query("INSERT INTO coordinators (tenant_id, id) VALUES ($1, $2)")
+        let insert = sqlx::query("INSERT INTO coordinators (tenant_id, id, name) VALUES ($1, $2, $3)")
             .bind(tenant.as_str())
+            .bind(*id)
             .bind(*id);
         w.db.block_on(async { insert.execute(w.db.pool()).await.map(drop) })
             .unwrap()
