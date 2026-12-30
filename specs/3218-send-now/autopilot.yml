@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-9fd9bc69
 started: 2026-12-29
 phase: milestones
-next_step: "milestone M3: open the PR"
+next_step: "milestone M3: PR #3278 ready; wait for CI and merge"
 prs:
   - pr: 3222
     purpose: design
@@ -26,6 +26,9 @@ prs:
     purpose: M2
     state: merged
     sha: 1a91502b2
+  - pr: 3278
+    purpose: M3
+    state: open
 milestones:
   - id: M1
     pr: 3241
@@ -40,6 +43,7 @@ milestones:
     deliverable: "Send now and Send all now on the queue card of the web client"
     state: done
   - id: M3
+    pr: 3278
     tasks: T032-T039
     tier: full
     deliverable: "Interrupt and send now, with its warning, through all layers"
