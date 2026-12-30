@@ -525,8 +525,7 @@ else
       done
       listener_wait_state "$did" running || listener_fail "B8 $did not running after the rollout"
       listener_wait_state "$pid" running || listener_fail "B8 $pid not running after the rollout"
-      e2e_client_call "{\"id\": 20, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$pid\", \"confirm\": true}" >/dev/null ||
-        listener_fail "B8 remove request"
+      e2e_remove_daemon "$pid" || listener_fail "B8 the remove of $pid was not done"
       for kind in deployment pod pvc secret daemoninstance; do
         e2e_wait_gone "$lis_ns" "$kind" "micold.dev/daemon=$pid" 60 || listener_fail "B8 a $kind of $pid is left after remove"
       done
@@ -587,16 +586,16 @@ else
     [ -n "$(lisk get pvc -l "$sel" -o name)" ] || listener_fail "A8 stop deleted the claim of $did"
     listener_wait_phase "$inst" "Suspended/" 30 ||
       { listener_fail "A8 instance is $(listener_phase "$inst") after stop"; listener_show "$inst" "$did"; }
-    e2e_client_call "{\"id\": 11, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$did\", \"confirm\": true}" >/dev/null ||
-      listener_fail "A8 remove request"
+    # The orchestrator refuses a remove while the row is still stopping, after the pod has gone (#3279).
+    e2e_wait_state "$did" stopped || listener_fail "A8 $did is not stopped after stop"
+    e2e_remove_daemon "$did" || listener_fail "A8 the remove of $did was not done"
     for kind in deployment pod pvc secret daemoninstance; do
       e2e_wait_gone "$lis_ns" "$kind" "$sel" 30 || listener_fail "A8 a $kind of $did is left after remove"
     done
     # A8, listener restarting: a daemon removed during a listener rollout leaves nothing (FR-016).
     if rid="$(listener_add_start e2e-restart)" && listener_wait_state "$rid" running; then
       k -n "$ns" rollout restart deployment/micold-listener >/dev/null || listener_fail "A8 listener restart"
-      e2e_client_call "{\"id\": 14, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$rid\", \"confirm\": true}" >/dev/null ||
-        listener_fail "A8 remove during the listener restart"
+      e2e_remove_daemon "$rid" || listener_fail "A8 the remove of $rid during the listener restart was not done"
       for kind in deployment pod pvc secret daemoninstance; do
         e2e_wait_gone "$lis_ns" "$kind" "micold.dev/daemon=$rid" 60 || listener_fail "A8 a $kind of $rid is left after the listener restart"
       done
@@ -607,8 +606,7 @@ else
     # A8, listener down: removed while scaled to 0, the leftovers go once it is back (US3.2).
     if zid="$(listener_add_start e2e-down)" && listener_wait_state "$zid" running; then
       k -n "$ns" scale deployment/micold-listener --replicas=0 >/dev/null || listener_fail "A8 scale the listener to 0"
-      e2e_client_call "{\"id\": 15, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$zid\", \"confirm\": true}" >/dev/null ||
-        listener_fail "A8 remove with the listener down"
+      e2e_remove_daemon "$zid" || listener_fail "A8 the remove of $zid with the listener down was not done"
       sleep 5
       k -n "$ns" scale deployment/micold-listener --replicas=2 >/dev/null || listener_fail "A8 scale the listener back to 2"
       for kind in deployment pod pvc secret daemoninstance; do
@@ -654,8 +652,7 @@ else
         [ "$(listener_claim_uid "$msel")" = "$mclaim" ] || listener_fail "B4 the claim of $mid changed"
         listener_wait_state "$mid" running || listener_fail "B4 $mid not running after the migration"
       fi
-      e2e_client_call "{\"id\": 18, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$mid\", \"confirm\": true}" >/dev/null ||
-        listener_fail "B4 remove request"
+      e2e_remove_daemon "$mid" || listener_fail "B4 the remove of $mid was not done"
       for kind in deployment pod pvc secret daemoninstance; do
         e2e_wait_gone "$lis_ns" "$kind" "$msel" 60 || listener_fail "B4 a $kind of $mid is left after remove"
       done
@@ -674,8 +671,7 @@ else
   # A8b: the keep template leaves the claim on remove (US3.5), then the default comes back.
   if listener_install --set provisioner.crd.template=keep && e2e_owner_signin "$ns" && kid="$(listener_add_start e2e-keep)"; then
     listener_wait_state "$kid" running || listener_fail "A8b $kid not running"
-    e2e_client_call "{\"id\": 12, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$kid\", \"confirm\": true}" >/dev/null ||
-      listener_fail "A8b remove request"
+    e2e_remove_daemon "$kid" || listener_fail "A8b the remove of $kid was not done"
     for kind in deployment pod secret; do
       e2e_wait_gone "$lis_ns" "$kind" "micold.dev/daemon=$kid" 30 || listener_fail "A8b a $kind of $kid is left"
     done

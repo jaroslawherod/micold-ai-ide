@@ -160,10 +160,11 @@ e2e_wait_state() {
 }
 
 # e2e_remove_daemon <daemon>: a confirmed remove; non-zero, printing the reply, unless it was done. A refusal
-# is a reply like any other, so e2e_client_call's status says nothing of it (#3279).
+# is a reply like any other, so e2e_client_call's status says nothing of it (#3279). The orchestrator drains
+# the daemon before it answers, so the reply is waited for longer than other requests (#3300).
 e2e_remove_daemon() {
   local reply
-  reply="$(e2e_client_call "$(jq -nc --arg d "$1" '{id: 11, type: "remove_provisioned_daemon", daemon: $d, confirm: true}')")" || reply=""
+  reply="$(PROV_CALL_WAIT="${PROV_CALL_WAIT:-10}" e2e_client_call "$(jq -nc --arg d "$1" '{id: 11, type: "remove_provisioned_daemon", daemon: $d, confirm: true}')")" || reply=""
   [ "$(jq -r '.type // empty' <<<"$reply")" = removed ] && return 0
   echo "remove of $1 answered: ${reply:-nothing}" >&2
   return 1

@@ -286,7 +286,9 @@ coordinator_steps() {
     reply="$(co_call "{\"id\": 87, \"type\": \"stop_provisioned_daemon\", \"daemon\": \"$wd\", \"confirm_sessions\": []}")" || reply='{}'
     reply="$(jq -c '.sessions // empty' <<<"$reply")"
     [ -z "$reply" ] || co_call "{\"id\": 88, \"type\": \"stop_provisioned_daemon\", \"daemon\": \"$wd\", \"confirm_sessions\": $reply}" >/dev/null || true
-    co_call "{\"id\": 89, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$wd\", \"confirm\": true}" >/dev/null || true
+    # The orchestrator refuses a remove while the row is still stopping (#3279).
+    e2e_wait_state "$wd" stopped || coord_fail "W1 the daemon '$wd' is not stopped after stop"
+    e2e_remove_daemon "$wd" || coord_fail "W1 the remove of '$wd' was not done"
     # Its record goes too, once its link counts as offline.
     for i in $(seq 1 60); do
       co_call "{\"id\": 90, \"type\": \"forget_daemon\", \"daemon\": \"$wd\"}" >/dev/null || true
