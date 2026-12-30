@@ -127,7 +127,7 @@ pub struct TaskFlow {
 }
 
 /// `text` as JSON of a format this release reads.
-fn document(text: &str) -> Result<Value, Unusable> {
+pub(super) fn document(text: &str) -> Result<Value, Unusable> {
     let value: Value =
         serde_json::from_str(text).map_err(|_| Unusable::Malformed("it is no JSON".to_owned()))?;
     match value["format"].as_u64() {

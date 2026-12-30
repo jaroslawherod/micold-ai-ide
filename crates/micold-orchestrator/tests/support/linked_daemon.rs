@@ -83,7 +83,17 @@ impl Daemon {
         settings: serde_json::Value,
         edit: impl FnOnce(&mut LinkAnnouncement),
     ) -> Self {
-        let socket = relay::start(orchestrator, settings);
+        let socket = orchestrator.dir.path().join("older-daemon.sock");
+        relay(&socket, &orchestrator.socket, move |msg| {
+            if let Some(reported) = msg.pointer_mut("/Welcome/settings") {
+                let reported = reported.as_object_mut().expect("settings by name");
+                for (name, value) in settings.as_object().expect("settings by name") {
+                    let old = reported.insert(name.clone(), value.clone());
+                    assert!(old.is_some(), "a daemon reports no {name}");
+                }
+            }
+            true
+        });
         Self::dial(&socket, id, state, edit)
     }
 
@@ -142,50 +152,66 @@ impl Daemon {
     }
 }
 
-/// The relay of [`Daemon::link_reporting`].
+/// Relays each link that a daemon makes to `listen` on to `upstream`. `passes` may change what the daemon
+/// says there, and says whether the orchestrator gets it.
+#[cfg(unix)]
+pub fn relay(
+    listen: &Path,
+    upstream: &Path,
+    passes: impl Fn(&mut serde_json::Value) -> bool + Send + Sync + 'static,
+) {
+    relay::start(listen, upstream.to_owned(), Arc::new(passes));
+}
+
+/// The relay of [`relay()`].
 #[cfg(unix)]
 mod relay {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
 
     use bytes::Bytes;
     use futures_util::{SinkExt, StreamExt};
     use micold_core::platform::protocol::codec::raw_frame_codec;
     use micold_core::platform::protocol::envelope::HEADER_LEN;
     use micold_core::platform::protocol::routing::{
-        control_payload, decode_routed_payload, encode_opaque_payload, RoutedBody,
+        control_body, control_payload, decode_routed_payload, encode_json_payload,
+        encode_opaque_payload, RoutedBody,
     };
     use serde_json::Value;
     use tokio::net::{UnixListener, UnixStream};
     use tokio_util::codec::{FramedRead, FramedWrite};
 
-    use crate::support::Orchestrator;
+    pub type Passes = Arc<dyn Fn(&mut Value) -> bool + Send + Sync>;
 
-    /// Listen beside the orchestrator's socket and relay each link to it.
-    pub fn start(orchestrator: &Orchestrator, settings: Value) -> PathBuf {
-        let socket = orchestrator.dir.path().join("older-daemon.sock");
-        let listener = UnixListener::bind(&socket).expect("the relay listens");
-        let upstream = orchestrator.socket.clone();
+    pub fn start(listen: &Path, upstream: PathBuf, passes: Passes) {
+        // One daemon that links again replaces its relay.
+        let _ = std::fs::remove_file(listen);
+        let listener = UnixListener::bind(listen).expect("the relay listens");
         tokio::spawn(async move {
             while let Ok((daemon, _)) = listener.accept().await {
                 let Ok(orchestrator) = UnixStream::connect(&upstream).await else {
                     continue;
                 };
-                tokio::spawn(relay(daemon, orchestrator, settings.clone()));
+                tokio::spawn(relay(daemon, orchestrator, Arc::clone(&passes)));
             }
         });
-        socket
     }
 
-    async fn relay(daemon: UnixStream, orchestrator: UnixStream, settings: Value) {
+    async fn relay(daemon: UnixStream, orchestrator: UnixStream, passes: Passes) {
         let (from_daemon, mut to_daemon) = daemon.into_split();
         let (mut from_orchestrator, to_orchestrator) = orchestrator.into_split();
         let mut frames = FramedRead::new(from_daemon, raw_frame_codec());
         let mut out = FramedWrite::new(to_orchestrator, raw_frame_codec());
         let up = async {
             while let Some(Ok(frame)) = frames.next().await {
-                let frame = reporting(&frame, &settings).unwrap_or_else(|| frame.freeze());
-                if out.send(frame).await.is_err() {
-                    break;
+                let frame = match seen(&frame, &passes) {
+                    Some(changed) => changed,
+                    None => Some(frame.freeze()),
+                };
+                if let Some(frame) = frame {
+                    if out.send(frame).await.is_err() {
+                        break;
+                    }
                 }
             }
         };
@@ -196,19 +222,36 @@ mod relay {
         }
     }
 
-    /// `frame` with `settings` written into its `Welcome`; `None` for any other frame.
-    fn reporting(frame: &[u8], settings: &Value) -> Option<Bytes> {
-        let routed = decode_routed_payload(frame).ok()?;
-        let RoutedBody::Opaque(inner) = routed.body else {
-            return None;
+    /// What goes on of `frame`, `Some(None)` for nothing; `None` for one that `passes` left as it was or that is
+    /// no message.
+    fn seen(frame: &[u8], passes: &Passes) -> Option<Option<Bytes>> {
+        // The link's own messages have no route.
+        let routed = decode_routed_payload(frame).ok();
+        let said: Value = match routed.as_ref().map(|routed| &routed.body) {
+            None => serde_json::from_slice(control_body(frame)?).ok()?,
+            Some(RoutedBody::Opaque(inner)) => {
+                serde_json::from_slice(inner.get(HEADER_LEN..)?).ok()?
+            }
+            Some(RoutedBody::Json(whole)) => {
+                let mut whole: Value = serde_json::from_slice(whole).ok()?;
+                whole.get_mut("msg")?.take()
+            }
         };
-        let mut msg: Value = serde_json::from_slice(inner.get(HEADER_LEN..)?).ok()?;
-        let reported = msg.pointer_mut("/Welcome/settings")?.as_object_mut()?;
-        for (name, value) in settings.as_object().expect("settings by name") {
-            let old = reported.insert(name.clone(), value.clone());
-            assert!(old.is_some(), "a daemon reports no {name}");
+        let mut msg = said.clone();
+        if !passes(&mut msg) {
+            return Some(None);
         }
-        let inner = control_payload(&msg).expect("encodes");
-        Some(encode_opaque_payload(&routed.header, &inner).into())
+        if msg == said {
+            return None;
+        }
+        let plain = || control_payload(&msg).expect("encodes");
+        let changed = match routed {
+            None => plain(),
+            Some(routed) => match routed.body {
+                RoutedBody::Opaque(_) => encode_opaque_payload(&routed.header, &plain()),
+                RoutedBody::Json(_) => encode_json_payload(&routed.header, &msg).expect("encodes"),
+            },
+        };
+        Some(Some(changed.into()))
     }
 }

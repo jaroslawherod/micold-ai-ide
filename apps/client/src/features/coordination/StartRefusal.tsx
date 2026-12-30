@@ -15,7 +15,7 @@ import { openProjectSettings, PROJECT_SETTINGS_HREF } from "../workspaces/openPr
 import { FLOW_UNREAD_KEY, TOKEN_REASON_KEY } from "./board";
 
 /** What failed, over the lines that say why. */
-function Refusal({ title, testID, children }: { title: string; testID: string; children: ReactNode }) {
+export function Refusal({ title, testID, children }: { title: string; testID: string; children: ReactNode }) {
   return (
     <View testID={testID} style={{ gap: spacing.xs }}>
       <Mark icon="alert-circle-outline" tone="danger" text={title} />

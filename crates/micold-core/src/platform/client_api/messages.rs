@@ -1086,6 +1086,12 @@ pub enum RequestBody {
         /// The task's id.
         task: String,
     },
+    /// Every step of a task's flow with its state (#3061); answered `task_steps`. Refused `not_found`
+    /// for an unknown task and for one whose steps are not known.
+    GetTaskSteps {
+        /// The task's id.
+        task: String,
+    },
     /// A coordinator's PR monitors (#2778 M6, FR-071, FR-079); answered `prs`. Read only: the
     /// client never writes to GitHub. Refused `not_found` for an unknown coordinator.
     ListPrs {
@@ -2264,6 +2270,7 @@ impl RequestBody {
             | Self::WithdrawApproval { .. }
             | Self::RetryMerge { .. }
             | Self::GetTaskPlan { .. }
+            | Self::GetTaskSteps { .. }
             | Self::ListPrs { .. }
             | Self::AnswerQuestion { .. }
             | Self::AnswerWorkerProposal { .. }
@@ -2932,6 +2939,13 @@ pub enum ServerBody {
         body: String,
         /// When it was recorded, Unix seconds.
         recorded_at: i64,
+    },
+    /// The answer to `get_task_steps` (#3061).
+    TaskSteps {
+        /// Another one once a step of the task changed.
+        version: String,
+        /// The steps, as the worker's daemon told them last.
+        steps: crate::platform::client_api::task_steps::StepsView,
     },
     /// The answer to `list_prs` (#2778 M6), in registration order.
     Prs {
@@ -4083,6 +4097,44 @@ pub struct TaskRow {
     /// It waits for the user's go-ahead to fix failed checks or a conflict (#3072).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub go_ahead: Option<Box<TaskGoAhead>>,
+    /// How far the steps of its flow are (#3061); absent while it never started. `get_task_steps` has each.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steps: Option<Box<TaskStepsRow>>,
+    /// Its pull requests that were not accepted, as steps did not pass for them (#3061).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refused_reports: Vec<RefusedReport>,
+}
+
+/// The steps of a task in one line (#3061).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TaskStepsRow {
+    /// Whether its worker's daemon told them. The rest is empty when not.
+    pub known: bool,
+    /// Another one once a step changed; that of `get_task_steps`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// The step in hand, or the one its flow stopped at; absent between two steps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standing: Option<crate::platform::client_api::task_steps::ShortStanding>,
+    /// How many passed.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub passed: u32,
+    /// Of how many, those that are left out not counted.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub total: u32,
+}
+
+/// The report of a pull request that was not accepted and stands (#3061 FR-016).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct RefusedReport {
+    /// The label of its repository in the project.
+    pub repository: String,
+    /// Its number.
+    pub number: u64,
+    /// The commit it was refused for.
+    pub commit: String,
+    /// The steps that did not pass for it.
+    pub missing: Vec<crate::platform::client_api::task_steps::MissingStep>,
 }
 
 /// A failing check and its page.
@@ -5509,6 +5561,8 @@ pub enum ChangeKind {
 /// A row of one of the snapshot's lists.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
+// As with `ChangeKind`: a row goes from here into its list, so boxing the largest one, a task's, saves nothing.
+#[allow(clippy::large_enum_variant)]
 pub enum Entity {
     /// A daemon.
     Daemon(Daemon),

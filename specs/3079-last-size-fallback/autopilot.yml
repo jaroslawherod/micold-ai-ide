@@ -225,7 +225,7 @@ reviews:
     verdict: CLEAN
 declined: []
 handover: |
-  M1 code done: T001-T024 ticked and pushed; origin/main merged earlier (our migration is 0053).
+  M1 code done: T001-T024 ticked and pushed; origin/main merged earlier (our migration is 0054).
   Last local runs green: orchestrator `--test orchestrator worker_`, core role_prompt, cargo fmt.
   next: verify.md (scoped gate), reviews, PR. Set tasks row M1 to done with its gate results then.
   Builds: CARGO_BUILD_JOBS=4 CARGO_INCREMENTAL=0, one at a time, detached + scripts/autopilot/hold.sh.

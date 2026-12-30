@@ -13,6 +13,7 @@ use crate::access::{
     auth_check, auth_cli, auth_http, authn, enroll_http, handovers, idp, user_ops,
 };
 use crate::coordination::daemons::Daemons;
+use crate::coordination::operations::judge_report::NoFacts;
 use crate::coordination::operations::monitor_unreported;
 use crate::coordination::service::CoordinationService;
 use crate::coordination::{
@@ -2317,6 +2318,7 @@ fn start_lookup(
             messages: &*coordination.messages,
             units: &*coordination.units,
             now: coordination.now(),
+            facts: &NoFacts,
         };
         let lookup = monitor_unreported::Lookup {
             source_of: &|label| (sources.source_of)(coordination, &unit.record.project, label),

@@ -1,0 +1,623 @@
+flow: feature
+issue: 3061
+slug: visible-steps
+input: "Spec unit for issue #3061 (parent epic #3059), with speckit-autopilot. Issue title and body: M2: The owner sees each step\n\n## Goal\nThe owner can see which steps of a task ran, for which commit, and what a project's flow combines to.\n\n## Scope\n- In: step reports, the card, and the project settings view\n- Out: proof against a worker that reports wrongly; CI and the owner's approval stay the gates\n- Overlaps #2900 (a pull request attached to its task): do that first or include it\n\n## Acceptance\n- The card lists the task's steps and the result of each\n- A pull request report is refused while a required step is missing for its commit, and the message names the step\n- Project settings show the combined flow, the layer each step comes from, and any error in the files\n- Tests: an end-to-end test where a skipped review holds the task in Implement and names the missing step\n\n## Depends\n- 3060\n\nParent: #3059"
+labels:
+  - enhancement
+  - "flow:feature"
+  - "area:autopilot"
+effort: high
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-2xqk4c
+started: 2026-12-29
+phase: milestones
+next_step: "M1: PR #3246 red CI fixed and main merged; mark ready, merge on green; then M2 (T030-T036) in a fresh thread"
+prs:
+  - pr: 3246
+    purpose: "M1 a report without its steps is refused, and the card shows them"
+    state: open
+milestones:
+  - id: M1
+    tasks: T001-T029
+    tier: full
+    deliverable: "a pull request report is refused while a required step is missing, and the card lists each step's result"
+    state: running
+  - id: M2
+    tasks: T030-T036
+    tier: full
+    deliverable: "a project's settings show the combined flow, its layers and its mistakes"
+    state: queued
+tasks:
+  - id: SPEC
+    unit: Spec 3061
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: "a spec only, no code; the fresh review is its check"
+  - id: TASKS
+    unit: Tasks 3061
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: check-doc-set-complete
+        status: run
+        result: complete
+      - gate: scoped-gate
+        status: excluded
+        reason: "specs only, no code"
+  - id: T001-T004
+    unit: Milestone M1 3061, phases 1-2
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scripts/tests/flow.test.sh
+        status: run
+        result: "210 tests and the checks of the single file passed; reds in tdd/cycle-log.md"
+      - gate: "core: the whole lib and the target task_flow of main"
+        status: run
+        result: "2427 and 6 passed"
+      - gate: "clippy of core with all targets, fmt"
+        status: run
+        result: clean
+      - gate: "clippy of the workspace, the crates that build on core"
+        status: excluded
+        reason: "core got one new module and nothing uses it yet; phase 3 builds them"
+      - gate: reviews A and B
+        status: excluded
+        reason: "once, on the whole diff of M1 after phase 5"
+  - id: T005-T012
+    unit: Milestone M1 3061, phase 3
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "tests of core, daemon and orchestrator"
+        status: run
+        result: "9525 passed, on SQLite and PostgreSQL 16; 9 failed, none of this change: 6 that need a user other than root, store_slow (the local server has no password), and a_discard_whose_pod_is_given_back_under_it and a_kept_pod_whose_volume_goes_under_a_read, which fail here on the commit before phase 3 too"
+      - gate: "clippy of the workspace with all targets, fmt"
+        status: run
+        result: clean
+      - gate: "jest project protocol; tsc of the protocol package and of the client"
+        status: run
+        result: "516 passed; clean"
+      - gate: reviews A and B
+        status: excluded
+        reason: "once, on the whole diff of M1 after phase 5"
+  - id: T013-T023
+    unit: Milestone M1 3061, phase 4
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "core: the tests of coordination"
+        status: run
+        result: "467 passed"
+      - gate: "orchestrator: the lib tests of coordination; judge_report, flow_steps, task_steps_store, pr_monitors, board, auto_fix of the target orchestrator"
+        status: run
+        result: "248 and 139 passed, on SQLite and PostgreSQL 16"
+      - gate: "clippy of the orchestrator with its tests, fmt"
+        status: run
+        result: clean
+      - gate: "T022: fake_github of micold-e2e; hold_and_first and unreported_pr; 590 tests of the target orchestrator, with worker_pods done, merged, flow_* and token_use"
+        status: run
+        result: "14, 14 + 3 and 581 passed, on SQLite and PostgreSQL 16; of the 9 failed 8 were corrected and pass, the ninth is a_kept_pod_whose_volume_goes_under_a_read, which fails here without the change too"
+      - gate: "judge_report, monitor_unreported; clippy of the orchestrator and micold-e2e with all targets, fmt"
+        status: run
+        result: "14 and 10 passed; clean"
+      - gate: "the kind suites workers and coordinator, whose fake GitHub and F1 changed"
+        status: excluded
+        reason: "no cluster here; they compile, and CI runs them"
+      - gate: "T014, T016: flow_steps of the target orchestrator, on SQLite and PostgreSQL 16"
+        status: run
+        result: "13 passed"
+      - gate: "the full runs of core, daemon, orchestrator and e2e"
+        status: run
+        result: "9741 passed, on SQLite and PostgreSQL 16; the same 9 failed as in phase 3, none of this change"
+      - gate: "clippy of the workspace with all targets, fmt; check-doc-set-complete"
+        status: run
+        result: "clean; complete"
+      - gate: reviews A and B
+        status: excluded
+        reason: "once, on the whole diff of M1 after phase 5"
+  - id: T024-T029
+    unit: Milestone M1 3061, phase 5
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "tests of the orchestrator after the merge of main, on SQLite and PostgreSQL 16"
+        status: run
+        result: "8 of the full run failed. 3 are known here and not of this change: store_slow, a_discard_whose_pod_is_given_back_under_it, a_kept_pod_whose_volume_goes_under_a_read. ws_board_contract was corrected (vectors). a_task_that_came_back timed out once under load, its cause is not proven, and lets more time pass now. 2 of the lib met the old number 50 of this migration in the shared local database. Those 5 pass in runs of their own; the full run was not repeated"
+      - gate: "core: the lib and main tests of the client API, the vectors and task_steps"
+        status: run
+        result: "217 passed"
+      - gate: "clippy of the workspace with all targets, fmt; tsc and eslint of the client"
+        status: run
+        result: clean
+      - gate: "jest of the client and the protocol package"
+        status: run
+        result: "300 suites, 3629 passed"
+      - gate: "Playwright in Chromium: task-steps, pseudo, geometry, coordinator-board, flow-refusal"
+        status: run
+        result: "passed, with the preinstalled Chromium 1243 (the lock file wants 1255)"
+      - gate: "client-e2e-real: two_windows_follow_the_steps_of_a_task_in_the_browser"
+        status: run
+        result: "passed, twice"
+      - gate: "Playwright in Firefox and WebKit"
+        status: excluded
+        reason: "not installed here; CI runs them"
+      - gate: "the full runs of core, daemon and e2e after the merge of main"
+        status: excluded
+        reason: "phase 5 changed only rows of the client API in core; CI runs them"
+      - gate: "the kind suites workers and coordinator"
+        status: excluded
+        reason: "no cluster here; CI runs them"
+      - gate: reviews A and B
+        status: excluded
+        reason: "the orchestrator runs them on the whole diff of M1"
+  - id: M1-R1
+    unit: Milestone M1 3061, fixes of review round 1
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "core: task_steps, board, client_api and mcp::errors of the lib; client_api and schema of main"
+        status: run
+        result: "370 and 50 passed"
+      - gate: "orchestrator: judge_report, flow_steps, task_steps_store, pr_monitors, board, ws_board_contract, merge_gate and the migrations of the target orchestrator; the lib tests of coordination; hold_and_first, unreported_pr"
+        status: run
+        result: "255, 254 and 14 + 3 passed, on SQLite and PostgreSQL 16"
+      - gate: "clippy of the workspace with all targets, fmt; tsc and eslint of the client; check-doc-set-complete"
+        status: run
+        result: "clean; complete"
+      - gate: "scripts/tests/flow.test.sh; jest of the protocol package, and of i18n and coordination"
+        status: run
+        result: "passed; 521 and 738 passed"
+      - gate: "Playwright in Chromium: task-steps, pseudo; client-e2e-real: two_windows_follow_the_steps_of_a_task_in_the_browser"
+        status: run
+        result: "25 passed; passed"
+      - gate: "a red run for each test that had none"
+        status: run
+        result: "in tdd/cycle-log.md, After review round 1"
+      - gate: "the full runs of core, daemon, orchestrator and e2e; Firefox and WebKit; the kind suites"
+        status: excluded
+        reason: "CI runs them on the pull request"
+  - id: M1-R2
+    unit: Milestone M1 3061, fix of review round 2 and the merge of main
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "core: client_api and schema of main; api-types.test.sh; tsc of the protocol package and of the client; jest project protocol"
+        status: run
+        result: "50 and 526 passed; clean: the merge of main conflicted in the client API's schema, types and wrapper only"
+      - gate: "orchestrator: judge_report, flow_steps, task_steps_store, pr_monitors, board and the migrations of the target orchestrator; the lib tests of coordination; core: board and task_steps"
+        status: run
+        result: "204, 254 and 226 passed, on SQLite and PostgreSQL 16"
+      - gate: "clippy of the workspace with all targets, fmt; check-doc-set-complete"
+        status: run
+        result: "clean; complete"
+      - gate: "after the second merge of main (#3218 took protocol 142, ours is 143): core's schema, protocol and client API tests, work_order and board; orchestrator: judge_report, flow_steps, ws_send_now, ws_board_contract, worker_pods, the lib tests of coordination; daemon: the orchestrator link and the task flows; clippy of the workspace"
+        status: run
+        result: "121, 281, 341, 254 and 54 passed; 2 failed that fail here without this change too: a_discard_whose_pod_is_given_back_under_it, a_kept_pod_whose_volume_goes_under_a_read"
+      - gate: "Playwright and the pictures"
+        status: excluded
+        reason: "the fix changes nothing that is seen; main touched the page Token use only"
+      - gate: "the full runs of core, daemon, orchestrator and e2e; the kind suites"
+        status: excluded
+        reason: "CI runs them on the pull request"
+  - id: M1-CI
+    unit: Milestone M1 3061, red CI of PR 3246
+    model: sonnet
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "check-platform-imports.py and its suite; docs job steps with lychee"
+        status: run
+        result: "red on d1351b655 (four new imports), then passed"
+      - gate: "web client job steps: lint, typecheck, api types, jest with coverage, diff coverage, export, bundle check"
+        status: run
+        result: "diff coverage 25 of 99 lines before, 98 of 99 after; 3652 tests passed"
+      - gate: "ci-shell-suites.sh"
+        status: run
+        result: "102 of 106 passed; autopilot, compose-example, container-runtime and local-stack-kind fail here without docker or as root and passed in CI (job 163097250703)"
+      - gate: "clippy of the workspace, fmt; core: tests of task_steps, client_api, protocol, schema"
+        status: run
+        result: clean
+  - id: M1-MERGE
+    unit: Milestone M1 3061, merge of main (#3256, #3255)
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: "tsc and eslint of the client; tsc of the protocol package; jest of client and protocol"
+        status: run
+        result: "clean; 3700 passed"
+      - gate: "clippy of the workspace with all targets, fmt; check-platform-imports; check-doc-set-complete; the suites api-types, check-doc-set-complete, check-platform-imports, documentation-set"
+        status: run
+        result: "clean; passed"
+      - gate: "orchestrator: ws_send_now, send_now, flow_steps of the target orchestrator, SQLite"
+        status: run
+        result: "23 passed; protocol 143 and migration 0051 do not collide with main's 142 and 0050"
+      - gate: "the full Rust runs and Playwright"
+        status: excluded
+        reason: "CI runs them on the pull request"
+  - id: M1-CI2
+    unit: Milestone M1 3061, second red CI of PR 3246
+    model: sonnet
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "orchestrator: a_task_that_is_not_ready_waits, red with a look due before the start by hand, green after; the last start by hand failed twice under load too; 84 runs, 14 at a time, then none failed; the module flow_worker"
+        status: run
+        result: "passed; the race of the test is on origin/main too (auto-start on while the task is started by hand, at both starts of the test)"
+      - gate: "clippy of the orchestrator's integration tests, fmt"
+        status: run
+        result: clean
+  - id: M1-MERGE2
+    unit: Milestone M1 3061, merge of main (#3168, #3262, #3264, #3265)
+    model: sonnet
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "clippy of the workspace with all targets, fmt; tsc and eslint of the client; tsc of the protocol package; jest of client and protocol; check-platform-imports; api-types.test.sh"
+        status: run
+        result: "clean; 3716 passed"
+      - gate: "core: schema, protocol, client_api and task_flow of main; daemon: task_flows, connection, main and lib tests of the link, protocol and server; orchestrator: lib tests of coordination, fleet and platform; store_migrations, flow_*, board, judge_report, state area and more of the target orchestrator, SQLite"
+        status: run
+        result: "all passed; protocol 144 after main's 143, migration 0052 after main's 0051"
+      - gate: "PostgreSQL, the full Rust runs and Playwright"
+        status: excluded
+        reason: "no server on 5439 here; CI runs them on the pull request"
+  - id: M1-MERGE3
+    unit: Milestone M1 3061, merge of main (#3263, #3189, #3224)
+    model: sonnet
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "clippy of the workspace with all targets, fmt; tsc and eslint of the client; tsc of the protocol package; jest; check-platform-imports; check-doc-set-complete; core: protocol and schema tests"
+        status: run
+        result: "clean; 3718 jest tests passed"
+      - gate: "the whole tests of the orchestrator, SQLite"
+        status: run
+        result: "2 failed, both known to fail here as root: a_discard_whose_pod_is_given_back_under_it, a_kept_pod_whose_volume_goes_under_a_read"
+      - gate: "PostgreSQL, the other Rust crates' full runs and Playwright"
+        status: excluded
+        reason: "no server on 5439 here; CI runs them on the pull request"
+  - id: M1-MERGE4
+    unit: Milestone M1 3061, merge of main (#3178, #3243, #3236, #3127)
+    model: sonnet
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "clippy of the workspace with all targets, fmt; tsc and eslint of the client; tsc of the protocol package; jest with diff coverage; check-platform-imports; api-types --ts-only"
+        status: run
+        result: "clean; 3727 passed; 99% of the changed lines"
+      - gate: "core: schema, protocol, work_order and client_api tests; orchestrator: flow_*, board, ws contract, judge_report and the lib tests of coordination and review, SQLite"
+        status: run
+        result: "all passed; protocol 145 after main's 144"
+      - gate: "PostgreSQL, the full Rust runs and Playwright"
+        status: excluded
+        reason: "no server on 5439 here; CI runs them on the pull request"
+  - id: M1-CI3
+    unit: Milestone M1 3061, third red CI of PR 3246
+    model: sonnet
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "orchestrator: the_worker_settles_the_issue_after_the_merge_and_then_its_pod_goes, red with the read of the issue delayed 3 s; the module flow_hand_off, green with and without the delay; 96 runs of the test, 12 at a time"
+        status: run
+        result: "passed; a race of the test that is on origin/main too: it did not wait for the background settle of the hand-off"
+      - gate: "clippy of the orchestrator with its tests, fmt"
+        status: run
+        result: clean
+      - gate: "the full runs and Playwright"
+        status: excluded
+        reason: "one test file changed; CI runs them on the pull request"
+decisions:
+  - id: D1
+    phase: spec
+    question: "Is #2900 done first or included?"
+    answer: "Done: merged as PR #3073. The spec builds on its only monitored pull request"
+    by: agent-resolved
+    evidence: "specs/2900-attach-unreported-pr/spec.md#Terms"
+  - id: D2
+    phase: spec
+    question: "What happens to tasks whose workers follow a replacing worker.md, or run an older release?"
+    answer: "They have no required steps; their reports are accepted as today (FR-012)"
+    by: agent-resolved
+    evidence: "specs/3060-project-flows/spec.md FR-017, Edge Cases (Upgrade)"
+  - id: D3
+    phase: spec
+    question: "What when GitHub does not tell the pull request's commit at a report?"
+    answer: "The report is not accepted, with a reason of its own that says to report again (FR-011)"
+    by: agent-resolved
+    evidence: "issue #3061 Acceptance: refused while a required step is missing for its commit"
+  - id: D4
+    phase: spec
+    question: "One pull request of a task with several repositories is refused and another accepted: does the task go to CI?"
+    answer: "Not while the refusal stands; it ends when that pull request is accepted, merged or closed, or a newer one of its repository is accepted (FR-007, FR-016)"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/coordination/board.rs observe: one reported_at moves the whole task; issue #3061 Acceptance"
+  - id: D5
+    phase: spec
+    question: "Does a refused report undo an earlier accepted one of the same pull request?"
+    answer: "No: it stays the task's own and its report is kept, but does not take the task to CI while the refusal stands (FR-007)"
+    by: agent-resolved
+    evidence: "crates/micold-orchestrator/src/coordination/board_store.rs report: a refused report leaves the one it had"
+  - id: D6
+    phase: spec
+    question: "Which steps of a skipped or replaced check or review stay required?"
+    answer: "Those before and after a skipped action; the default step not when a replacing one passed for the commit (FR-008)"
+    by: agent-resolved
+    evidence: "specs/3060-project-flows/spec.md FR-002; flow/micold_flow/runner.py _does_not_apply"
+  - id: D7
+    phase: clarify
+    question: "Are only the steps of check and review required, or also those of the other actions before the report?"
+    answer: "Only those of check and review, the steps before and after them included (FR-008)"
+    by: agent-resolved
+    evidence: "specs/3060-project-flows/spec.md FR-008; issue #3061 Acceptance: missing for its commit"
+  - id: D8
+    phase: clarify
+    question: "Is there a way past a required step that cannot pass, and who has it?"
+    answer: "Nobody has one for a running task: try again after the coordinator's answer, or correct the project's files and queue the work again (FR-009)"
+    by: agent-resolved
+    evidence: "issue #3061 Acceptance names no exception; specs/3060-project-flows/spec.md FR-005 and FR-009; flow/micold_flow/runner.py answered"
+  - id: D9
+    phase: plan
+    question: "What is the source of a step result, and who tells it to the runtime?"
+    answer: "The flow program's journal, read by the daemon: pushed on change, asked for at a report"
+    by: agent-resolved
+    evidence: "specs/3061-visible-steps/research.md R1, R3; flow/micold_flow/runner.py"
+  - id: D10
+    phase: plan
+    question: "How does a refused report hold the task in Implement?"
+    answer: "A stored refusal; observe judges as today, then drops the wish for CI and the endings Merged and DoneWithoutPr"
+    by: agent-resolved
+    evidence: "specs/3061-visible-steps/research.md R7; crates/micold-core/src/coordination/board.rs observe"
+  - id: D11
+    phase: plan
+    question: "Where does the card open the whole list of steps?"
+    answer: "From the card's one menu, in a small dialog; the spec's assumption says so now"
+    by: agent-resolved
+    evidence: "docs/development/ui-design-rules.md R-CARD-1, R-DIALOG-1"
+  - id: D12
+    phase: plan
+    question: "How many pull requests?"
+    answer: "Two: results, report and card together; the settings alone"
+    by: agent-resolved
+    evidence: "owner's wish for as few as sensible; specs/3061-visible-steps/research.md R12"
+  - id: D13
+    phase: plan
+    question: "When is a report accepted without knowing the steps?"
+    answer: "Only without required steps, or when the linked daemon says that it cannot tell them (also an unreadable or too long journal); never because no row is stored. Unlinked: stored steps may accept, never refuse"
+    by: agent-resolved
+    evidence: "specs/3061-visible-steps/spec.md FR-006, FR-010, FR-012; plan review round 1, F1; round 2, F4"
+  - id: D14
+    phase: plan
+    question: "Does a refused report of a mistyped pull request hold the task?"
+    answer: "No, and it is not even watched: only one of the task's own branch, or accepted before, is linked and stands (spec FR-016, edge case A wrong number)"
+    by: agent-resolved
+    evidence: "specs/2900-attach-unreported-pr/spec.md (branch rule); specs/3061-visible-steps/research.md R8; plan review round 2, F1"
+  - id: D15
+    phase: plan
+    question: "What does report_done do when a commit or the steps cannot be read?"
+    answer: "The whole call is refused, nothing is stored, and it can be made again"
+    by: agent-resolved
+    evidence: "specs/3061-visible-steps/spec.md FR-011; plan review round 1, F2"
+  - id: D16
+    phase: plan
+    question: "Does an older pull request that is refused after a newer one was accepted hold the task?"
+    answer: "No: a newer accepted one is a fact that each look reads, so the order of the reports does not matter"
+    by: agent-resolved
+    evidence: "specs/3061-visible-steps/spec.md FR-016; plan review round 2, F2"
+  - id: D17
+    phase: milestones
+    question: "What has a result that a journal from before the results tells?"
+    answer: "The outcome and commits of the mark, else the outcome of the last log entry without a commit; no code and no time (at is null)"
+    by: agent-resolved
+    evidence: "flow/micold_flow/runner.py _begin_results; the log has neither time nor a commit for a failure"
+  - id: D18
+    phase: milestones
+    question: "Does a call that changes nothing count in changes?"
+    answer: "No: it leaves the journal as it is, so nothing is pushed for it and the test of #3060 for such calls holds"
+    by: agent-resolved
+    evidence: "flow/tests/runner/test_long_commands.py test_a_call_that_makes_no_sense_leaves_the_command_alone"
+  - id: D19
+    phase: milestones
+    question: "No code deletes a task. What takes its stored steps with it?"
+    answer: "A foreign key to queue_tasks with ON DELETE CASCADE, on both tables of migration 0051"
+    by: agent-resolved
+    evidence: "specs/3061-visible-steps/data-model.md: deleted with the task; crates/micold-orchestrator/src has no DELETE of queue_tasks"
+  - id: D20
+    phase: milestones
+    question: "Plan design 4 drops the endings Merged and DoneWithoutPr at the end of observe. What of a task that would also end for another reason?"
+    answer: "They are left out where the ending is looked for, so a removed coordinator or a closed unit still ends it; the wish for CI is dropped at the end, as planned"
+    by: agent-resolved
+    evidence: "specs/3061-visible-steps/plan.md design 4: every other ending stays; crates/micold-core/src/coordination/board.rs ending looks for Merged first"
+  - id: D21
+    phase: milestones
+    question: "T022 names a fixture under the orchestrator's tests. The kind suites report pull requests without a walk too; where is the one fixture?"
+    answer: "In the fake GitHub of micold-e2e: seed_review_skipped; its program seeds octo/repo with it. F1 walks its own flow, and its pull request gets the commit that the worker pushes (head: pushed)"
+    by: agent-resolved
+    evidence: "crates/micold-e2e/tests/coordinator/board.rs and workers/rows.rs call report_pr at once; workers/flow/rules.json reports after review/2"
+  - id: D22
+    phase: milestones
+    question: "main has a migration 0050 too (#2904). Which number has that of this feature?"
+    answer: "0051; its fixture starts from version 50 of main"
+    by: agent-resolved
+    evidence: "crates/micold-orchestrator/migrations/sqlite/0050_dead_since.sql on origin/main"
+  - id: D23
+    phase: milestones
+    question: "Who holds the open dialog Steps?"
+    answer: "The board, not the card: a card is drawn anew when its task changes the column, and the dialog would close"
+    by: agent-resolved
+    evidence: "apps/client/src/features/coordination/BoardPane.tsx holds the decision dialog for the same reason; red in pseudo.spec.ts"
+  - id: D24
+    phase: milestones
+    question: "A success named only pull requests that were refused, and they are closed or merged. Does it have to be reported again?"
+    answer: "No: the stored success counts once no refusal stands and none of the named ones is open. The plan said that it never counts; the contract, the guide and the answer to the worker said that the task goes on"
+    by: agent-resolved
+    evidence: "review A round 1, A1; specs/3061-visible-steps/spec.md FR-016"
+  - id: D25
+    phase: milestones
+    question: "Is a report_done with failed refused when a commit or the steps cannot be read (D15)?"
+    answer: "No: only a success is. A failure is stored, and what could not be read is left unlinked"
+    by: agent-resolved
+    evidence: "review A round 1, A2; specs/3061-visible-steps/spec.md Edge Cases: a report of success"
+  - id: D26
+    phase: milestones
+    question: "Two reports of one pull request at the same time: which counts?"
+    answer: "The one whose judgement began later; migration 0051, not shipped yet, keeps accepted_at for that"
+    by: agent-resolved
+    evidence: "review A round 1, A3; crates/micold-orchestrator/src/coordination/board_store.rs accept, refuse"
+  - id: D27
+    phase: milestones
+    question: "A success named only pull requests of another branch, which nobody watches. When does it count?"
+    answer: "18 s after it, unless the right one is reported before: the names are kept in the task's follow (not_own), so a success whose links were lost to a stop of the runtime still waits"
+    by: agent-resolved
+    evidence: "review round 2, F1; specs/3061-visible-steps/spec.md Edge Cases, a wrong number: it holds up nothing"
+  - id: D28
+    phase: milestones
+    question: "main took protocol 143 (#3160) and migration 0051 (#3160). Which numbers has this feature?"
+    answer: "Protocol 144 and migration 0052; its fixture v0052 is main's v0051 with the rows of the two tables. D19, D22 and D26 name the migration by its old number"
+    by: agent-resolved
+    evidence: "crates/micold-orchestrator/migrations/sqlite/0051_implementation_rules.sql on origin/main"
+  - id: D29
+    phase: milestones
+    question: "main took migration 0052 (#2905). Which number has that of this feature?"
+    answer: "0053, its fixture v0053 is main's v0052 with the rows of the two tables; protocol 144 stays. D28 names the migration by its old number"
+    by: agent-resolved
+    evidence: "crates/micold-orchestrator/migrations/sqlite/0052_main_ci.sql on origin/main"
+  - id: D30
+    phase: milestones
+    question: "main took protocol 144 (#3178). Which number has this feature?"
+    answer: "145; migration 0053 stays. D28 and D29 name the protocol by its old number"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/platform/protocol/version.rs on origin/main at 40ac7e521"
+reviews:
+  - review: Spec review
+    round: 1
+    scope: design
+    snapshot: "1be0b81db75fd55a093aa18336f410df2467adc2:183b514c2ee738cf72253db40d82bad3d7509133"
+    head: b69d6bc18b1169bc583d358cc969de373e312d29
+    verdict: "CHANGES: 7 MAJOR, 1 MINOR, all fixed"
+  - review: Spec review
+    round: 2
+    scope: design
+    snapshot: "c42a1a6ae21d732137c069caacfaa7c320b129ba:b69d6bc18b1169bc583d358cc969de373e312d29"
+    head: b69d6bc18b1169bc583d358cc969de373e312d29
+    verdict: "CLEAN: 2 MINOR, both fixed in the clarify unit (used attempts, FR-007)"
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "b0640bc9423491c27ad49aaf82436879bb7f0af8:adb1f26530918d7093f2e817bfc0fec0ca687e0b"
+    head: 5de4e3c67e816a6d60bd886ba72ed8430aa2c5ce
+    verdict: "CHANGES: 6 MAJOR, 1 MINOR, all fixed"
+  - review: Plan review
+    round: 2
+    scope: design
+    snapshot: "bcf66e77251b840fb2db88f6c02fb8427368cb65:5de4e3c67e816a6d60bd886ba72ed8430aa2c5ce"
+    head: e36596a69bb4f979ba77672c54516f3b4af1d6e3
+    verdict: "CHANGES: 2 MAJOR, 2 MINOR, all fixed"
+  - review: Plan review
+    round: 3
+    scope: design
+    snapshot: "a9d9671fde9db31567baabdb8dfd13c42f70e7f8:e36596a69bb4f979ba77672c54516f3b4af1d6e3"
+    head: cbb2dfb74475ba03b6ad27dcfd999fbbe125462a
+    verdict: "MINOR-ONLY: CLEAN with 2 MINOR, both fixed"
+  - review: Tasks review
+    round: 1
+    scope: design
+    snapshot: "ed3c5db3df96ede2c4d726941d5b0f0cb90dd7ef:5a828a39e4f5e5bfe94aac1084ed9dcc5fc7c596"
+    head: a70699bf6e7b8798a1a9ff4425fd928544821b0b
+    verdict: "CHANGES: 4 MAJOR, 3 MINOR, all fixed"
+  - review: Tasks review
+    round: 2
+    scope: design
+    snapshot: "780eb8f92aba3f629b0f205ed4e4756784699a77:a70699bf6e7b8798a1a9ff4425fd928544821b0b"
+    head: 07c7f246bba5186babf1484b96fba83f5b69cb01
+    verdict: "CLEAN: 1 MINOR, fixed (two files added to T022)"
+  - review: Review A M1
+    round: 1
+    scope: M1
+    snapshot: "9b764a69fcc410576ce6c987c07f91ac1bd47a55:326def8710f8f7f35c52d465a8ef04dc5c579c95"
+    head: b8a715b8ab132761e361118f07f65352e6bc8ac8
+    verdict: "CHANGES: 2 MAJOR, 1 MINOR, all fixed"
+  - review: Review B M1
+    round: 1
+    scope: M1
+    snapshot: "9b764a69fcc410576ce6c987c07f91ac1bd47a55:326def8710f8f7f35c52d465a8ef04dc5c579c95"
+    head: b8a715b8ab132761e361118f07f65352e6bc8ac8
+    verdict: "CHANGES: 3 MAJOR, 3 MINOR, all fixed"
+  - review: Review A M1
+    round: 2
+    scope: M1
+    snapshot: "c9979a1f806e77ccc14fa77845176d28a02a377f:4b891fc29b039e89a98c1cc1ea1cb1c851100751"
+    head: da26e4d14239773c605003edea74de5aaeb5e431
+    verdict: "CHANGES: 1 MAJOR, fixed; one scoped round for both rubrics"
+  - review: Review B M1
+    round: 2
+    scope: M1
+    snapshot: "c9979a1f806e77ccc14fa77845176d28a02a377f:4b891fc29b039e89a98c1cc1ea1cb1c851100751"
+    head: da26e4d14239773c605003edea74de5aaeb5e431
+    verdict: "CHANGES: 1 MAJOR, fixed; one scoped round for both rubrics"
+  - review: Review A M1
+    round: 3
+    scope: M1
+    snapshot: "184396f72d2ad69befd6db2244b144b4f8b9575f:62b68f17a3d3a91e80d6f3d41ec0aae03abc212c"
+    head: 62b68f17a3d3a91e80d6f3d41ec0aae03abc212c
+    verdict: "MINOR-ONLY: CLEAN with 1 MINOR, the plan sentence corrected"
+  - review: Review B M1
+    round: 3
+    scope: M1
+    snapshot: "184396f72d2ad69befd6db2244b144b4f8b9575f:62b68f17a3d3a91e80d6f3d41ec0aae03abc212c"
+    head: 62b68f17a3d3a91e80d6f3d41ec0aae03abc212c
+    verdict: "MINOR-ONLY: CLEAN with 1 MINOR, the plan sentence corrected"
+  - review: Review A M1
+    round: 3
+    scope: M1
+    snapshot: "d1351b655ca728b522e866e90da63832d07d32d4:b3035f91ec6b73d737adf003d8c2ef4b80cd195f"
+    head: b3035f91ec6b73d737adf003d8c2ef4b80cd195f
+    verdict: "CLEAN: the red-CI fix of d1351b655 alone, no finding"
+declined: []
+handover: None.
+escalation: None.
+followups: []
+phase_times:
+  - phase: spec
+    kind: work
+    started_at: "2026-12-29T22:57:45Z"
+    ended_at: "2026-12-29T23:16:40Z"
+    wall_seconds: 1135
+  - phase: plan
+    kind: work
+    started_at: "2026-12-29T23:16:40Z"
+    ended_at: "2026-12-29T23:33:35Z"
+    wall_seconds: 1015
+  - phase: tasks
+    kind: work
+    started_at: "2026-12-29T23:33:35Z"
+    ended_at: "2026-12-30T00:20:37Z"
+    wall_seconds: 2822

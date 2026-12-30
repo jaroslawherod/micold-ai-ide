@@ -59,7 +59,7 @@ use micold_orchestrator::workspaces::projects_store::SqlProjectStore;
 use serde_json::{json, Value};
 
 use crate::coordinator_pods::{create, read, runtime_when};
-use crate::linked_daemon::{config, Daemon as LinkedDaemon};
+use crate::linked_daemon::{config, relay, Daemon as LinkedDaemon};
 use crate::mcp::github_bare;
 use crate::support::{within, TestClock, WITHIN};
 use crate::ws_coordinators::register;
@@ -75,6 +75,10 @@ mod flow_hand_off;
 mod flow_refusal_e2e;
 #[path = "flow_start.rs"]
 pub(crate) mod flow_start;
+#[path = "flow_steps.rs"]
+mod flow_steps;
+#[path = "flow_steps_e2e.rs"]
+mod flow_steps_e2e;
 #[path = "flow_worker.rs"]
 mod flow_worker;
 mod hold;
@@ -190,6 +194,10 @@ struct PlayedListener {
     no_drain: std::sync::atomic::AtomicBool,
     /// Its daemons are of a release that runs no flows (#3060).
     no_flows: std::sync::atomic::AtomicBool,
+    /// Its daemons are of a release that cannot tell which steps ran (#3061).
+    no_steps: std::sync::atomic::AtomicBool,
+    /// What its daemons tell of the steps by themselves does not arrive; what they are asked for does.
+    no_push: std::sync::atomic::AtomicBool,
     pods: Mutex<BTreeMap<String, Pod>>,
     /// The volumes whose instance is gone, until nothing of them is left.
     left: Mutex<Vec<tempfile::TempDir>>,
@@ -220,7 +228,7 @@ impl PlayedListener {
         let remotes = tempfile::tempdir().unwrap();
         let base = github_bare(remotes.path(), "acme", "a");
         let hub = tempfile::tempdir().unwrap();
-        fake_github::seed_repo(hub.path(), "acme/a");
+        fake_github::seed_review_skipped(hub.path(), "acme/a");
         let listener = Arc::new(Self {
             instances: Arc::new(FakeInstances::new()),
             settings: Arc::new(FakeWorkerSettings::new()),
@@ -234,6 +242,8 @@ impl PlayedListener {
             old: Default::default(),
             no_drain: Default::default(),
             no_flows: Default::default(),
+            no_steps: Default::default(),
+            no_push: Default::default(),
             pods: Mutex::default(),
             left: Mutex::default(),
             lingers: Default::default(),
@@ -442,7 +452,14 @@ impl PlayedListener {
     }
 
     fn link(&self, id: &str, state: Arc<DaemonState>) -> LinkedDaemon {
-        let config = config(id, &self.socket);
+        let mut socket = self.socket.clone();
+        if self.no_push.load(std::sync::atomic::Ordering::SeqCst) {
+            socket = socket.with_file_name(format!("{id}.sock"));
+            relay(&socket, &self.socket, |said| {
+                said.get("TaskSteps").is_none()
+            });
+        }
+        let config = config(id, &socket);
         let mut announced = announcement(&config);
         if self.no_drain.load(std::sync::atomic::Ordering::SeqCst) {
             let new = micold_core::coordination::work_order::CAP_TOKEN_USE_DRAIN;
@@ -454,6 +471,10 @@ impl PlayedListener {
         }
         if self.no_flows.load(std::sync::atomic::Ordering::SeqCst) {
             let new = micold_core::coordination::work_order::CAP_TASK_FLOW;
+            announced.capabilities.retain(|c| c != new);
+        }
+        if self.no_steps.load(std::sync::atomic::Ordering::SeqCst) {
+            let new = micold_core::coordination::work_order::CAP_TASK_STEPS;
             announced.capabilities.retain(|c| c != new);
         }
         let link =
@@ -1173,7 +1194,7 @@ async fn a_worker_in_its_own_pod_pushes_asks_and_reports_with_its_own_projects_a
     let stand = Stand::start().await;
     let remotes = stand.listener.remotes.path().to_path_buf();
     github_bare(&remotes, "other", "b");
-    fake_github::seed_repo(stand.listener.hub.path(), "other/b");
+    fake_github::seed_review_skipped(stand.listener.hub.path(), "other/b");
     let turn = crate::structured::fixture("text-turn.jsonl");
     let script = format!(
         "run echo done > work.txt && git add work.txt && git commit -qm work && \

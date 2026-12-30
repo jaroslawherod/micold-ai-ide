@@ -30,6 +30,112 @@
       ],
       "type": "object"
     },
+    "ActionState": {
+      "description": "How an action stands.",
+      "oneOf": [
+        {
+          "description": "Its steps say how far it is.",
+          "properties": {
+            "kind": {
+              "const": "runs",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The project skips it; the steps before and after it run.",
+          "properties": {
+            "kind": {
+              "const": "skipped",
+              "type": "string"
+            },
+            "reason": {
+              "description": "The project's reason.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The task goes through none of its steps.",
+          "properties": {
+            "kind": {
+              "const": "left_out",
+              "type": "string"
+            },
+            "why": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/LeftOut"
+                }
+              ],
+              "description": "Why."
+            }
+          },
+          "required": [
+            "kind",
+            "why"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "It has no step.",
+          "properties": {
+            "kind": {
+              "const": "nothing_to_do",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ActionView": {
+      "description": "One action of the flow with its steps.",
+      "properties": {
+        "action": {
+          "description": "Its name.",
+          "type": "string"
+        },
+        "column": {
+          "description": "Its column on the board.",
+          "type": "string"
+        },
+        "state": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ActionState"
+            }
+          ],
+          "description": "How it stands."
+        },
+        "steps": {
+          "description": "Its steps in their order.",
+          "items": {
+            "$ref": "#/definitions/StepView"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "action",
+        "column",
+        "state",
+        "steps"
+      ],
+      "type": "object"
+    },
     "AgentRow": {
       "description": "One subagent run of a session (#2061 M3d).",
       "properties": {
@@ -4552,6 +4658,24 @@
           "type": "object"
         },
         {
+          "description": "Every step of a task's flow with its state (#3061); answered `task_steps`. Refused `not_found`\nfor an unknown task and for one whose steps are not known.",
+          "properties": {
+            "task": {
+              "description": "The task's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "get_task_steps",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "task"
+          ],
+          "type": "object"
+        },
+        {
           "description": "A coordinator's PR monitors (#2778 M6, FR-071, FR-079); answered `prs`. Read only: the\nclient never writes to GitHub. Refused `not_found` for an unknown coordinator.",
           "properties": {
             "coordinator": {
@@ -8996,6 +9120,36 @@
       ],
       "type": "object"
     },
+    "LeftOut": {
+      "description": "Why a step or an action is not gone through.",
+      "oneOf": [
+        {
+          "const": "fast_path",
+          "description": "The task is on the fast path, which has no Plan.",
+          "type": "string"
+        },
+        {
+          "const": "red",
+          "description": "Only for a task that came back with failed checks.",
+          "type": "string"
+        },
+        {
+          "const": "changes",
+          "description": "Only for a task that came back with changes asked for.",
+          "type": "string"
+        },
+        {
+          "const": "conflict",
+          "description": "Only for a task that came back with a conflict.",
+          "type": "string"
+        },
+        {
+          "const": "passed_by",
+          "description": "The worker went on without it, or its record of it is lost.",
+          "type": "string"
+        }
+      ]
+    },
     "Location": {
       "description": "A place sessions run in: the project root or a worktree.",
       "properties": {
@@ -9423,6 +9577,38 @@
           "type": "object"
         }
       ]
+    },
+    "MissingStep": {
+      "description": "A required step that did not pass for a commit.",
+      "properties": {
+        "action": {
+          "description": "Its action.",
+          "type": "string"
+        },
+        "id": {
+          "description": "Its id.",
+          "type": "string"
+        },
+        "known": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/StepKnown"
+            }
+          ],
+          "description": "What is known of it."
+        },
+        "name": {
+          "description": "Its name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "id",
+        "name",
+        "known"
+      ],
+      "type": "object"
     },
     "ModelRow": {
       "description": "The tokens of one model and effort.",
@@ -11657,6 +11843,39 @@
         "tokens",
         "cause",
         "owner"
+      ],
+      "type": "object"
+    },
+    "RefusedReport": {
+      "description": "The report of a pull request that was not accepted and stands (#3061 FR-016).",
+      "properties": {
+        "commit": {
+          "description": "The commit it was refused for.",
+          "type": "string"
+        },
+        "missing": {
+          "description": "The steps that did not pass for it.",
+          "items": {
+            "$ref": "#/definitions/MissingStep"
+          },
+          "type": "array"
+        },
+        "number": {
+          "description": "Its number.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "repository": {
+          "description": "The label of its repository in the project.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repository",
+        "number",
+        "commit",
+        "missing"
       ],
       "type": "object"
     },
@@ -14475,6 +14694,33 @@
           "type": "object"
         },
         {
+          "description": "The answer to `get_task_steps` (#3061).",
+          "properties": {
+            "steps": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/StepsView"
+                }
+              ],
+              "description": "The steps, as the worker's daemon told them last."
+            },
+            "type": {
+              "const": "task_steps",
+              "type": "string"
+            },
+            "version": {
+              "description": "Another one once a step of the task changed.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "version",
+            "steps"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The answer to `list_prs` (#2778 M6), in registration order.",
           "properties": {
             "prs": {
@@ -15612,6 +15858,59 @@
       ],
       "type": "object"
     },
+    "ShortStanding": {
+      "description": "The step at which a flow stands, as a card names it.",
+      "properties": {
+        "action": {
+          "description": "Its action.",
+          "type": "string"
+        },
+        "code": {
+          "description": "Why the flow stopped there, in a form to translate.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cut": {
+          "description": "Whether `reason` or `value` was longer.",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "Its name.",
+          "type": "string"
+        },
+        "reason": {
+          "description": "Why the flow stopped there, as text.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "step": {
+          "description": "Its id.",
+          "type": "string"
+        },
+        "stopped": {
+          "description": "Whether the flow stopped there until the coordinator answers.",
+          "type": "boolean"
+        },
+        "value": {
+          "description": "What `code` is about.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "action",
+        "step",
+        "name",
+        "stopped"
+      ],
+      "type": "object"
+    },
     "SideRow": {
       "description": "The medians of one side of a comparison, per task or per turn.",
       "properties": {
@@ -15931,6 +16230,34 @@
         "source",
         "figures",
         "items"
+      ],
+      "type": "object"
+    },
+    "Standing": {
+      "description": "The step at which a flow stands.",
+      "properties": {
+        "action": {
+          "description": "Its action.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Its name.",
+          "type": "string"
+        },
+        "step": {
+          "description": "Its id.",
+          "type": "string"
+        },
+        "stopped": {
+          "description": "Whether the flow stopped there until the coordinator answers.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "action",
+        "step",
+        "name",
+        "stopped"
       ],
       "type": "object"
     },
@@ -16383,6 +16710,476 @@
           "type": "string"
         }
       ]
+    },
+    "StepCommit": {
+      "description": "The commit of one repository.",
+      "properties": {
+        "commit": {
+          "description": "The commit.",
+          "type": "string"
+        },
+        "repository": {
+          "description": "The repository's label in the project.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repository",
+        "commit"
+      ],
+      "type": "object"
+    },
+    "StepKnown": {
+      "description": "What is known of a required step that did not pass for a commit.",
+      "oneOf": [
+        {
+          "description": "It never ran.",
+          "properties": {
+            "kind": {
+              "const": "never_ran",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "It is the step in hand.",
+          "properties": {
+            "kind": {
+              "const": "under_way",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "It failed.",
+          "properties": {
+            "code": {
+              "description": "Why, in a form to translate.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "commit": {
+              "description": "For which commit, when that is known.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "cut": {
+              "description": "Whether `reason` or `value` was longer.",
+              "type": "boolean"
+            },
+            "kind": {
+              "const": "failed",
+              "type": "string"
+            },
+            "reason": {
+              "description": "Why, as text.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "value": {
+              "description": "What `code` is about.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "cut"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The flow stopped at it.",
+          "properties": {
+            "code": {
+              "description": "Why, in a form to translate.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "commit": {
+              "description": "For which commit, when that is known.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "cut": {
+              "description": "Whether `reason` or `value` was longer.",
+              "type": "boolean"
+            },
+            "kind": {
+              "const": "stopped",
+              "type": "string"
+            },
+            "reason": {
+              "description": "Why, as text.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "value": {
+              "description": "What `code` is about.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "cut"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "It passed, or did not apply, for another commit.",
+          "properties": {
+            "commit": {
+              "description": "Which commit, when that is known.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "other_commit",
+              "type": "string"
+            },
+            "result": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/StepOutcome"
+                }
+              ],
+              "description": "Which of the two."
+            }
+          },
+          "required": [
+            "kind",
+            "result"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "It passed, or did not apply, beside files that were not committed.",
+          "properties": {
+            "kind": {
+              "const": "uncommitted",
+              "type": "string"
+            },
+            "result": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/StepOutcome"
+                }
+              ],
+              "description": "Which of the two."
+            }
+          },
+          "required": [
+            "kind",
+            "result"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "StepOutcome": {
+      "description": "How a step ended.",
+      "oneOf": [
+        {
+          "const": "passed",
+          "description": "It passed.",
+          "type": "string"
+        },
+        {
+          "const": "failed",
+          "description": "It said no, or did not come to its end.",
+          "type": "string"
+        },
+        {
+          "const": "stopped",
+          "description": "The flow stopped at it until the coordinator answers.",
+          "type": "string"
+        },
+        {
+          "const": "did_not_apply",
+          "description": "Its conditions did not match, or another step took its place.",
+          "type": "string"
+        }
+      ]
+    },
+    "StepPart": {
+      "description": "Where a step stands in its action.",
+      "oneOf": [
+        {
+          "const": "before",
+          "description": "The project put it before the action.",
+          "type": "string"
+        },
+        {
+          "const": "default",
+          "description": "The action's own step.",
+          "type": "string"
+        },
+        {
+          "const": "replace",
+          "description": "It takes the place of the action's own step.",
+          "type": "string"
+        },
+        {
+          "const": "after",
+          "description": "The project put it after the action.",
+          "type": "string"
+        }
+      ]
+    },
+    "StepState": {
+      "description": "How a step stands.",
+      "oneOf": [
+        {
+          "description": "It is the step in hand.",
+          "properties": {
+            "kind": {
+              "const": "under_way",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Its last result stopped the flow.",
+          "properties": {
+            "kind": {
+              "const": "stopped",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "It passed last.",
+          "properties": {
+            "kind": {
+              "const": "passed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "It failed last.",
+          "properties": {
+            "kind": {
+              "const": "failed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "It did not apply last.",
+          "properties": {
+            "kind": {
+              "const": "did_not_apply",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The task does not go through it.",
+          "properties": {
+            "kind": {
+              "const": "left_out",
+              "type": "string"
+            },
+            "why": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/LeftOut"
+                }
+              ],
+              "description": "Why."
+            }
+          },
+          "required": [
+            "kind",
+            "why"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The flow did not come to it yet.",
+          "properties": {
+            "kind": {
+              "const": "not_reached",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "StepView": {
+      "description": "One step of the flow with what is known of it.",
+      "properties": {
+        "at": {
+          "description": "When it came to that, Unix milliseconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "attempts": {
+          "description": "The failed attempts in this visit of its column.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "clean": {
+          "description": "Whether no file was uncommitted then.",
+          "type": "boolean"
+        },
+        "code": {
+          "description": "The reason in a form to translate.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "commits": {
+          "description": "In `check` and `review` the commits it is about.",
+          "items": {
+            "$ref": "#/definitions/StepCommit"
+          },
+          "type": "array"
+        },
+        "cut": {
+          "description": "Whether `reason` or `value` was longer.",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "Its id in the flow.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "`prompt`, `skill`, `command` or `review`.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Its name.",
+          "type": "string"
+        },
+        "part": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/StepPart"
+            }
+          ],
+          "description": "Where it stands in its action."
+        },
+        "reason": {
+          "description": "The reason as text.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/StepState"
+            }
+          ],
+          "description": "How it stands."
+        },
+        "value": {
+          "description": "What `code` is about.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "part",
+        "state",
+        "attempts",
+        "cut",
+        "commits",
+        "clean"
+      ],
+      "type": "object"
+    },
+    "StepsView": {
+      "description": "A task's own flow with how far it is.",
+      "properties": {
+        "actions": {
+          "description": "Every action in the order of the flow.",
+          "items": {
+            "$ref": "#/definitions/ActionView"
+          },
+          "type": "array"
+        },
+        "standing": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Standing"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The step in hand, or the one the flow stopped at."
+        }
+      },
+      "required": [
+        "actions"
+      ],
+      "type": "object"
     },
     "StopView": {
       "description": "Where a stop of a turn stands.",
@@ -17137,6 +17934,13 @@
           "description": "The project's registry identity.",
           "type": "string"
         },
+        "refused_reports": {
+          "description": "Its pull requests that were not accepted, as steps did not pass for them (#3061).",
+          "items": {
+            "$ref": "#/definitions/RefusedReport"
+          },
+          "type": "array"
+        },
         "returning": {
           "description": "It comes back to an earlier phase and waits for room there.",
           "type": "boolean"
@@ -17178,6 +17982,17 @@
           ],
           "description": "What the project missed when its last start was refused (#2816); absent when it was not, and\nonce it starts."
         },
+        "steps": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TaskStepsRow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How far the steps of its flow are (#3061); absent while it never started. `get_task_steps` has each."
+        },
         "title": {
           "description": "Its title.",
           "type": "string"
@@ -17218,6 +18033,49 @@
         "phase_since",
         "holds_slot",
         "position"
+      ],
+      "type": "object"
+    },
+    "TaskStepsRow": {
+      "description": "The steps of a task in one line (#3061).",
+      "properties": {
+        "known": {
+          "description": "Whether its worker's daemon told them. The rest is empty when not.",
+          "type": "boolean"
+        },
+        "passed": {
+          "description": "How many passed.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "standing": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ShortStanding"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The step in hand, or the one its flow stopped at; absent between two steps."
+        },
+        "total": {
+          "description": "Of how many, those that are left out not counted.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "version": {
+          "description": "Another one once a step changed; that of `get_task_steps`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "known"
       ],
       "type": "object"
     },
