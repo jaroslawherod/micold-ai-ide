@@ -5,7 +5,7 @@ import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { ApiError } from "@micold/protocol";
 import { localeStore } from "../../../../src/i18n/localeStore";
 import { resetDrafts } from "../../../../src/platform/drafts";
-import { busy, goes, handing, IDLE, input, refused, scriptedQueue, waits } from "../../../support/turnQueue";
+import { busy, goes, handing, interrupting, IDLE, input, refused, scriptedQueue, waits } from "../../../support/turnQueue";
 
 const button = (name: string | RegExp) => screen.queryByRole("button", { name });
 const press = (name: string | RegExp) => act(async () => fireEvent.press(screen.getByRole("button", { name })));
@@ -526,5 +526,104 @@ describe("QueueCard: a message that may not have been received (#3218)", () => {
     await open(handing(input(NONE, true, { ...waits(1, "first"), unsure: true })));
     expect(button(/^Send now/)).toBeNull();
     expect(button("Edit message: first")).toBeTruthy();
+  });
+});
+
+describe("QueueCard: Interrupt and send now (#3218)", () => {
+  beforeEach(() => {
+    resetDrafts();
+    localeStore.getState().setLocale("en");
+  });
+
+  const WARNING = "The command or subagent that runs now is cancelled, and its unfinished work may be lost.";
+  const WITHDRAWN = "The request that waits for your answer is withdrawn.";
+  const item = () => screen.queryByTestId("queue-interrupt");
+  const choose = async (name: string) => {
+    await press(`More actions: ${name}`);
+    await act(async () => fireEvent.press(screen.getByTestId("queue-interrupt")));
+  };
+  const answer = (which: "confirm" | "cancel") => act(async () => fireEvent.press(screen.getByTestId(`queue-interrupt-dialog-${which}`)));
+
+  it("warns first, sends nothing when cancelled, and names the turn and the message when confirmed", async () => {
+    const s = await open(interrupting(input(busy(), false, waits(1, "first"))));
+    await choose("first");
+    expect(screen.getByTestId("queue-interrupt-dialog-body")).toHaveTextContent(WARNING);
+    await answer("cancel");
+    expect(screen.queryByTestId("queue-interrupt-dialog")).toBeNull();
+    expect(s.calls).toEqual([]);
+    await choose("first");
+    await answer("confirm");
+    expect(s.calls).toEqual([["interruptAndSend", "s9", 7, 1]]);
+    expect(disabled("Send now: first")).toBe(true);
+    expect(disabled("More actions: first")).toBe(true);
+    await s.pending[0]!.resolve();
+    expect(screen.queryByTestId("queue-interrupt-dialog")).toBeNull();
+    expect(screen.queryByTestId("queue-notice")).toBeNull();
+  });
+
+  it("is in the menu of a handed-over message", async () => {
+    const s = await open(interrupting(input(busy()), goes(1, "first")));
+    await choose("first");
+    await answer("confirm");
+    expect(s.calls).toEqual([["interruptAndSend", "s9", 7, 1]]);
+  });
+
+  it("comes last in the menu of a narrow card", async () => {
+    const s = await open(interrupting(input(busy(), false, waits(1, "first"))));
+    await width(374);
+    await choose("first");
+    await answer("confirm");
+    expect(s.calls).toEqual([["interruptAndSend", "s9", 7, 1]]);
+  });
+
+  it("names the turn that was open when the dialog opened", async () => {
+    const s = await open(interrupting(input(busy(), false, waits(1, "first"))));
+    await choose("first");
+    await s.push(interrupting(input(busy("none", 8), false, waits(1, "first"))));
+    await answer("confirm");
+    expect(s.calls).toEqual([["interruptAndSend", "s9", 7, 1]]);
+  });
+
+  it("says that the turn had already ended, also when nothing is left in the card", async () => {
+    const s = await open(interrupting(input(busy(), false, waits(1, "first"))));
+    await choose("first");
+    await s.push(interrupting(input(IDLE)));
+    await answer("confirm");
+    await s.pending[0]!.reject(refused("turn_ended"));
+    expect(screen.queryByTestId("queue-interrupt-dialog")).toBeNull();
+    expect(screen.queryByTestId("queue-card")).toBeNull();
+    expect(screen.getByTestId("queue-notice")).toHaveTextContent("The turn had already ended. Nothing was interrupted.");
+  });
+
+  it("says that a request which waits for an answer is withdrawn", async () => {
+    const s = await open(interrupting(input(busy(), false, waits(1, "first"))));
+    await s.send({ type: "permission_requested", prompt: { id: 1, tool_use_id: "t1", tool: "Bash", ask: { kind: "tool" }, input_preview: "make", choices: [] } } as never);
+    await choose("first");
+    expect(screen.getByTestId("queue-interrupt-dialog-body")).toHaveTextContent(`${WARNING} ${WITHDRAWN}`);
+  });
+
+  it.each([
+    ["a daemon that does not know it", handing(input(busy(), false, waits(1, "first")), goes(2, "second"))],
+    ["no turn", interrupting(input(IDLE, true, waits(1, "first")))],
+  ])("is not there with %s, and a wide card then has no menu", async (_, view) => {
+    await open(view);
+    expect(button(/^More actions/)).toBeNull();
+    await width(374);
+    const more = button("More actions: first");
+    await act(async () => fireEvent.press(more!));
+    expect(item()).toBeNull();
+  });
+
+  it("is not there for a reader", async () => {
+    await open(interrupting(input(busy(), false, waits(1, "first")), goes(2, "second")), "viewer");
+    expect(button(/^More actions/)).toBeNull();
+  });
+
+  it("speaks Polish", async () => {
+    localeStore.getState().setLocale("pl");
+    await open(interrupting(input(busy(), false, waits(1, "a"))));
+    await press("Więcej działań: a");
+    await act(async () => fireEvent.press(screen.getByText("Przerwij i wyślij teraz")));
+    expect(screen.getByTestId("queue-interrupt-dialog-body")).toHaveTextContent("Trwające polecenie lub podagent zostanie anulowane, a niedokończona praca może przepaść.");
   });
 });
