@@ -5,6 +5,7 @@ use super::day::{DayUse, OTHER};
 use super::kinds::Kinds;
 use super::owner::{Owner, Part, PartKind, Source, Thing};
 use super::record::{Entry, EntryKind, Extra, Incomplete, ToolUse};
+use super::suggest::{suggest, Marks, Suggested};
 use crate::platform::client_api::token_use::{
     AgentRow, CauseRow, CiRoundRow, CompactionRow, CoordinatorLink, EntryRow, FailedRow, Figures,
     IncompleteNote, Measures, ModelRow, Nothing, PartRow, PeakRow, Period, RebuildRow, RowPart,
@@ -56,6 +57,8 @@ pub struct SubjectUse {
     /// Sessions whose figures stand beside the total and are not part of it.
     pub beside: Vec<SessionUse>,
     pub coordinators: Vec<CoordinatorLink>,
+    /// The marks of a project or coordinator.
+    pub marks: Marks,
 }
 
 /// The reason of `incomplete` as a client reads it.
@@ -159,6 +162,11 @@ pub fn view(subject: SubjectUse) -> TokenUseView {
         })
         .map(|(_, kinds)| kinds.total())
         .sum();
+    let Suggested {
+        suggestions,
+        done,
+        not_useful,
+    } = suggest(&subject, first, all.total.weighted());
     let (outputs, more_outputs) = largest(outputs, cut.contains(&EntryKind::Output));
     let (reads, more_reads) = largest(reads, cut.contains(&EntryKind::Read));
     TokenUseView {
@@ -178,6 +186,9 @@ pub fn view(subject: SubjectUse) -> TokenUseView {
         more_outputs,
         more_reads,
         measures: measured.measures(&all, peak, &cut, kind),
+        suggestions,
+        done,
+        not_useful,
         rows,
         rows_left,
         beside: (beside != Kinds::default()).then(|| figures(&beside, 0)),
@@ -795,6 +806,7 @@ mod tests {
             tasks: BTreeMap::new(),
             beside: Vec::new(),
             coordinators: Vec::new(),
+            marks: Marks::new(),
         }
     }
 

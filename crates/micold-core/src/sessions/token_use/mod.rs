@@ -8,6 +8,7 @@ pub mod labels;
 pub mod outputs;
 pub mod part;
 pub mod split;
+pub mod suggest;
 pub mod transcript;
 pub mod turns;
 pub mod view;

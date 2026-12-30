@@ -351,6 +351,87 @@ pub struct Measures {
     pub more_agents: bool,
 }
 
+/// A rule of the suggested changes (FR-021).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TokenRule {
+    /// An oversized tool output.
+    OversizedOutput,
+    /// An unchanged file read again.
+    ReadAgain,
+    /// A startup part never used.
+    NeverUsed,
+    /// The cache rebuilt after a pause, or after a changed model or effort.
+    CacheRebuilt,
+    /// A subagent returned too much.
+    SubagentReturn,
+    /// Repeated CI fixes.
+    CiFixes,
+}
+
+/// Whose change a suggestion is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SuggestionOwner {
+    /// Micold's own tools, skills, agents and messages.
+    Micold,
+    /// The project's instructions and settings.
+    Project,
+    /// The coordinator's state area.
+    Coordinator,
+}
+
+/// Where the largest case of a finding is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Evidence {
+    /// The session.
+    pub session: String,
+    /// The task, for repeated CI fixes.
+    pub task: Option<String>,
+    /// What it was called on; the task's title for CI fixes; empty where no list keeps it.
+    pub label: String,
+    /// When it began, in Unix milliseconds, where a list keeps it.
+    pub at: Option<i64>,
+}
+
+/// One suggested change.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SuggestionRow {
+    /// The rule it comes from.
+    pub rule: TokenRule,
+    /// The tool, file, part (`<thing>:<name>`), cause or agent type; `ci_fixes` for that rule.
+    pub key: String,
+    /// Who can make the change.
+    pub owner: SuggestionOwner,
+    /// How many cases.
+    pub cases: u64,
+    /// The tasks it was found in.
+    pub tasks: u32,
+    /// The sessions it was found in.
+    pub sessions: u32,
+    /// The tokens the change would have saved; 0 for a rebuild, which saves weighted only.
+    pub tokens: u64,
+    /// The same, price-weighted.
+    pub weighted: u64,
+    /// The largest case; `None` for a part never used.
+    pub evidence: Option<Evidence>,
+}
+
+/// A suggestion marked done.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DoneRow {
+    /// As in [`SuggestionRow`].
+    pub rule: TokenRule,
+    /// As in [`SuggestionRow`].
+    pub key: String,
+    /// The day it was done, since 1970-01-01 UTC.
+    pub done_on: i64,
+    /// It was found again in work that began after that day.
+    pub still_occurs: bool,
+    /// What is found of it in the period.
+    pub suggestion: Option<SuggestionRow>,
+}
+
 /// The token use of a task, a session, a project or a coordinator.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct TokenUseView {
@@ -388,6 +469,12 @@ pub struct TokenUseView {
     pub more_reads: bool,
     /// The measurements.
     pub measures: Measures,
+    /// The open suggestions, the largest weighted saving first. Savings can overlap.
+    pub suggestions: Vec<SuggestionRow>,
+    /// Those marked done.
+    pub done: Vec<DoneRow>,
+    /// Those marked not useful.
+    pub not_useful: Vec<SuggestionRow>,
     /// A task's sessions; a project's tasks and sessions without one; a coordinator's sessions
     /// and the tasks it handed out. The 500 newest.
     pub rows: Vec<UseRow>,

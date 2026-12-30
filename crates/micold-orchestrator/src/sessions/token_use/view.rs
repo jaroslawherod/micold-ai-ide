@@ -153,6 +153,7 @@ impl TokenUse {
             tasks: found.tasks,
             beside: used(found.beside),
             coordinators: found.coordinators,
+            marks: Default::default(),
         })))
     }
 }
