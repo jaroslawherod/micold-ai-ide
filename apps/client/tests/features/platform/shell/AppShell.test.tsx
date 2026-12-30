@@ -192,7 +192,7 @@ describe("navigation drawer", () => {
   it("holds the extended FAB first, then the Overview destination, the sidebar and Add project at its end", async () => {
     await home();
     const drawer = screen.getByTestId("drawer");
-    expect(StyleSheet.flatten(drawer.props.style)).toMatchObject({ width: 300, backgroundColor: buildTheme("light").extraColors.surfaceContainerLow, borderEndWidth: StyleSheet.hairlineWidth });
+    expect(StyleSheet.flatten(drawer.props.style)).toMatchObject({ width: 300, backgroundColor: buildTheme("light").extraColors.surfaceContainerLow, borderEndWidth: 1 });
     expect(within(drawer).getByText("New session")).toBeOnTheScreen();
     expect(order(["new-session-fab", "overview-destination", "sidebar", "add-project-action"])).toEqual(["new-session-fab", "overview-destination", "sidebar", "add-project-action"]);
     expect(within(drawer).getByTestId("add-project-action")).toBeOnTheScreen();

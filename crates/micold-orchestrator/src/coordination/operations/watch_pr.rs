@@ -1,11 +1,13 @@
 //! A coordinator has a pull request monitored (`watch_pr`, FR-070), for the item of a task when it
 //! names one (#2814).
 
+use micold_core::coordination::task_steps::Reader;
 use micold_core::coordination::unit::StoredUnit;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 
-use super::Asker;
+use super::{judge_report, Asker};
 use crate::coordination::board::check_report;
+use crate::coordination::board_store::AcceptedPr;
 use crate::coordination::operations::report_pr::in_earlier_part;
 use crate::coordination::pr_monitors_store::{Monitor, Registered};
 use crate::coordination::pr_watch::{
@@ -16,7 +18,8 @@ use crate::coordination::queue::QueueEnv;
 /// Watch `pr`, of a project of `selection`, for `coordinator`: the monitor, and the unit of `task`,
 /// which it is linked to; none for one that an earlier part of the task held, which is no report
 /// (#2814 FR-039). One that cannot be of that task is refused, and so is one that another
-/// coordinator monitors.
+/// coordinator monitors; so is one of a task whose steps did not pass for its commit (#3061), as the report of
+/// its worker would be. What was accepted is the last.
 pub fn run(
     prs: &PrEnv<'_>,
     env: &QueueEnv<'_>,
@@ -25,13 +28,20 @@ pub fn run(
     project_of: &dyn Fn(&str) -> Option<ProjectRepos>,
     pr: &NamedPr<'_>,
     task: Option<&str>,
-) -> Result<(Monitor, Option<String>), CoordinatorCallError> {
+) -> Result<(Monitor, Option<String>, Vec<AcceptedPr>), CoordinatorCallError> {
     let unit = task.map(|task| watched_unit(env, coordinator, task));
     let unit = unit.transpose()?;
     let (project, repository) = target(pr, selection, project_of)?;
     if let Some(unit) = &unit {
         belongs(unit, project_of, &project, &repository)?;
     }
+    let accepted = match &unit {
+        Some(unit) => {
+            let named = (repository.clone(), pr.number);
+            judge_report::one(prs, env, unit, &named, Reader::Coordinator)?
+        }
+        None => Vec::new(),
+    };
     let unit = unit.map(|unit| unit.record.id.as_str().to_owned());
     let (linked, now) = (unit.as_deref(), prs.now);
     let registered = prs
@@ -43,7 +53,7 @@ pub fn run(
                 Some(unit) => in_earlier_part(env, unit, &repository, pr.number)?,
                 None => false,
             };
-            Ok((*monitor, unit.filter(|_| !earlier)))
+            Ok((*monitor, unit.filter(|_| !earlier), accepted))
         }
         Registered::Elsewhere => Err(refusal(
             "pr_watched_elsewhere",

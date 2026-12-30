@@ -5,7 +5,7 @@ import React from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { StyleSheet } from "react-native";
 import { ApiError } from "@micold/protocol";
-import type { BlockCause, FirstLacks, FirstRoom, FlowRefusal, FlowUnread, MissingItem, Snapshot, TaskPhase, TaskRow, TokenReason, WaitCause } from "@micold/protocol";
+import type { ActionView, BlockCause, FirstLacks, FirstRoom, FlowRefusal, FlowUnread, MissingItem, Snapshot, StepState, StepView, TaskPhase, TaskRow, TokenReason, WaitCause } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { BLOCK_KEY, boardOf, boardProjects, LACKS_KEY, mayDecide, mayRetry, movesOf, OUTSIDE_KEY, PHASE_KEY, reachedCap, stillShort, WAIT_KEY } from "../../../src/features/coordination/board";
 import { Desk } from "../../../src/features/coordination/desk/Desk";
@@ -929,5 +929,122 @@ describe("a dead worker (#2904)", () => {
     await act(async () => answers[0]!.reject(new ApiError("refused", "on_hold")));
     await act(async () => mock.control.setRole("owner"));
     expect(screen.queryByTestId("task-restart-failure-a")).toBeNull();
+  });
+});
+
+describe("the steps of a task (#3061)", () => {
+  beforeEach(() => {
+    width(1280);
+    localeStore.getState().setLocale("en");
+  });
+
+  const NEW = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d";
+  const OLD = "9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c";
+  const of = (commit: string, repository = "app") => ({ repository, commit });
+  const step = (id: string, name: string, state: StepState, more: Partial<StepView> = {}): StepView => ({ id, name, kind: "command", part: "default", state, at: null, attempts: 0, code: null, value: null, reason: null, cut: false, commits: [], clean: true, ...more });
+  const action = (name: string, column: string, steps: StepView[], state: ActionView["state"] = { kind: "runs" }): ActionView => ({ action: name, column, state, steps });
+  const HEAD = { known: true, version: "1.1", standing: null, passed: 2, total: 11 };
+  const ACTIONS: ActionView[] = [
+    action("write-plan", "plan", [step("write-plan/1", "write-plan", { kind: "left_out", why: "fast_path" })], { kind: "left_out", why: "fast_path" }),
+    action("check", "implement", [
+      step("check/1", "test", { kind: "passed" }, { at: 1_700_000_000_000, attempts: 2, commits: [of(NEW)] }),
+      step("check/2", "types", { kind: "did_not_apply" }, { code: "replaced", value: "check/1" }),
+      step("check/3", "lint", { kind: "failed" }, { code: "exit", value: "3", commits: [of(OLD, "docs")], clean: false }),
+      step("check/4", "killed", { kind: "failed" }, { code: "could_not_run", value: "-9" }),
+      step("check/5", "slow", { kind: "stopped" }, { reason: "why why", cut: true }),
+      step("check/6", "paths", { kind: "did_not_apply" }, { code: "paths", value: "docs/**", cut: true }),
+      step("check/7", "lonely", { kind: "left_out", why: "passed_by" }),
+    ]),
+    action("announce", "implement", [], { kind: "skipped", reason: "Reviews happen on GitHub." }),
+    action("choose-flow", "somewhere", [], { kind: "nothing_to_do" }),
+  ];
+
+  it("says on the card where the flow stands", async () => {
+    const { task, push } = await mounted();
+    const line = () => screen.getByTestId("task-steps-line-a");
+    const show = (steps: TaskRow["steps"]) => push(task("a", "implement", 0, { steps }));
+    const standing = { action: "build", step: "build/1", name: "build", stopped: false };
+    await show({ ...HEAD, standing });
+    expect(line()).toHaveTextContent(/Step: build, build — under way/);
+    await show(HEAD);
+    expect(line()).toHaveTextContent(/Steps: 2 of 11 passed/);
+    await show({ ...HEAD, standing: { ...standing, stopped: true, code: "changes" } });
+    expect(line()).toHaveTextContent(/Stopped at build, build: the coordinator is asked/);
+    expect(line()).toHaveTextContent(/The reviewer asks for changes/);
+    await show({ ...HEAD, standing: { ...standing, stopped: true } });
+    expect(line()).toHaveTextContent(/the coordinator is asked$/);
+    await show({ known: false });
+    expect(line()).toHaveTextContent(/Steps not known/);
+  });
+
+  it("names each missing step of a refused report on the card", async () => {
+    const { task, push } = await mounted();
+    const missing = (id: string, known: NonNullable<TaskRow["refused_reports"]>[number]["missing"][number]["known"]) => ({ action: "review", id, name: id, known });
+    const report = {
+      repository: "shop",
+      number: 5,
+      commit: NEW,
+      missing: [
+        missing("r1", { kind: "never_ran" }),
+        missing("r2", { kind: "under_way" }),
+        missing("r3", { kind: "other_commit", result: "passed", commit: OLD }),
+        missing("r4", { kind: "other_commit", result: "passed", commit: null }),
+        missing("r5", { kind: "other_commit", result: "did_not_apply", commit: null }),
+        missing("r6", { kind: "other_commit", result: "did_not_apply", commit: OLD }),
+        missing("r7", { kind: "uncommitted", result: "passed" }),
+        missing("r8", { kind: "uncommitted", result: "did_not_apply" }),
+        missing("r9", { kind: "failed", reason: "tests are red", cut: false, commit: null }),
+        missing("r10", { kind: "stopped", reason: null, cut: false, commit: null }),
+      ],
+    };
+    await push(task("a", "implement", 0, { refused_reports: [report] }));
+    const shown = screen.getByTestId("task-refused-a-shop#5");
+    for (const text of [/Not accepted: shop#5/, /for commit 1a2b3c4/, /r1: never ran/, /r2: is under way/, /r3: passed for another commit, 9f8e7d6/, /r7: passed with uncommitted files/, /r8: did not apply with uncommitted files/, /r9: failed: tests are red/, /r10: stopped/, /The worker runs these steps and reports again\./])
+      expect(shown).toHaveTextContent(text);
+    await push(task("a", "ci", 0, { refused_reports: [report] }));
+    expect(screen.getByTestId("task-refused-a-shop#5")).toHaveTextContent(/The task goes on with its accepted pull requests\./);
+  });
+
+  it("opens the dialog with every step, its commit and its reason", async () => {
+    const { mock, task, push, press } = await mounted();
+    mock.control.setTaskSteps("a", { version: "1.1", steps: { standing: null, actions: ACTIONS } });
+    await push(task("a", "implement", 0, { unit: "u-a", steps: HEAD }));
+    await act(async () => {
+      mock.control.pushBatch([
+        { kind: "upsert", entity: { type: "pr", value: { key: `${PROJECT}/app#7`, coordinator: "c1", project: PROJECT, repository: "app", number: 7, state: "open", ci: "passing", review: "none", units: ["u-a"], head: OLD.slice(0, 7), head_full: OLD } } },
+      ]);
+    });
+    await press("task-steps-a");
+    await act(async () => {});
+    const stepRow = (id: string) => screen.getByTestId(`task-step-${id}`);
+    expect(stepRow("check/1")).toHaveTextContent(/passed.*for an older commit.*app commit 1a2b3c4.*2 of 3 attempts used/);
+    expect(stepRow("check/2")).toHaveTextContent(/The step test took its place/);
+    expect(stepRow("check/3")).toHaveTextContent(/with uncommitted files.*docs commit 9f8e7d6.*Its command ended with code 3/);
+    expect(stepRow("check/4")).toHaveTextContent(/signal 9 ended it/);
+    expect(stepRow("check/5")).toHaveTextContent(/why why… \(shortened\)/);
+    expect(stepRow("check/6")).toHaveTextContent(/\(shortened\)/);
+    expect(stepRow("check/7")).toHaveTextContent(/left out/);
+    expect(screen.getByTestId("task-action-write-plan")).toHaveTextContent(/The task is on the fast path/);
+    expect(screen.getByTestId("task-action-announce")).toHaveTextContent(/Skipped in the project's flow files: Reviews happen on GitHub\./);
+    expect(screen.getByTestId("task-action-choose-flow")).toHaveTextContent(/This action has no steps/);
+    await act(async () => void fireEvent.press(screen.getByText("Close")));
+    expect(screen.queryByTestId("task-steps-list")).toBeNull();
+  });
+
+  it("says that the steps are loading, unread or unknown, and reads them again", async () => {
+    const { mock, task, push, press } = await mounted();
+    await push(task("a", "implement", 0, { steps: HEAD }));
+    let refuse: (e: unknown) => void = () => {};
+    mock.control.setTaskSteps("a", new Promise((_, no) => (refuse = no)));
+    await press("task-steps-a");
+    expect(screen.getByTestId("task-steps-loading")).toBeTruthy();
+    await act(async () => refuse(new ApiError("refused", "not_found")));
+    expect(screen.getByTestId("task-steps-failed")).toHaveTextContent(/The steps could not be read/);
+    mock.control.setTaskSteps("a", { version: "1.1", steps: { standing: null, actions: ACTIONS } });
+    await act(async () => void fireEvent.press(screen.getByText("Try again")));
+    expect(screen.queryByTestId("task-steps-failed")).toBeNull();
+    expect(screen.getByTestId("task-step-check/1")).toBeTruthy();
+    await push(task("a", "implement", 0, { steps: { known: false } }));
+    expect(screen.getByTestId("task-steps-unknown")).toHaveTextContent(/Steps not known/);
   });
 });

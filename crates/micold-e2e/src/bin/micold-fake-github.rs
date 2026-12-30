@@ -8,7 +8,9 @@ use std::net::TcpListener;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use micold_e2e::trackers::fake_github::{accept_loop, seed, seed_private, seed_repo, Seen};
+use micold_e2e::trackers::fake_github::{
+    accept_loop, seed_private, seed_repo, seed_review_skipped, Seen,
+};
 
 fn main() {
     let mut listen = "0.0.0.0:8080".to_owned();
@@ -26,7 +28,8 @@ fn main() {
             other => panic!("unknown argument {other}"),
         }
     }
-    seed(&repos);
+    // The suites report pull requests without a walk through the flow; the one that walks brings its own files.
+    seed_review_skipped(&repos, "octo/repo");
     public.iter().for_each(|name| seed_repo(&repos, name));
     private.iter().for_each(|name| seed_private(&repos, name));
     let listener = TcpListener::bind(&listen).unwrap_or_else(|e| panic!("bind {listen}: {e}"));

@@ -140,6 +140,8 @@ pub struct DaemonState {
     /// How the MCP tools reach the other daemons of a project: set while the orchestrator link is
     /// up and its orchestrator listed `mcp-peer/1` (#1727, FR-009).
     peer_gateway: Mutex<Option<Arc<dyn crate::platform::mcp::peer::PeerGateway>>>,
+    /// Whether this daemon dials an orchestrator, linked now or not (#3243).
+    dials_orchestrator: std::sync::atomic::AtomicBool,
     /// The commit watcher of each coordinator state area on this daemon, by coordinator id (#2460
     /// FR-019): started when an area is created or found at boot, dropped when it is removed.
     area_watches: Mutex<BTreeMap<String, crate::coordination::state_area::AreaWatch>>,
@@ -1538,6 +1540,7 @@ impl DaemonState {
             deferred_respawns: Mutex::new(HashMap::new()),
             respawn_backoff: std::sync::atomic::AtomicBool::new(false),
             peer_gateway: Mutex::new(None),
+            dials_orchestrator: Default::default(),
             area_watches: Mutex::new(BTreeMap::new()),
             dirty_areas: Arc::default(),
             worktrees: Arc::clone(&worktrees),
@@ -3178,6 +3181,27 @@ impl DaemonState {
         Ok(waited)
     }
 
+    /// Which steps of `flow` ran (`ReadTaskSteps`, #3061), as [`TaskFlows::steps`]. **Blocking**.
+    pub fn task_steps(&self, flow: &TaskFlowRef) -> Result<Option<String>, String> {
+        self.task_flows()?.steps(flow)
+    }
+
+    /// The flows that sessions here run by, each once, and who keeps them.
+    pub fn flows_in_use(&self) -> Option<(Arc<dyn TaskFlows>, Vec<TaskFlowRef>)> {
+        let flows = self.task_flows().ok()?;
+        let mut in_use = Vec::new();
+        for flow in self
+            .sessions_for_resume()
+            .into_iter()
+            .filter_map(|s| s.flow)
+        {
+            if !in_use.contains(&flow) {
+                in_use.push(flow);
+            }
+        }
+        Some((flows, in_use))
+    }
+
     /// Why this daemon starts no session on `flow`: it does not have it.
     pub fn flow_refusal(&self, flow: Option<&TaskFlowRef>) -> Option<String> {
         let flow = flow?;
@@ -4049,6 +4073,18 @@ impl DaemonState {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
+    }
+
+    /// Whether this daemon dials an orchestrator, so that a missing gateway is a lost link.
+    pub fn dials_orchestrator(&self) -> bool {
+        self.dials_orchestrator
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Records that this daemon dials an orchestrator; the link's start says so.
+    pub fn set_dials_orchestrator(&self) {
+        self.dials_orchestrator
+            .store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Install or clear the gateway with the orchestrator link's state (#1727).

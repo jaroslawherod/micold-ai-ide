@@ -219,6 +219,7 @@ impl World {
             failing_checks: checks.iter().map(|c| c.name.clone()).collect(),
             review: Review::None,
             head: Some(head.to_owned()),
+            branch: None,
             url: None,
             details: Box::new(PrDetails {
                 checks,
@@ -232,6 +233,7 @@ impl World {
             messages: &self.messages,
             units: &*self.units,
             now: self.now,
+            facts: &micold_orchestrator::coordination::operations::judge_report::NoFacts,
         };
         apply_read(&env, &m, &read).unwrap();
         self.advance();
@@ -1745,6 +1747,7 @@ impl World {
             failing_checks: vec![],
             review: Review::None,
             head: Some(head.to_owned()),
+            branch: None,
             url: None,
             details: Box::new(details),
         };
@@ -1753,6 +1756,7 @@ impl World {
             messages: &self.messages,
             units: &*self.units,
             now: self.now,
+            facts: &micold_orchestrator::coordination::operations::judge_report::NoFacts,
         };
         apply_read(&env, &m, &read).unwrap();
     }
@@ -1807,6 +1811,7 @@ fn a_report_while_github_cannot_be_read_waits_and_is_judged_later() {
             messages: &w.messages,
             units: &*w.units,
             now: w.now,
+            facts: &micold_orchestrator::coordination::operations::judge_report::NoFacts,
         };
         apply_read(&env, &m, &PrRead::Unreadable(CiReason::RateLimited)).unwrap();
         w.advance();

@@ -20,6 +20,7 @@ use super::pr_watch::{apply_read_since, PrEnv};
 use super::queue::{internal, refusal, start_of, QueueEnv};
 use crate::coordination::board_store::Loaded;
 use crate::coordination::decisions_store::{DecideRefusal, NewDecision, StoredDecision};
+use crate::coordination::operations::judge_report::NoFacts;
 use crate::coordination::pr_monitors_store::{Monitor, SqlPrStore};
 use crate::coordination::queue_store::StoredTask;
 use crate::trackers::github_writes::{close, mark_ready, merge, merge_method, read_pull, Sent};
@@ -410,6 +411,7 @@ fn store(
         messages: env.queue.messages,
         units: env.queue.units,
         now: (env.clock)(),
+        facts: &NoFacts,
     };
     let (pointers, _) = apply_read_since(&prs, m, read, started)?;
     env.queue.outbox.park(prs.now, pointers);

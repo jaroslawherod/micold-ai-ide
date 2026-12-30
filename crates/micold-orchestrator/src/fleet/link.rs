@@ -30,7 +30,7 @@ use micold_core::platform::protocol::handshake;
 use micold_core::platform::protocol::hashing;
 use micold_core::platform::protocol::keepalive::{CHECK_INTERVAL, LIVENESS_DEADLINE};
 use micold_core::platform::protocol::messages::{
-    CatalogSnapshot, ClientMsg, DaemonMsg, RefusalReason,
+    CatalogSnapshot, ClientMsg, DaemonMsg, RefusalReason, TaskFlowRef,
 };
 use micold_core::platform::protocol::routing::{
     control_payload, decode_routed_payload, ConnectionId, RoutedBody, RoutedPayload, WireDaemonId,
@@ -867,6 +867,17 @@ where
                             tokio::spawn(store_token_use(writer, tenant, daemon, *batch, received, tx));
                         }
                     }
+                    Inbound::TaskSteps(flow, steps) => {
+                        // Off the loop; those that are stored first do not matter, each says when
+                        // it was read.
+                        if let Some(services) = shared.services().filter(|_| default_tenant) {
+                            let coordination = Arc::clone(&services.coordination);
+                            let daemon = daemon.as_str().to_owned();
+                            tokio::task::spawn_blocking(move || {
+                                coordination.steps_told(&daemon, &flow, &steps);
+                            });
+                        }
+                    }
                     Inbound::AreaBundle(part) => {
                         // Joined on this link, then handed to the one writer, never waited on: the
                         // store decides whether this daemon's bundle is kept (FR-023).
@@ -1105,6 +1116,8 @@ enum Inbound {
     Handled,
     /// A batch of a session's token use (#3141).
     TokenUse(Box<micold_core::sessions::token_use::UseBatch>),
+    /// Which steps of a task ran (#3061), a `StepsReport` as JSON.
+    TaskSteps(TaskFlowRef, String),
     /// A `RenewRequest` with its CSR (#1729 FR-011).
     Renew(String),
     /// A `PeerCall` from a daemon that announced `mcp-peer/1` (#1727).
@@ -1219,6 +1232,11 @@ fn inbound(hub: &Hub, daemon: &WireDaemonId, caps: Caps, payload: &[u8]) -> Inbo
                 })
             }
             Ok(ClientMsg::TokenUse { batch }) => Inbound::TokenUse(Box::new(batch)),
+            Ok(ClientMsg::TaskSteps {
+                task,
+                digest,
+                steps,
+            }) => Inbound::TaskSteps(TaskFlowRef { task, digest }, steps),
             Ok(ClientMsg::LinkAck { conn, seq }) => {
                 hub.daemon_acked(daemon, conn.0, seq);
                 Inbound::Handled

@@ -1021,6 +1021,10 @@ pub struct Follow {
     pub merged: Vec<String>,
     /// The pull requests the worker itself reported, by [`PrFacts::key`].
     pub reported: BTreeSet<String>,
+    /// Those that its latest `done` named and that are not the task's, by [`PrFacts::key`]: refused, and watched by
+    /// nobody (#3061).
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub not_own: BTreeSet<String>,
 }
 
 impl Follow {
@@ -1257,6 +1261,8 @@ pub struct Facts {
     pub hands_off: bool,
     /// The hand-off it waits for is over, reported or given up.
     pub handoff_over: bool,
+    /// Its pull requests whose report was refused for a missing step, as long as that stands (#3061).
+    pub refused: BTreeSet<String>,
 }
 
 impl Facts {
@@ -1430,7 +1436,8 @@ fn ending(open: &Open, facts: &Facts) -> Option<(Ending, MoveCause)> {
     // An older pull request still open holds the item back, unless the runtime merged the newer.
     // One that came back from HANDOFF for more work goes on when its worker says so, or merges
     // another.
-    if handoff::all_merged(facts) {
+    let refused = held_by_refusal(open, facts);
+    if handoff::all_merged(facts) && !refused {
         let at_work = matches!(open.phase, Phase::Plan | Phase::Implement);
         if !at_work || handoff::merged_anew(facts) || succeeded || nobody_to_ask(facts) {
             return Some((Ending::Done, MoveCause::Merged));
@@ -1464,7 +1471,8 @@ fn ending(open: &Open, facts: &Facts) -> Option<(Ending, MoveCause)> {
             } else {
                 MoveCause::DoneWithoutPr
             };
-            (succeeded && latest.is_empty() && (working || parts)).then_some((Ending::Done, cause))
+            let ends = succeeded && !refused && latest.is_empty() && (working || parts);
+            ends.then_some((Ending::Done, cause))
         }
     }
 }
@@ -1472,6 +1480,12 @@ fn ending(open: &Open, facts: &Facts) -> Option<(Ending, MoveCause)> {
 /// Whether no worker is left to ask for a hand-off.
 fn nobody_to_ask(facts: &Facts) -> bool {
     facts.worker == Worker::Closed || facts.coordinator_removed || facts.no_unit
+}
+
+/// Whether a refused report keeps an item in PLAN or IMPLEMENT (#3061 FR-007): it takes no place in CI and
+/// does not end by itself. In CI and later one holds nothing.
+fn held_by_refusal(open: &Open, facts: &Facts) -> bool {
+    !facts.refused.is_empty() && matches!(open.phase, Phase::Plan | Phase::Implement)
 }
 
 /// The facts the rules read, without the pull requests of earlier parts; and those of a part that is
@@ -1871,6 +1885,7 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
             open.blocks.contains(&BlockCause::BounceLimit) && facts.reported_at.is_none();
         record.tell(conflicts, facts.resuming || answered);
     }
+    let want = want.filter(|(to, _)| *to != Phase::Ci || !held_by_refusal(open, facts));
     Some(Observation {
         ending,
         want,
@@ -2431,6 +2446,8 @@ mod approval;
 mod dead;
 #[cfg(test)]
 mod holds;
+#[cfg(test)]
+mod refused;
 #[cfg(test)]
 mod returns;
 #[cfg(test)]

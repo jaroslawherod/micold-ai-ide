@@ -440,3 +440,81 @@ fn a_process_gets_both_texts_whole_at_their_limits() {
     let at = parts.args.iter().position(|arg| arg == "--agents").unwrap();
     assert_eq!(read(2 + at + 1), agents);
 }
+
+/// A journal as the flow program's own tests keep it.
+fn journal(name: &str) -> String {
+    let journals = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../flow/tests/steps");
+    std::fs::read_to_string(journals.join(name)).unwrap()
+}
+
+impl Kept {
+    fn one() -> Self {
+        Self::of(&example("1/bundle.json"), &example("1/context.json"))
+    }
+
+    fn has_journal(&self, text: &str) {
+        let name = format!("{}.journal.json", self.flow.digest);
+        std::fs::write(self.at(&name), text).unwrap();
+    }
+
+    fn steps(&self) -> Result<Option<String>, String> {
+        self.flows.steps(&self.flow)
+    }
+}
+
+/// #3061 FR-002, FR-004: the steps leave the pod, and nothing else that the journal has.
+#[test]
+fn only_the_steps_of_a_journal_are_told() {
+    let kept = Kept::one();
+    for name in ["passed.json", "stopped-third-failure.json"] {
+        let text = changed(&journal(name), |journal| {
+            journal["log"] = json!([{ "text": "hush: a line of the log" }]);
+            journal["secret"] = json!("hush: a key of a later release");
+            for result in journal["results"].as_object_mut().unwrap().values_mut() {
+                result["output"] = json!("hush: what a command printed");
+            }
+            if journal["stop"].is_object() {
+                journal["stop"]["reason"] = json!("hush: the end of its output");
+            }
+        });
+        kept.has_journal(&text);
+        let told = kept.steps().unwrap().expect(name);
+        assert!(!told.contains("hush"), "{name}: {told}");
+        let report = StepsReport::from_journal(&journal(name)).unwrap();
+        assert_eq!(StepsReport::read(&told).unwrap(), report, "{name}");
+        assert_eq!(report.stopped.is_some(), name.starts_with("stopped"));
+    }
+}
+
+/// #3061 FR-012: a flow that nothing was asked of ran no step, which is something to tell; a journal that
+/// tells no steps is not. A disk that fails is neither.
+#[test]
+fn what_no_journal_tells_is_told_apart() {
+    let kept = Kept::one();
+    let told = kept.steps().unwrap().expect("nothing ran");
+    assert_eq!(StepsReport::read(&told).unwrap(), StepsReport::default());
+
+    let long = "x".repeat(900);
+    let too_long = changed(&journal("passed.json"), |journal| {
+        let results = journal["results"].as_object_mut().unwrap();
+        let mut one = results.values().next().unwrap().clone();
+        one["reason"] = json!(long);
+        for step in 0..5000 {
+            results.insert(format!("step/{step}"), one.clone());
+        }
+    });
+    for (what, text) in [
+        ("one from before results", example("1/journal.json")),
+        ("no journal", "{".to_owned()),
+        ("over 4 MiB", too_long),
+    ] {
+        kept.has_journal(&text);
+        assert_eq!(kept.steps(), Ok(None), "{what}");
+    }
+
+    let at = kept.at(&format!("{}.journal.json", kept.flow.digest));
+    std::fs::remove_file(&at).unwrap();
+    std::fs::create_dir(&at).unwrap();
+    let error = kept.steps().unwrap_err();
+    assert!(error.contains("could not be read"), "{error}");
+}

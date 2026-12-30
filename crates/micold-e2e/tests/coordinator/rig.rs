@@ -120,7 +120,18 @@ impl<'a> Running<'a> {
 /// End the workers `units` of `coordinator` (their sessions and worktrees), so the next case's
 /// placement does not see this one's load (`tools` asserts the spread over the daemons). Removing
 /// a coordinator marks its units done but leaves their sessions running.
+///
+/// The coordinator's daemon is waited for first: after a restart of the orchestrator it links again
+/// in its own time, and without a link it cannot end a worker (#3243).
 pub(crate) fn end_workers(coordinator: &Running<'_>, units: &[String]) {
+    coordinator.made.api.until(
+        "the coordinator's daemon is linked",
+        Duration::from_secs(90),
+        || {
+            let listed = coordinator.tools.result("list_queue", json!({}));
+            (listed["isError"] == json!(false)).then_some(())
+        },
+    );
     for unit in units {
         let ended = coordinator
             .tools

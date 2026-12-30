@@ -441,8 +441,9 @@ pub fn control_body(inner: &[u8]) -> Option<&[u8]> {
 /// The requests only the orchestrator itself sends a daemon: a coordinator's state area (#2460
 /// M1). The orchestrator refuses one a client sends to be relayed; a daemon serves them only on
 /// its link. M5 adds the area restore,
-/// #3141 the drain of token use.
-pub const ORCHESTRATOR_ONLY: [&str; 12] = [
+/// #3141 the drain of token use, #3061 the question which steps of a task ran.
+pub const ORCHESTRATOR_ONLY: [&str; 13] = [
+    "ReadTaskSteps",
     "PutTaskFlow",
     "TokenUseDrain",
     "WorkerResume",
@@ -634,6 +635,11 @@ mod tests {
                 effort: Default::default(),
                 flow: None,
                 allow_additional_session: false,
+            },
+            ClientMsg::ReadTaskSteps {
+                req: 11,
+                task: serde_json::from_value(serde_json::json!("t-1")).unwrap(),
+                digest: "d".into(),
             },
             ClientMsg::PutTaskFlow {
                 req: 10,
