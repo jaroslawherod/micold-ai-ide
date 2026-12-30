@@ -1240,6 +1240,16 @@ impl Operations {
         crate::review::requests::answer(&self.0, body).await
     }
 
+    /// `send_task_feedback` (#3178): `by` is the user's id and name.
+    pub(crate) async fn task_feedback(
+        &self,
+        coordinating: Coordinating,
+        by: (String, String),
+        body: RequestBody,
+    ) -> Result<ServerBody, ApiError> {
+        crate::review::task_feedback::run(&self.0, coordinating, by, body).await
+    }
+
     /// The answer to the tracker request `body`.
     pub(crate) async fn tracker(&self, body: RequestBody) -> Result<ServerBody, ApiError> {
         crate::trackers::requests::answer(&self.0, body).await

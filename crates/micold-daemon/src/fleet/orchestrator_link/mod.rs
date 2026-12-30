@@ -94,6 +94,8 @@ const CAPABILITIES: &[&str] = &[
     micold_core::coordination::work_order::CAP_TOKEN_USE_DRAIN,
     // It hands a waiting message over during a turn, and tells when the agent has it (#3218).
     micold_core::coordination::work_order::CAP_SEND_NOW,
+    // It renders draft comments without sending them, and marks them sent (#3178).
+    micold_core::coordination::work_order::CAP_REVIEW_RENDER,
 ];
 
 /// The project identities a link announces: every catalog project's but a coordinator state
@@ -433,6 +435,9 @@ pub fn orchestrated(config: &DaemonConfig) -> bool {
 /// Spawn the link task for the configuration the daemon started with, if it has one.
 pub fn spawn_for(state: &Arc<crate::platform::state::DaemonState>) -> Option<LinkHandle> {
     let config = state.config_current()?;
+    if orchestrated(&config) {
+        state.set_dials_orchestrator();
+    }
     let announcement = announcement(&config);
     spawn_with(&config, announcement, Some(Arc::clone(state)))
 }

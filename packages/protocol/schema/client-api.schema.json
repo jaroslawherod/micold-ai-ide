@@ -4513,6 +4513,55 @@
           "type": "object"
         },
         {
+          "description": "Send feedback on the changes of a task to its worker: the note and, rendered, the draft\ncomments of its worktree; answered `task` (#3178).",
+          "properties": {
+            "heads": {
+              "description": "With `request_changes`: the pull requests at the commits the user saw.",
+              "items": {
+                "$ref": "#/definitions/DecidedHead"
+              },
+              "type": "array"
+            },
+            "note": {
+              "description": "The overall note.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "pr": {
+              "description": "The pull request whose drafts go along with the working tree's.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "request_changes": {
+              "description": "Ask for changes: the item goes back to IMPLEMENT, from CI or REVIEW/SHIP.",
+              "type": "boolean"
+            },
+            "task": {
+              "description": "The task's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "send_task_feedback",
+              "type": "string"
+            },
+            "with_comments": {
+              "description": "The user has draft comments: refuse rather than send the note without them.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "task"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Decide about an item in REVIEW/SHIP (#2814 FR-041); answered `task`. `approve` is for the\nowner, the rest for whoever may write. Refused `forbidden`, `not_found`, `not_in_review`,\n`heads_changed` for other commits than it is at, `already_decided` naming who decided what,\n`note_required` for all but `approve`, or `too_large` over 16 KiB of note.",
           "properties": {
             "decision": {

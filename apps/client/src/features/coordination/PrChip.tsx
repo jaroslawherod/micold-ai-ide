@@ -8,6 +8,7 @@ import type { MessageId } from "../../i18n/catalog";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import { AppChip, AppText, CutText } from "../../ui";
+import { ReviewTaskButton } from "../review/ReviewTaskButton";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 import { prLabel } from "./child";
 import { projectLabel } from "./coordinatorCauseKey";
@@ -106,14 +107,17 @@ export function PrsList({ coordinator }: { coordinator: string }) {
           <CutText role="caption" tone="muted">
             {`${projectLabel(p.project, projects)}/${p.repository}`}
           </CutText>
-          <PrChip
-            short="state"
-            label={projectLabel(p.project, projects)}
-            repository={p.repository}
-            number={p.number}
-            pr={p}
-            testID={`pr-${p.repository}-${p.number}`}
-          />
+          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.xs }}>
+            <PrChip
+              short="state"
+              label={projectLabel(p.project, projects)}
+              repository={p.repository}
+              number={p.number}
+              pr={p}
+              testID={`pr-${p.repository}-${p.number}`}
+            />
+            {p.units?.length ? <ReviewTaskButton unit={p.units[p.units.length - 1]} /> : null}
+          </View>
           {p.ci === "failing" && (p.failing_checks?.length ?? 0) > 0 ? (
             <AppText role="caption" tone="muted">
               {t("pr.failing", { checks: (p.failing_checks ?? []).join(", ") })}
