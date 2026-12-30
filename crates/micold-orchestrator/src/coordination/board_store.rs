@@ -8,13 +8,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use micold_core::access::audit::NewAuditEntry;
 use micold_core::coordination::board::{
-    absorb, answer_resumes, asks_for_pod, lacks_pod_only, merged_without_approval, observe, settle,
-    wants_session, AutoFix, BlockCause, Board, Change, Checks, Ending, Evidence, Facts, FirstMark,
-    Given, HoldEnd, Item, ItemState, Judged, MoveCause, Open, Phase, PrFacts, PrTrouble,
-    ReviewClock, Slot, StartState, Trouble, TroubleRecord, Want, Worker,
+    absorb, answer_resumes, asks_for_pod, lacks_pod_only, merged_without_approval, needs_worker,
+    observe, settle, wants_session, AutoFix, BlockCause, Board, Change, Checks, Ending, Evidence,
+    Facts, FirstMark, Follow, Given, HoldEnd, Item, ItemState, Judged, Machine, MoveCause, Open,
+    Phase, PrFacts, PrTrouble, ReviewClock, Slot, StartState, Trouble, TroubleRecord, Want, Worker,
 };
 use micold_core::coordination::kanban::{KanbanDefaults, KanbanOverride, NO_CHECKS_AFTER_SECS};
-use micold_core::coordination::message::{NewMessage, Outcome, StoredMessage};
+use micold_core::coordination::message::{NewMessage, Outcome, StoredMessage, RUNTIME_SENDER};
 use micold_core::coordination::pr_monitor::{Ci, CiReason, Mergeable, PrState, ReviewLink};
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_place::PodAt;
@@ -25,13 +25,29 @@ use sqlx::any::AnyRow;
 use sqlx::{AnyConnection, Row};
 
 use super::beside_store::{Beside, LastStart, Wrote};
+use super::board::PHASE_OPEN_EVENT;
 use super::decisions_store::StoredDecision;
 use super::go_ahead_store::GivenAnswer;
+use super::holds::HoldNote;
 use super::messages::BOUNCE_QUESTION;
-use super::queue_store::{Failure, SqlQueueStore, StoredTask, COLUMNS};
+use super::queue_store::{json_of, Failure, SqlQueueStore, StoredTask, COLUMNS};
 use super::task_flows_store::FixedFlow;
 use super::worker_pods_store::{rows_in, PodWrite};
 use crate::fleet::provisioning::PROVISIONED_ID_PREFIX;
+
+/// An unread `phase_open` event about the last move of a task that is in IMPLEMENT (#2903).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct GoOn {
+    pub message: String,
+    pub task: String,
+    /// The number of the move.
+    pub seq: i64,
+    pub coordinator: String,
+    /// The worker's session, which the event is addressed to.
+    pub session: String,
+    /// A line for it is outstanding.
+    pub line_made: bool,
+}
 
 /// What a board run knows from outside the queue's tables.
 #[derive(Clone, Copy)]
@@ -47,10 +63,24 @@ pub struct Reads<'a> {
     pub removed: Option<&'a str>,
     /// The units whose workspace is gone, when the daemons were looked at. Without it a mark stays.
     pub lost: Option<&'a BTreeSet<String>>,
+    /// The units whose worker was dead and runs again (#2904), as [`super::board_sessions::run`] saw.
+    pub back: Option<&'a BTreeSet<String>>,
+    /// The daemons as last looked at. Without it a mark of one without a pod stays.
+    pub daemons: Option<&'a DaemonLooks>,
     /// The daemons were looked at just now, for this very run: only then it gives room on them.
     pub fresh: bool,
     /// Unix seconds.
     pub now: i64,
+}
+
+/// The daemons as the exit watch last saw them (#2904 FR-018). One that is in neither set is away for
+/// a short time, waits for an update, or was not seen yet.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DaemonLooks {
+    /// Those that answer.
+    pub online: BTreeSet<String>,
+    /// Those that do not answer for longer than a worker's own pod may.
+    pub away: BTreeSet<String>,
 }
 
 /// The recorded plan of an item and the state of its comment, without its text.
@@ -157,6 +187,8 @@ pub struct Loaded {
     /// What a person's orders tell and leave in the audit log, stored with them (#2956).
     pub(super) told: Vec<NewMessage>,
     pub(super) audited: Vec<NewAuditEntry>,
+    /// The tasks that are Done and whose hand-off still needs its worker (#3060 FR-030).
+    pub(super) handing_off: BTreeSet<String>,
     /// The user's answer about the trouble of an item, stored with what it changes (#3072).
     pub(super) answered: Option<GivenAnswer>,
     /// How the wait of an item for the user's go-ahead ended in this step, by task.
@@ -175,11 +207,17 @@ impl Loaded {
         self.tasks.iter().find(|t| t.task.id == id)
     }
 
-    /// Whether the item `id` needs a live session of its worker (FR-030).
+    /// Whether the item `id` needs a live session of its worker (FR-030): one that is Done does for its
+    /// hand-off.
     pub fn wants_session(&self, id: &str) -> bool {
-        self.board
-            .item(id)
-            .is_some_and(|i| wants_session(i, self.judged(id)))
+        let open = |i| wants_session(i, self.judged(id));
+        self.hands_off(id) || self.board.item(id).is_some_and(open)
+    }
+
+    /// Whether the hand-off of the task `id` still needs its worker, so that its unit is not closed
+    /// (#3060 FR-030).
+    pub fn hands_off(&self, id: &str) -> bool {
+        self.handing_off.contains(id)
     }
 
     /// [`Self::wants_session`] of a board that was only read, whose reports nobody has judged yet: one that GitHub
@@ -212,16 +250,21 @@ impl Loaded {
                 .is_some_and(|f| f.prs.iter().any(|p| p.state == PrState::Open))
     }
 
+    /// [`Self::wants_session`] as if its worker was not dead, also once the item gave its slot up
+    /// (#2904). One that waits for room needs none until it has it.
+    pub fn needs_worker(&self, id: &str) -> bool {
+        self.board.item(id).is_some_and(|item| {
+            let waits = |o: &Open| matches!(o.slot, Slot::AfterHold { .. });
+            !item.open().is_some_and(waits) && needs_worker(item, self.judged(id))
+        })
+    }
+
     /// [`Self::wants_session`] once its worker, which failed or was stopped, runs again: then its
     /// workspace is there too, and every mark of the worker goes.
     pub fn wants_session_again(&self, id: &str) -> bool {
-        self.board.item(id).cloned().is_some_and(|mut item| {
-            if let ItemState::Open(open) = &mut item.state {
-                open.blocks.remove(&BlockCause::WorkerFailed);
-                open.blocks.remove(&BlockCause::WorkerStopped);
-                open.blocks.remove(&BlockCause::WorkspaceLost);
-            }
-            wants_session(&item, self.judged(id))
+        self.board.item(id).is_some_and(|item| {
+            let holds = item.open().is_some_and(Open::holds_slot);
+            holds && needs_worker(item, self.judged(id))
         })
     }
 
@@ -236,6 +279,10 @@ impl Loaded {
             open.blocks.remove(&BlockCause::WorkerFailed);
             if !open.blocks.is_empty() {
                 return false;
+            }
+            // It waits for its slot again once its worker is no longer dead (#2904).
+            if open.slot == Slot::Released {
+                open.slot = Slot::AfterHold { since: open.since };
             }
         }
         if let Some(rooms) = &mut board.rooms {
@@ -518,6 +565,9 @@ impl Loaded {
                     t.evidence.add(seen.tell_conflict.clone());
                     t.trouble.clone_from(&seen.record);
                 }
+                if !seen.part.is_empty() {
+                    self.hand_part(id, &seen.part, reads.now);
+                }
                 found.insert(id.clone(), (seen.evidence.clone(), seen.given.clone()));
                 changes.extend(absorb(&mut self.board, id, &seen, reads.now));
             }
@@ -542,6 +592,23 @@ impl Loaded {
             self.pods_wanted(reads.now);
         }
         changes
+    }
+
+    /// The pull requests `merged` of the item `id` are over with more to follow (#2814 FR-039): it is
+    /// reported no more, the rules read them no more, and what decided their merge is carried out.
+    fn hand_part(&mut self, id: &str, merged: &[String], now: i64) {
+        let handed = Evidence::earlier_part(merged);
+        if let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == id) {
+            t.follow.hand(merged, now);
+            t.evidence.add(handed.clone());
+            t.reported_at = None;
+            (t.trouble.returned, t.trouble.told) = (None, None);
+        }
+        if let Some(facts) = self.facts.get_mut(id) {
+            (facts.more_follows, facts.reported_at) = (false, None);
+            facts.evidence.add(handed);
+        }
+        self.edit_decision(id, |d| d.finished_at = Some(now));
     }
 
     /// What this run decided about the workers without a pod (#2968, data-model.md *State table*): one
@@ -623,6 +690,7 @@ impl Loaded {
                     t.place = item.state.clone();
                 }
                 t.bounces = item.bounces;
+                t.dead_since = item.dead_since.filter(|_| t.is_open());
                 if !t.on_hold() {
                     t.hold = None;
                 }
@@ -764,12 +832,19 @@ pub(crate) fn place(row: &AnyRow, blocks: BTreeSet<BlockCause>) -> Result<ItemSt
     };
     let holds = row.try_get::<i64, _>("holds_slot")? != 0;
     let on_hold: Option<i64> = row.try_get("on_hold_at")?;
-    let slot = match (holds, on_hold, row.try_get::<Option<i64>, _>("resumed_at")?) {
-        (true, None, None) => Slot::Taken,
-        (false, None, None) => Slot::Paused,
-        (false, Some(_), None) => Slot::OnHold,
-        (false, None, Some(since)) => Slot::AfterHold { since },
-        _ => return Err(bad("a task on hold with a slot, or resumed".into())),
+    let resumed: Option<i64> = row.try_get("resumed_at")?;
+    let released = row.try_get::<i64, _>("slot_released")? != 0;
+    let slot = match (holds, on_hold, resumed, released) {
+        (true, None, None, false) => Slot::Taken,
+        (false, None, None, false) => Slot::Paused,
+        (false, Some(_), None, false) => Slot::OnHold,
+        (false, None, Some(since), false) => Slot::AfterHold { since },
+        (false, None, None, true) => Slot::Released,
+        _ => {
+            return Err(bad(
+                "a task on hold, resumed or released with a slot, or two of them".into(),
+            ))
+        }
     };
     Ok(ItemState::Open(Open {
         phase: known(Phase::parse(&phase), "phase")?,
@@ -798,6 +873,7 @@ fn item_of(t: &StoredTask, quiet_until: Option<i64>) -> Item {
         first: t.first.as_ref().map(|f| FirstMark { order: f.order }),
         start,
         machine_wait: t.machine_wait,
+        dead_since: t.dead_since,
         ..Item::new(
             &t.task.id,
             &t.task.coordinator,
@@ -826,6 +902,7 @@ pub(crate) async fn lock_board_in(
 /// (research R8).
 fn starts_anew(t: &mut StoredTask) {
     t.evidence = Evidence::default();
+    t.follow = Follow::default();
     (t.reported_at, t.unit, t.hold_note) = (None, None, None);
 }
 
@@ -834,7 +911,94 @@ fn goes_on(t: &StoredTask, old: &StoredTask) -> bool {
     old.on_hold() && !t.on_hold() && t.is_open()
 }
 
+/// Whether the worker of `t` is to be told to go on, when this change says so (#2904): it runs again
+/// after its item gave its slot up. A move tells the worker itself.
+fn go_on_note(t: &StoredTask, old: &StoredTask) -> Option<bool> {
+    if t.phase_text() != old.phase_text() {
+        return Some(false);
+    }
+    let back = old.released() && !t.released() && !t.on_hold() && t.is_open();
+    back.then_some(true)
+}
+
+/// The machine of `unit`, which has no pod of its own.
+fn machine_of(unit: &StoredUnit, daemons: Option<&DaemonLooks>) -> Machine {
+    match daemons {
+        Some(looks) if looks.away.contains(&unit.daemon) => Machine::Away {
+            parked: unit.is_parked(),
+        },
+        Some(looks) if looks.online.contains(&unit.daemon) => Machine::Answers,
+        _ => Machine::Unknown,
+    }
+}
+
 impl SqlQueueStore {
+    /// What the worker of `unit` says about the pull requests that follow (#2814 FR-039): `more` of a
+    /// report, or with none a successful `done`.
+    pub(crate) fn said_follows(&self, unit: &str, more: Option<bool>) -> Result<(), StoreError> {
+        let Some(task) = self.of_unit(unit)? else {
+            return Ok(());
+        };
+        self.edit_follow(&task.task.id, |follow| match more {
+            Some(more) => follow.say(more),
+            None => follow.done(),
+        })
+    }
+
+    /// The worker of the task `id` reported the pull request `key` (FR-039).
+    pub(crate) fn reported_pr(&self, id: &str, key: &str) -> Result<(), StoreError> {
+        self.edit_follow(id, |follow| follow.report(key))
+    }
+
+    /// Takes back what a refused report of the worker of the task `id` said of what follows, unless a
+    /// part was handed back meanwhile.
+    pub(crate) fn unsaid(&self, id: &str, before: &Follow) -> Result<(), StoreError> {
+        self.edit_follow(id, |follow| {
+            if follow.parts == before.parts {
+                (follow.more, follow.done_void) = (before.more, before.done_void);
+            }
+        })
+    }
+
+    /// The worker of the task `id` was told of its last part by the message after a resume.
+    pub(crate) fn part_told(&self, id: &str) -> Result<(), StoreError> {
+        self.edit_follow(id, |follow| follow.merged.clear())
+    }
+
+    /// Under the board's lock, as a run writes it too.
+    fn edit_follow(&self, id: &str, edit: impl FnOnce(&mut Follow)) -> Result<(), StoreError> {
+        self.db.run(async {
+            let mut tx = self.db.begin_write().await?;
+            lock_board_in(&mut tx, &self.tenant()).await?;
+            let read = "SELECT follow FROM queue_tasks WHERE tenant_id = $1 AND id = $2";
+            let row = sqlx::query(read)
+                .bind(self.tenant())
+                .bind(id.to_owned())
+                .fetch_optional(&mut *tx)
+                .await?;
+            let Some(row) = row else {
+                return Ok(());
+            };
+            let stored: Option<String> = row.try_get("follow")?;
+            let before: Follow = stored
+                .map(|text| serde_json::from_str(&text).map_err(|e| bad(e.to_string())))
+                .transpose()?
+                .unwrap_or_default();
+            let mut follow = before.clone();
+            edit(&mut follow);
+            if follow == before {
+                return Ok(());
+            }
+            sqlx::query("UPDATE queue_tasks SET follow = $3 WHERE tenant_id = $1 AND id = $2")
+                .bind(self.tenant())
+                .bind(id.to_owned())
+                .bind(json_text(&follow, follow == Follow::default())?)
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await
+        })
+    }
+
     /// The defaults of the install (`[kanban]`), for every project without its own.
     pub fn set_kanban(&self, defaults: KanbanDefaults) {
         *self
@@ -1016,6 +1180,7 @@ impl SqlQueueStore {
         }
         let approval_off = self.approval_off_in(&mut *conn).await?;
         let auto_fix = self.auto_fix_in(&mut *conn).await?;
+        let handing_off = super::hand_offs_store::open_in(&mut *conn, &self.tenant()).await?;
         let (mut facts, reports) = self
             .facts_in(&mut *conn, &tasks, &plans, &approval_off, reads)
             .await?;
@@ -1068,6 +1233,7 @@ impl SqlQueueStore {
             workers: workers.unwrap_or_default(),
             approval_off,
             auto_fix,
+            handing_off,
             let_go,
             block_since,
             board: Board {
@@ -1088,6 +1254,20 @@ impl SqlQueueStore {
         Ok(loaded)
     }
 
+    /// Stores whether the worker of `unit` is to be told to go on (#2904).
+    async fn note_go_on(
+        &self,
+        conn: &mut AnyConnection,
+        unit: &str,
+        due: bool,
+    ) -> Result<(), sqlx::Error> {
+        let sql =
+            "UPDATE units SET go_on_due = $3 WHERE tenant_id = $1 AND id = $2 AND go_on_due <> $3";
+        let query = sqlx::query(sql).bind(self.tenant()).bind(unit.to_owned());
+        query.bind(i64::from(due)).execute(conn).await?;
+        Ok(())
+    }
+
     /// The worker `unit` of a task that goes on after a hold ([`goes_on`]) runs again, parked, whether
     /// it failed or was stopped before (#2956 research R6): the look at the sessions brings it back as any other.
     /// One that was lost with its pod, or whose provisioned daemon is gone, has nothing to go on in and stays stopped
@@ -1100,7 +1280,7 @@ impl SqlQueueStore {
     ) -> Result<(), sqlx::Error> {
         sqlx::query(
             "UPDATE units SET state = 'running', parked_at = $3, resume_started_at = NULL, \
-             resume_failures = 0, replace_known = NULL \
+             resume_failures = 0, replace_known = NULL, seen_down = 0 \
              WHERE tenant_id = $1 AND id = $2 AND state IN ('failed', 'stopped') \
              AND NOT EXISTS (SELECT 1 FROM units o WHERE o.tenant_id = units.tenant_id \
              AND o.project = units.project AND o.worktree = units.worktree AND o.state = 'running') \
@@ -1301,6 +1481,7 @@ impl SqlQueueStore {
                 evidence: t.evidence.clone(),
                 trouble: t.trouble.clone(),
                 plan_invalid: t.plan_invalid.is_some(),
+                more_follows: t.follow.more,
                 no_unit: t.unit.is_none(),
                 coordinator_removed: reads.removed == Some(t.task.coordinator.as_str()),
                 project_unselected: selection.is_some_and(|s| !s.contains(&t.task.project)),
@@ -1319,12 +1500,8 @@ impl SqlQueueStore {
                     .get(unit)
                     .map(|p| p.values().cloned().collect())
                     .unwrap_or_default();
-                f.worker = match reads
-                    .units
-                    .iter()
-                    .find(|u| u.record.id.as_str() == unit)
-                    .map(|u| u.record.state)
-                {
+                let stored = reads.units.iter().find(|u| u.record.id.as_str() == unit);
+                f.worker = match stored.map(|u| u.record.state) {
                     None | Some(UnitState::Running) => Worker::Running,
                     Some(UnitState::Done) => Worker::Closed,
                     Some(UnitState::Stopped) => Worker::Stopped,
@@ -1334,8 +1511,21 @@ impl SqlQueueStore {
                 f.waits_for_room = pod
                     .filter(|row| row.waits_for_room())
                     .map(|row| row.cause_detail.clone().unwrap_or_default());
-                f.unreachable = f.waits_for_room.is_none()
-                    && pod.is_some_and(|row| row.state == WorkerState::Unreachable);
+                f.machine = match pod {
+                    Some(row) if row.state == WorkerState::Unreachable => {
+                        if f.waits_for_room.is_none() {
+                            Machine::Unreachable
+                        } else {
+                            Machine::Answers
+                        }
+                    }
+                    Some(_) => Machine::Answers,
+                    None => stored.map_or(Machine::Unknown, |u| machine_of(u, reads.daemons)),
+                };
+                // A pod that was given back returns once its task asks for it (#2968): without a mark
+                // its worker is not dead.
+                f.back = reads.back.is_some_and(|back| back.contains(unit))
+                    || pod.is_some_and(WorkerRecord::is_without_pod);
                 let lost = pod.is_some_and(|row| row.is_lost());
                 let lost = lost
                     || reads.lost.map_or_else(
@@ -1350,12 +1540,25 @@ impl SqlQueueStore {
                     // without: the item would end before they are. Linking stores `reported_at`
                     // (milliseconds) when it is over, linked or not.
                     let linked = t.reported_at.is_some_and(|r| r >= at.saturating_mul(1000));
-                    let linking =
-                        *named && f.prs.is_empty() && f.worker == Worker::Running && !linked;
-                    f.done = outcome.filter(|_| !linking);
+                    // Those of earlier parts are not the ones it names.
+                    let mut known = f.prs.iter().map(PrFacts::key);
+                    let none = known.all(|key| t.evidence.in_earlier_part(&key));
+                    let linking = *named && none && f.worker == Worker::Running && !linked;
+                    // A success from before the worker said that more follows counts no more.
+                    let void = t.follow.done_void && *outcome == Some(Outcome::Succeeded);
+                    f.done = outcome.filter(|_| !linking && !void);
                 }
             }
             facts.insert(t.task.id.clone(), f);
+        }
+        // A session that takes over the hand-off of one that is Done is told of them (#3060).
+        let is_done = |t: &&StoredTask| t.place == ItemState::Ended(Ending::Done);
+        for t in tasks.iter().filter(is_done) {
+            let read = t.unit.as_ref().and_then(|unit| reports.remove(unit));
+            if let Some(read) = read {
+                let read = read.into_values().map(|(_, r)| r).collect();
+                of_task.insert(t.task.id.clone(), read);
+            }
         }
         Ok((facts, of_task))
     }
@@ -1368,6 +1571,8 @@ impl SqlQueueStore {
             registry: None,
             removed: None,
             lost: None,
+            back: None,
+            daemons: None,
             fresh: false,
             now: 0,
         };
@@ -1485,6 +1690,9 @@ impl SqlQueueStore {
                 if let Some(unit) = t.unit.as_deref().filter(|_| goes_on(t, old)) {
                     self.revive(&mut tx, unit, reads.now).await?;
                 }
+                if let (Some(unit), Some(due)) = (old.unit.as_deref(), go_on_note(t, old)) {
+                    self.note_go_on(&mut tx, unit, due).await?;
+                }
                 for cause in t.blocks().difference(&old.blocks()) {
                     let mark = (t.task.id.clone(), *cause);
                     loaded.block_since.insert(mark, reads.now);
@@ -1501,6 +1709,7 @@ impl SqlQueueStore {
                     }
                 }
                 freed |= t.on_hold() && old.is_open() && !old.on_hold() && !t.place_in(Phase::Todo);
+                freed |= t.released() && old.holds_slot();
                 let limited = |t: &StoredTask| t.blocks().contains(&BlockCause::BounceLimit);
                 if limited(old) && !limited(t) {
                     let closed = self
@@ -1577,6 +1786,9 @@ impl SqlQueueStore {
             if let Some((task, flow)) = loaded.flow_write.take() {
                 super::task_flows_store::write_in(&mut tx, &tenant, &task, flow, reads.now).await?;
             }
+            let begun =
+                super::hand_offs_store::begin_in(&mut tx, &tenant, &changes, reads.now).await?;
+            loaded.handing_off.extend(begun);
             done.moves = self.store_moves(&mut tx, changes, reads.now).await?;
             // A place in a phase opened, or a dependency got far enough (FR-016). A start that
             // failed gives back a place another coordinator may have been refused meanwhile; one
@@ -1650,6 +1862,8 @@ impl SqlQueueStore {
             registry: None,
             removed: None,
             lost: None,
+            back: None,
+            daemons: None,
             fresh: false,
             now: 0,
         };
@@ -1670,6 +1884,8 @@ impl SqlQueueStore {
                 .await?
                 .try_get("s")?;
         let mut stored = Vec::new();
+        // #3141: dates the part of a request; `now` has only seconds.
+        let at_ms = super::board::wall_ms();
         for change in changes {
             let (item, from, to, cause) = match &change {
                 Change::Moved {
@@ -1688,8 +1904,8 @@ impl SqlQueueStore {
             };
             seq += 1;
             sqlx::query(
-                "INSERT INTO board_moves (tenant_id, seq, task_id, from_phase, to_phase, cause, at) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                "INSERT INTO board_moves (tenant_id, seq, task_id, from_phase, to_phase, cause, at, \
+                 at_ms) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
             )
             .bind(self.tenant())
             .bind(seq)
@@ -1698,6 +1914,7 @@ impl SqlQueueStore {
             .bind(to)
             .bind(cause.as_str())
             .bind(now)
+            .bind(at_ms)
             .execute(&mut *conn)
             .await?;
             stored.push((seq, change));
@@ -1763,8 +1980,9 @@ impl SqlQueueStore {
              on_hold_at = $32, on_hold_by = $33, on_hold_for = $34, resumed_at = $35, \
              hold_note = $36, first_order = $37, first_by = $38, first_at = $39, orders = $40, \
              auto_start_held = COALESCE($41, auto_start_held), \
-             trouble = $42, auto_fix = $43, \
-             flow_refusal = CASE WHEN $30 = 1 THEN COALESCE($44, flow_refusal) ELSE NULL END \
+             trouble = $42, auto_fix = $43, follow = $45, \
+             flow_refusal = CASE WHEN $30 = 1 THEN COALESCE($44, flow_refusal) ELSE NULL END, \
+             dead_since = $46, slot_released = $47 \
              WHERE tenant_id = $1 AND id = $2",
         )
         .bind(self.tenant())
@@ -1827,6 +2045,9 @@ impl SqlQueueStore {
                 .as_ref()
                 .filter(|_| t.flow_refusal != old.flow_refusal),
         )?)
+        .bind(json_text(&t.follow, t.follow == Follow::default())?)
+        .bind(t.dead_since)
+        .bind(i64::from(t.released()))
         .execute(&mut *conn)
         .await?;
         for gone in old.blocks().difference(&t.blocks()) {
@@ -2029,5 +2250,56 @@ impl SqlQueueStore {
             })
             .collect::<Result<_, sqlx::Error>>()
             .map_err(|e| self.db.corrupt(format!("a board move: {e}")))
+    }
+
+    /// The unread `phase_open` events whose worker still has to act on them: its task is in IMPLEMENT
+    /// since that move and not on hold, no message after a resume tells of it, and its unit runs in
+    /// the session the event is addressed to. Of parked units, or of the others.
+    pub(crate) fn unread_go_ons(&self, parked: bool) -> Result<Vec<GoOn>, StoreError> {
+        let rows = self.db.run(async {
+            sqlx::query(
+                "SELECT m.id, b.task_id, b.seq, t.coordinator_id, u.session_id, t.hold_note, \
+                 COALESCE(s.pointer_pending, 0) AS line_made FROM queue_tasks t \
+                 JOIN board_moves b ON b.tenant_id = t.tenant_id AND b.task_id = t.id \
+                 AND b.seq = (SELECT MAX(l.seq) FROM board_moves l \
+                 WHERE l.tenant_id = t.tenant_id AND l.task_id = t.id) \
+                 JOIN units u ON u.tenant_id = t.tenant_id AND u.id = t.unit_id \
+                 JOIN messages m ON m.tenant_id = t.tenant_id \
+                 AND m.coordinator_id = t.coordinator_id AND m.from_session = $3 \
+                 AND m.request_id = $4 || ':' || t.id || ':' || CAST(b.seq AS TEXT) \
+                 AND m.kind = 'event' AND m.to_session = u.session_id \
+                 LEFT JOIN message_state s ON s.tenant_id = m.tenant_id AND s.message_id = m.id \
+                 WHERE t.tenant_id = $1 AND t.phase = $2 AND t.on_hold_at IS NULL \
+                 AND b.to_phase = $2 AND b.cause = $5 AND u.state = 'running' \
+                 AND (u.parked_at IS NOT NULL) = ($6 = 1) AND s.acked_at IS NULL ORDER BY m.seq",
+            )
+            .bind(self.tenant())
+            .bind(Phase::Implement.as_str())
+            .bind(RUNTIME_SENDER)
+            .bind(PHASE_OPEN_EVENT)
+            .bind(MoveCause::Planned.as_str())
+            .bind(i64::from(parked))
+            .fetch_all(self.db.pool())
+            .await
+        })?;
+        let read = |r: &AnyRow| -> Result<Option<GoOn>, sqlx::Error> {
+            let seq = r.try_get("seq")?;
+            let note: Option<HoldNote> = json_of(r, "hold_note")?;
+            if note.is_some_and(|n| n.covers_move(seq)) {
+                return Ok(None);
+            }
+            Ok(Some(GoOn {
+                message: r.try_get("id")?,
+                task: r.try_get("task_id")?,
+                seq,
+                coordinator: r.try_get("coordinator_id")?,
+                session: r.try_get("session_id")?,
+                line_made: r.try_get::<i64, _>("line_made")? != 0,
+            }))
+        };
+        rows.iter()
+            .filter_map(|r| read(r).transpose())
+            .collect::<Result<_, _>>()
+            .map_err(|e| self.db.corrupt(format!("a go-on event: {e}")))
     }
 }

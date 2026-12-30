@@ -694,7 +694,9 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "whoami",
         description: "Identify the calling session: its id, its project (name and path), the \
-            worktree it runs in (\"default\" is the project root) and its AI CLI.",
+            worktree it runs in (\"default\" is the project root) and its AI CLI. A coordinator's \
+            worker also gets its task: id, phase and waiting (what it waits for; for a place in \
+            IMPLEMENT also the position in the line, 1 first).",
         properties: no_properties,
         required: &[],
         read_only: true,
@@ -1166,7 +1168,9 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "report_done",
         description: "Report your unit's outcome to your coordinator (workers only), with the \
-            pull requests you opened. The unit stays running until the coordinator closes it.",
+            pull requests you opened. The unit stays running: once your task is Done the runtime \
+            may ask you for its hand-off, and closes the unit after it; any other unit the \
+            coordinator closes.",
         properties: || {
             json!({
                 "outcome": {"type": "string", "enum": ["succeeded", "failed"]},
@@ -1238,7 +1242,8 @@ const TOOLS: &[Tool] = &[
             lists; a kept worker keeps its files and takes no place, and its pod comes back for a \
             session that is started in it; it is released by itself once its work is pushed; lost says \
             that its work was gone already. On a worker that is \
-            still starting it cancels the start.",
+            still starting it cancels the start. The runtime itself closes the unit of a task that is \
+            Done; a call before that cancels the hand-off of its issue.",
         properties: session_property,
         required: &["session"],
         read_only: false,
@@ -1498,11 +1503,15 @@ const TOOLS: &[Tool] = &[
             its checks fail or changes are requested. Report it again after you pushed a fix. \
             The answer names the phase of your task, what blocks it, what it waits for and, in \
             next, what you do now. \
-            repository is required when your project has several.",
+            repository is required when your project has several. When more pull requests of your \
+            task follow this one, set more_follows: its merge then brings the task back to you \
+            instead of ending it.",
         properties: || {
             json!({
                 "repository": {"type": "string"},
                 "number": {"type": "integer", "minimum": 1},
+                "more_follows": {"type": "boolean",
+                    "description": "Whether more pull requests of your task follow this one."},
             })
         },
         required: &["number"],
@@ -1541,6 +1550,27 @@ const TOOLS: &[Tool] = &[
             })
         },
         required: &["missing"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "report_hand_off",
+        description: "Report the hand-off of your task (workers only): the last turn, which the runtime \
+            asks for once the task is Done. The runtime reads the issue after it, tells your \
+            coordinator when it is open and closes your unit: end your turn. Not before you were \
+            asked. A repeat gets the same answer.",
+        properties: || {
+            json!({
+                "outcome": {"type": "string", "enum": ["finished", "left"],
+                    "description": "`finished`: every acceptance line holds and the issue is closed. \
+                        `left`: something is left, or stopped you."},
+                "body": {"type": "string", "minLength": 1,
+                    "description": "How each acceptance line was checked, and what is left with the \
+                        numbers of its issues, at most 8 KiB."},
+            })
+        },
+        required: &["outcome", "body"],
         read_only: false,
         destructive: false,
         shipped: true,
@@ -1738,6 +1768,11 @@ fn listing<'a>(tools: impl Iterator<Item = &'a Tool>) -> Value {
     json!({ "tools": tools })
 }
 
+/// Whether `tool` is one that is offered.
+pub fn is_offered(tool: &str) -> bool {
+    TOOLS.iter().any(|t| t.name == tool && t.shipped)
+}
+
 /// The tools whose operation asks the user first; they take an optional `confirmation_id`
 /// (spec 2349 FR-004).
 pub const CONFIRMING_TOOLS: [&str; 7] = [
@@ -1748,6 +1783,16 @@ pub const CONFIRMING_TOOLS: [&str; 7] = [
     "interrupt_session",
     "create_issue",
     "comment_on_issue",
+];
+
+/// The tools that show Micold's dialog before each change they make (#3180). The two issue tools of
+/// [`CONFIRMING_TOOLS`] are not among them: one allow covers later writes too.
+pub const DIALOG_TOOLS: [&str; 5] = [
+    "adopt_worktree",
+    "delete_worktree",
+    "stop_session",
+    "delete_session",
+    "interrupt_session",
 ];
 
 /// The coordinator's tools on GitHub issues (#2816), served by the orchestrator.
@@ -1806,7 +1851,7 @@ pub fn parse_call(name: &str, arguments: &Value) -> Result<Operation, OpError> {
 
 /// [`parse_call`], keeping a confirming tool's `confirmation_id` beside the operation.
 pub fn parse_tool_call(name: &str, arguments: &Value) -> Result<ParsedCall, OpError> {
-    if !TOOLS.iter().any(|t| t.name == name && t.shipped) {
+    if !is_offered(name) {
         return Err(unknown_tool(name));
     }
     let operation = parse_operation(name, arguments)?;
@@ -1827,7 +1872,7 @@ pub fn parse_tool_call(name: &str, arguments: &Value) -> Result<ParsedCall, OpEr
     })
 }
 
-fn unknown_tool(name: &str) -> OpError {
+pub(super) fn unknown_tool(name: &str) -> OpError {
     OpError::invalid_input(format!("unknown tool \"{name}\""))
 }
 
@@ -1964,6 +2009,7 @@ pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpErr
         | "report_pr"
         | "record_plan"
         | "report_not_ready"
+        | "report_hand_off"
         | "report_plan_invalid"
         | "watch_pr"
         | "list_prs"
@@ -2347,6 +2393,15 @@ mod tests {
             .find(|t| t["name"] == name)
             .unwrap_or_else(|| panic!("{name} is listed"))
             .clone()
+    }
+
+    #[test]
+    fn the_confirming_tools_are_those_with_a_dialog_and_the_two_issue_writes() {
+        let with_issues: Vec<_> = DIALOG_TOOLS
+            .into_iter()
+            .chain(["create_issue", "comment_on_issue"])
+            .collect();
+        assert_eq!(with_issues, CONFIRMING_TOOLS);
     }
 
     #[test]

@@ -7,15 +7,19 @@ use std::sync::Arc;
 
 use micold_core::access::audit::{NewAuditEntry, MAX_DETAIL_BYTES};
 use micold_core::coordination::board::{Ending, MoveCause};
-use micold_core::coordination::unit::UnitState;
+use micold_core::coordination::unit::{StoredUnit, UnitState};
+use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{Ended, TaskSeen, WorkerRecord, WorkerState};
 use micold_core::fleet::store::UnitStore as _;
 use micold_core::platform::client_api::classify::{changes_daemon, Changes};
-use micold_core::platform::client_api::messages::{ErrorCode, RequestBody, ServerBody, WorkerLoss};
+use micold_core::platform::client_api::messages::{
+    Daemon, DaemonStatus, ErrorCode, RequestBody, ServerBody, WorkerLoss,
+};
 use micold_core::workspaces::unsaved::{ReadState, UnsavedWork, Why};
 
 use super::beside_store::Beside;
 use super::board::{change_beside, Projects};
+use super::board_sessions::{state_of, Seen};
 use super::coordinator_runtime::{blocking, internal};
 use super::daemons::{ListSessions, Provisioning, RestartSession};
 use super::holds::{guard, units_at, wakes, Named};
@@ -54,21 +58,32 @@ fn last_read(row: &WorkerRecord) -> UnsavedWork {
 }
 
 /// What `row` would lose; its unsaved work is read now, or was when it still had a pod (#2968).
-async fn loss_of(pods: Option<&Arc<WorkerPods>>, row: &WorkerRecord) -> WorkerLoss {
-    let (unsaved, in_turn) = match pods {
+/// A pod that was given back under the read answers nothing (#3190).
+async fn loss_of(
+    coordination: &Arc<CoordinationService>,
+    pods: Option<&Arc<WorkerPods>>,
+    row: &WorkerRecord,
+) -> Result<WorkerLoss, ApiError> {
+    let (mut unsaved, mut in_turn) = match pods {
         _ if row.is_without_pod() => (last_read(row), false),
         Some(pods) => tokio::join!(pods.unsaved_work(row), pods.in_turn(row)),
         // Nothing that could ask its daemon runs here.
         None => (UnsavedWork::unknown(Why::NotSupported), false),
     };
-    WorkerLoss {
+    if !row.is_without_pod() {
+        let now = row_of(coordination, &row.unit).await?;
+        if let Some(now) = now.filter(WorkerRecord::is_without_pod) {
+            (unsaved, in_turn) = (last_read(&now), false);
+        }
+    }
+    Ok(WorkerLoss {
         unit: row.unit.clone(),
         project: row.project.clone(),
         branch: row.branch.clone(),
         in_turn,
         digest: unsaved.digest(),
         unsaved,
-    }
+    })
 }
 
 fn loses(loss: &WorkerLoss) -> bool {
@@ -210,8 +225,8 @@ pub(super) async fn remove_workers(
         let mut losses = match accept {
             Accept::Settled => Vec::new(),
             Accept::Shown(_) => {
-                let reads = asked.map(|row| loss_of(pods.as_ref(), row));
-                futures_util::future::join_all(reads).await
+                let reads = asked.map(|row| loss_of(coordination, pods.as_ref(), row));
+                futures_util::future::try_join_all(reads).await?
             }
         };
         let checked: BTreeSet<String> = losses.iter().map(|l| l.unit.clone()).collect();
@@ -303,7 +318,7 @@ pub(crate) async fn discard(
         let row = row
             .filter(|row| matches!(row.state, WorkerState::Kept | WorkerState::Unreachable))
             .ok_or_else(not_kept)?;
-        let loss = loss_of(pods.as_ref(), &row).await;
+        let loss = loss_of(&coordination, pods.as_ref(), &row).await?;
         if loses(&loss) && loss.digest != seen {
             return Ok(ServerBody::LossConfirmation {
                 workers: vec![loss],
@@ -473,6 +488,104 @@ pub(crate) async fn refuse_on_hold(
                 _ => ApiError::new(ErrorCode::Internal, e.message),
             })
         })
+    })
+    .await
+}
+
+/// `request` of a person starts the session of a finished task's worker: it is theirs until they end it,
+/// so it is noted before it can be seen (#3060 FR-035). A start that comes to nothing lets go of it as a
+/// session that ended does.
+pub(crate) async fn person_starts(
+    coordination: &Arc<CoordinationService>,
+    directory: &dyn ListSessions,
+    request: &RequestBody,
+) -> Result<(), ApiError> {
+    let snapshot = match request {
+        // Refused, for nothing answers there: it makes the session nobody's, and takes it from nobody.
+        RequestBody::RestartSession { daemon, .. }
+            if is_out_of_reach(coordination, directory, daemon).await? =>
+        {
+            return Ok(());
+        }
+        RequestBody::RestartSession { .. } | RequestBody::StartWorkerSession { .. } => None,
+        // The daemon starts a session that nothing hosts for them. The other requests of `wakes` are for
+        // one that runs.
+        RequestBody::SendPrompt { session, .. } => {
+            let (coordination, session) = (Arc::clone(coordination), session.clone());
+            let finished = blocking(move || {
+                let worker = coordination.queue.finished_worker(Named::Session(&session));
+                worker.map_err(internal)
+            });
+            if finished.await?.is_none() {
+                return Ok(());
+            }
+            Some(directory.list().await)
+        }
+        RequestBody::SendReview { .. } => Some(directory.list().await),
+        _ => return Ok(()),
+    };
+    let (coordination, request) = (Arc::clone(coordination), request.clone());
+    blocking(move || {
+        let queue = &coordination.queue;
+        let start = |named| queue.person_starts(named, coordination.now());
+        // One that runs already gets the text and was started by whoever did.
+        let is_down = |id: &str| {
+            let sessions = snapshot.iter().flat_map(|s| &s.sessions);
+            let mut of_it = sessions.filter(|s| s.id == id);
+            of_it.any(|s| state_of(s) == Seen::Down)
+        };
+        match (wakes(&request), &snapshot) {
+            (Some(Named::Location(at)), Some(snapshot)) => {
+                let units = coordination.units.units();
+                let units = units.map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?;
+                let is_down = |unit: &&StoredUnit| unit.session_id.as_deref().is_some_and(is_down);
+                for unit in units_at(snapshot, &units, at).filter(is_down) {
+                    start(Named::Unit(unit.record.id.as_str())).map_err(internal)?;
+                }
+            }
+            (Some(Named::Session(session)), Some(_)) if !is_down(session) => {}
+            (Some(named), _) => {
+                start(named).map_err(internal)?;
+            }
+            (None, _) => {}
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// Whether `daemon` is that of a worker whose pod is away (#2968), or comes back and is not linked yet. One whose
+/// pod is about to go may still answer.
+async fn is_out_of_reach(
+    coordination: &Arc<CoordinationService>,
+    directory: &dyn ListSessions,
+    daemon: &str,
+) -> Result<bool, ApiError> {
+    let coordination = Arc::clone(coordination);
+    let rows = blocking(move || coordination.worker_pods.list().map_err(internal)).await?;
+    let its = rows
+        .iter()
+        .find(|row| row.instance.as_deref() == Some(daemon));
+    match its.map(|row| row.pod) {
+        // The link may be listed as online for a while after its pod went.
+        Some(PodAt::Away) => return Ok(true),
+        Some(PodAt::Resuming) => {}
+        Some(PodAt::Present | PodAt::Suspending) | None => return Ok(false),
+    }
+    let daemons = directory.list().await.daemons;
+    let is_online = |d: &Daemon| d.id == daemon && d.status == DaemonStatus::Online;
+    Ok(!daemons.iter().any(is_online))
+}
+
+/// A person ended `session`: a finished worker's is no longer theirs, and its pod goes once all in it is
+/// saved (#3060 FR-035).
+pub(crate) async fn person_ended(
+    coordination: Arc<CoordinationService>,
+    session: String,
+) -> Result<(), ApiError> {
+    blocking(move || {
+        let ended = coordination.queue.person_ended(&session);
+        ended.map_err(internal)
     })
     .await
 }

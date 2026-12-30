@@ -493,7 +493,13 @@ fn a_green_item_waits_for_a_place_in_ci_without_the_mark() {
     assert_eq!((open.phase, t.bounces), (Phase::Implement, 0));
     assert!(open.blocks.is_empty());
     let waits = wait_cause(&board, t, Checks::Green);
-    assert_eq!(waits, Some(WaitCause::Phase { phase: Phase::Ci }));
+    assert_eq!(
+        waits,
+        Some(WaitCause::Phase {
+            phase: Phase::Ci,
+            position: None
+        })
+    );
 }
 
 // Dependents of an item that returned (US4 scenarios 13, 15, 16).
@@ -571,7 +577,7 @@ fn a_lost_worker_blocks_its_item_and_does_not_end_it() {
 #[test]
 fn a_worker_that_cannot_be_reached_blocks_its_item_beside_what_else_does() {
     let facts = Facts {
-        unreachable: true,
+        machine: Machine::Unreachable,
         open_question: true,
         ..Facts::default()
     };
@@ -683,6 +689,10 @@ enum Pending {
     CoordinatorWaits,
     CoordinatorServed,
     QuietEnds,
+    Dies,
+    Returns,
+    /// Ten minutes without any other event.
+    Time,
 }
 
 pub(super) struct World {
@@ -692,6 +702,8 @@ pub(super) struct World {
     trouble: usize,
     /// How many holds and marks still come (#2956).
     orders: usize,
+    /// How many workers still die (#2904).
+    deaths: usize,
     host: Option<Host>,
 }
 
@@ -821,6 +833,7 @@ impl World {
             clock: 100,
             trouble: 15,
             orders: 0,
+            deaths: 0,
             host: None,
         }
     }
@@ -833,6 +846,18 @@ impl World {
             item.fast_path = rng.below(3) == 0;
         }
         self
+    }
+
+    /// Workers die and run again, and time passes (#2904).
+    fn with_deaths(mut self) -> Self {
+        self.deaths = 8;
+        self
+    }
+
+    /// Whether the worker of `id` is dead, whatever the board made of it so far.
+    fn dead(&self, id: &str) -> bool {
+        let facts = &self.facts[id];
+        facts.worker != Worker::Running || facts.machine != Machine::Answers
     }
 
     /// The board service and the look at the sessions, until nothing changes by itself.
@@ -890,7 +915,11 @@ impl World {
         let before = Occupancy::of(&self.board);
         let ids: Vec<String> = self.board.items.iter().map(|i| i.id.clone()).collect();
         let mut seen = BTreeMap::new();
+        let was = self.board.items.clone();
         for id in &ids {
+            // The look reads levels: a worker is back for as long as its item says that it is dead.
+            let back = self.board.item(id).unwrap().dead_since.is_some() && !self.dead(id);
+            self.facts.get_mut(id).unwrap().back = back;
             let item = self.board.item(id).unwrap();
             if let Some(s) = observe(&self.board, item, &self.facts[id]) {
                 absorb(&mut self.board, id, &s, self.clock);
@@ -900,7 +929,9 @@ impl World {
                 seen.insert(id.clone(), s);
             }
         }
-        for change in settle(&mut self.board, self.clock) {
+        let changes = settle(&mut self.board, self.clock);
+        self.check_slots(&was, &before, &changes);
+        for change in changes {
             let Change::Moved {
                 item, to, cause, ..
             } = change
@@ -939,9 +970,48 @@ impl World {
         }
     }
 
-    /// Whether the worker of `id` works: in a world without host room it always does.
+    /// SC-004 and SC-005 of #2904, after one look that found `was` and `held`.
+    fn check_slots(&self, was: &[Item], held: &Occupancy, changes: &[Change]) {
+        for before in was {
+            let id = &before.id;
+            let item = self.board.item(id).unwrap();
+            let (Some(old), Some(new)) = (before.open(), item.open()) else {
+                continue;
+            };
+            let released = |open: &Open| open.slot == Slot::Released;
+            if self.dead(id) && new.phase != Phase::Todo {
+                assert!(!released(old) || released(new), "{id} is dead: {new:?}");
+                let since = item.dead_since.expect("it is dead since a moment");
+                let over = self.clock - since >= DEAD_SECS;
+                assert!(!over || !new.holds_slot(), "{id} is dead: {new:?}");
+            } else {
+                assert!(!released(new), "{id} is not dead: {new:?}");
+                assert_eq!(item.dead_since, None, "{id}");
+            }
+        }
+        // Only a return passes the limit or the cap; a worker that runs again passes neither.
+        let returns = |c: &Change| matches!(c, Change::Moved { cause, .. } if cause.is_return());
+        if changes.iter().any(returns) {
+            return;
+        }
+        let now = Occupancy::of(&self.board);
+        let cap = self.board.global_cap.max(held.active());
+        assert!(now.active() <= cap, "{} of {cap}", now.active());
+        for project in self.board.limits.keys() {
+            for phase in Phase::ALL {
+                let Some(limit) = self.board.limit(project, phase) else {
+                    continue;
+                };
+                let most = limit.max(held.count(project, phase));
+                let count = now.count(project, phase);
+                assert!(count <= most, "{phase:?} {count} of {most}");
+            }
+        }
+    }
+
+    /// Whether the worker of `id` works: in a world without host room only a dead one does not.
     fn works(&self, id: &str) -> bool {
-        self.host.as_ref().is_none_or(|h| h.live.contains(id))
+        !self.dead(id) && self.host.as_ref().is_none_or(|h| h.live.contains(id))
     }
 
     /// Whether the start of `id` gets its host room, as the claim judges it.
@@ -983,6 +1053,13 @@ impl World {
             let Some(open) = i.open() else { continue };
             let selection = [A.to_owned(), B.to_owned()];
             let mut add = |p| found.push((i.id.clone(), p));
+            if self.deaths > 0 && open.phase != Phase::Todo && !self.dead(&i.id) {
+                add(Pending::Dies);
+            }
+            if open.phase != Phase::Todo && self.dead(&i.id) {
+                add(Pending::Returns);
+                add(Pending::Time);
+            }
             if open.blocks.contains(&BlockCause::BounceLimit) {
                 add(Pending::Answer);
                 continue;
@@ -1113,6 +1190,24 @@ impl World {
             Pending::Allow => facts.prs[0].review_required = false,
             Pending::Merge => facts.prs[0].state = PrState::Merged,
             Pending::Answer => self.board.items[at].bounces = 0,
+            Pending::Dies => {
+                self.deaths -= 1;
+                let marks = [Worker::Failed, Worker::Stopped, Worker::WorkspaceLost];
+                match marks.get(usize::try_from(clock % 4).unwrap()) {
+                    Some(worker) => facts.worker = *worker,
+                    None => facts.machine = Machine::Unreachable,
+                }
+            }
+            Pending::Returns => {
+                (facts.worker, facts.machine) = (Worker::Running, Machine::Answers);
+                // Its death and its return can fall between two looks at the board.
+                if self.deaths > 0 && clock % 5 == 0 {
+                    self.deaths -= 1;
+                    self.advance();
+                    self.facts.get_mut(id).unwrap().worker = Worker::Stopped;
+                }
+            }
+            Pending::Time => self.clock += 600,
             other => panic!("{other:?} is an order"),
         }
     }
@@ -1211,6 +1306,18 @@ fn no_generated_board_locks_up() {
     seeds(1_500, |rng| {
         let count = 3 + rng.below(10);
         World::new(rng, count, small).run(rng, true);
+    });
+}
+
+/// #2904 SC-004, SC-005, with host room, without which no worker comes back: what [`World::check_slots`] says holds whenever workers die and return.
+#[test]
+fn a_dead_worker_keeps_no_board_from_its_end() {
+    seeds(700, |rng| {
+        let count = 3 + rng.below(8);
+        World::new(rng, count, small)
+            .with_orders(rng)
+            .with_deaths()
+            .run(rng, false);
     });
 }
 

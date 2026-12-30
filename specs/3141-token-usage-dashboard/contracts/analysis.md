@@ -4,7 +4,7 @@ Pure code in `crates/micold-core/src/sessions/token_use/`: `analyze(state, input
 
 A *context* is one file: the conversation, or one subagent. Contexts are independent of each other but for the turn a subagent belongs to.
 
-**State and inputs.** `State` is that of one conversation with its subagents. It is made from the conversation's note of its excess (none, or an empty one, §5) and the request ids of the older conversations of this daemon (*copied*, §1); `/clear` is `Idle` for the old conversation and a new `State` for the new one.
+**State and inputs.** `State` is that of one conversation with its subagents. Beside the note it is given a `Setup`, held in memory only: the home, the secret mask and the text of each `.micold/flow/**/instructions.md` of the repository (the analysis reads no file). It is made from the conversation's note of its excess (none, or an empty one, §5) and the request ids of the older conversations of this daemon (*copied*, §1); `/clear` is `Idle` for the old conversation and a new `State` for the new one.
 
 ```rust
 pub enum Input<'a> {
@@ -27,8 +27,8 @@ first line that is later than their `at`, but the first `Launch` of a conversati
 
 ## 1. Requests
 
-- Records `type: "assistant"` are grouped by `message.id` (else `requestId`); the figures are those of the record with the most `output_tokens`. Skipped: `model: "<synthetic>"`, `isApiErrorMessage`, all figures 0.
-- `cache_creation.ephemeral_5m_input_tokens` and `…_1h_…` give the two write kinds; without them all of `cache_creation_input_tokens` is `write_5m`.
+- Records `type: "assistant"` are grouped by `message.id` (else `requestId`); the figures are those of the record with the most `output_tokens`. Skipped: `model: "<synthetic>"`, `isApiErrorMessage`, and a record whose `input_tokens`, `output_tokens`, `cache_read_input_tokens` and `cache_creation_input_tokens` are all 0 (also with write kinds left under `cache_creation`).
+- `cache_creation.ephemeral_5m_input_tokens` and `…_1h_…` give the two write kinds; what `cache_creation_input_tokens` holds above them is `write_5m`: all of it without them, or when both are 0 (the CLI writes them so when the API names only the sum).
 - A request is *complete* when the next request of its context began, or its context ended. Only then is it fitted (§3) and may it be sent (§5): its largest `output_tokens`, the tools it was sent with and the `is_error` of its calls come in records after its first one, also behind a tool result.
 - A context *ended*: the conversation's when its turn is closed (§5); a subagent's when its `.meta.json` has `finished: true`, when the parent has the result of its foreground `Agent` call or its `<task-notification>`, or when the session has no process. The daemon looks every 10 s, so FR-002's 30 s hold. A subagent that goes on after that adds new requests; those before stay as they are.
 - *Made at*: the time of the last `user` or `attachment` record before its first record; without one its own.
@@ -54,11 +54,11 @@ one place and are set by the recorded sizes test (SC-004).
 | `hook_*` attachments with a text | `Hook/<hookName>`, owner by the launch note, else `Harness` |
 | tool result of a file or program of the flow, or of a harness file | see *Files* |
 | any other tool result | `Conversation/ToolOutputs/<tool>` |
-| user text | each occurrence of a runtime text (`RUNTIME_TEXTS`: `pointer_text`, the fixed sentences of `briefing.rs` and of a returned task) is `Micold/RuntimeMessages`, the rest `Conversation/Messages` |
+| user text | each occurrence of a runtime text (`pointer_text` and `RUNTIME_TEXTS`, the fixed sentences of `briefing.rs`; a returned task reaches its worker through `read_inbox`, so it is a tool output) is `Micold/RuntimeMessages`, the rest `Conversation/Messages` |
 | the answer of the request before | `Conversation/Answers`, estimate = its `output_tokens` |
 | anything else with a text | `ClaudeCode/OwnInstructions` |
 
-*Skills and agents*: a name with `micold-flow:` is Micold's (`FlowInstructions`), with `project-additions:` the project's; else by where the launch note found it: under the repository (`.claude/skills`, `.claude/agents`) the project's, in the user's directory `UserConfiguration`, else Claude Code's.
+*Skills and agents*: a name with `micold-flow:` is Micold's (`FlowInstructions`), with `project-additions:` the project's; else by where the launch note found it: under the repository (`.claude/skills`, `.claude/agents`) the project's, in the user's directory `UserConfiguration`, else Claude Code's. The note also holds what a task's flow passes: the skills of its frozen folder (files of the project's repository, so the project's) and the agents of `--agents`, Micold's unless a step that they run is the project's own.
 *Servers*: `micold` is Micold's (`Tool/<name>`); `micold-<upstream>`, those of `.mcp.json` and of the additions are the project's (`McpServer/<server>`); those of the user's own file `UserConfiguration`.
 *Files*: a `Read` of a file that is an owner's (an instruction file, a skill, `.micold/`) has that owner. A shell call of `micold-flow`: for each file `.micold/flow/**/instructions.md` whose trimmed text the output contains, that many bytes are `Harness/FlowStep/<step>`, the rest `Micold/FlowStep`.
 In a coordinator's session `Harness` is its state area; the client names it so.
@@ -73,7 +73,7 @@ The CLI writes them again, after the first answer and after each compaction. A k
 - another text: the old block goes, the new one is among the *new* blocks;
 - `prompt_snapshot.tools` comes first in the snapshot *after* the first answer, though the first request sent them: they belong to the first request, which is not fitted yet. In a later snapshot a tool without a block is skipped: tools loaded later come in by `tool_reference`.
 
-A block that is a tool result is also a *tool output* of its tool, whatever its owner (FR-012, FR-014). The return of an `Agent` call and a `<task-notification>` with its `<result>` are the subagent's *return*.
+A block that is a tool result is also a *tool output* of its tool, whatever its owner (FR-012, FR-014). The return of an `Agent` call and a `<task-notification>` with its `<result>` are the subagent's *return*. A return is an output of its own, id `<call>:return`: a background subagent's launch result and its return carry one call id.
 
 ## 3. Fitting to the reported figures
 
@@ -144,7 +144,7 @@ A turn starts at a `user` record that is no tool result, not `isMeta`, no compac
 
 A turn is *closed* when its `result` came, or the session's activity became idle, or the next one starts, or the process is gone. Requests of the main conversation are sent when their turn is closed; those of a subagent when they are complete (§1), with the opener and turn of the turn that started it.
 
-A *reading* is the `modelUsage` of a `result` or of a `cost-state`, `cacheCreationEphemeral5m…` and `…1h…` as the two write kinds; where they are missing, the writes are compared as one sum and their excess is `write_5m`. *Known* at a reading is every request id of the conversation and its subagents that came before it in the order of the inputs, with its largest figures so far, complete (§1) or not. The last turn is that of the last main request before the reading. At each reading the excess is, per model and kind,
+A *reading* is the `modelUsage` of a `result` or of a `cost-state`, its keys without a trailing `[…]` such as `[1m]` (the requests' `message.model` has none; equal names are summed; `canonicalModel` can drop the date and is not used), `cacheCreationEphemeral5m…` and `…1h…` as the two write kinds; where they are missing, the writes are compared as one sum and their excess is `write_5m`. *Known* at a reading is every request id of the conversation and its subagents that came before it in the order of the inputs, with its largest figures so far, complete (§1) or not. The last turn is that of the last main request before the reading. At each reading the excess is, per model and kind,
 
 `max(0, (reported − start.reported) − (known − start.known) − given since the start)`; without a `start` both are 0.
 
@@ -201,5 +201,5 @@ pub enum StepKind { Text, Message, Result, Image, Answer, Reference }
 `tokens` is set where the estimate is not made from bytes: `Answer` its `output_tokens`, `Reference` a known size in tokens. The estimate of a block by §2 follows from its `StepBlock` alone: `Text` from bytes and code, `Message` and `Result` the same + 30, `Image` 1,500, `Answer` its tokens, `Reference` its tokens, else from bytes (its size in the launch note), else 400.
 `median_difference(steps)`: over the steps with `boundary: false`, `room > 0` and at least one block, the median of `|sum of estimates − room| / room`, in thousandths, rounded down. No such step: none.
 
-`token-use-check --sizes` prints `{"v": 1, "steps": [...]}` with these fields and nothing else; `median_difference` of what it printed is the figure that the command prints without it.
+`token-use-check` leaves `cost-state` lines out: its totals are those of the requests in the files. `token-use-check --sizes` prints `{"v": 1, "steps": [...]}` with these fields and nothing else; `median_difference` of what it printed is the figure that the command prints without it.
 **Example.** The second request of §3: room 3,000, an answer with tokens 300 and a result of 5,356 bytes of prose, ceil(5,356 / 2.26) + 30 = 2,400: 300 / 3,000 = 100 thousandths.

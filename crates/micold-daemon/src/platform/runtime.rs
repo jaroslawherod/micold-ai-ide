@@ -6,6 +6,10 @@ use std::sync::Arc;
 use crate::platform::server::memory_source;
 use crate::platform::state::DaemonState;
 
+/// What the structured sessions' stdout readers report to the input driver (#941, #3218).
+pub(super) type InputFeed =
+    crate::sessions::plan_usage::Feed<crate::sessions::structured::InputReport>;
+
 /// Keep the sessions from resuming when this is another start in the same pod and the
 /// configuration says to wait for the orchestrator (#2996).
 pub(super) fn hold_resume_on_another_start(state: &DaemonState, starts: Option<u64>) {
@@ -26,6 +30,16 @@ pub(super) fn hook_guard(args: &[std::ffi::OsString]) -> i32 {
 pub(super) fn keep_task_flows(state: &DaemonState, data: &std::path::Path) {
     let flows = crate::coordination::task_flows::StoredFlows::installed(data);
     state.set_task_flows(Arc::new(flows));
+}
+
+/// Collect the token use of `state`'s sessions in `<data>/token-use` (#3141).
+pub(super) fn keep_token_use(state: &DaemonState, data: &std::path::Path) {
+    state.start_token_use(data, crate::sessions::token_use::collector::INTERVAL);
+}
+
+/// The binary's entry point for `token-use-check` (#3141); returns the process exit status.
+pub(super) fn token_use_check(args: &[std::ffi::OsString]) -> i32 {
+    crate::sessions::token_use::check::main(args)
 }
 
 /// Start the start-up script of the project's workers, if the pod was made with one (#2996).

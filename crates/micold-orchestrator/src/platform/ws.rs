@@ -1272,6 +1272,7 @@ impl Connection {
                 terminals.transcripts.remove(&session);
                 let ended = self.directory.end_session(&daemon, &session).await;
                 record(&lifecycle, None, Outcome::of(&ended)).await;
+                self.person_ended(session, &ended).await;
                 ended.map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
             }
@@ -1392,6 +1393,7 @@ impl Connection {
             RequestBody::StopSession { daemon, session } => {
                 let halted = self.directory.halt_session(&daemon, &session).await;
                 record(&lifecycle, None, Outcome::of(&halted)).await;
+                self.person_ended(session, &halted).await;
                 halted.map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
             }
@@ -1432,6 +1434,17 @@ impl Connection {
             RequestBody::ReleaseQueue { daemon, session } => {
                 self.directory
                     .change_queue(&daemon, &session, QueueChange::Release)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::SendNow {
+                daemon,
+                session,
+                entries,
+            } => {
+                self.directory
+                    .change_queue(&daemon, &session, QueueChange::SendNow(entries))
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
@@ -2244,6 +2257,27 @@ impl Connection {
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?,
             },
+            RequestBody::GetTokenUse { subject, period } => ServerBody::TokenUse {
+                view: Box::new(
+                    self.directory
+                        .get_token_use(&subject, period)
+                        .await
+                        .map_err(|e| Box::new(e.to_message(id)))?,
+                ),
+            },
+            RequestBody::MarkSuggestion {
+                subject,
+                rule,
+                key,
+                state,
+            } => {
+                let (by, _) = self.decider();
+                self.directory
+                    .mark_suggestion(&subject, &rule, &key, state, &by)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::SuggestionMarked
+            }
             RequestBody::GetPlanUsage { daemon } => ServerBody::PlanUsage {
                 usage: self
                     .directory
@@ -2582,6 +2616,21 @@ impl Connection {
                 ))
             })?;
         stored_answer(id, done)
+    }
+
+    /// The user stopped or deleted `session`, which may be one they started in a finished worker. They are
+    /// done with it too when its daemon does not answer, so that its pod is not kept for them.
+    async fn person_ended(&self, session: String, ended: &Result<(), ApiError>) {
+        let is_done = match ended {
+            Ok(()) => true,
+            Err(e) => matches!(e.code, ErrorCode::DaemonUnreachable | ErrorCode::Timeout),
+        };
+        if !is_done {
+            return;
+        }
+        if let Some(coordinating) = Arc::clone(&self.directory).coordinating() {
+            coordinating.ended(session).await;
+        }
     }
 
     /// The coordinators' operations, or the refusal where there are none.

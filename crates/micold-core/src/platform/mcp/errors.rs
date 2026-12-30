@@ -255,7 +255,8 @@ pub const REFUSALS: &[Refusal] = &[
         "unit_ended",
         ErrorCategory::Conflict,
         "the worker's session is gone (#2823): it ended, or its machine did",
-        "read its inbox messages; close_unit it if it reported done, else start a new worker",
+        "read its inbox messages; close_unit it if it reported done, unless its task is Done, where \
+         the runtime closes it; else start a new worker",
     ),
     row(
         "unit_unreachable",
@@ -555,6 +556,31 @@ pub const REFUSALS: &[Refusal] = &[
         "an agent may not pick a worktree's parent",
         "call create_worktree without parent",
     ),
+    // The `micold` command (#3180).
+    row(
+        "mcp_only",
+        ErrorCategory::RefusedByPolicy,
+        "the user is asked about this tool before each call, which only the MCP call can do; nothing was done",
+        "call the MCP tool of the same name with the same inputs",
+    ),
+    row(
+        "not_connected",
+        ErrorCategory::ServiceError,
+        "the session has no connection to Micold's tools, or their server does not answer or accept it",
+        "use the session's MCP tools if it has them; otherwise tell the user",
+    ),
+    row(
+        "outcome_unknown",
+        ErrorCategory::ServiceError,
+        "the call was sent and no complete answer came",
+        "read the target's state before calling again: the change may have been made",
+    ),
+    row(
+        "output_not_written",
+        ErrorCategory::ServiceError,
+        "standard output did not take the whole result, as on a full disk; a call was made all the same",
+        "do not repeat a call that changes something: the change is made. Send the output to where it fits, and read the target's state",
+    ),
 ];
 
 /// The table row for `code`, if there is one.
@@ -619,6 +645,9 @@ pub struct OpError {
     pub full: Option<Value>,
     /// What the project misses (#2816), for an `access_missing`.
     pub access: Option<Box<crate::access::worker_access::AccessRefusal>>,
+    /// What the agent should do next, in place of the row's text (#3180). Boxed, for
+    /// an error that is returned everywhere stays small.
+    pub next: Option<Box<String>>,
 }
 
 impl OpError {
@@ -630,6 +659,7 @@ impl OpError {
             code: None,
             full: None,
             access: None,
+            next: None,
         }
     }
 
@@ -649,6 +679,7 @@ impl OpError {
             code: None,
             full: None,
             access: None,
+            next: None,
         }
     }
 
@@ -701,6 +732,7 @@ impl OpError {
             code: None,
             full: None,
             access: None,
+            next: None,
         }
     }
 
@@ -760,6 +792,32 @@ impl OpError {
         self
     }
 
+    /// This failure with its own `next`, in place of its row's.
+    pub fn with_next(mut self, next: String) -> Self {
+        self.next = Some(Box::new(next));
+        self
+    }
+
+    /// The `micold` command's refusal of `tool`, about which only the MCP call asks the user (#3180).
+    pub fn mcp_only(tool: &str) -> Self {
+        Self::new(
+            ErrorCategory::RefusedByPolicy,
+            format!("the user is asked about every call of {tool}, which only the MCP call can do"),
+        )
+        .with_code("mcp_only")
+        .with_next(format!(
+            "call the MCP tool `mcp__micold__{tool}` with the same inputs"
+        ))
+    }
+
+    /// The `micold` command has no use of the tools, for this `reason` (#3180).
+    pub fn not_connected(reason: impl std::fmt::Display) -> Self {
+        Self::service_error(format!(
+            "this session is not connected to Micold's tools: {reason}"
+        ))
+        .with_code("not_connected")
+    }
+
     /// The table row this failure carries: its code's, or its category's.
     pub fn refusal(&self) -> &'static Refusal {
         self.code
@@ -806,7 +864,7 @@ pub fn tool_failure(error: &OpError) -> Value {
         "category": error.category.as_str(),
         "code": row.code,
         "message": error.message,
-        "next": row.next,
+        "next": error.next.as_ref().map_or(row.next, |next| next.as_str()),
     });
     if let Some(confirmation) = error.confirmation {
         detail["confirmation"] =
@@ -884,6 +942,59 @@ mod tests {
             "below_memory_request",
         ] {
             assert!(refusal(code).is_some(), "{code}");
+        }
+    }
+
+    /// #3180: the refusals of the `micold` command.
+    #[test]
+    fn the_commands_refusals_have_their_rows() {
+        for (code, category, next) in [
+            ("mcp_only", ErrorCategory::RefusedByPolicy, "MCP tool"),
+            ("not_connected", ErrorCategory::ServiceError, "MCP tools"),
+            (
+                "outcome_unknown",
+                ErrorCategory::ServiceError,
+                "read the target's state",
+            ),
+            (
+                "output_not_written",
+                ErrorCategory::ServiceError,
+                "do not repeat",
+            ),
+        ] {
+            let row = refusal(code).unwrap_or_else(|| panic!("no row for {code}"));
+            assert_eq!(row.category, category, "{code}");
+            assert!(row.next.contains(next), "{code}: {}", row.next);
+        }
+        let error = OpError::mcp_only("close_unit");
+        assert_eq!(error.refusal().code, "mcp_only");
+        assert_eq!(
+            tool_failure(&error)["structuredContent"]["error"]["next"],
+            "call the MCP tool `mcp__micold__close_unit` with the same inputs"
+        );
+    }
+
+    /// #3180 (FR-017): without an override of `next`, a failure is what its row says.
+    #[test]
+    fn a_failure_without_an_override_is_its_row() {
+        for row in REFUSALS {
+            let error = OpError::new(row.category, "why").with_code(row.code);
+            assert_eq!(
+                tool_failure(&error),
+                json!({
+                    "content": [{"type": "text", "text": format!("{}: why", row.category.as_str())}],
+                    "structuredContent": {"error": {
+                        "category": row.category.as_str(),
+                        "code": row.code,
+                        "message": "why",
+                        "next": row.next,
+                    }},
+                    "isError": true,
+                })
+            );
+            let error = error.with_next("do this".to_owned());
+            let detail = &tool_failure(&error)["structuredContent"]["error"];
+            assert_eq!(detail["next"], "do this");
         }
     }
 

@@ -16,7 +16,7 @@ of the same name on your branch is not part of this run, also when you change it
    - `cut off: run it again`: the command was ended from outside. Make the same call again, with the timeout it states.
    - `wait: …`: make this report with your tools, as your instructions say. Before you report the pull request, push each branch:
      the answer names the commit that passed, and the pull request must have it. Do not ask again before something has changed.
-   - `action done: …`: the flow is at its end.
+   - `action done: …`: the flow is at its end. Report the hand-off with your tool `report_hand_off`.
    - `stop: ask your coordinator`: ask, with the name of the step, the reason and the end of the output. Do not go round the step
      and do not try it again by yourself. After the answer call `micold-flow answered`, then `next`.
 2. Never do two steps at once, and never report a step that you did not do. A step that failed is reported as failed.
@@ -34,6 +34,7 @@ of the same name on your branch is not part of this run, also when you change it
 | `failed <id> <reason>` | It is not |
 | `flow <name>` | In `choose-flow`: the name of the flow that was chosen, before the next step. Also after `at`, when the program says that it knows of no flow |
 | `returned red`, `changes` or `conflict` | The task came back because a check failed, changes were asked for, or the pull request conflicts |
+| `returned merged` | A pull request of the task merged and more follow: Implement starts anew, for the next one |
 | `at plan`, `implement` or `done` | The task stands in another column than the flow: the plan was accepted, the plan does not hold, the pull request is merged, or `next` says that the flow begins although your task is further on |
 | `answered` | Your coordinator answered a `stop` |
 | `report` | What ran, and what did not and why. Put it into the pull request and into your reports |

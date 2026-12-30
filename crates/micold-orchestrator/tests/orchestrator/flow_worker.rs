@@ -16,7 +16,7 @@ use super::*;
 use crate::structured::{record, starts, stdin_lines};
 use crate::ws_default_models::starts::{Rig, PROJECT};
 
-const WORKER: &str = ".micold/prompts/worker.md";
+pub(super) const WORKER: &str = ".micold/prompts/worker.md";
 const TOOL: &str = ".micold/flow/steps/tool/tool.sh";
 const SKILL: &str = ".claude/skills/house/SKILL.md";
 
@@ -55,7 +55,7 @@ fn flow_that_says(word: &str) -> Vec<(&'static str, String)> {
     ]
 }
 
-fn put(root: &Path, files: &[(&str, String)]) {
+pub(super) fn put(root: &Path, files: &[(&str, String)]) {
     let files: Vec<(&str, &str)> = files.iter().map(|(name, text)| (*name, &**text)).collect();
     write(root, &files);
 }
@@ -79,21 +79,21 @@ fn files_in(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
 }
 
 /// The worker commits `text` as the file `name`.
-fn commits(at: &Path, name: &str, text: &str) {
+pub(super) fn commits(at: &Path, name: &str, text: &str) {
     std::fs::write(at.join(name), text).unwrap();
     git(at, &["add", "-A"]);
     git(at, &["commit", "-qm", name]);
 }
 
 /// What the stand-in `claude` was launched with in the folder `at`.
-struct Launched {
+pub(super) struct Launched {
     at: PathBuf,
     argv: String,
     env: BTreeMap<String, String>,
 }
 
 impl Launched {
-    fn last_in(at: &Path) -> Self {
+    pub(super) fn last_in(at: &Path) -> Self {
         let env = record(at, "env-record");
         let env = env.lines().filter_map(|line| line.split_once('='));
         Self {
@@ -104,12 +104,20 @@ impl Launched {
     }
 
     /// What stands after each `flag`, up to the next one.
-    fn given(&self, flag: &str) -> Vec<String> {
+    pub(super) fn given(&self, flag: &str) -> Vec<String> {
         let flag = format!("{flag}\n");
         let parts = self.argv.split(&flag).skip(1);
         parts
             .map(|part| part.split("\n--").next().unwrap().trim_end().to_owned())
             .collect()
+    }
+
+    pub(super) fn variable(&self, name: &str) -> &str {
+        &self.env[name]
+    }
+
+    pub(super) fn program(&self) -> PathBuf {
+        Path::new(&self.given("--plugin-dir")[0]).join("bin/micold-flow")
     }
 
     /// The folder of the frozen flow.
@@ -130,9 +138,8 @@ impl Launched {
     }
 
     /// The worker calls the runner: the code that it ends with, and its answer.
-    fn calls(&self, args: &[&str]) -> (Option<i32>, String) {
-        let program = Path::new(&self.given("--plugin-dir")[0]).join("bin/micold-flow");
-        let done = std::process::Command::new(program)
+    pub(super) fn calls(&self, args: &[&str]) -> (Option<i32>, String) {
+        let done = std::process::Command::new(self.program())
             .args(args)
             .current_dir(&self.at)
             .env_clear()
@@ -145,7 +152,7 @@ impl Launched {
     }
 
     /// The worker calls the runner; the first line of its answer and the others.
-    fn asks(&self, args: &[&str]) -> (String, String) {
+    pub(super) fn asks(&self, args: &[&str]) -> (String, String) {
         let (code, said) = self.calls(args);
         assert_eq!(code, Some(0), "{args:?}: {said}");
         let (first, others) = said.split_once('\n').unwrap_or((&said, ""));
@@ -153,7 +160,7 @@ impl Launched {
     }
 
     /// The step that is next: its id, and how it is done.
-    fn step(&self) -> (String, String) {
+    pub(super) fn step(&self) -> (String, String) {
         let (first, how) = self.asks(&["next"]);
         let id = first
             .strip_prefix("step ")
@@ -177,7 +184,7 @@ impl Launched {
 
     /// The worker does what the flow gives it from `from` on, until it has to wait: the name of each step
     /// and what a command printed.
-    fn walks(&self, from: &[&str]) -> Vec<(String, String)> {
+    pub(super) fn walks(&self, from: &[&str]) -> Vec<(String, String)> {
         self.asks(from);
         let mut did = Vec::new();
         loop {
@@ -186,7 +193,11 @@ impl Launched {
                 .strip_prefix("step ")
                 .and_then(|step| step.split_once(" ("))
             else {
-                assert!(first.starts_with("wait: "), "{first}");
+                let ends = ["wait: ", "action done: "].iter();
+                assert!(
+                    ends.into_iter().any(|end| first.starts_with(end)),
+                    "{first}"
+                );
                 return did;
             };
             let (kind, name) = rest.split_once("): ").unwrap();
@@ -215,14 +226,14 @@ fn words(did: &[(String, String)]) -> Vec<&str> {
         .collect()
 }
 
-fn names(did: &[(String, String)]) -> Vec<&str> {
+pub(super) fn names(did: &[(String, String)]) -> Vec<&str> {
     did.iter().map(|(name, _)| &**name).collect()
 }
 
 impl Stand {
     /// A worker on a task for issue `number` or for none, at work by the flow of `files`. Its worktree has none
     /// of them: it is a clone of another repository than the one that the start reads.
-    async fn by_flow(
+    pub(super) async fn by_flow(
         &self,
         office: &Office,
         files: &[(&str, String)],
@@ -238,7 +249,7 @@ impl Stand {
     }
 
     /// The coordinator starts `task`; its worker once it has read its brief.
-    async fn works_on(&self, office: &Office, task: &str) -> (WorkerRecord, StoredFlow) {
+    pub(super) async fn works_on(&self, office: &Office, task: &str) -> (WorkerRecord, StoredFlow) {
         let known: BTreeSet<_> = self.workers().await.into_iter().map(|w| w.unit).collect();
         self.begins(office, task).await.unwrap();
         let is_new = |w: &WorkerRecord| w.briefed && !known.contains(&w.unit);
@@ -258,7 +269,7 @@ impl Stand {
     }
 
     /// The worker of `row` calls a tool.
-    async fn worker_says(
+    pub(super) async fn worker_says(
         &self,
         row: &WorkerRecord,
         tool: &str,
@@ -289,7 +300,7 @@ impl Stand {
     }
 
     /// The worker of `row` pushes its commit and reports pull request `number`, which reads as `state` says.
-    async fn reports(&self, row: &WorkerRecord, number: u64, state: Value) {
+    pub(super) async fn reports(&self, row: &WorkerRecord, number: u64, state: Value) {
         let at = self.worktree(row);
         self.push(&at);
         let mut script = json!({"repo": "acme/a", "number": number});
@@ -303,7 +314,7 @@ impl Stand {
     }
 
     /// The owner approves pull request `number` of `row`'s task, and the runtime merges it.
-    async fn is_merged(&self, office: &Office, row: &WorkerRecord, number: u64) {
+    pub(super) async fn is_merged(&self, office: &Office, row: &WorkerRecord, number: u64) {
         let task = row.task.as_ref().unwrap();
         until("it waits for the owner", async || {
             self.task(office, task).await["phase"] == "review_ship"
@@ -313,13 +324,16 @@ impl Stand {
         let board = ws.ask(json!({"id": 1, "type": "subscribe"})).await;
         let prs = board["snapshot"]["prs"].as_array().unwrap().iter();
         let pr = prs.clone().find(|p| p["number"] == number).unwrap();
-        let head = git(&self.worktree(row), &["rev-parse", "HEAD"]);
+        // Its pod may be given back by now, and its worktree with it.
+        let head = &pr["head_full"];
         let approve = json!({"id": 2, "type": "decide_task", "task": task, "decision": "approve",
             "heads": [{"repository": pr["repository"], "number": number, "head": head}]});
         let said = ws.ask(approve).await;
         assert_ne!(said["type"], "error", "{said}");
-        self.nothing_left(office).await;
-        assert_eq!(self.task(office, task).await["phase"], "done");
+        until("it is merged", async || {
+            self.task(office, task).await["phase"] == "done"
+        })
+        .await;
         let merge = format!("/repos/acme/a/pulls/{number}/merge");
         let merged = self.listener.github.requests().into_iter();
         let merged = merged.filter(|r| r.method == "PUT" && r.path == merge);
@@ -358,7 +372,6 @@ async fn nothing_on_the_branch_or_merged_later_changes_the_flow_of_a_worker_that
     assert_eq!(launched.frozen(), folder.join(&stored.digest));
     let prompt = &args[0][0];
     assert!(prompt.contains("Write first."), "{prompt}");
-    assert!(prompt.contains("bash \"$MICOLD_FLOW_STEP/tool.sh\"") || prompt.contains("tool"));
     let agents = &args[2][0];
     assert!(agents.contains("Look for first."), "{agents}");
     let has = |files: &BTreeMap<PathBuf, Vec<u8>>, text: &str| {
@@ -614,11 +627,11 @@ async fn a_worker_is_told_each_action_once_and_the_projects_text_behind_it_or_al
             "review",
             "open-pr",
             "on-red",
+            "hand-off",
         ] {
             let named = all.matches(&format!("`{action}`")).count();
             assert_eq!(named, 1, "{action}: {all}");
         }
-        assert!(!all.contains("`hand-off`"), "{all}");
         assert!(prompt.contains(&format!("`{program} next`")), "{prompt}");
         assert!(prompt.contains("`report_not_ready("), "{prompt}");
         assert!(
@@ -640,7 +653,7 @@ async fn a_worker_is_told_each_action_once_and_the_projects_text_behind_it_or_al
 const MISSING: [&str; 2] = ["acceptance lines", "a scope: which \"pages\""];
 
 /// The events of `kind` that the coordinator has.
-async fn events(dir: &Path, coordinator: &str, kind: &'static str) -> Vec<Value> {
+pub(super) async fn events(dir: &Path, coordinator: &str, kind: &'static str) -> Vec<Value> {
     let id = coordinator.to_owned();
     let all = read(dir, move |db| {
         SqlMessageStore::new(db, TenantId::default())
@@ -946,6 +959,8 @@ async fn a_project_without_files_goes_from_its_issue_to_the_merge_by_the_preset(
     let green = json!({"checks": [{"name": "test", "conclusion": "SUCCESS"}]});
     stand.reports(&row, PULL, green).await;
     stand.is_merged(&office, &row, PULL).await;
+    stand.hands_off(&row).await;
+    stand.nothing_left(&office).await;
 }
 
 /// US2.1 to US2.5, SC-002: the next task of the project that wrote a command for the check, a reviewer of

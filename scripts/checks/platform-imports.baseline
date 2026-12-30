@@ -632,7 +632,6 @@ crates/micold-daemon/src/platform/state.rs micold_core::access::scoped_credentia
 crates/micold-daemon/src/platform/state.rs micold_core::access::scoped_credential::git_env::identity_env
 crates/micold-daemon/src/platform/state.rs micold_core::access::scoped_credential::git_env::session_git_env
 crates/micold-daemon/src/platform/state.rs micold_core::access::upstream_credentials::UpstreamGrant
-crates/micold-daemon/src/platform/state.rs micold_core::coordination::coordinator_permissions::resolve
 crates/micold-daemon/src/platform/state.rs micold_core::coordination::role_prompt
 crates/micold-daemon/src/platform/state.rs micold_core::coordination::role_prompt::RoleFacts
 crates/micold-daemon/src/platform/state.rs micold_core::coordination::unit_ladder::backoff

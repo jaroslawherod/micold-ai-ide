@@ -997,6 +997,10 @@ impl Checker<'_, '_> {
         if let Err(refusal) = session.worker_auto_compact.setting() {
             self.at("V21", "session.worker_auto_compact", refusal.to_string());
         }
+        if let Err(refusal) = session.coordinator_auto_compact.setting() {
+            let key = "session.coordinator_auto_compact";
+            self.at("V21", key, format!("`{key}`: {refusal}"));
+        }
         for (index, name) in session.env_allowlist.iter().enumerate() {
             if let Err(refusal) = crate::sessions::session_env::check_name(name) {
                 self.at(

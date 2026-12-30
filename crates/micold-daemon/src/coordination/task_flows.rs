@@ -12,13 +12,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use base64::Engine as _;
-use micold_core::coordination::role_prompt::{render_flow, RoleFacts};
+use micold_core::coordination::role_prompt::{render_flow_parts, RoleFacts};
 use micold_core::coordination::task_flow::{digest, FrozenContent, TaskContext, TaskFlow};
 use micold_core::platform::owner_only;
 use micold_core::platform::protocol::messages::TaskFlowRef;
+use micold_core::sessions::token_use::Source;
 use serde_json::{json, Value};
 
-use crate::platform::task_flows::{FlowLaunch, LaunchParts, TaskFlows};
+use crate::platform::task_flows::{FlowLaunch, FlowNames, LaunchParts, TaskFlows};
 
 /// The folder under the data directory.
 const FLOWS_DIR: &str = "task-flows";
@@ -271,8 +272,8 @@ impl TaskFlows for StoredFlows {
             auto_fix: launch.auto_fix,
         };
         let program = self.plugin.join("bin/micold-flow");
-        let program = program.to_string_lossy();
-        let prompt = render_flow(&role, &program, &flow.worker_prompt, &flow.index)
+        let program = program.to_string_lossy().into_owned();
+        let pieces = render_flow_parts(&role, &program, &flow.worker_prompt, &flow.index)
             .map_err(|why| format!("the worker's instructions cannot be used: {why}"))?;
         let mut args = vec![
             "--plugin-dir".into(),
@@ -303,6 +304,8 @@ impl TaskFlows for StoredFlows {
             .collect();
         let path = |path: PathBuf| path.to_string_lossy().into_owned();
         let env = [
+            // For a worker whose own instructions name no program: the prompt of its hand-off does.
+            ("MICOLD_FLOW_PROGRAM", program),
             ("MICOLD_FLOW_DIR", path(frozen)),
             ("MICOLD_FLOW_CONTEXT", path(files.of("context.json"))),
             ("MICOLD_FLOW_JOURNAL", path(files.of("journal.json"))),
@@ -316,10 +319,12 @@ impl TaskFlows for StoredFlows {
         let limit = shell_limit(&flow).to_string();
         settings_env.insert("BASH_MAX_TIMEOUT_MS".to_owned(), limit);
         Ok(LaunchParts {
-            prompt,
+            prompt: pieces.iter().map(|(_, text)| text.as_str()).collect(),
+            prompt_pieces: pieces,
             args,
             env: env.into(),
             settings_env,
+            names: names_of(&flow),
         })
     }
 
@@ -352,6 +357,33 @@ fn freeze(to: &Path, flow: &TaskFlow) -> io::Result<()> {
     let servers = json!({ "mcpServers": flow.mcp });
     write(&to.join(MCP_FILE), servers.to_string().as_bytes(), false)?;
     for_each_dir(to, &|dir| read_only(dir, true))
+}
+
+/// The frozen folder's skills are files of the project's repository, so they are the project's. An
+/// agent is Micold's unless a step that it runs is the project's own.
+fn names_of(flow: &TaskFlow) -> FlowNames {
+    let about = flow.files.get(".claude-plugin/plugin.json");
+    let plugin = about.and_then(|file| match &file.content {
+        FrozenContent::Text(text) => serde_json::from_str::<Value>(text).ok(),
+        FrozenContent::Base64(_) => None,
+    });
+    let plugin = plugin.as_ref().and_then(|about| about["name"].as_str());
+    let plugin = plugin.unwrap_or("task-flow");
+    let skills = flow.files.keys().filter_map(|path| {
+        let skill = path.strip_prefix("skills/")?.strip_suffix("/SKILL.md")?;
+        Some((format!("{plugin}:{skill}"), Source::Harness))
+    });
+    let agents: Value = serde_json::from_str(&flow.agents).unwrap_or_default();
+    let steps = || flow.actions.iter().flat_map(|action| &action.steps);
+    let agents = agents.as_object().into_iter().flatten().map(|(name, _)| {
+        let own = steps().any(|step| step["agent"] == **name && step["layer"] == "project");
+        let source = if own { Source::Harness } else { Source::Micold };
+        (name.clone(), source)
+    });
+    FlowNames {
+        skills: skills.collect(),
+        agents: agents.collect(),
+    }
 }
 
 /// Remove the folder `dir`, whose own folders cannot be written to.

@@ -481,6 +481,55 @@ fn default_models_frames_print_back_as_written() {
     prints_back(snapshot, serde_json::to_value(parsed).unwrap());
 }
 
+/// #3141 T049: `get_token_use`, its answer and the `token_use` change print back as written.
+#[test]
+fn the_token_use_frames_print_back_as_written() {
+    use micold_core::platform::client_api::messages::{ClientRequest, ServerMessage};
+    let request = json!({"id": 1, "type": "get_token_use",
+        "subject": {"kind": "task", "id": "t1"}, "period": "all"});
+    let parsed: ClientRequest = serde_json::from_value(request.clone()).expect("a request");
+    assert_eq!(serde_json::to_value(parsed).unwrap(), request);
+
+    for state in [json!({"done": 20000}), json!("not_useful"), json!("open")] {
+        let request = json!({"id": 2, "type": "mark_suggestion",
+            "subject": {"kind": "project", "id": "p1"}, "rule": "read_again", "key": "a.rs",
+            "state": state});
+        let parsed: ClientRequest = serde_json::from_value(request.clone()).expect("a mark");
+        assert_eq!(serde_json::to_value(parsed).unwrap(), request);
+    }
+    let marked = json!({"id": 2, "type": "suggestion_marked"});
+    let parsed: ServerMessage = serde_json::from_value(marked.clone()).expect("an answer");
+    assert_eq!(serde_json::to_value(parsed).unwrap(), marked);
+
+    let figures = json!({"input": 1, "written": 2, "read": 3, "output": 4, "total": 10,
+        "weighted": 25, "split_estimated": 0});
+    let view = json!({"subject": {"kind": "session", "id": "s1"}, "name": null, "removed": false,
+        "nothing": null, "incomplete": [], "at_least": false, "total": figures,
+        "subagents": figures, "parts": [], "sources": [], "micold_tool_outputs": 0, "tools": [],
+        "outputs": [], "reads": [], "more_outputs": false, "more_reads": false,
+        "measures": {"startup": [], "peak": null, "rebuilds": [], "rebuild_causes": [],
+            "compactions": [], "agents": [], "failed": [], "ci_rounds": [],
+            "more_rebuilds": false, "more_compactions": false, "more_agents": false,
+            "causes_at_least": false},
+        "rows": [], "rows_left": 0, "beside": null, "coordinators": [],
+        "suggestions": [{"rule": "read_again", "key": "a.rs", "owner": "project", "cases": 1,
+            "tasks": 1, "sessions": 1, "tokens": 5, "weighted": 6,
+            "evidence": {"session": "s1", "task": null, "label": "a.rs", "at": 7}}],
+        "done": [{"rule": "ci_fixes", "key": "ci_fixes", "done_on": 20000, "still_occurs": false,
+            "compare": {"before": {"n": 3, "saving": 1, "total": 2, "weighted": 3},
+                "after": null, "missing_before": 0, "missing_after": 1, "left_out": 0},
+            "suggestion": null}],
+        "not_useful": []});
+    let answer = json!({"id": 1, "type": "token_use", "view": view});
+    let parsed: ServerMessage = serde_json::from_value(answer.clone()).expect("an answer");
+    assert_eq!(serde_json::to_value(parsed).unwrap(), answer);
+
+    let changes = json!({"type": "changes", "epoch": 1, "changes": [
+        {"seq": 1, "kind": "token_use", "session": "s1", "task": "t1", "project": "p1"}]});
+    let parsed: ServerMessage = serde_json::from_value(changes.clone()).expect("the changes");
+    assert_eq!(serde_json::to_value(parsed).unwrap(), changes);
+}
+
 /// #3074 T005: an older client reads a row as before, and one without `lost` is not lost.
 #[test]
 fn a_provisioned_row_leaves_lost_out_when_it_is_not() {

@@ -13,13 +13,14 @@
 //! is the user command's, else 0 (FR-015). No tokio runtime, logging or singleton is started.
 
 use std::io::{self, Read, Write};
-use std::net::{SocketAddr, TcpStream};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use micold_core::sessions::plan_usage::status_line;
 use micold_core::sessions::plan_usage::user_status_line::RelayConfig;
+
+use crate::platform::http::Post;
 
 /// Set in the user command's environment. A relay that starts with it set runs nothing, so a user
 /// command that happens to call the relay cannot recurse (S2.6).
@@ -137,14 +138,6 @@ fn run_user_command(mut command: Command, input: Vec<u8>, stdout: &mut dyn Write
 
 /// POST `body` to a loopback `http://127.0.0.1:<port>/<path>` URL, within [`POST_TIMEOUT`].
 fn post(url: &str, token: &str, body: &[u8]) -> io::Result<()> {
-    let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "not a loopback http URL");
-    let rest = url.strip_prefix("http://").ok_or_else(invalid)?;
-    let (authority, path) = rest.split_at(rest.find('/').ok_or_else(invalid)?);
-    let addr: SocketAddr = authority.parse().map_err(|_| invalid())?;
-    if !addr.ip().is_loopback() {
-        return Err(invalid());
-    }
-
     let deadline = Instant::now() + POST_TIMEOUT;
     let left = || {
         deadline
@@ -152,15 +145,9 @@ fn post(url: &str, token: &str, body: &[u8]) -> io::Result<()> {
             .filter(|d| !d.is_zero())
             .ok_or_else(|| io::Error::from(io::ErrorKind::TimedOut))
     };
-    let mut stream = TcpStream::connect_timeout(&addr, left()?)?;
-    stream.set_write_timeout(Some(left()?))?;
-    let head = format!(
-        "POST {path} HTTP/1.1\r\nhost: {authority}\r\nauthorization: Bearer {token}\r\n\
-         content-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
-        body.len()
-    );
-    stream.write_all(head.as_bytes())?;
-    stream.write_all(body)?;
+    let mut post = Post::connect(url, left()?)?;
+    post.send(token, body, left()?)?;
+    let mut stream = post.into_stream();
     // Wait for the answer's first bytes, so the daemon has the reading before the process ends.
     stream.set_read_timeout(Some(left()?))?;
     let mut first = [0u8; 16];

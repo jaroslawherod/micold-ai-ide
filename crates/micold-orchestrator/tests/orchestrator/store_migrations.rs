@@ -1250,6 +1250,60 @@ fn the_hold_migration_leaves_every_task_as_never_held_and_gives_running_pods_the
     }
 }
 
+/// #2904 R10: a worker that was dead before the migration is dead since the earliest of the marks
+/// that say so, and no task is released by it.
+#[test]
+fn the_dead_since_migration_reads_the_earliest_mark_of_a_dead_worker() {
+    for target in targets() {
+        let dialect = target.dialect();
+        let before = migration_names(dialect)
+            .iter()
+            .position(|name| name.ends_with("_dead_since.sql"))
+            .expect("the migration is shipped");
+        target
+            .run_migrations(migration_dir(dialect, before, &[]).path())
+            .unwrap();
+        for task in ["failed", "stopped", "lost", "away", "two", "asks", "free"] {
+            target.execute(&format!(
+                "INSERT INTO queue_tasks (tenant_id, id, coordinator_id, project, title, brief, \
+                 position, state, version, created_at, updated_at, phase, phase_since, holds_slot) \
+                 VALUES ('default','{task}','c1','p','T','B',0,'running',1,100,100,'ci',100,1)"
+            ));
+        }
+        for (task, cause, since) in [
+            ("failed", "worker_failed", 201),
+            ("stopped", "worker_stopped", 202),
+            ("lost", "workspace_lost", 203),
+            ("away", "unreachable", 204),
+            ("two", "question", 150),
+            ("two", "unreachable", 300),
+            ("two", "worker_stopped", 250),
+            ("asks", "question", 160),
+        ] {
+            target.execute(&format!(
+                "INSERT INTO task_blocks (tenant_id, task_id, cause, detail, since) \
+                 VALUES ('default','{task}','{cause}',NULL,{since})"
+            ));
+        }
+        drop(target.open().unwrap());
+        for (task, since) in [
+            ("failed", "= 201"),
+            ("stopped", "= 202"),
+            ("lost", "= 203"),
+            ("away", "= 204"),
+            ("two", "= 250"),
+            ("asks", "IS NULL"),
+            ("free", "IS NULL"),
+        ] {
+            let sql = format!(
+                "SELECT count(*) FROM queue_tasks WHERE id = '{task}' AND dead_since {since} \
+                 AND slot_released = 0 AND holds_slot = 1"
+            );
+            assert_eq!(target.int(&sql), 1, "{dialect}: {task}");
+        }
+    }
+}
+
 /// #2968 T002: a worker of before has its pod, and nobody knows what it was given.
 #[test]
 fn the_worker_places_migration_leaves_every_pod_where_it_is() {
@@ -1360,6 +1414,62 @@ fn the_worker_tuning_migration_adds_its_tables_and_keeps_one_row_where_one_may_b
 
 /// #2996 T086: a worker of before the migration reported nothing, and one failure of a script and one
 /// report of a setting are kept.
+/// #3141 T036: the tables of token use, their keys and indexes, and the time of a move in
+/// milliseconds, which a move of before does not have.
+#[test]
+fn the_token_use_migration_adds_its_tables_and_leaves_old_moves_without_milliseconds() {
+    for target in targets() {
+        let dialect = target.dialect();
+        let before = migration_names(dialect)
+            .iter()
+            .position(|name| name.ends_with("_token_use.sql"))
+            .expect("the migration is shipped");
+        target
+            .run_migrations(migration_dir(dialect, before, &[]).path())
+            .unwrap();
+        target.execute(
+            "INSERT INTO board_moves (tenant_id, seq, task_id, from_phase, to_phase, cause, at) \
+             VALUES ('default',1,'t1','todo','plan','started',100)",
+        );
+        drop(target.open().unwrap());
+        let old = "SELECT count(*) FROM board_moves WHERE at_ms IS NULL";
+        assert_eq!(target.int(old), 1, "{dialect}: an old move");
+
+        let takes = |sql: &'static str| {
+            target.with_pool(|pool| async move { sqlx::raw_sql(sql).execute(&pool).await.is_ok() })
+        };
+        for row in [
+            "INSERT INTO token_use_sessions (tenant_id, session_id, daemon_id, first_at, last_at) \
+             VALUES ('default','s','d',1,2)",
+            "INSERT INTO token_use_days (tenant_id, session_id, day, body) \
+             VALUES ('default','s',20000,'{}')",
+            "INSERT INTO token_use_requests (tenant_id, request_id, session_id) \
+             VALUES ('default','msg_1','s')",
+            "INSERT INTO token_use_marks (tenant_id, subject, subject_id, rule, key, state, \
+             set_by, set_at) VALUES ('default','project','p','r','k','done','u',1)",
+        ] {
+            assert!(
+                takes(row) && !takes(row),
+                "{dialect}: one row of a key: {row}"
+            );
+        }
+        let defaults = "SELECT count(*) FROM token_use_sessions WHERE terminal = 0 \
+             AND at_least = 0 AND project IS NULL AND incomplete IS NULL";
+        assert_eq!(target.int(defaults), 1, "{dialect}");
+        let indexes = match dialect {
+            "sqlite" => {
+                "SELECT count(*) FROM sqlite_master WHERE type = 'index' \
+                 AND name LIKE 'token_use_by_%'"
+            }
+            _ => {
+                "SELECT count(*) FROM pg_indexes WHERE schemaname = current_schema() \
+                 AND indexname LIKE 'token_use_by_%'"
+            }
+        };
+        assert_eq!(target.int(indexes), 4, "{dialect}");
+    }
+}
+
 #[test]
 fn the_worker_script_migration_adds_its_tables_and_keeps_one_row_where_one_may_be() {
     for target in targets() {

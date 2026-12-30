@@ -32,6 +32,7 @@ use micold_orchestrator::coordination::operations::create_worktree::{
 };
 use micold_orchestrator::coordination::operations::workers::ProjectFacts;
 use micold_orchestrator::coordination::placing::apply_room;
+use micold_orchestrator::coordination::queue_store::SqlQueueStore;
 use micold_orchestrator::coordination::reservations_store::{Reserve, SqlReservationStore};
 use micold_orchestrator::coordination::start_flow::{StartOps, INTERNAL_CAUSE};
 use micold_orchestrator::coordination::task_flows_store::HandedFlow;
@@ -445,6 +446,17 @@ impl World {
         tool: &str,
         args: &str,
     ) -> Result<String, CoordinatorCallError> {
+        self.tool_counting(None, caller, tool, args)
+    }
+
+    /// [`Self::tool`] with the store that holds the capacity version.
+    fn tool_counting(
+        &self,
+        queue: Option<&SqlQueueStore>,
+        caller: &CallerRole,
+        tool: &str,
+        args: &str,
+    ) -> Result<String, CoordinatorCallError> {
         let projects = vec![
             ProjectFacts {
                 name: "shop".to_owned(),
@@ -467,7 +479,7 @@ impl World {
             projects: &projects,
             messages: None,
             lost: self.lost.lock().unwrap().clone(),
-            queue: None,
+            queue,
             outbox: None,
         };
         serve_tool(&env, &self.handle(), caller, tool, args)
@@ -1258,6 +1270,25 @@ fn delete_worktree_refuses_an_end_with_the_reason_the_web_client_is_given() {
     assert!(!agent.message.contains("/srv/work"), "{}", agent.message);
     assert_eq!(w.dir.log(), ["end_session d1 s1"]);
     assert!(w.units.live_unit(IDENTITY, "feat").unwrap().is_some());
+}
+
+/// #2958: the unit's end is a capacity transition also where it opens no place in a phase.
+#[test]
+fn delete_worktree_raises_the_capacity_version_and_a_refused_one_does_not() {
+    let w = World::new();
+    w.running_unit();
+    let db = StoreHandle::open_sqlite(w._tmp.path()).unwrap();
+    let queue = SqlQueueStore::new(db, TenantId::default());
+    let delete = || {
+        let args = r#"{"ref":"shop / feat"}"#;
+        w.tool_counting(Some(&queue), &w.caller(), "delete_worktree", args)
+    };
+    w.dir.fail("end_session");
+    delete().unwrap_err();
+    assert_eq!(queue.capacity_version().unwrap(), 0);
+    w.dir.fail.lock().unwrap().clear();
+    delete().unwrap();
+    assert_eq!(queue.capacity_version().unwrap(), 1);
 }
 
 /// #2823: a unit whose session is not there ended, or its machine does not answer now; never "no

@@ -13,13 +13,17 @@ pub mod stand_in_build;
 #[allow(unused_imports)]
 pub use stand_in_build::scratch_home;
 
+use micold_core::sessions::auto_compact::COMPACTION_VARS;
 use micold_core::sessions::session::AiCli;
 
 const STAND_IN: &str = "claude";
 
+/// The variables of Claude Code that say whether and when it compacts by itself (#3229).
+pub const COMPACTION: &[&str] = &COMPACTION_VARS;
+
 /// The stand-in `claude`. At start it writes, in its cwd, its arguments to `argv-record` (one per
-/// line), its cwd to `cwd-record` and `TERM`, `PATH`, the git author's and every `MICOLD_*` variable to
-/// `env-record` (`NAME=value`, sorted; `NAME` alone when unset), `CLAUDE_CODE_FORWARD_SUBAGENT_TEXT`
+/// line), its cwd to `cwd-record` and `TERM`, `PATH`, the four variables of auto-compact ([`COMPACTION`],
+/// #3229), the git author's and every `MICOLD_*` variable to `env-record` (`NAME=value`, sorted; `NAME` alone when unset), `CLAUDE_CODE_FORWARD_SUBAGENT_TEXT`
 /// to `forward-record` (the same form, feature 944), its pid to `pid-record`, appends
 /// one line to `starts-record` (one per start), and from then on appends every stdin line to
 /// `stdin-record`. Then it runs `.fake-stream`, one line at a time:
@@ -27,6 +31,10 @@ const STAND_IN: &str = "claude";
 /// - `replay <file>` writes the file's bytes to stdout line by line, as they are, a trailing
 ///   partial line included;
 /// - `pause <ms>` sleeps; `await-stdin` blocks until one more stdin line arrived;
+/// - `turn <file>` waits for the next stdin `user` line, then does `transcript <file>` with
+///   `__MESSAGE__` standing for that line's text (#3141);
+/// - `transcript <file>` appends the file's records to the session's transcript and writes its
+///   `result` lines to stdout (#3141);
 /// - `stderr <text>` writes the text and a line end to stderr; `exit <code>` exits;
 /// - `run <line>` runs the shell line below the session, as the CLI's own tool does, and writes what
 ///   it printed to `run-record` once it ended;
@@ -59,6 +67,17 @@ const STAND_IN: &str = "claude";
 /// - `on-message-stoppable <file>\t<interrupted>`: a turn per later stdin `user` line that ends either
 ///   way: with `<file>` once `turn-<n>` exists, or as `on-interrupt <interrupted>` once an interrupt
 ///   came, so one process is stopped and then answers (#3001);
+/// - `receipting <file>\t<interrupted>` takes messages during a turn and tells of each by its `uuid`
+///   with a `command_lifecycle` line, as #3218's research recorded (S-1, S-5, S-6, S-8). A message
+///   is `queued` at once. A turn begins with `started` for its message and runs a command; the k-th
+///   command of the process returns once `pause-<k>` exists, and each message queued then is
+///   `started`, but for a slash command, and another command runs. `turn-<n>` ends the n-th turn with
+///   `<file>`, and what is still queued begins the next: the plain messages up to a slash command
+///   together, a slash command alone. An interrupt ends the turn as `on-interrupt <interrupted>`.
+///   Every text `started` is appended to `received-record`. While `receipts-late` exists no line is
+///   written; when `cancel-queued` exists the next pause `cancelled`s what is queued. While
+///   `own-turn` exists and no other turn is open, the CLI is in a turn it began itself, which ends
+///   with `<file>`;
 /// - `initialize` waits for the daemon's `initialize` control request and answers it with
 ///   `command-initialize.jsonl`'s recorded answer for its `request_id` (#943 R12);
 ///   `initialize error <code> <text>` refuses it instead. Without the directive it is never answered
@@ -200,6 +219,90 @@ fn record_cleared_conversation(text: &str) {
     let _ = std::fs::write(dir.join(format!("{id}.jsonl")), "{}\n");
 }
 
+/// `transcript <file>`: the file's `result` lines go to stdout, every other line is appended where
+/// the real CLI writes the session's transcript, `__SESSION__` and `__NOW__` filled in (#3141).
+fn transcript(out: &mut std::io::Stdout, file: &str, message: &str) {
+    let args: Vec<String> = std::env::args().collect();
+    let session = args
+        .windows(2)
+        .find(|w| w[0] == "--session-id" || w[0] == "--resume")
+        .map(|w| w[1].clone())
+        .expect("a session id");
+    let config = std::env::var_os("CLAUDE_CONFIG_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            std::path::PathBuf::from(std::env::var_os("HOME").expect("HOME")).join(".claude")
+        });
+    let cwd = std::env::current_dir().expect("a cwd");
+    let key: String = cwd
+        .to_string_lossy()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    let dir = config.join("projects").join(key);
+    std::fs::create_dir_all(&dir).expect("the transcript's directory");
+    let mut written = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join(format!("{session}.jsonl")))
+        .expect("the transcript");
+    let prepared = std::fs::read_to_string(file).expect("read the prepared conversation");
+    for line in prepared.lines() {
+        let line = line
+            .replace("__SESSION__", &session)
+            .replace("__NOW__", &now())
+            .replace("__CWD__", &cwd.to_string_lossy())
+            .replace("__MESSAGE__", message);
+        if line.contains("\"type\":\"result\"") {
+            let _ = writeln!(out, "{line}");
+            let _ = out.flush();
+        } else {
+            let _ = writeln!(written, "{line}");
+        }
+    }
+}
+
+/// The message's text as it stands in the line, still escaped as a JSON string.
+fn escaped_text(line: &str) -> &str {
+    let Some(at) = line.find("\"text\":\"") else {
+        return "";
+    };
+    let rest = &line[at + 8..];
+    let mut escaped = false;
+    for (at, c) in rest.char_indices() {
+        match c {
+            '"' if !escaped => return &rest[..at],
+            '\\' => escaped = !escaped,
+            _ => escaped = false,
+        }
+    }
+    rest
+}
+
+/// The time now as a transcript writes it (civil date from days since 1970).
+fn now() -> String {
+    let since = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    let (secs, millis) = (since.as_secs() as i64, since.subsec_millis());
+    let (days, of_day) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{millis:03}Z",
+        of_day / 3600,
+        of_day / 60 % 60,
+        of_day % 60
+    )
+}
+
 /// Answer a `set_model` request when the `models` directive ran; `false` leaves it to the script.
 fn answer_set_model(line: &str) -> bool {
     if !line.contains("\"control_request\"") || !line.contains("\"subtype\":\"set_model\"") {
@@ -255,7 +358,7 @@ fn main() {
         .filter(|(k, _)| ["MICOLD_", "GIT_AUTHOR_", "GIT_COMMITTER_"].iter().any(|p| k.starts_with(p)))
         .map(|(k, v)| format!("{k}={v}"))
         .collect();
-    for name in ["TERM", "PATH"] {
+    for name in ["TERM", "PATH"].iter().chain(COMPACTION) {
         env.push(match std::env::var(name) {
             Ok(v) => format!("{name}={v}"),
             Err(_) => name.to_string(),
@@ -342,6 +445,15 @@ fn main() {
                 let _ = out.flush();
                 std::process::exit(arg.parse().unwrap_or(0));
             }
+            "transcript" => transcript(&mut out, arg, ""),
+            "turn" => {
+                while let Ok(line) = lines_rx.recv() {
+                    if line.contains("\"type\":\"user\"") {
+                        transcript(&mut out, arg, escaped_text(&line));
+                        break;
+                    }
+                }
+            }
             "control" => control(&lines_rx, &mut out, arg),
             "models" | "efforts" => {
                 set_answers(cmd, arg);
@@ -382,6 +494,11 @@ fn main() {
             "on-message-stoppable" => {
                 if let Some((file, interrupted)) = arg.split_once('\t') {
                     on_message_stoppable(&lines_rx, &mut out, file, interrupted);
+                }
+            }
+            "receipting" => {
+                if let Some((file, interrupted)) = arg.split_once('\t') {
+                    receipting(&lines_rx, &mut out, file, interrupted);
                 }
             }
             "prompt" => prompt(&args, arg),
@@ -511,6 +628,120 @@ fn on_message_stoppable(
                 Ok(_) | Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => return,
             }
+        }
+    }
+}
+
+/// One `command_lifecycle` line of `message`, its uuid and its text.
+fn lifecycle(out: &mut impl Write, message: &(String, String), state: &str) {
+    let _ = writeln!(
+        out,
+        "{{\"type\":\"command_lifecycle\",\"command_uuid\":\"{}\",\"state\":\"{state}\"}}",
+        message.0
+    );
+    let _ = out.flush();
+    if state == "started" {
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("received-record") {
+            let _ = f.write_all(format!("{}\n", message.1).as_bytes());
+        }
+    }
+}
+
+/// The agent starts its `k`-th command.
+fn command(out: &mut impl Write, k: usize) {
+    let _ = writeln!(
+        out,
+        "{{\"type\":\"assistant\",\"message\":{{\"id\":\"msg_c{k}\",\"role\":\"assistant\",\"content\":[{{\"type\":\"tool_use\",\"id\":\"toolu_c{k}\",\"name\":\"Bash\",\"input\":{{}}}}]}},\"parent_tool_use_id\":null}}"
+    );
+    let _ = out.flush();
+}
+
+/// The `receipting` directive.
+fn receipting(lines: &mpsc::Receiver<String>, out: &mut impl Write, file: &str, stopped: &str) {
+    let exists = |name: &str| std::path::Path::new(name).exists();
+    let slash = |message: &(String, String)| message.1.trim_start().starts_with('/');
+    let mut queued: Vec<(String, String)> = Vec::new();
+    let mut open: Vec<(String, String)> = Vec::new();
+    let (mut turn, mut commands, mut own) = (0, 1, false);
+    loop {
+        let mut wait = std::time::Duration::from_millis(5);
+        // A message written just before the command returns is in the CLI's queue when it does.
+        let pause = !open.is_empty() && exists(&format!("pause-{commands}"));
+        if pause {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            wait = std::time::Duration::ZERO;
+        }
+        loop {
+            let line = match lines.recv_timeout(wait) {
+                Ok(line) => line,
+                Err(mpsc::RecvTimeoutError::Timeout) => break,
+                Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            };
+            wait = std::time::Duration::ZERO;
+            if line.contains("\"type\":\"user\"") {
+                while exists("receipts-late") {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                let text = line
+                    .find("\"text\":\"")
+                    .map(|at| json_string(&line[at + 8..]))
+                    .unwrap_or_default();
+                let message = (string_after(&line, "uuid").unwrap_or_default(), text);
+                lifecycle(out, &message, "queued");
+                queued.push(message);
+                if open.is_empty() {
+                    // The first message starts its turn, and what follows finds it running.
+                    break;
+                }
+            } else if !open.is_empty() && interrupted(&line, out, stopped) {
+                for message in open.drain(..) {
+                    lifecycle(out, &message, "cancelled");
+                }
+                commands += 1;
+            }
+        }
+        if own || (open.is_empty() && exists("own-turn")) {
+            own = exists("own-turn");
+            if !own {
+                let _ = out.write_all(&std::fs::read(file).expect("read the fixture"));
+                let _ = out.flush();
+            }
+            continue;
+        }
+        if open.is_empty() {
+            let plain = queued.iter().take_while(|m| !slash(m)).count();
+            open = queued.drain(..plain.max(1).min(queued.len())).collect();
+            if !open.is_empty() {
+                turn += 1;
+                open.iter().for_each(|m| lifecycle(out, m, "started"));
+                command(out, commands);
+            }
+            continue;
+        }
+        if pause {
+            let _ = writeln!(
+                out,
+                "{{\"type\":\"user\",\"message\":{{\"role\":\"user\",\"content\":[{{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_c{commands}\",\"content\":\"done\"}}]}},\"parent_tool_use_id\":null}}"
+            );
+            let (stay, now): (Vec<_>, Vec<_>) = queued.drain(..).partition(slash);
+            queued = stay;
+            let cancel = exists("cancel-queued");
+            for message in now {
+                lifecycle(out, &message, if cancel { "cancelled" } else { "started" });
+                if !cancel {
+                    open.push(message);
+                }
+            }
+            commands += 1;
+            command(out, commands);
+        }
+        if exists(&format!("turn-{turn}")) {
+            for message in open.drain(..) {
+                lifecycle(out, &message, "completed");
+            }
+            let _ = out.write_all(&std::fs::read(file).expect("read the fixture"));
+            let _ = out.flush();
+            commands += 1;
         }
     }
 }
@@ -646,18 +877,24 @@ fn call_tool_server(args: &[String], file: &str) -> Option<String> {
 }
 "##;
 
+/// The directory of the compiled stand-in `claude`, `PATH` left as it is.
+pub fn stand_in_dir() -> PathBuf {
+    let answer = fixture("command-initialize.jsonl");
+    let source_text = format!(
+        "const INITIALIZE_ANSWER: &str = {:?};\nconst COMPACTION: &[&str] = &{COMPACTION:?};\n\
+         {STAND_IN_SOURCE}",
+        answer.display().to_string()
+    );
+    stand_in_build::stand_in_dir(&source_text, STAND_IN)
+}
+
 /// Compile the stand-in and put its directory first on `PATH`, once per test process. Every test
 /// calls this first, so the one change of the process-wide variables happens before any test reads
 /// them.
 pub fn fake_stream_cli() {
     static READY: OnceLock<PathBuf> = OnceLock::new();
     READY.get_or_init(|| {
-        let answer = fixture("command-initialize.jsonl");
-        let source_text = format!(
-            "const INITIALIZE_ANSWER: &str = {:?};\n{STAND_IN_SOURCE}",
-            answer.display().to_string()
-        );
-        let dir = stand_in_build::stand_in_dir(&source_text, STAND_IN);
+        let dir = stand_in_dir();
         let mut path = vec![dir.clone()];
         path.extend(
             std::env::var_os("PATH")
@@ -665,6 +902,9 @@ pub fn fake_stream_cli() {
                 .flat_map(std::env::split_paths),
         );
         std::env::set_var("PATH", std::env::join_paths(path).unwrap());
+        for name in COMPACTION {
+            std::env::remove_var(name);
+        }
         #[cfg(unix)]
         std::env::set_var("SHELL", "/bin/sh");
         assert!(AiCli::ClaudeCode
@@ -702,6 +942,24 @@ pub fn stdin_lines(dir: &Path) -> Vec<String> {
         .unwrap_or_default()
         .lines()
         .filter(|line| !is_initialize(line))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The `receipting` directive with the recorded text turn and interrupted turn.
+pub fn receipting() -> String {
+    format!(
+        "receipting {}\t{}\n",
+        fixture("text-turn.jsonl").display(),
+        fixture("interrupt-turn.jsonl").display()
+    )
+}
+
+/// The texts the stand-in in `dir` gave to its agent, in order ([`receipting`]).
+pub fn received_texts(dir: &Path) -> Vec<String> {
+    std::fs::read_to_string(dir.join("received-record"))
+        .unwrap_or_default()
+        .lines()
         .map(str::to_owned)
         .collect()
 }

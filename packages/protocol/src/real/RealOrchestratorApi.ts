@@ -11,7 +11,7 @@ import {
   type ChildRow,
   type CoordinatorRemoveResult,
   type WorkerDiscardResult,
-  type TaskPlan,
+  type TaskPlan, type Period, type TokenSubject, type TokenUseView, type TokenRule, type MarkState,
   type AutoFix, type DecidedHead, type TaskDecision, type TaskFeedback, type TaskRow, type FirstRoom,
   type PrRow,
   type CoordinatorChoicesWire,
@@ -515,6 +515,10 @@ export class RealOrchestratorApi implements OrchestratorApi {
 
   releaseQueue(ref: TerminalRef): Promise<void> {
     return this.drive(ref, { type: "release_queue" });
+  }
+
+  sendNow(ref: TerminalRef, entries: number[]): Promise<void> {
+    return this.drive(ref, { type: "send_now", entries });
   }
 
   async takeQueued(ref: TerminalRef, entry: number): Promise<TakenMessage> {
@@ -1206,6 +1210,17 @@ export class RealOrchestratorApi implements OrchestratorApi {
     const reply = await this.request({ type: "list_prs", coordinator });
     if (reply.type !== "prs") throw new ApiError("internal");
     return reply.prs;
+  }
+
+  async getTokenUse(subject: TokenSubject, period: Period): Promise<TokenUseView> {
+    const reply = await this.request({ type: "get_token_use", subject, period });
+    if (reply.type !== "token_use") throw new ApiError("internal");
+    return reply.view;
+  }
+
+  async markSuggestion(subject: TokenSubject, rule: TokenRule, key: string, state: MarkState): Promise<void> {
+    const reply = await this.request({ type: "mark_suggestion", subject, rule, key, state });
+    if (reply.type !== "suggestion_marked") throw new ApiError("internal");
   }
 
   async getTaskPlan(task: string): Promise<TaskPlan> {

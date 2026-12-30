@@ -27,7 +27,8 @@ pub(super) fn rows(
     let monitors = env.prs.list(Some(coordinator)).map_err(internal)?;
     let links = env.prs.links().map_err(internal)?;
     let units = env.units.units().map_err(internal)?;
-    let ready = readiness(&monitors, &links, &units);
+    let more = env.prs.units_with_more_to_come().map_err(internal)?;
+    let ready = readiness(&monitors, &links, &units, &more);
     let ref_of = |id: &str| unit_ref(&units, project_of, id);
     let wanted = monitors.iter().filter(|m| wanted(m));
     Ok(wanted

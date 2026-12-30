@@ -1,8 +1,8 @@
 // The orchestrator API boundary (#1735, contracts/orchestrator-api.md and transport.md). The app gets
 // an `Api` only from its `ApiProvider`; the mock and the real client (#1732, #1733) both implement it.
-import type { ChecksState, ClaudeMethod, ClaudeSignIn, ClaudeStateReport, ClaudeUnknownReason, ContentEntry, ErrorCode, PermissionChoice, ProjectTracker, PermissionPrompt, MemorySnapshot, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, QueuedView, ReviewDecision, SessionInputView, TakenMessage, TurnUsage, TurnView } from "./generated/client-api";
+import type { ChecksState, ClaudeMethod, ClaudeSignIn, ClaudeStateReport, ClaudeUnknownReason, ContentEntry, ErrorCode, HandedView, PermissionChoice, ProjectTracker, PermissionPrompt, MemorySnapshot, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, QueuedView, ReviewDecision, SessionInputView, TakenMessage, TurnUsage, TurnView } from "./generated/client-api";
 import type { FailureRecord, FieldError, KindSettings, ProvisionedSummary, ProvisionerKind, Step } from "./generated/client-api";
-import type { AutoFix, DefaultModelRole, CoordinatorChoicesWire, ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskRow, BlockCause, BoardLimits, BoardRules, KanbanOverride, Phase, ProjectBoard, TaskBlock, TaskDecision, TaskDecisionRow, TaskHold, TaskFirst, FirstLacks, FirstRoom, FullRoom, RoomKind, Outside, Taker, TaskName, OrderedBy, DecidedHead, TaskPhase, AccessRefusal, FlowRefusal, FlowUnread, MissingItem, TokenReason, WaitCause, PrRow, PrState, CiState, CiReason, PrReview, RepositoryUnsaved, StartEnd, UnsavedWork, WorkerLoss, WorkerPodState, WorkerPodView, WithoutPod, ComingBack, Cited, EvidenceKind, ProposalAnswer, ProposalOutcome, ProposalState, RevertOutcome, WorkerChangeRow, WorkerProposal, WorkerSettingRow, WorkerSettingsView } from "./generated/client-api";
+import type { MarkState, TokenRule, Period, Subject as TokenSubject, TokenUseView, AutoFix, DefaultModelRole, CoordinatorChoicesWire, ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskRow, BlockCause, BoardLimits, BoardRules, KanbanOverride, Phase, ProjectBoard, TaskBlock, TaskDecision, TaskDecisionRow, TaskHold, TaskFirst, FirstLacks, FirstRoom, FullRoom, RoomKind, Outside, Taker, TaskName, OrderedBy, DecidedHead, TaskPhase, AccessRefusal, FlowRefusal, FlowUnread, MissingItem, TokenReason, WaitCause, PrRow, PrState, CiState, CiReason, PrReview, RepositoryUnsaved, StartEnd, UnsavedWork, WorkerLoss, WorkerPodState, WorkerPodView, WithoutPod, ComingBack, Cited, EvidenceKind, ProposalAnswer, ProposalOutcome, ProposalState, RevertOutcome, WorkerChangeRow, WorkerProposal, WorkerSettingRow, WorkerSettingsView } from "./generated/client-api";
 import type { AuthProvider, Change, ConnectionState, DaemonId, DefaultModels, DaemonStatus, LocationId, PermissionMode, ProjectId, SessionId, Snapshot } from "./types";
 
 export type Unsubscribe = () => void;
@@ -113,6 +113,8 @@ export interface OrchestratorApi {
   takeQueued(ref: TerminalRef, entry: number): Promise<TakenMessage>;
   /** Sends the messages of a queue on hold; resolves too when nothing was held (#3001). */
   releaseQueue(ref: TerminalRef): Promise<void>;
+  /** Hands waiting messages to the agent at its next pause, in the queue's order (#3218); refused `queue_gone`, `needs_turn_end`, `send_now_outdated`, or as `sendPrompt` is. */
+  sendNow(ref: TerminalRef, entries: number[]): Promise<void>;
   /** A pending permission prompt's whole input, whose preview may be cut; refused `prompt_closed` once it is answered or withdrawn (#3001). */
   readPermissionInput(ref: TerminalRef, prompt: number): Promise<string>;
   /** The agent requests waiting for the user's answer (#2284): the whole list now and whenever it changes; empty when the connection drops. */
@@ -311,6 +313,10 @@ export interface OrchestratorApi {
   listChildren(coordinator: string): Promise<ChildRow[]>;
   /** A coordinator's queue in position order (#2778 M5, FR-064). Refused `not_found`. The feed keeps the snapshot's `tasks` current. */
   listQueue(coordinator: string): Promise<TaskRow[]>;
+  /** The token use of a task or a session (#3141, contracts/client-api.md §1), for any role. Refused `not_found` when nothing is known of it. */
+  getTokenUse(subject: TokenSubject, period: Period): Promise<TokenUseView>;
+  /** Marks a suggestion of a project or coordinator done or not useful, or opens it again (#3141, contracts/client-api.md §2), for who may change. Refused `invalid`. */
+  markSuggestion(subject: TokenSubject, rule: TokenRule, key: string, state: MarkState): Promise<void>;
   /** A task's recorded plan (#2814 FR-021), for any role. Refused `not_found` for a task without one. */
   getTaskPlan(task: string): Promise<TaskPlan>;
   /** Moves a task in TODO to `position` (0 first; past the end means last); starts nothing (#2778 FR-065). Refused `not_found`, `task_running`, `task_finished`. */
@@ -1113,7 +1119,7 @@ export interface TerminalHandle {
   onOutput(cb: (event: TerminalEvent) => void): Unsubscribe;
 }
 
-export type { ChecksState, ClaudeMethod, ClaudeSignIn, ClaudeStateReport, ClaudeUnknownReason, ContentEntry, MemorySnapshot, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, QueuedView, ReviewDecision, SessionInputView, TakenMessage, TurnUsage, TurnView };
+export type { ChecksState, ClaudeMethod, ClaudeSignIn, ClaudeStateReport, ClaudeUnknownReason, ContentEntry, HandedView, MemorySnapshot, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, QueuedView, ReviewDecision, SessionInputView, TakenMessage, TurnUsage, TurnView };
 
 /** What a transcript shows (#2061 T266). `raw`: also thinking and the CLI lines no other entry
  * shows (kinds `thinking` and `raw`); entries are numbered within what is shown. */
@@ -1197,6 +1203,43 @@ export function createAuthSession(accessToken: string, identity: { name: string 
 }
 
 /** The client's own failures plus every code the orchestrator can answer with (FR-015: each maps to a translated line). */
+/** The token use of a task or a session as the orchestrator says it (#3141); its fields keep the wire's names. */
+export type {
+  AgentRow as UseAgentRow,
+  CauseRow,
+  CiRoundRow,
+  CompactionRow,
+  CoordinatorLink,
+  Comparison,
+  DoneRow,
+  EntryRow,
+  Evidence,
+  FailedRow,
+  Figures,
+  IncompleteNote,
+  MarkState,
+  Measures,
+  ModelRow,
+  Nothing,
+  PartRow,
+  PeakRow,
+  Period,
+  RebuildRow,
+  RowPart,
+  StartupRow,
+  SourceItem,
+  SideRow,
+  SourceRow,
+  Subject as TokenSubject,
+  SubjectKind,
+  SuggestionOwner,
+  SuggestionRow,
+  TokenRule,
+  TokenUseView,
+  ToolRow,
+  UseRow,
+} from "./generated/client-api";
+
 export type ApiErrorCode = "unauthenticated" | "unavailable" | "timeout" | ErrorCode;
 
 export class ApiError extends Error {

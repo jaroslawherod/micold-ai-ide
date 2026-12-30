@@ -102,7 +102,9 @@ impl Case {
     /// The saved queue's texts, `None` for no file.
     fn saved_texts(&self) -> Option<Vec<String>> {
         match self.saved() {
-            QueueLoad::Queue(entries) => Some(entries.into_iter().map(|m| m.text).collect()),
+            QueueLoad::Queue(entries) => {
+                Some(entries.into_iter().map(|m| m.message.text).collect())
+            }
             QueueLoad::None => None,
             QueueLoad::Damaged(reason) => panic!("the saved queue is damaged: {reason}"),
         }
@@ -178,6 +180,7 @@ async fn input_until(
                 phase,
                 hold,
                 queue,
+                ..
             }) = client.next().await.expect("stream open").unwrap()
             {
                 if session == id && done(&phase, hold, &queue) {
@@ -493,4 +496,78 @@ async fn quick_edits_are_saved_in_order() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(case.saved_texts(), Some(vec!["edit 19".to_string()]));
     state.stop_session(case.id());
+}
+
+/// #3218 FR-018: after a restart a message sent now and not received waits again, ahead of what was
+/// never sent now, on hold and marked, and is not sent by itself; the mark goes with an edit.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_sent_now_comes_back_marked_after_a_restart() {
+    let case = Case::new();
+    let state = case.daemon();
+    let _sender = queued(&state, case.id(), &[("q1", vec![]), ("q2", vec![])]).await;
+    case.saved_is(Some(&["q1", "q2"])).await;
+    let mut client = conn::connect(&state).await;
+    let (_, _, queue) = input_until(&mut client, case.id(), "both", |_, _, q| q.len() == 2).await;
+    let send_now = ClientMsg::SendNow {
+        req: 9,
+        session: case.id(),
+        entries: vec![queue[1].id],
+    };
+    let answer = request(&mut client, send_now, 9).await;
+    assert!(
+        matches!(answer, DaemonMsg::OperationOk { .. }),
+        "{answer:?}"
+    );
+    // Handed over, and so first; this stand-in reports nothing, so the daemon still has it.
+    case.saved_is(Some(&["q2", "q1"])).await;
+    let QueueLoad::Queue(saved) = case.saved() else {
+        panic!("a queue is saved");
+    };
+    assert_eq!(
+        saved.iter().map(|m| m.unsure).collect::<Vec<_>>(),
+        [true, false]
+    );
+    state.stop_session(case.id());
+    drop(state);
+    structured::clear_records(case.project.path());
+
+    let restarted = case.daemon();
+    let mut client = conn::connect(&restarted).await;
+    let (_, hold, queue) = input_until(&mut client, case.id(), "running, held", |p, _, q| {
+        *p == TurnPhase::Idle && !q.is_empty()
+    })
+    .await;
+    assert!(hold);
+    assert_eq!(texts(&queue), ["q2", "q1"]);
+    assert_eq!(
+        queue.iter().map(|q| q.unsure).collect::<Vec<_>>(),
+        [true, false]
+    );
+    let edit = ClientMsg::QueueEdit {
+        req: 10,
+        session: case.id(),
+        entry: queue[0].id,
+        text: "q2 again".into(),
+        keep: vec![],
+        pictures: None,
+    };
+    let answer = request(&mut client, edit, 10).await;
+    assert!(
+        matches!(answer, DaemonMsg::OperationOk { .. }),
+        "{answer:?}"
+    );
+    assert_eq!(
+        delivered(case.project.path()),
+        0,
+        "nothing delivered on hold"
+    );
+    case.saved_is(Some(&["q2 again", "q1"])).await;
+    let QueueLoad::Queue(saved) = case.saved() else {
+        panic!("a queue is saved");
+    };
+    assert!(
+        saved.iter().all(|m| !m.unsure),
+        "an edited message is another"
+    );
+    restarted.stop_session(case.id());
 }

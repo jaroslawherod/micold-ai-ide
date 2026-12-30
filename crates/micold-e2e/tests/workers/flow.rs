@@ -1,5 +1,5 @@
 //! F1, the flow of a project on kind (#3060, specs/3060-project-flows/quickstart.md B2): the pinned CLI in a worker's own pod works by
-//! it, from the issue to the merged pull request. The model is a script, `flow/rules.json`, which the fake GitHub answers by
+//! it, from the issue to the merged pull request and the closed issue. The model is a script, `flow/rules.json`, which the fake GitHub answers by
 //! ([`micold_e2e::trackers::fake_github`], `/__model`): it calls the program with the answers of the program before, as a worker does.
 //! `flow/project` is the project, which names that model in its `.claude/settings.json` and lets its tools run unasked: no
 //! person is here, and the CLI's own check of a tool call needs the real API.
@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use micold_e2e::platform::env::cluster_or_skip;
 use micold_e2e::platform::mcp_tools::on_daemon;
+use micold_e2e::trackers::gh::reaches_the_fake;
 use serde_json::{json, Value};
 
 use crate::crew::{Crew, TOKEN};
@@ -22,6 +23,13 @@ const ISSUE: u64 = 3_059;
 const PULL: u64 = 3_060;
 /// What the first rule answers.
 const BRIEF: &str = "Count the words of a file.";
+/// The acceptance lines of the issue: the hand-off answers each in its comment.
+const ACCEPTANCE: [&str; 2] = [
+    "Words are counted at any white space",
+    "The licences are listed",
+];
+/// How the comment with the plan of a task begins (#2814 FR-022).
+const PLAN: &str = "<!-- micold-plan:";
 /// How long the worker may take from its brief until its pull request waits for the owner: some twenty calls of a tool.
 const WORKS: Duration = Duration::from_secs(300);
 /// A project in another language than Micold's, with a check, a reviewer and one more step of its own.
@@ -210,8 +218,8 @@ fn given(said: &str) -> Vec<(&str, &str)> {
         .collect()
 }
 
-/// US1.1, US1.6, US2.1, US2.2, US3.1, US3.2, SC-001 to SC-003: a project in another language goes from its issue to the merged pull request by
-/// its flow. The worker changes the check and the rubric on its branch, and those of the default branch run. The next task, with the
+/// US1.1, US1.6, US2.1, US2.2, US3.1, US3.2, US6.1, SC-001 to SC-003, SC-006: a project in another language goes from its issue to the merged pull request by
+/// its flow, and its worker closes the issue before its pod goes. The worker changes the check and the rubric on its branch, and those of the default branch run. The next task, with the
 /// flow files gone, gets the light preset.
 #[test]
 fn f1_a_project_goes_from_its_issue_to_the_merge_by_its_flow_and_without_one_by_the_preset() {
@@ -222,11 +230,12 @@ fn f1_a_project_goes_from_its_issue_to_the_merge_by_its_flow_and_without_one_by_
     let api = Api::open(&cluster);
     let branch = DefaultBranch::of(&api);
     branch.has(&PROJECT);
+    let issue = format!("{BRIEF}\n\nAcceptance:\n- {}\n", ACCEPTANCE.join("\n- "));
     api.fake_control(
         "/__issue",
         Some(
             &json!({"repo": REPO, "number": ISSUE, "title": "Count words",
-            "body": BRIEF, "labels": []}),
+            "body": issue, "labels": []}),
         ),
     );
     let green = json!([{"name": "build", "conclusion": "SUCCESS"}]);
@@ -311,6 +320,8 @@ fn f1_a_project_goes_from_its_issue_to_the_merge_by_its_flow_and_without_one_by_
         ]
     );
 
+    // Before the merge: the worker's hand-off comments on the issue and closes it with `gh`.
+    reaches_the_fake(&cluster, &daemon);
     let item = Reviewed { task, pr: PULL };
     let merged = merges(&api, PULL);
     ok(decide(&api, &item, "approve", "h1"), "decide_task");
@@ -318,6 +329,29 @@ fn f1_a_project_goes_from_its_issue_to_the_merge_by_its_flow_and_without_one_by_
         (crew.task(&item.task)?["phase"] == "done").then_some(())
     });
     assert_eq!(merges(&api, PULL), merged + 1);
+
+    // The hand-off, in the session that is still open: its pod stays until the issue is dealt with.
+    let said = || format!("the worker's tools said:\n{}", Asked::of(&api).answers());
+    api.until_explained("the closed issue", WORKS, said, || {
+        let issues = api.fake_control("/__issues", None);
+        let mut issues = issues.as_array()?.iter();
+        let issue = issues.find(|i| i["repo"] == REPO && i["number"] == ISSUE)?;
+        (issue["state"] == "closed").then_some(())
+    });
+    let comments = api.fake_control("/__comments", None);
+    let comments = comments.as_array().expect("comments").iter();
+    let of_issue = comments
+        .filter(|c| c["repo"] == REPO && c["number"] == ISSUE)
+        .map(|c| c["body"].as_str().expect("a comment"));
+    // The orchestrator posted the plan there when the worker handed it in.
+    let (plans, results): (Vec<_>, Vec<_>) = of_issue.partition(|c| c.starts_with(PLAN));
+    let ([plan], [result]) = (&plans[..], &results[..]) else {
+        panic!("the plan and one comment of the hand-off, not {plans:?} and {results:?}");
+    };
+    assert!(plan.contains("Split at any white space."), "{plan}");
+    for line in ACCEPTANCE {
+        assert!(result.contains(&format!("- {line}: holds")), "{result}");
+    }
     crew.gone(&daemon, RELEASED);
 
     // Only the first rule: the worker looks at its flow and says no more.

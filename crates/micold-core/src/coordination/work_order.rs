@@ -128,10 +128,24 @@ pub const CAP_SESSION_PICKS: &str = "session-picks/1";
 /// not hold, since nobody would release it.
 pub const CAP_WORKER_HOLD: &str = "worker-hold/1";
 
+/// An orchestrator listing it in its verdict stores token use (#3141): a daemon sends
+/// `ClientMsg::TokenUse` only on a link whose verdict listed it.
+pub const CAP_TOKEN_USE: &str = "token-use/1";
+
+/// A daemon that hands over what it has not sent before its instance is deleted (#3141): the
+/// orchestrator sends `ClientMsg::TokenUseDrain` only to one that announced it. Daemon-announced
+/// only: not in [`ORCHESTRATOR_CAPABILITIES`].
+pub const CAP_TOKEN_USE_DRAIN: &str = "token-use-drain/1";
+
 /// A daemon that keeps the flow of a task and runs its worker by it (#3060): the orchestrator sends
 /// `PutTaskFlow` only to one that announced it, and starts no task on another. Daemon-announced only:
 /// not in [`ORCHESTRATOR_CAPABILITIES`].
 pub const CAP_TASK_FLOW: &str = "task-flow/1";
+
+/// A daemon that hands waiting messages to a busy agent at its next pause (#3218): the orchestrator
+/// sends `SendNow` only to one that announced it. Daemon-announced only: not in
+/// [`ORCHESTRATOR_CAPABILITIES`].
+pub const CAP_SEND_NOW: &str = "send-now/1";
 
 /// A daemon that renders an entry's draft comments without sending them, and marks them sent
 /// afterwards (#3178): the orchestrator sends `ReviewRender` and `ReviewMarkSent` only to one that
@@ -147,6 +161,7 @@ pub const ORCHESTRATOR_CAPABILITIES: &[&str] = &[
     CAP_DAEMON_FACTS,
     CAP_COORDINATOR_AREA_BACKUP,
     CAP_WORKER_HOLD,
+    CAP_TOKEN_USE,
 ];
 
 /// Whether `capabilities` list [`CAP_COORDINATOR_AREA_BACKUP`] (#2460 M4).
@@ -973,6 +988,10 @@ mod tests {
     fn the_orchestrator_announces_the_peer_capability() {
         assert!(ORCHESTRATOR_CAPABILITIES.contains(&"mcp-peer/1"));
         assert_eq!(CAP_MCP_PEER, "mcp-peer/1");
+        assert_eq!(CAP_TOKEN_USE, "token-use/1");
+        assert!(ORCHESTRATOR_CAPABILITIES.contains(&CAP_TOKEN_USE));
+        assert_eq!(CAP_TOKEN_USE_DRAIN, "token-use-drain/1");
+        assert!(!ORCHESTRATOR_CAPABILITIES.contains(&CAP_TOKEN_USE_DRAIN));
         assert_eq!(CAP_COORDINATOR_AREA, "coordinator-area/1");
         assert_eq!(CAP_COORDINATOR_CALL, "coordinator-call/1");
         assert_eq!(CAP_WORKSPACE_PROVISION, "workspace-provision/1");

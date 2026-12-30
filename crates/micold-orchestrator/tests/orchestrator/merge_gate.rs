@@ -8,6 +8,7 @@ use micold_core::coordination::board::{
     DecidedPr, DecisionKind, Gate, MoveCause, Phase, PrResult, Ready,
 };
 use micold_core::coordination::pr_monitor::{Ci, PrDetails, PrState, ReviewLink};
+use micold_core::fleet::record::TenantId;
 use micold_core::trackers::github::GithubRepo;
 use micold_orchestrator::coordination::board::Projects;
 use micold_orchestrator::coordination::board_store::{Advanced, Loaded, Reads};
@@ -15,11 +16,13 @@ use micold_orchestrator::coordination::decisions_store::{
     DecideRefusal, NewDecision, StoredDecision,
 };
 
+use micold_core::coordination::hand_off::{HandOff, HandOffState};
 use micold_core::coordination::message::{MessageKind, MessageStore, Outcome};
 use micold_core::coordination::unit::{UnitId, UnitState};
 use micold_core::fleet::store::UnitStore;
 use micold_daemon::trackers::github_http::{GhRest, NoAnswer};
 use micold_orchestrator::coordination::board::reported;
+use micold_orchestrator::coordination::hand_offs_store::SqlHandOffsStore;
 use micold_orchestrator::coordination::holds::OrderedBy;
 use micold_orchestrator::coordination::merge_gate::{
     self, retry, run, Asked, GateEnv, Target, MAX_NOTE_BYTES,
@@ -66,6 +69,8 @@ impl World {
             registry: None,
             removed: None,
             lost: None,
+            back: None,
+            daemons: None,
             fresh: false,
             now,
         };
@@ -589,6 +594,22 @@ impl World {
         let unit = units.iter().find(|u| u.record.id.as_str() == unit);
         unit.unwrap().record.state
     }
+
+    /// The hand-off of `task`, which is done, comes to its end, and with it `unit`; until then the unit stays (#3060).
+    fn ends_with_its_hand_off(&self, hub: &Arc<Hub>, task: &str, unit: &str) {
+        let before = self.unit_state(unit);
+        assert_ne!(before, UnitState::Done, "its hand-off is open");
+        let store = SqlHandOffsStore::new(self.db.clone(), TenantId::default());
+        let open = store.get(task).unwrap().expect("a hand-off");
+        let state = HandOffState::Ended;
+        let ended = HandOff {
+            state,
+            ..open.clone()
+        };
+        assert!(store.change(task, &open, &ended).unwrap());
+        assert_eq!(self.gate(hub), [""; 0], "it merged nothing");
+        assert_eq!(self.unit_state(unit), UnitState::Done);
+    }
 }
 
 const MERGED: &str = "PUT repos/octo/repo/pulls/12/merge h1 squash";
@@ -609,8 +630,7 @@ fn an_approved_item_merges_once_at_the_approved_head_and_its_unit_is_closed() {
         assert_eq!(entry, "ann item.approved repo#12@h1");
         assert_eq!(w.gate(&hub), ["ann item.merged repo#12@h1 approved"]);
         assert_eq!(w.phase(&task), "done");
-        assert_eq!(w.unit_state(&unit), UnitState::Done);
-        assert_eq!(w.gate(&hub), [""; 0]);
+        w.ends_with_its_hand_off(&hub, &task, &unit);
         assert_eq!(hub.writes(), [MERGED]);
         let t = w.queue.get(&task).unwrap().unwrap();
         assert!(!t.merged_without_approval);
@@ -620,7 +640,7 @@ fn an_approved_item_merges_once_at_the_approved_head_and_its_unit_is_closed() {
 }
 
 /// #2915 FR-035: an item that is done is over for its worker, whoever merged it, and also when there
-/// was nothing to merge; one that is open keeps its worker's unit.
+/// was nothing to merge, once its hand-off is over; one that is open keeps its worker's unit.
 #[test]
 fn the_unit_of_every_item_that_is_done_is_closed() {
     each(|w| {
@@ -633,7 +653,7 @@ fn the_unit_of_every_item_that_is_done_is_closed() {
         w.advance();
         assert_eq!(w.phase(&task), "done");
         assert_eq!(w.gate(&hub), [""; 0], "it merged nothing");
-        assert_eq!(w.unit_state(&unit), UnitState::Done);
+        w.ends_with_its_hand_off(&hub, &task, &unit);
         assert_eq!(hub.writes(), [""; 0]);
     });
     each(|w| {
@@ -645,7 +665,7 @@ fn the_unit_of_every_item_that_is_done_is_closed() {
         w.advance();
         assert_eq!(w.phase(&task), "done");
         w.gate(&hub);
-        assert_eq!(w.unit_state(&unit), UnitState::Done);
+        w.ends_with_its_hand_off(&hub, &task, &unit);
     });
     // A worker that failed after its pull request was merged is over too.
     each(|w| {
@@ -660,7 +680,7 @@ fn the_unit_of_every_item_that_is_done_is_closed() {
         w.read_at(&monitor, "h1", "", PrState::Merged, Ci::Passing);
         w.advance();
         w.gate(&hub);
-        assert_eq!(w.unit_state(&unit), UnitState::Done);
+        w.ends_with_its_hand_off(&hub, &task, &unit);
     });
 }
 

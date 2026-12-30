@@ -794,6 +794,67 @@ impl Supervisor {
             .unwrap_or(TargetState::Unknown)
     }
 
+    /// The volume of `id` holds no certificate, so it never links again (#3156): the row says so
+    /// for good, and then its pod goes. The volume stays. One whose state or target moved meanwhile
+    /// is left; a write or a stop that failed is made again while the target says the volume is
+    /// empty. `true`: the row was written.
+    pub async fn give_up_emptied(&self, id: &str) -> bool {
+        if self.0.reserve(id).is_none() {
+            return false;
+        }
+        let _slot = SlotGuard(Arc::clone(&self.0), id.to_owned());
+        let Ok(row) = self.row(id).await else {
+            return false;
+        };
+        if !matches!(
+            row.state.kind(),
+            StateKind::Running | StateKind::VersionMismatch | StateKind::Failed
+        ) {
+            return false;
+        }
+        let Ok(provisioner) = self.0.provisioner(row.kind) else {
+            return false;
+        };
+        // What the caller saw is older than the slot.
+        if self.target(id).await != TargetState::Emptied {
+            return false;
+        }
+        let marked = row.desired == Desired::Stopped
+            && matches!(&row.state, ProvisionState::Failed { failure } if failure.cause == CAUSE_VOLUME_REPLACED);
+        if !marked {
+            let record = FailureRecord {
+                step: Step::AwaitLink,
+                cause: CAUSE_VOLUME_REPLACED.to_owned(),
+                reason: "the volume holds no certificate of this daemon".to_owned(),
+                elapsed_ms: 0,
+            };
+            let (owned, now) = (id.to_owned(), self.0.now());
+            let written = self
+                .0
+                .db(move |s| {
+                    let state = ProvisionState::Failed {
+                        failure: record.clone(),
+                    };
+                    s.set_state(&owned, &state, Some(&record), now)?;
+                    s.set_desired(&owned, Desired::Stopped, now).map(|_| ())
+                })
+                .await;
+            // Without its pod the target no longer reads as emptied, so nothing would come back.
+            if let Err(error) = written {
+                tracing::warn!(id, %error, "provisioning: an emptied volume was not recorded; its pod stays");
+                return false;
+            }
+        }
+        let stopped = tokio::time::timeout(TARGET_DEADLINE, provisioner.stop(&row))
+            .await
+            .map_err(|_| "no answer in time".to_owned())
+            .and_then(|stopped| stopped.map_err(|failure| failure.reason()));
+        if let Err(reason) = stopped {
+            tracing::warn!(id, %reason, "provisioning: the pod of an emptied volume was not stopped");
+        }
+        !marked
+    }
+
     /// [`Provisioner::rolling`] of daemon `id`, within the time a target has to answer: `false` for
     /// no such row, `None` when that cannot be told.
     pub async fn rolling(&self, id: &str) -> Option<bool> {

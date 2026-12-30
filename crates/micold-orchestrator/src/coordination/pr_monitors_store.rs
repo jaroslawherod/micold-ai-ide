@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 
+use micold_core::coordination::board::Follow;
 use micold_core::coordination::pr_monitor::{
     Ci, CiReason, Mergeable, PrDetails, PrRecord, PrState, Review,
 };
@@ -196,6 +197,35 @@ impl SqlPrStore {
     /// The units of the items that did not end.
     pub fn open_item_units(&self) -> Result<std::collections::BTreeSet<String>, StoreError> {
         self.units_of_items(" AND phase IN ('todo', 'plan', 'implement', 'ci', 'review_ship')")
+    }
+
+    /// The units of the open items of which more pull requests are to come: the worker said so, or
+    /// a part merged and the next one has not ended the task (#2814 FR-039).
+    pub fn units_with_more_to_come(
+        &self,
+    ) -> Result<std::collections::BTreeSet<String>, StoreError> {
+        let rows = self.db.run(async {
+            sqlx::query(
+                "SELECT unit_id, follow FROM queue_tasks WHERE tenant_id = $1 \
+                 AND unit_id IS NOT NULL AND follow IS NOT NULL \
+                 AND phase IN ('todo', 'plan', 'implement', 'ci', 'review_ship')",
+            )
+            .bind(self.tenant())
+            .fetch_all(self.db.pool())
+            .await
+        })?;
+        rows.iter()
+            .map(|row| {
+                let text: String = row.try_get("follow")?;
+                let follow: Follow =
+                    serde_json::from_str(&text).map_err(|e| sqlx::Error::Decode(e.into()))?;
+                let more = follow.more || follow.parts > 0;
+                more.then(|| row.try_get::<String, _>("unit_id"))
+                    .transpose()
+            })
+            .filter_map(Result::transpose)
+            .collect::<Result<_, sqlx::Error>>()
+            .map_err(|e| self.db.corrupt(format!("what a worker said follows: {e}")))
     }
 
     /// The units of the items on hold (#2956).

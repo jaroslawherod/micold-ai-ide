@@ -74,15 +74,30 @@ pub fn main() {
     // (#1531). Same reasons as `status-line`: no runtime, log or singleton, and stdout carries only
     // the chosen token and host.
     let mut args = std::env::args_os().skip(1);
+    // `token-use-check <conversation.jsonl> [--sizes]` (#3141): prints what the analysis makes of
+    // a recorded conversation and exits. It reads the files alone: no runtime, log or singleton.
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("token-use-check")) {
+        let rest: Vec<std::ffi::OsString> = std::env::args_os().skip(2).collect();
+        std::process::exit(crate::platform::runtime::token_use_check(&rest));
+    }
     if args.next().as_deref() == Some(std::ffi::OsStr::new("gh-token")) {
         let rest: Vec<std::ffi::OsString> = args.collect();
         std::process::exit(crate::access::gh_shim::main(&rest));
+    }
+    // `agent-tools <arguments>`: the `micold` command of a session's shell (#3180). Same reasons as
+    // `status-line`: no runtime, log or singleton, and stdout carries only the tool's result.
+    let mut args = std::env::args_os().skip(1);
+    if args.next().as_deref() == Some(std::ffi::OsStr::new(crate::platform::mcp::command::MODE)) {
+        let rest: Vec<std::ffi::OsString> = args.collect();
+        std::process::exit(crate::platform::mcp::command::main(&rest));
     }
     // No `announce_running` here: the installer's `AppMutex` prompt asks the user to close the app,
     // and a windowless daemon cannot be closed, so setup would never get past it. Setup stops the
     // daemon itself instead, in `[Code] PrepareToInstall` (feature 030, research R12).
     // Started from inside a session, the daemon must not hand its own children that session's mark.
     std::env::remove_var(crate::sessions::worktree_procs::SESSION_CWD_VAR);
+    // Nor that session's binding to its tool server (#3180).
+    std::env::remove_var(micold_core::platform::mcp::command::BINDING_VAR);
     // As a container's PID 1 the daemon leaves an init behind to reap orphans (#2763).
     crate::platform::init::split_off_if_pid_one();
     if let Ok(exe) = std::env::current_exe() {

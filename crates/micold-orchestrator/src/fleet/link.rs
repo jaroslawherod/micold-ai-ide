@@ -270,6 +270,27 @@ async fn blocking<T: Send + 'static>(
         .map_err(io::Error::other)
 }
 
+/// Notes for the failed workers of `daemon` that it is another process; the boot id is stored by then,
+/// so nothing else would note it after a failure.
+async fn note_restarted(services: Arc<crate::platform::runtime::Services>, daemon: String) {
+    for wait in [1, 5, 30, 0] {
+        let (services, id) = (Arc::clone(&services), daemon.clone());
+        let noted = tokio::task::spawn_blocking(move || {
+            services.coordination.queue.note_daemon_restarted(&id)
+        });
+        match noted.await {
+            Ok(Ok(())) => return,
+            Ok(Err(error)) => {
+                tracing::warn!(daemon, %error, "the restart of a daemon was not noted for its workers");
+            }
+            Err(error) => {
+                tracing::warn!(daemon, %error, "the restart of a daemon was not noted for its workers");
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+    }
+}
+
 /// With a CA, a daemon announcing `cert-renew` is challenged and its certificate decides the
 /// link's id: an announced id that differs is ignored, logged and audited (FR-016). A daemon
 /// without a certificate keeps socket trust (R12), unless its id is an enrolled one, which must
@@ -699,6 +720,13 @@ where
     let (_, _, restarted) = shared
         .tasks()
         .observe_restart(daemon.as_str(), announcement.boot_id.as_deref());
+    if let Some(services) = shared.services().filter(|_| restarted) {
+        // No session outlives its daemon: a failed worker that is live now was started again (#2904).
+        tokio::spawn(note_restarted(
+            Arc::clone(services),
+            daemon.as_str().to_owned(),
+        ));
+    }
     {
         // A stateless daemon back with an empty catalog lists its placed projects again, then the
         // registry follows what it lists (#2277, research R2): in one task, so the two never
@@ -824,6 +852,19 @@ where
                         // link's frame is not its facts.
                         if shared.registry().confirmed_link(daemon) == Some(link) {
                             shared.facts().store(daemon.as_str(), link, *facts, shared.now(), shared.wall_secs());
+                        }
+                    }
+                    Inbound::TokenUse(batch) => {
+                        // The clock of a board move; the link's has only seconds.
+                        let received = crate::coordination::board::wall_ms();
+                        if let Some(services) = shared.services() {
+                            let writer = Arc::clone(&services.token_use);
+                            let tenant = announcement.tenant.clone();
+                            let tenant = tenant.unwrap_or_else(|| {
+                                micold_core::fleet::record::TenantId::default().as_str().to_owned()
+                            });
+                            let (daemon, tx) = (daemon.as_str().to_owned(), ping_tx.clone());
+                            tokio::spawn(store_token_use(writer, tenant, daemon, *batch, received, tx));
                         }
                     }
                     Inbound::AreaBundle(part) => {
@@ -1062,6 +1103,8 @@ fn park(shared: &Arc<Shared>, daemon: &WireDaemonId, unhook: Option<u64>) {
 
 enum Inbound {
     Handled,
+    /// A batch of a session's token use (#3141).
+    TokenUse(Box<micold_core::sessions::token_use::UseBatch>),
     /// A `RenewRequest` with its CSR (#1729 FR-011).
     Renew(String),
     /// A `PeerCall` from a daemon that announced `mcp-peer/1` (#1727).
@@ -1084,6 +1127,33 @@ enum Inbound {
     Goodbye,
     /// A frame that is not a message: the link is treated as silent.
     Invalid,
+}
+
+/// Stores `batch` and answers the daemon, which sends its next one only then (#3141).
+async fn store_token_use(
+    writer: Arc<crate::sessions::token_use::TokenUse>,
+    tenant: String,
+    daemon: String,
+    batch: micold_core::sessions::token_use::UseBatch,
+    received: i64,
+    tx: mpsc::Sender<Bytes>,
+) {
+    let n = batch.n;
+    let told = Arc::clone(&writer);
+    let stored =
+        tokio::task::spawn_blocking(move || writer.store(&tenant, &daemon, &batch, received)).await;
+    let stored = match stored {
+        Ok(crate::sessions::token_use::Stored::Done(touched)) => {
+            told.tell(touched);
+            true
+        }
+        _ => false,
+    };
+    match control_payload(&DaemonMsg::TokenUseStored { n, stored }) {
+        // A closed link: the daemon sends the batch again on the next one.
+        Ok(payload) => drop(tx.send(Bytes::from(payload)).await),
+        Err(error) => tracing::warn!(%error, "a token-use answer was not encoded"),
+    }
 }
 
 /// The capabilities `inbound` acts on, from the daemon's announcement.
@@ -1148,6 +1218,7 @@ fn inbound(hub: &Hub, daemon: &WireDaemonId, caps: Caps, payload: &[u8]) -> Inbo
                     bundle,
                 })
             }
+            Ok(ClientMsg::TokenUse { batch }) => Inbound::TokenUse(Box::new(batch)),
             Ok(ClientMsg::LinkAck { conn, seq }) => {
                 hub.daemon_acked(daemon, conn.0, seq);
                 Inbound::Handled

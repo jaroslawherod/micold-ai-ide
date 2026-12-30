@@ -27,6 +27,7 @@ L17|local-a|a coordinator created through the client API: its own DaemonInstance
 L26|local-a|the coordinator desk in Chromium against the real stack: pick both default models in Settings and see them in the first coordinator's header (#2992), create two coordinators in the page, a reload keeps the second selected, All sessions and back, each runs with a composer (the second once the first is removed: one pod fits the runner), remove both (#2989)
 L20|local-c|a rerun keeps a coordinator's daemon, claim, Claude login file, conversation and its worker's session record (BUG-2829)
 L21|local-c|the coordinator's pod stopped for three times relinkSeconds: the same daemon and claim, all of L20 kept
+L29|local-c|the user's daemon, recorded as version mismatch on a volume without its certificate, is replaced after the orchestrator starts over it; its claim stays (#3156)
 L22|local-d|the node stopped and started: the same daemon and claim, all of L20 kept
 L28|local-d|the stack off for longer than the daemon's certificate lasts: the same daemon and claim, all of L20 kept, one `daemon.reenrolled` in the audit trail (#3064)
 L23|local-d|down, then up on a new cluster: the same coordinator and daemon, all of L20 kept

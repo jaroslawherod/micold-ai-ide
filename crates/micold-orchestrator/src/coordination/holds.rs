@@ -5,9 +5,10 @@ use std::collections::BTreeMap;
 
 use micold_core::coordination::board::{
     self, FirstMark, Gate, Item, Kind, Lacks, MoveCause, Obstacle, Phase, Pool, Slot, StartState,
-    WaitCause,
+    WaitCause, Worker,
 };
 use micold_core::coordination::briefing::{orders_paragraph, HeldTask};
+use micold_core::coordination::hand_off::{message_to_finished, Message};
 use micold_core::coordination::unit::StoredUnit;
 use micold_core::coordination::worker_pod::{Ended, WorkerState};
 use micold_core::fleet::store::UnitStore;
@@ -227,6 +228,15 @@ impl Loaded {
     pub fn resume(&mut self, id: &str, now: i64) -> bool {
         if !self.item_mut(id).is_some_and(|i| i.resume(now)) {
             return false;
+        }
+        // A worker that was stopped or failed starts with this change, so its mark goes with it (#2904).
+        let facts = self.facts.get_mut(id);
+        if let Some(facts) = facts.filter(|f| matches!(f.worker, Worker::Stopped | Worker::Failed))
+        {
+            facts.worker = Worker::Running;
+            if let Some(item) = self.item_mut(id) {
+                item.dead_since = None;
+            }
         }
         self.ordered(id, |t| {
             t.hold = None;
@@ -733,6 +743,7 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::TerminalInput { session, .. }
         // They put waiting messages, or a new text for one, into the session (#3001).
         | RequestBody::ReleaseQueue { session, .. }
+        | RequestBody::SendNow { session, .. }
         | RequestBody::EditQueued { session, .. }
         | RequestBody::AnswerPermission { session, .. } => Some(Named::Session(session)),
         RequestBody::StartWorkerSession { unit } => Some(Named::Unit(unit)),
@@ -798,6 +809,7 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::ListTickets { .. }
         | RequestBody::GetSettings { .. }
         | RequestBody::GetPlanUsage { .. }
+        | RequestBody::GetTokenUse { .. }
         | RequestBody::RefreshClaudeState { .. }
         | RequestBody::RenderPromptTemplate { .. }
         | RequestBody::UpdateSettings { .. }
@@ -836,6 +848,7 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::ListQueue { .. }
         | RequestBody::ReorderQueueTask { .. }
         | RequestBody::CancelQueueTask { .. }
+        | RequestBody::MarkSuggestion { .. }
         | RequestBody::HoldTask { .. }
         | RequestBody::SetTaskAutoFix { .. }
         | RequestBody::ResumeTask { .. }
@@ -894,11 +907,14 @@ pub fn units_at<'u>(
     })
 }
 
-/// The room that `cause` waits for, in words.
-fn room_words(cause: Option<&WaitCause>) -> String {
+/// What `cause` waits for, in words.
+pub(super) fn room_words(cause: Option<&WaitCause>) -> String {
     match cause {
-        Some(WaitCause::Phase { phase }) => format!("a place in {}", phase.label()),
+        Some(WaitCause::Phase { phase, .. }) => format!("a place in {}", phase.label()),
         Some(WaitCause::Machine) => "room on its machine".to_owned(),
+        Some(WaitCause::Dependency | WaitCause::OnHoldDependency) => {
+            "the task it comes after".to_owned()
+        }
         _ => "the room it needs".to_owned(),
     }
 }
@@ -934,6 +950,29 @@ pub fn guard(
         ),
     ))
 }
+
+/// Refuses a message for the worker `named` once its task is finished and handed off (#3060 FR-034): it
+/// would be stored and never read. Whether its hand-off is under way, which a message goes to (FR-033).
+/// **Blocking.**
+///
+/// # Errors
+///
+/// `task_finished`, or `internal`.
+pub(super) fn takes_messages(
+    queue: &SqlQueueStore,
+    named: Named<'_>,
+) -> Result<bool, CoordinatorCallError> {
+    let Some((_, state)) = queue.finished_worker(named).map_err(internal)? else {
+        return Ok(false);
+    };
+    match message_to_finished(state) {
+        Message::Deliver => Ok(true),
+        Message::Refuse(why) => Err(refusal(TASK_FINISHED, why)),
+    }
+}
+
+/// The code of a message for the worker of a finished task.
+const TASK_FINISHED: &str = "task_finished";
 
 /// Refuses what the worker `unit` reports, asks or records while its task is on hold: what was accepted
 /// before counts (FR-006). **Blocking.**

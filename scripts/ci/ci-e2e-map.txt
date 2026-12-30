@@ -51,6 +51,7 @@ crates/micold-e2e/src/bin/micold-fake-github.rs|core,tokens2
 crates/micold-e2e/src/trackers/fake_github.rs|core,auth2,tokens2,workers
 crates/micold-e2e/src/trackers/fake_jira.rs|core,tokens2
 crates/micold-e2e/src/trackers/fake_upstream.rs|core,tokens2
+crates/micold-e2e/src/trackers/gh*|core,tokens2,workers
 crates/micold-e2e/src/access/signin.rs|core,auth2
 crates/micold-e2e/src/access/fake_idp.rs|core,auth2
 crates/micold-e2e/src/bin/micold-fake-idp.rs|core,auth2
@@ -121,6 +122,7 @@ packaging/orchestrator/Dockerfile|core,provisioning,prod,local
 flow/*|core
 packaging/sandbox/*|core
 scripts/checks/flow-plugin-smoke.*|core
+scripts/checks/token-use-smoke.*|core
 crates/micold-e2e/src/sessions/fake_model.rs|core,workers
 crates/micold-e2e/src/bin/micold-fake-model.rs|core
 scripts/e2e/e2e-kind.sh|core,breakage,provisioning,auth2,tokens2,listener,listener2,coordinator,workers,workers2

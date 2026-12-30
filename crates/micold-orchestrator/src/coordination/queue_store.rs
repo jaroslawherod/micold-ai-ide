@@ -3,17 +3,21 @@
 //! by the board alone (`db/board.rs`, #2814), which bumps the row's `version` with them.
 
 use std::collections::BTreeSet;
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, RwLock};
 
 use micold_core::access::worker_access::AccessRefusal;
 use micold_core::coordination::board::{
-    AutoFix, BlockCause, Ending, Evidence, ItemState, Phase, ReviewClock, Slot, TroubleRecord,
+    AutoFix, BlockCause, Ending, Evidence, Follow, ItemState, Phase, ReviewClock, Slot,
+    TroubleRecord,
 };
+use micold_core::coordination::hand_off::HandOffState;
 use micold_core::coordination::kanban::KanbanDefaults;
 use micold_core::coordination::pr_monitor::CheckLink;
 use micold_core::coordination::queue::{
     enqueue_check, BlockedCause, Enqueue, EnqueueRefusal, Task, TaskState,
 };
+use micold_core::coordination::unit::UnitId;
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::StoreError;
 use micold_core::platform::client_api::flow_refusal::FlowRefusal;
@@ -35,7 +39,7 @@ pub(crate) const COLUMNS: &str =
      machine_wait, attempt, reject_note, review_reminded_at, review_since, review_waited, \
      merged_without_approval, start_refusal, auto_start_held, last_start, start_cause, told_at, \
      on_hold_at, on_hold_by, on_hold_for, resumed_at, hold_note, first_order, first_by, first_at, \
-     orders, trouble, auto_fix, flow_refusal";
+     orders, trouble, auto_fix, flow_refusal, follow, dead_since, slot_released";
 
 /// One pull request whose failed checks brought its item back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,6 +87,8 @@ pub struct StoredTask {
     pub failure_log: Vec<Failure>,
     /// What already returned it (FR-018).
     pub evidence: Evidence,
+    /// What its worker said about the pull requests that follow (#2814 FR-039).
+    pub follow: Follow,
     /// What is remembered of its failed checks and conflicts (#3072).
     pub trouble: TroubleRecord,
     /// Whether its worker fixes them without being asked, before what its coordinator says.
@@ -91,6 +97,8 @@ pub struct StoredTask {
     pub plan_invalid: Option<String>,
     /// Its worker waits for room on its machine to go on.
     pub machine_wait: bool,
+    /// Since when its worker is dead, Unix seconds (#2904).
+    pub dead_since: Option<i64>,
     /// Which start of it this is: one more after each rejection to TODO.
     pub attempt: u32,
     /// What the user wrote when it was sent back to TODO.
@@ -160,7 +168,17 @@ impl StoredTask {
         matches!(&self.place, ItemState::Open(o) if o.on_hold())
     }
 
-    /// Since when it waits for room after a hold, Unix seconds.
+    /// Whether it is counted in its phase (FR-010).
+    pub fn holds_slot(&self) -> bool {
+        matches!(&self.place, ItemState::Open(o) if o.holds_slot())
+    }
+
+    /// Whether it gave its slot up because its worker is dead (#2904).
+    pub fn released(&self) -> bool {
+        matches!(&self.place, ItemState::Open(o) if o.slot == Slot::Released)
+    }
+
+    /// Since when it waits for room after a hold, or after its worker was dead, Unix seconds.
     pub fn waits_since(&self) -> Option<i64> {
         match &self.place {
             ItemState::Open(o) => match o.slot {
@@ -193,7 +211,10 @@ impl StoredTask {
 
 /// A JSON column; empty when it is null. One that does not parse is an error: evidence read as empty
 /// would return the item for what already returned it.
-fn json_of<T: Default + DeserializeOwned>(row: &AnyRow, name: &str) -> Result<T, sqlx::Error> {
+pub(super) fn json_of<T: Default + DeserializeOwned>(
+    row: &AnyRow,
+    name: &str,
+) -> Result<T, sqlx::Error> {
     let text: Option<String> = row.try_get(name)?;
     text.map_or_else(
         || Ok(T::default()),
@@ -235,6 +256,9 @@ pub struct SqlQueueStore {
     pub(super) unstopped: RwLock<BTreeSet<String>>,
     /// What the last look saw of the daemons (#2956).
     pub(super) look: RwLock<Option<Arc<super::host_room::Look>>>,
+    /// How often a look took the place of one that knew another cluster, counted under the lock of
+    /// `look`.
+    pub(super) cluster_changes: AtomicU64,
 }
 
 impl SqlQueueStore {
@@ -258,14 +282,7 @@ impl SqlQueueStore {
         &self,
         named: super::holds::Named<'_>,
     ) -> Result<Option<(String, bool)>, StoreError> {
-        let (column, id) = match named {
-            super::holds::Named::Session(id) => ("session_id", id),
-            super::holds::Named::Unit(id) => ("id", id),
-            // Its unit is looked up before: what cannot be read is refused.
-            super::holds::Named::Location(_) => {
-                return Err(self.db.corrupt("a location was not read as its unit"))
-            }
-        };
+        let (column, id) = self.named_by(named)?;
         self.db.run(async {
             let sql = format!(
                 "SELECT t.id, t.on_hold_at FROM queue_tasks t \
@@ -280,6 +297,51 @@ impl SqlQueueStore {
                 .await?;
             Ok(row.map(|(task, held)| (task, held.is_some())))
         })
+    }
+
+    /// The column of `units` that `named` is in, and its value.
+    fn named_by<'n>(
+        &self,
+        named: super::holds::Named<'n>,
+    ) -> Result<(&'static str, &'n str), StoreError> {
+        match named {
+            super::holds::Named::Session(id) => Ok(("session_id", id)),
+            super::holds::Named::Unit(id) => Ok(("id", id)),
+            // Its unit is looked up before: what cannot be read is refused.
+            super::holds::Named::Location(_) => {
+                Err(self.db.corrupt("a location was not read as its unit"))
+            }
+        }
+    }
+
+    /// The unit of the worker `named` when its task is Done, and where the hand-off of that stands; none
+    /// for a task without one (#3060 FR-034).
+    pub(super) fn finished_worker(
+        &self,
+        named: super::holds::Named<'_>,
+    ) -> Result<Option<(UnitId, Option<HandOffState>)>, StoreError> {
+        let (column, id) = self.named_by(named)?;
+        let row: Option<(String, Option<String>)> = self.db.run(async {
+            let sql = format!(
+                "SELECT u.id, h.state FROM queue_tasks t \
+                 JOIN units u ON u.tenant_id = t.tenant_id AND u.id = t.unit_id \
+                 LEFT JOIN task_hand_offs h ON h.tenant_id = t.tenant_id AND h.task_id = t.id \
+                 WHERE t.tenant_id = $1 AND u.{column} = $2 AND t.phase = 'done'"
+            );
+            sqlx::query_as(&sql)
+                .bind(self.tenant())
+                .bind(id.to_owned())
+                .fetch_optional(self.db.pool())
+                .await
+        })?;
+        let Some((unit, state)) = row else {
+            return Ok(None);
+        };
+        let read = |text: String| {
+            let state = HandOffState::parse(&text);
+            state.ok_or_else(|| self.db.corrupt(format!("a hand-off is {text:?}")))
+        };
+        Ok(Some((UnitId::new(unit), state.map(read).transpose()?)))
     }
 
     /// Whether an open task is to run first (#2956). **Blocking.**
@@ -302,6 +364,7 @@ impl SqlQueueStore {
             tenant,
             kanban: RwLock::default(),
             look: RwLock::default(),
+            cluster_changes: AtomicU64::default(),
             unstopped: RwLock::default(),
         }
     }
@@ -345,10 +408,12 @@ impl SqlQueueStore {
             bounces: u32::try_from(row.try_get::<i64, _>("bounces")?).unwrap_or(0),
             failure_log: json_of(row, "failure_log")?,
             evidence: json_of(row, "return_evidence")?,
+            follow: json_of(row, "follow")?,
             trouble: json_of(row, "trouble")?,
             auto_fix: AutoFix::parse(row.try_get("auto_fix")?),
             plan_invalid: row.try_get("plan_invalid")?,
             machine_wait: row.try_get::<i64, _>("machine_wait")? != 0,
+            dead_since: row.try_get("dead_since")?,
             attempt: u32::try_from(row.try_get::<i64, _>("attempt")?).unwrap_or(1),
             reject_note: row.try_get("reject_note")?,
             review: ReviewClock {

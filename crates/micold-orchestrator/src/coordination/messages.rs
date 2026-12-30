@@ -621,6 +621,20 @@ pub fn settle_exited(
     Ok(changed)
 }
 
+/// [`settle_exited`] as the exit watch runs it: an end is a capacity transition, whether or not a
+/// place in a phase opens (#2958). The units whose state changed.
+pub fn settle_ended(
+    env: &super::queue::QueueEnv<'_>,
+    stopped: &[String],
+) -> Result<Vec<String>, CoordinatorCallError> {
+    let needed = super::board_sessions::needed_units(env)?;
+    let changed = settle_exited(&env.message_env(), stopped, &needed)?;
+    if !changed.is_empty() {
+        env.queue.bump_capacity().map_err(internal)?;
+    }
+    Ok(changed)
+}
+
 /// How often [`watch_worker_exits`] looks for a capacity change (research R18): a coordinator
 /// running again, a daemon coming or going, a selection changing. Within SC-009's 5 s.
 const CAPACITY_WATCH: std::time::Duration = std::time::Duration::from_secs(2);
@@ -656,6 +670,8 @@ pub struct LostWatch {
     stopped: std::collections::BTreeSet<String>,
     /// Since when each daemon is offline, as this process watched it: a restart starts again.
     away: std::collections::BTreeMap<String, i64>,
+    /// The same for one without a record that a worker runs on (#2904).
+    gone: std::collections::BTreeMap<String, i64>,
     /// The daemons waited for without a limit while offline (BUG-2829).
     kept: std::collections::BTreeSet<String>,
 }
@@ -700,14 +716,31 @@ impl LostWatch {
     ) -> std::collections::BTreeSet<String> {
         use micold_core::platform::client_api::messages::DaemonStatus;
         let earlier = std::mem::take(&mut self.away);
+        let was_gone = std::mem::take(&mut self.gone);
         let before = std::mem::take(&mut self.missing);
         let mut lost = std::collections::BTreeSet::new();
+        let offline = |d: &&micold_core::platform::client_api::messages::Daemon| {
+            d.status == DaemonStatus::Offline
+        };
+        let without_record = units
+            .iter()
+            .filter(|u| u.record.state == UnitState::Running)
+            .map(|u| &u.daemon)
+            .filter(|daemon| !snapshot.daemons.iter().any(|d| d.id == **daemon));
+        let offline = snapshot.daemons.iter().filter(offline).map(|d| &d.id);
+        for daemon in offline {
+            let since = *earlier.get(daemon).unwrap_or(&now);
+            self.away.insert(daemon.clone(), since);
+        }
+        for daemon in without_record {
+            let since = was_gone.get(daemon).or_else(|| earlier.get(daemon));
+            self.gone.insert(daemon.clone(), *since.unwrap_or(&now));
+        }
         for (daemon, session) in unseen(snapshot, units) {
             let status = snapshot.daemons.iter().find(|d| d.id == daemon);
             let absent = match status.map(|d| d.status) {
                 Some(DaemonStatus::Offline) => {
-                    let since = *earlier.get(daemon).unwrap_or(&now);
-                    self.away.insert(daemon.to_owned(), since);
+                    let since = *self.away.get(daemon).unwrap_or(&now);
                     if !self.kept.contains(daemon) && now.saturating_sub(since) > AWAY_SECS {
                         lost.insert(session.to_owned());
                     }
@@ -734,6 +767,27 @@ impl LostWatch {
             }
         }
         lost
+    }
+
+    /// The daemons of `snapshot` as the board reads them at `now`, after the [look](Self::look) at it.
+    pub fn daemons(
+        &self,
+        snapshot: &micold_core::platform::client_api::messages::Snapshot,
+        now: i64,
+    ) -> super::board_store::DaemonLooks {
+        use micold_core::platform::client_api::messages::DaemonStatus;
+        let online = snapshot.daemons.iter();
+        let online = online.filter(|d| d.status == DaemonStatus::Online);
+        super::board_store::DaemonLooks {
+            online: online.map(|d| d.id.clone()).collect(),
+            away: self
+                .away
+                .iter()
+                .chain(&self.gone)
+                .filter(|(_, since)| now.saturating_sub(**since) > UNREACHABLE_SECS)
+                .map(|(daemon, _)| daemon.clone())
+                .collect(),
+        }
     }
 }
 
@@ -1056,6 +1110,10 @@ pub(crate) fn watch_worker_exits(
                     .look(&pods, &coordination, std::sync::Arc::clone(&directory) as _)
                     .await;
             }
+            if !any {
+                // Old looks would mark a new worker at once.
+                coordination.set_daemon_looks(None);
+            }
             if !any || !tick.is_multiple_of(EXIT_EVERY) {
                 continue;
             }
@@ -1095,6 +1153,7 @@ pub(crate) fn watch_worker_exits(
             lost.retain(|session| !away.contains(session.as_str()));
             stopped.extend(lost.iter().cloned());
             coordination.set_lost(lost);
+            coordination.set_daemon_looks(Some(watch.daemons(&snapshot, coordination.now())));
             let store = std::sync::Arc::clone(&coordination);
             let dir = std::sync::Arc::clone(&directory);
             let handle = tokio::runtime::Handle::current();
@@ -1110,13 +1169,7 @@ pub(crate) fn watch_worker_exits(
             let store = std::sync::Arc::clone(&coordination);
             let handle = tokio::runtime::Handle::current();
             let settled = tokio::task::spawn_blocking(move || {
-                let env = MessageEnv {
-                    messages: &*store.messages,
-                    units: &*store.units,
-                    now: store.now(),
-                };
-                let done = super::board_sessions::needed_units(&store.queue_env())
-                    .and_then(|needed| settle_exited(&env, &stopped, &needed));
+                let done = settle_ended(&store.queue_env(), &stopped);
                 if done.as_ref().is_ok_and(|c| !c.is_empty()) {
                     store.messages_changed();
                     super::queue::capacity_changed(&store, &*directory, &handle, false, true);
@@ -1365,6 +1418,8 @@ pub fn serve(
         ("close_unit", Caller::Coordinator { id, .. }) => {
             let session = required(&args, "session")?;
             close_unit::run(env, id, session)?;
+            // Its session ends now, whether or not a place in a phase opens (#2958).
+            queue.queue.bump_capacity().map_err(internal)?;
             Ok((json!({ "session": session, "state": "done" }), vec![]))
         }
         _ => Err(not_found("tool")),
@@ -1656,6 +1711,21 @@ impl crate::coordination::service::CoordinationService {
             .clone()
     }
 
+    /// The daemons as the exit watch last saw them (#2904).
+    pub(crate) fn daemon_looks(&self) -> Option<super::board_store::DaemonLooks> {
+        let held = self.daemon_looks.lock();
+        held.unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    fn set_daemon_looks(&self, looks: Option<super::board_store::DaemonLooks>) {
+        let mut held = self
+            .daemon_looks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *held = looks;
+    }
+
     /// Record the exit watch's last look; wakes the feed when it differs.
     fn set_lost(&self, lost: std::collections::BTreeSet<String>) {
         let mut held = self
@@ -1724,7 +1794,7 @@ impl crate::coordination::service::CoordinationService {
                 },
             )
         } else {
-            answer_question::by_user(&env, &ids, request_id, name, text, option)
+            answer_question::by_user(&self.queue, &env, &ids, request_id, name, text, option)
         };
         self.messages_changed();
         done

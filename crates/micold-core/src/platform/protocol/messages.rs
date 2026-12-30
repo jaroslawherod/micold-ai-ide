@@ -1038,6 +1038,18 @@ pub enum ClientMsg {
         /// Target session.
         session: SessionId,
     },
+    /// **Send now** (#3218): hand `entries` of the queue to the agent at its next pause, in the
+    /// queue's order whatever order they are named in. Answered `OperationOk(Ack)`, also for an entry
+    /// that was sent now before; else `OperationError` with the `detail` `gone`, `needs_turn_end`,
+    /// `held` or `not_running`. Sent only to a daemon announcing `send-now/1`.
+    SendNow {
+        /// Correlation id.
+        req: u64,
+        /// Target session.
+        session: SessionId,
+        /// The entries, at least one.
+        entries: Vec<QueueEntryId>,
+    },
 
     // --- Setup (feature 1289, contract C1) ---
     /// Replace this daemon's in-memory setup command for `project` (`None` clears it). `project`
@@ -1424,6 +1436,21 @@ pub enum ClientMsg {
         /// The whole new `ledger.md`.
         content: String,
     },
+    /// What a session's requests used (#3141, contracts/link.md), pushed by a daemon to its
+    /// orchestrator. A JSON control frame on the link, sent only when the verdict listed
+    /// `token-use/1`; answered [`DaemonMsg::TokenUseStored`]. A daemon that receives it refuses
+    /// it.
+    TokenUse {
+        /// The records; their `n` names the batch in the answer.
+        batch: crate::platform::token_use::UseBatch,
+    },
+    /// The orchestrator asks for all the token use a daemon has not sent, before the instance is
+    /// deleted (#3141). Sent only to a daemon announcing `token-use-drain/1`. Answered
+    /// [`OperationResult::TokenUseDrained`].
+    TokenUseDrain {
+        /// Correlation id.
+        req: u64,
+    },
     /// The orchestrator removes the coordinator's state area (#2460 M1): its sessions, its
     /// project and its directory. An absent area is a success. Answered `OperationOk { Ack }`.
     CoordinatorAreaRemove {
@@ -1595,6 +1622,14 @@ pub enum CloneReasonWire {
 /// A message from the daemon to a client.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DaemonMsg {
+    /// The answer to [`ClientMsg::TokenUse`] (#3141): whether batch `n` was stored. The daemon
+    /// sends the next one only after it.
+    TokenUseStored {
+        /// The batch's number.
+        n: u64,
+        /// `false` when the same batch is to be sent again.
+        stored: bool,
+    },
     // --- Connection ---
     /// Handshake accepted.
     Welcome {
@@ -1960,6 +1995,10 @@ pub enum DaemonMsg {
         hold: bool,
         /// The queued messages, in delivery order.
         queue: Vec<QueuedSummary>,
+        /// The messages sent now that the agent has not received, in the order it receives them
+        /// (#3218). `None` from a daemon that does not know **Send now**.
+        #[serde(default)]
+        handed: Option<Vec<HandedSummary>>,
     },
     // --- Setup (feature 1289, contract C2) ---
     /// A location's setup run changed state, to every client. `run: None` when the record went away.
@@ -2128,6 +2167,34 @@ pub struct QueuedSummary {
     pub text: String,
     /// Its pictures, in order.
     pub attachments: Vec<AttachmentMeta>,
+    /// It was sent now, and whether the agent received it is not known (#3218 FR-017).
+    #[serde(default)]
+    pub unsure: bool,
+}
+
+/// What every window is shown of a message sent now and not received yet (#3218), as
+/// [`QueuedSummary`] is of one that waits.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HandedSummary {
+    /// The entry it was in the queue.
+    pub id: QueueEntryId,
+    /// Its whole text.
+    pub text: String,
+    /// Its pictures, in order.
+    pub attachments: Vec<AttachmentMeta>,
+    /// When the agent receives it.
+    pub when: HandOverTime,
+}
+
+/// When the agent receives a message sent now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HandOverTime {
+    /// Next: the open turn is its own.
+    Next,
+    /// At its next pause between commands, in this turn.
+    NextPause,
+    /// After this turn: it is not given to the agent during it.
+    TurnEnd,
 }
 
 /// A picture format the CLI accepts.
@@ -2604,8 +2671,9 @@ pub struct SessionSummary {
     /// an older frame means `None`.
     #[serde(default)]
     pub context_tokens: Option<u64>,
-    /// Unix seconds of the session's last output or tool event (#2286 M9): the input of the
-    /// orchestrator's stuck rule. Live only; `None` for a session this daemon is not hosting.
+    /// Unix seconds of the session's last activity (#2286 M9): the input of the orchestrator's stuck
+    /// rule. It is the time of the summary while a turn waits for a tool call or an agent run
+    /// (#3157), else that of the last state change, input, stream event or tool hook. Live only; `None` for a session this daemon is not hosting.
     /// Absent on an older frame means `None`.
     #[serde(default)]
     pub last_activity_at: Option<i64>,
@@ -3254,6 +3322,11 @@ pub enum OperationResult {
     },
     /// The answer to [`ClientMsg::WorkerHold`] (#2996).
     WorkerHold(HoldAnswer),
+    /// The answer to [`ClientMsg::TokenUseDrain`] (#3141).
+    TokenUseDrained {
+        /// How many requests could not be sent.
+        left: u32,
+    },
     /// The answer to [`ClientMsg::PutTaskFlow`] (#3060): the daemon has the flow.
     TaskFlowStored {
         /// The task.
@@ -4459,5 +4532,29 @@ mod coordinator_area_restore_tests {
             serde_json::from_str::<OperationResult>(&json).unwrap(),
             answer
         );
+    }
+}
+
+#[cfg(test)]
+mod token_use_message_tests {
+    //! The token use messages of the link (#3141, contracts/link.md) survive both wires.
+    use super::*;
+
+    #[test]
+    fn the_token_use_messages_survive_both_wires() {
+        fn both_wires<T>(value: &T)
+        where
+            T: Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
+        {
+            let bytes = postcard::to_stdvec(value).unwrap();
+            assert_eq!(&postcard::from_bytes::<T>(&bytes).unwrap(), value);
+            let json = serde_json::to_string(value).unwrap();
+            assert_eq!(&serde_json::from_str::<T>(&json).unwrap(), value);
+        }
+        let batch = crate::platform::token_use::record::tests::full_batch();
+        both_wires(&ClientMsg::TokenUse { batch });
+        both_wires(&ClientMsg::TokenUseDrain { req: 3 });
+        both_wires(&DaemonMsg::TokenUseStored { n: 4, stored: true });
+        both_wires(&OperationResult::TokenUseDrained { left: 2 });
     }
 }

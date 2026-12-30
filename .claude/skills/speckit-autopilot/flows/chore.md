@@ -7,7 +7,7 @@ Columns: [phases](../rules/phases.md). No Spec Kit skill runs.
 
 | Phase (unit) | Executes | Model | Effort | Task files, in order |
 |---|---|---|---|---|
-| Chore | unit | `effort:high`: omit (session model). Otherwise `"sonnet"`. Never `"haiku"`: [cost.md](cost.md) *Model and effort* | docs-only or `effort:low`: low; CI or scripts: medium; omit: high | [chore](../tasks/chore.md), [gate](../tasks/gate.md), [pr](../tasks/pr.md) |
+| Chore | unit | `"sonnet"`. Never `"haiku"`: [cost.md](cost.md) *Model and effort* | docs-only or `effort:low`: low; CI or scripts: medium; `effort:high`: high | [chore](../tasks/chore.md), [gate](../tasks/gate.md), [pr](../tasks/pr.md) |
 | Dispatch, merge, handoff | self | session | session | the orchestrator's merge and handoff |
 
 Continued with a red CI log, the unit also reads [red-ci](../tasks/red-ci.md).

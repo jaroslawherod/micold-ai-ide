@@ -21,6 +21,7 @@ use super::placing::placed_of;
 use super::worker_pods::{of_worker, ref_of, text, WorkerPods, PUT_AWAY_EVENT};
 use super::worker_pods_store::TookPlace;
 use crate::coordination::board_store::Loaded;
+use crate::coordination::queue_store::StoredTask;
 use crate::coordination::service::CoordinationService;
 use crate::fleet::link_start::project_holding;
 use crate::workspaces::projects_store::ProjectRow;
@@ -49,18 +50,22 @@ impl WorkerPods {
     }
 
     /// Read again what a worker of an open task is asked for and does, once its unsaved work was read: that
-    /// takes a while, in which it may have been given work.
+    /// takes a while, in which it may have been given work, or a person may have started its session.
     pub(super) async fn look_again(&self, row: &WorkerRecord, seen: &mut Seen) {
-        if seen.task.is_none() {
-            return;
-        }
         let of_task = row.clone();
         let asked = self.db(move |coordination| {
             let units = coordination.units.units().map_err(text)?;
-            task_seen(coordination, &of_task, &units)
+            let task = task_seen(coordination, &of_task, &units)?;
+            Ok((task, has_person(&of_task, &units)))
         });
-        // One that cannot be read now has work, as far as anybody knows.
-        seen.task = asked.await.unwrap_or(None);
+        let asked = asked.await;
+        // One that cannot be read now is somebody's, as far as anybody knows.
+        seen.by_person = asked.as_ref().map_or(true, |(_, by_person)| *by_person);
+        if seen.task.is_none() {
+            return;
+        }
+        // The same goes for its work.
+        seen.task = asked.map_or(None, |(task, _)| task);
         if let Some(daemon) = row.instance.as_deref().filter(|_| seen.session.is_some()) {
             seen.session = self.sessions(daemon).await;
         }
@@ -82,6 +87,8 @@ impl WorkerPods {
         let took = self
             .db(move |coordination| {
                 let env = coordination.queue_env();
+                // Read before what is kept: a later write makes the booking wait.
+                let seen = coordination.worker_pods.board_version().map_err(text)?;
                 let kept = || super::queue::kept_host_room(&env, None);
                 let kept = coordination.queue.with_cluster(&cluster, kept);
                 let kept = kept.transpose().map_err(|e| e.message)?;
@@ -90,7 +97,9 @@ impl WorkerPods {
                     return Ok(TookPlace::Waits);
                 }
                 let now = coordination.now();
-                let took = coordination.worker_pods.take_place(&asked, &cluster, now);
+                let took = coordination
+                    .worker_pods
+                    .take_place(&asked, &cluster, now, seen);
                 took.map_err(text)
             })
             .await;
@@ -132,6 +141,12 @@ impl WorkerPods {
     }
 }
 
+/// Whether a person has the session of `row`'s worker, whose task is finished (#3060 FR-035).
+pub(super) fn has_person(row: &WorkerRecord, units: &[StoredUnit]) -> bool {
+    let unit = units.iter().find(|u| u.record.id.as_str() == row.unit);
+    unit.is_some_and(|u| u.person_since.is_some())
+}
+
 /// What the task of `row`'s worker asks of it (data-model.md *State table*); `None` once its unit is over.
 /// The board is read only where that can end or bring back a pod. **Blocking.**
 pub(super) fn task_seen(
@@ -153,9 +168,11 @@ pub(super) fn task_seen(
         return Ok(Some(TaskSeen::Other));
     }
     let board = coordination.queue.board(units).map_err(text)?;
-    let mut open = board.tasks.iter().filter(|t| t.is_open());
-    let task = open.find(|t| t.unit.as_deref() == Some(row.unit.as_str()));
+    let hands_off = |task: &StoredTask| board.hands_off(&task.task.id);
+    let mut needed = board.tasks.iter().filter(|t| t.is_open() || hands_off(t));
+    let task = needed.find(|t| t.unit.as_deref() == Some(row.unit.as_str()));
     Ok(Some(match task {
+        Some(task) if hands_off(task) => TaskSeen::HandsOff,
         Some(task) if task.on_hold() => TaskSeen::OnHold,
         Some(task) if board.wants_session(&task.task.id) => TaskSeen::Wants,
         // It was brought back to read an answer, and the board has it again.

@@ -19,6 +19,8 @@ from .worktrees import GitFailed, Worktree, pattern
 FORMAT = 1
 CHECKED = ("check", "review")
 RETURNS = {"red": "on-red", "changes": "on-changes", "conflict": "on-conflict"}
+# A pull request merged and more follow: no action of its own, a new visit of Implement.
+MERGED = "merged"
 COLUMNS = ("todo", "plan", "implement", "done")
 MOST_ATTEMPTS = 3
 MINUTE = 60
@@ -26,7 +28,7 @@ MINUTE = 60
 LEEWAY = 30
 # How long a command may take to end after it was told to.
 GRACE = 5
-NOT_FOR_COMMANDS = ("MICOLD_FLOW_DIR", "MICOLD_FLOW_CONTEXT", "MICOLD_FLOW_JOURNAL", "MICOLD_FLOW_LAUNCH")
+NOT_FOR_COMMANDS = ("MICOLD_FLOW_PROGRAM", "MICOLD_FLOW_DIR", "MICOLD_FLOW_CONTEXT", "MICOLD_FLOW_JOURNAL", "MICOLD_FLOW_LAUNCH")
 STOP = "stop: ask your coordinator"
 
 clock = time.time
@@ -275,12 +277,12 @@ class _Runner:
         return (f"failed: {step['id']}\n{reason[0].upper()}{reason[1:]}. {left} of {MOST_ATTEMPTS} attempts left. "
                 f"Correct the cause, commit, and call `{self.program} next`.{output}")
 
-    def _stop(self, action, step, reason, output="", failed=True):
+    def _stop(self, action, step, reason, output="", failed=True, late=False):
         self.journal["current"] = None
         if failed and action["action"] in CHECKED:
             self.journal["corrected"] = True
         self._note(action, step, "stopped", reason)
-        self.journal["stop"] = {"id": step["id"], "reason": reason + output}
+        self.journal["stop"] = {"id": step["id"], "reason": reason + output, "late": late}
         self._go_on()
 
     def _go_on(self):
@@ -303,7 +305,7 @@ class _Runner:
 
     def _in_time(self, action, step):
         if clock() - self.journal["current"]["since"] > step["minutes"] * MINUTE:
-            self._stop(action, step, f"it took longer than its limit of {step['minutes']} minutes")
+            self._stop(action, step, f"it took longer than its limit of {step['minutes']} minutes", late=True)
 
     def _unchanged(self, step):
         """A step whose files are not those the task was started with is not run."""
@@ -426,7 +428,7 @@ class _Runner:
     def _end_of_stage(self):
         column = self.journal["column"]
         if column == "done":
-            return "action done: hand-off\nThe flow is at its end. Report the hand-off, as your instructions say."
+            return "action done: hand-off\nThe flow is at its end. Report the hand-off with report_hand_off, as you were told."
         if column in ("todo", "plan") and not self._without_plan():
             return (f"wait: hand in the plan\nHand it in as your instructions say, unless you did. When you may go on, call `{self.program} at implement` "
                     f"and then `{self.program} next`.")
@@ -434,7 +436,8 @@ class _Runner:
         heads = "; ".join(f"{tree.path}, commit {self._now()[0][tree.label]}" for tree in self.trees)
         return (f"wait: report the pull request\nPush each branch first, unless `origin` has this commit, the one that passed: {heads}.\n"
                 f"Then report it{again} as your instructions say, unless you did, with what `{self.program} report` prints. "
-                f"When the task comes back, call `{self.program} returned red`, `returned changes` or `returned conflict`, and after the merge "
+                f"When the task comes back, call `{self.program} returned red`, `returned changes` or `returned conflict`, `returned merged` "
+                f"when a part of it merged and more follows, and after the last merge "
                 f"`{self.program} at done`.")
 
     def run(self, name):
@@ -528,11 +531,24 @@ class _Runner:
             return 0, f"flow: {name}"
 
     def returned(self, reason):
+        if reason == MERGED:
+            return self._part_merged()
         if reason not in RETURNS or RETURNS[reason] not in self.actions:
-            raise Misuse(f"a task comes back for one of {', '.join(RETURNS)}")
+            raise Misuse(f"a task comes back for one of {', '.join([*RETURNS, MERGED])}")
         with self.opened():
             self._visit("implement", RETURNS[reason])
             return 0, f"returned: {reason}\n{self._then_next()}"
+
+    def _part_merged(self):
+        """A part of the task merged and more follows: Implement starts anew, unless the flow plans."""
+        with self.opened():
+            journal = self.journal
+            # The next part's commits start at that merge; the task's changes still start where it began.
+            journal["merged"] = True
+            planning = journal.get("planning") or journal["column"] in ("todo", "plan") and not self._without_plan()
+            if not planning:
+                self._visit("implement")
+            return 0, f"returned: {MERGED}\n{self._then_next()}"
 
     def at(self, column):
         if column not in COLUMNS:
@@ -543,6 +559,12 @@ class _Runner:
             if journal["column"] != column:
                 self._settle()
                 self._visit(column)
+            elif column == "done":
+                # The worker is asked for its hand-off once more: the step in hand has its time again, also one that was too late.
+                if journal["stop"] and journal["stop"].get("late"):
+                    journal["current"], journal["stop"] = self._given(journal["stop"]["id"]), None
+                elif journal["current"]:
+                    journal["current"]["since"] = clock()
             journal["planning"] = column == "plan"
             return 0, f"at: {column}\n{self._then_next(column != 'todo')}"
 

@@ -1,6 +1,7 @@
 //! What the `coordinator` suite and the `access` suite (#2816) share: a coordinator with its session,
 //! the workers it starts, and the reading of a refusal.
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::time::Duration;
 
@@ -9,8 +10,8 @@ use micold_e2e::platform::mcp_tools::{binding_files, binding_files_in, Tools};
 use serde_json::{json, Value};
 
 use crate::support::{
-    cloned_project, forget_tokens_of, map_project, ok, token_id, tools_in, tools_of, Api, DAEMONS,
-    IDENTITY,
+    cloned_project, forget_tokens_of, map_project, ok, token_id, tools_in, tools_of, try_tools_in,
+    Api, DAEMONS, IDENTITY,
 };
 
 const REPOSITORY: &str = "https://github.com/octo/repo";
@@ -283,6 +284,29 @@ pub(crate) fn start_worker(
         daemon,
         binding,
     }
+}
+
+/// How long a worker may take from the merge of its task until it was asked for its hand-off and reported it: its
+/// session, and with a pod of its own that too, may have to come back first.
+const HANDS_OFF_WITHIN: Duration = Duration::from_secs(240);
+
+/// The worker of a task that is Done reports its hand-off (#3060 FR-028), once it was asked for it. The CLI of the
+/// cluster is signed out, so the test calls the tool in its place, as the AI CLI that `find` gives: its daemon and
+/// its binding file. That one is looked for each time, for a parked worker is brought back in a new process.
+#[allow(dead_code)]
+pub(crate) fn hands_off(api: &Api, find: impl Fn() -> Option<(String, String)>) {
+    let last = RefCell::new("nothing".to_owned());
+    let why = || format!("the last answer was {}", last.borrow());
+    let what = "the report of the hand-off";
+    let said = api.until_explained(what, HANDS_OFF_WITHIN, why, || {
+        let (daemon, file) = find()?;
+        let (tools, _forward) = try_tools_in(&api.cluster, api, &daemon, &file)?;
+        let report = json!({"outcome":"finished","body":"it said hello"});
+        let said = tools.try_result("report_hand_off", report)?;
+        last.replace(said.to_string());
+        (said["isError"] == false).then_some(said)
+    });
+    assert_eq!(said["structuredContent"]["hand_off"], "ended", "{said}");
 }
 
 /// A task in REVIEW/SHIP and its pull request.

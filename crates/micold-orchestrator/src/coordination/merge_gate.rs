@@ -781,7 +781,8 @@ pub(crate) fn carried_out<'a>(board: &'a Loaded, units: &'a [StoredUnit]) -> Vec
     found
 }
 
-/// Closes what is over: the unit of every item that is done, whoever merged it (#2915 FR-035), and of
+/// Closes what is over: the unit of every item that is done, whoever merged it (#2915 FR-035), once its
+/// hand-off is, and of
 /// one that a decision ended (FR-043), and the pull requests of a rejected item (FR-045). Each of
 /// these is tried, ever less often, until GitHub answers. The session of the unit is stopped by
 /// [`super::board_sessions`], or by the driver of its pod, which goes with it.
@@ -793,10 +794,12 @@ fn clear_away(env: &GateEnv<'_>) -> Result<bool, CoordinatorCallError> {
     let done = board
         .tasks
         .iter()
-        .filter(|t| t.place == ItemState::Ended(Ending::Done))
+        .filter(|t| t.place == ItemState::Ended(Ending::Done) && !board.hands_off(&t.task.id))
         .filter_map(|t| t.unit.as_deref());
+    // The hand-off of a task that is Done needs its worker (#3060 FR-030).
     let over: BTreeSet<&str> = decided
         .iter()
+        .filter(|over| !board.hands_off(&over.task.task.id))
         .filter_map(|over| over.unit.map(|u| u.record.id.as_str()))
         .chain(done)
         .collect();
@@ -838,8 +841,15 @@ fn clear_away(env: &GateEnv<'_>) -> Result<bool, CoordinatorCallError> {
 }
 
 fn close_unit(env: &GateEnv<'_>, unit: &UnitId) -> bool {
-    match env.queue.units.set_state(unit, UnitState::Done) {
-        Ok(_) => true,
+    // Its session stops later than its item ended, which raised the version then (#2958).
+    let closed = env.queue.units.set_state(unit, UnitState::Done);
+    match closed.map(|()| env.queue.queue.bump_capacity()) {
+        Ok(bumped) => {
+            if let Err(error) = bumped {
+                tracing::warn!(unit = unit.as_str(), %error, "merge gate: a close was not counted");
+            }
+            true
+        }
         Err(error) => {
             tracing::warn!(unit = unit.as_str(), %error, "merge gate: a unit was not closed");
             false

@@ -60,6 +60,8 @@ fn every_recorded_fixture_parses_to_its_golden_events() {
     }
 }
 
+const ID: uuid::Uuid = uuid::Uuid::from_u128(0x4000_8000_0000_0000_0001);
+
 #[test]
 fn user_messages_encode_to_the_golden_lines() {
     let cases = [
@@ -71,12 +73,12 @@ fn user_messages_encode_to_the_golden_lines() {
     ];
     let mut out = String::new();
     for (label, text) in cases {
-        out.push_str(&format!("{label}: {}", encode_user_message(text, &[])));
+        out.push_str(&format!("{label}: {}", encode_user_message(text, &[], ID)));
     }
     let image = admit(&[], "p.png", b"\x89PNG\r\n\x1a\n-".to_vec()).expect("a picture");
     out.push_str(&format!(
         "image: {}",
-        encode_user_message("look", std::slice::from_ref(&image))
+        encode_user_message("look", std::slice::from_ref(&image), ID)
     ));
     check("user-messages.txt", &out);
 }
