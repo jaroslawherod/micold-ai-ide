@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: task-62c77695
 started: 2026-12-30
-phase: clarify
-next_step: "Clarify unit"
+phase: plan
+next_step: "Plan unit"
 prs: []
 milestones: []
 tasks:
@@ -63,6 +63,18 @@ decisions:
     answer: "One more scoped review of the last fix, on Sonnet"
     by: supervisor
     evidence: "coordinator's answer to the spec unit's escalation, 2026-12-30; round 4 found one MINOR"
+  - id: D7
+    phase: clarify
+    question: "Does a question that was answered or closed before it was acknowledged still count in the inbox, and can its line hold back a later wake-up?"
+    answer: "No to both, as with a withdrawn event"
+    by: agent-resolved
+    evidence: "specs/2778-coordinator-web/spec.md FR-036; crates/micold-core/src/coordination/message.rs inbox(); spec.md FR-012"
+  - id: D8
+    phase: clarify
+    question: "Does specs/2814-kanban-phase-capacity SC-013 (a turn within 60 seconds of each change) still hold for grouped events?"
+    answer: "Only for now; grouped adds its window and at most 10 seconds, quiet has no such bound"
+    by: agent-resolved
+    evidence: "spec.md FR-004 to FR-006, the decided window (D1)"
 reviews:
   - review: Spec review
     round: 1
@@ -90,8 +102,8 @@ reviews:
     verdict: "MINOR-ONLY: 1 MINOR, fixed"
 declined: []
 handover: |
-  Done: the spec unit. Next unit: clarify.
-  Facts for the plan: a line is typed only through Pointer and Outbox; pointer_pending marks only the first message of a line, so after a partial acknowledgement later messages are never told today (FR-012); coordinator_wakes unread() reminds of all unread messages after 30 s idle while a line is outstanding, once for each message (FR-009); a message needs a state for returned by read_inbox and one for told of by a line, which a repeated line does not set; the stuck request id already holds the last activity, so the same silence is stored once (FR-013); the board tick is every 2 s, announce looks every 10 s.
+  Done: the spec and clarify units (clarify: 2 rounds, the second found no open doubt). Next unit: plan.
+  Facts for the plan: a line is typed only through Pointer and Outbox; pointer_pending marks only the first message of a line, so after a partial acknowledgement later messages are never told today (FR-012); coordinator_wakes unread() reminds of all unread messages after 30 s idle while a line is outstanding, once for each message (FR-009); a message needs a state for returned by read_inbox and one for told of by a line, which a repeated line does not set; the stuck request id already holds the last activity, so the same silence is stored once (FR-013); the board tick is every 2 s, announce looks every 10 s; needs_pointer and outstanding() look only at pointer_pending and acked_at, so a question that was answered or closed with its line typed blocks every later line today (FR-012); release_answer can open an answered question again.
 escalation: None.
 followups: []
 phase_times:
@@ -100,6 +112,11 @@ phase_times:
     started_at: "2026-12-30T00:00:00Z"
     ended_at: "2026-12-30T01:13:25Z"
     wall_seconds: 4405
+  - phase: clarify
+    kind: work
+    started_at: "2026-12-30T01:13:25Z"
+    ended_at: "2026-12-30T01:15:07Z"
+    wall_seconds: 102
 tokens:
   - phase: spec
     kind: unit
@@ -249,5 +266,95 @@ tokens:
     cost_eq: 946298
     wall_s: 33581
     tool_calls: 60
+    rebuilds: 1
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: self
+    input: 2
+    cache_read: 107032
+    cache_write: 1079
+    output: 629
+    cost_eq: 16008
+    wall_s: 104
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Clarify 3230 [a44c54]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 20
+    cache_read: 371209
+    cache_write: 84302
+    output: 9486
+    cost_eq: 189948
+    wall_s: 8582
+    tool_calls: 19
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Spec 3230 part 2 [aa1d0f]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 2
+    cache_read: 90648
+    cache_write: 1916
+    output: 384
+    cost_eq: 13382
+    wall_s: 11
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 196
+    cache_read: 5663216
+    cache_write: 768774
+    output: 120837
+    cost_eq: 2261009
+    wall_s: 66802
+    tool_calls: 164
+    rebuilds: 1
+    review_rounds: "4"
+  - phase: clarify
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 108
+    cache_read: 3529411
+    cache_write: 456935
+    output: 74897
+    cost_eq: 1298703
+    wall_s: 33117
+    tool_calls: 103
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 88
+    cache_read: 2133805
+    cache_write: 311839
+    output: 45940
+    cost_eq: 962306
+    wall_s: 33685
+    tool_calls: 61
     rebuilds: 1
     review_rounds: -

@@ -31,6 +31,14 @@ This feature departs from two earlier requirements, and only for the coordinator
 |---|---|
 | specs/2778-coordinator-web FR-035: a message types its line when it is stored and no line is outstanding | When the line is typed depends on the message's class (FR-003 to FR-005). There is still at most one line outstanding. The rule that nothing polls no longer holds for messages that wait |
 | specs/2814-kanban-phase-capacity FR-038 (added for #2995): each change that a coordinator has to react to wakes it when it is idle, and `compacted` wakes nobody | A change of the class *grouped* wakes it up to 60 seconds later. More events than `compacted` wake nobody by themselves, and each of them, `compacted` too, does after 30 minutes. What it says of a line that was typed and not acted on stays for every message that asks for a reaction. For a quiet event it holds only until `read_inbox` returned it (FR-009) |
+| specs/2814-kanban-phase-capacity SC-013: an idle coordinator has begun a turn within 60 seconds of each change of FR-038 | It stays for the class *now*. For *grouped* the window and at most 10 seconds (FR-006) come on top. For *quiet* it no longer holds |
+
+## Clarifications
+
+### Session 2026-12-30
+
+- Q: Does a question that was answered or closed before the coordinator acknowledged it still count as a message in the inbox, and can the line typed for it hold back a later wake-up? → A: No to both. It left the inbox, and a line typed for it holds nothing back, as with a withdrawn event _(agent-resolved: specs/2778-coordinator-web/spec.md#FR-036, crates/micold-core/src/coordination/message.rs#inbox)_
+- Q: Does the bound of 60 seconds from a worker's change to the coordinator's turn (specs/2814-kanban-phase-capacity SC-013) still hold for grouped events? → A: No. It stays for the class *now*; a grouped event may take its window and the 10 seconds of FR-006 longer; a quiet one has no such bound _(agent-resolved: specs/3230-coordinator-wake-batching/spec.md#FR-004, the decided window of 60 seconds)_
 
 ## Terms
 
@@ -38,6 +46,7 @@ This feature departs from two earlier requirements, and only for the coordinator
   coordinator's inbox unless it says a worker's.
 - **Wake-up**: one line typed into a coordinator's session that tells it to read its inbox.
 - **Told of**: a line tells of every message that is in the inbox when it is typed. A line that is typed only to repeat an earlier one (FR-009) tells of nothing new: a message that no line told of before stays a waiting event. A line that FR-006 requires too tells of every message in the inbox.
+- **Closed question**: a question that was answered, by the coordinator or by the user, that was dismissed, or whose asker is gone. It is no longer in the inbox, as today, also when nobody acknowledged it.
 - **Waiting event**: a message in the inbox that no line told of yet, that `read_inbox` did not return yet and that is not
   withdrawn.
 - **Class**: *now*, *grouped* or *quiet*. It says when a waiting event is due.
@@ -77,6 +86,7 @@ A worker asks a question or reports its task finished. Its coordinator is woken 
 3. **Given** two quiet and one grouped event wait, **When** a worker asks a question, **Then** one line is typed at once, it counts all four
    messages, `read_inbox` returns all four, and once the coordinator acknowledged them none of the three causes a wake-up of its own.
 4. **Given** an event of a type that has no class, **When** it is stored, **Then** the coordinator is woken without added delay.
+5. **Given** a line was typed for a question and the user answered the question before the coordinator read its inbox, **When** another worker asks a question, **Then** the coordinator is woken without added delay, and `read_inbox` returns only the second question.
 
 ---
 
@@ -171,7 +181,7 @@ Someone wonders why a coordinator did not react to an event yet, and finds the e
 - **An orchestrator that was down past the time at which events became due**: each coordinator gets one line after the start, not one for each event.
 - **Several coordinators**: the events, times and lines of one never change those of another. The same event for two coordinators is judged for each by itself.
 - **A worker works again at the moment its `stuck` is read**: the coordinator may get the event. Its acknowledgement of a withdrawn event succeeds and changes nothing.
-- **Everything in the inbox was withdrawn after a line was typed**: `read_inbox` returns an empty inbox, which is no error.
+- **Everything in the inbox was withdrawn or closed after a line was typed**: `read_inbox` returns an empty inbox, which is no error.
 - **Messages stored before the update**: they are classified by the same table and their age counts from when they were stored, so what is overdue causes at most one wake-up for each coordinator. Nothing is lost.
 - **A removed coordinator**: gets no line.
 - **Browsers**: nothing in the client changes, so there is no difference between browsers to cover.
@@ -192,7 +202,7 @@ Someone wonders why a coordinator did not react to an event yet, and finds the e
 - **FR-005**: An event of the class *quiet* MUST be due 30 minutes after it was stored. Before that it MUST NOT cause a wake-up.
 - **FR-006**: When a waiting event is due and no line is outstanding that its coordinator has yet to act on by reading its inbox, one line MUST be typed. For *grouped* and *quiet* it MUST be typed at most 10 seconds after the event is due, while the session can take a line. The line counts every message in the inbox, of every class.
 - **FR-007**: One line MUST cover everything in the inbox when it is typed, and what arrives before the coordinator reads the inbox: none of these events causes another wake-up of its own, apart from the repetitions of FR-009.
-- **FR-008**: `read_inbox` MUST return every message that is neither acknowledged nor withdrawn, of every class, also one that is not due. An event that `read_inbox` returned MUST NOT become due any more. It stays in the inbox until it is acknowledged, and FR-009 can still remind of it.
+- **FR-008**: `read_inbox` MUST return every message that is neither acknowledged nor withdrawn nor a closed question, of every class, also one that is not due. An event that `read_inbox` returned MUST NOT become due any more. It stays in the inbox until it is acknowledged, and FR-009 can still remind of it.
 - **FR-009**: The rules by which a line is typed again (the coordinator is back, or its turn ended before it handled its messages: specs/2814-kanban-phase-capacity FR-038) MUST stay for these messages:
   - each message in the inbox, of every class, that a line told of, until `read_inbox` returned it;
   - each message in the inbox, of every class, that became due while an earlier line was outstanding, until `read_inbox` returned it;
@@ -204,7 +214,7 @@ Someone wonders why a coordinator did not react to an event yet, and finds the e
 **Nothing is lost**
 
 - **FR-011**: A waiting event and the moment at which it is due MUST survive a restart of the orchestrator and a restart of the coordinator's session. Neither restart may lose an event, make it due earlier or later, or cause more than one line for what is due.
-- **FR-012**: An unacknowledged message that `read_inbox` returned MUST NOT keep a later event from waking the coordinator. A withdrawn event MUST NOT keep any event from it.
+- **FR-012**: An unacknowledged message that `read_inbox` returned MUST NOT keep a later event from waking the coordinator. Neither a withdrawn event nor a closed question MUST keep any event from it, also when a line was typed for it that the coordinator did not act on.
 
 **No repeats, nothing out of date**
 
@@ -219,7 +229,7 @@ Someone wonders why a coordinator did not react to an event yet, and finds the e
 
 - **FR-019**: What a worker is told, and when, MUST NOT change. Neither MUST the rules by which a worker counts as stuck and is started again.
 - **FR-020**: The agent-tools guide MUST list every message that can enter a coordinator's inbox with its class, and explain the window, the maximum age and withdrawn events. The coordinator's own instructions MUST say that an event without a need for action can reach it late and together with others.
-- **FR-021**: Automated tests MUST cover each class, the window, the maximum age, a restart of the orchestrator and of the coordinator while events of both waiting classes wait, a line that was typed and not read, the unchanged and the changed repetition of `stuck` and `capacity_free`, and withdrawal. A test MUST fail when a type of message that the runtime puts into a coordinator's inbox has no class in the table or is missing in the guide.
+- **FR-021**: Automated tests MUST cover each class, the window, the maximum age, a restart of the orchestrator and of the coordinator while events of both waiting classes wait, a line that was typed and not read, a question that was closed after its line was typed, the unchanged and the changed repetition of `stuck` and `capacity_free`, and withdrawal. A test MUST fail when a type of message that the runtime puts into a coordinator's inbox has no class in the table or is missing in the guide.
 
 ### Key Entities
 
