@@ -69,6 +69,13 @@ tests were run, and the code was restored. The one test seen red before its code
 Two passed in the orchestrator's tests only: the next turn open at a `result`, and the hold on a return. The core's tests
 above catch both; over the wire the first is a state of milliseconds, and N6's restart sets the hold again by itself. No test is missing.
 
-**After review A.** Each fix came with its test, written together with it and green; not yet seen red without the fix:
-`a_hold_made_by_a_return_ends_when_the_message_was_received_after_all`, `a_restored_history_cut_off_after_a_stop_ends_its_turn`,
-`a_turn_end_handled_late_leaves_the_next_turns_request_waiting`.
+**After review A.** Each fix came with its test, written together with it. Then each rule was broken alone and the test seen red:
+
+| Test | Rule broken | Failure |
+|---|---|---|
+| `a_hold_made_by_a_return_ends_when_the_message_was_received_after_all` | the hold of a return does not end | still held |
+| `an_edited_message_that_returned_stays_on_hold_when_another_was_received` | an edit leaves the hold to the return | not held |
+| `a_restored_history_cut_off_after_a_stop_ends_its_turn` | a stop does not count as an open turn | the history ends with the stop |
+| `a_turn_end_handled_late_leaves_the_next_turns_request_waiting` | a pending request is not looked at | `Working` for `AwaitingInput` |
+| the same | the question of a turn that is not the last is kept | "Which way?" shown |
+| the same | a withdrawn request does not let the open turn go on | `AwaitingInput` for `Working` |
