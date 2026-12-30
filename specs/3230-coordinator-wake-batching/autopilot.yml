@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: task-62c77695
 started: 2026-12-30
-phase: spec
-next_step: "Answer to the escalation (one more scoped spec review, or accept), then clarify"
+phase: clarify
+next_step: "Clarify unit"
 prs: []
 milestones: []
 tasks:
@@ -21,7 +21,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: escalated
+    state: done
     gates:
       - gate: scoped-gate
         status: excluded
@@ -57,6 +57,12 @@ decisions:
     answer: "Same or fewer tasks and phases as one acknowledged while it held, and only the room went away and came back since; a start or a refused start makes it new"
     by: agent-resolved
     evidence: "coordination/announce.rs and queue.rs look() forget and tell again on each return of room; spec.md FR-015"
+  - id: D6
+    phase: spec
+    question: "Round 3 of the spec review still found a MAJOR: one more scoped round for its fix, or accept the spec as it is?"
+    answer: "One more scoped review of the last fix, on Sonnet"
+    by: supervisor
+    evidence: "coordinator's answer to the spec unit's escalation, 2026-12-30; round 4 found one MINOR"
 reviews:
   - review: Spec review
     round: 1
@@ -76,16 +82,172 @@ reviews:
     snapshot: "9ea6b4e13c80465ced8d50afb80245a3e3f9c188:8840cbaa1dc4a3d11c2cebd5aa5bf9308f4c0ba2"
     head: c07059b8bb02ad450fa977661444cd3a246bb641
     verdict: "CHANGES: 1 MAJOR, 3 MINOR, all fixed, fix not reviewed"
+  - review: Spec review
+    round: 4
+    scope: design
+    snapshot: "fa6ba2a38e626104e32e6a20e3f74747886f39fb:7a291250e2ca84c70111f4bbdc695ff1c6220eff"
+    head: 19e2faebfbdb1fc77e7ae39728c96d3c4bbb5630
+    verdict: "MINOR-ONLY: 1 MINOR, fixed"
 declined: []
 handover: |
-  Done: spec.md with the fixes of three review rounds (c07059b8b), verdicts recorded, branch pushed, no PR. The open fact is checked: the coordinator's own worker-setting proposal and the go-ahead question are stored acknowledged, never enter its inbox and type no line; the spec has them outside the classes.
-  Next: apply the answer to the escalation. Option 1: one more scoped spec review (sonnet, snapshot 9ea6b4e13c80465ced8d50afb80245a3e3f9c188:8840cbaa1dc4a3d11c2cebd5aa5bf9308f4c0ba2), record its verdict, return DONE, next unit clarify. Option 2: record the user's acceptance in decisions, return DONE, next unit clarify.
+  Done: the spec unit. Next unit: clarify.
   Facts for the plan: a line is typed only through Pointer and Outbox; pointer_pending marks only the first message of a line, so after a partial acknowledgement later messages are never told today (FR-012); coordinator_wakes unread() reminds of all unread messages after 30 s idle while a line is outstanding, once for each message (FR-009); a message needs a state for returned by read_inbox and one for told of by a line, which a repeated line does not set; the stuck request id already holds the last activity, so the same silence is stored once (FR-013); the board tick is every 2 s, announce looks every 10 s.
-  Open findings: none unfixed; the fix of round 3 F1 is not reviewed.
-escalation: |
-  Category: 5, non-convergence. The spec review of #3230 found a MAJOR in its third and last round.
-  Question: May the spec get one more review round for the last fix, or does it go on to clarify as it is?
-  Option 1 (Recommended): one more scoped review of the last fix. Because the fix changes a rule for when a line is typed again, and each of the last two rounds found a gap in exactly that rule; the round costs about 2 minutes on Sonnet.
-  Option 2: accept the spec as it is and go on to clarify. The clarify and plan reviews would have to find a gap that is left.
-  Evidence: findings fell from 3 MAJOR to 1 to 1. All are fixed. Rounds 2 and 3 both concern FR-009: a quiet event that arrives behind a line that was not read must not wake the coordinator before its 30 minutes. Last fix, c07059b8b: a line that is typed again tells of nothing new, so such an event stays waiting. No finding was declined and no requirement is in dispute.
+escalation: None.
 followups: []
+phase_times:
+  - phase: spec
+    kind: work
+    started_at: "2026-12-30T00:00:00Z"
+    ended_at: "2026-12-30T01:13:25Z"
+    wall_seconds: 4405
+tokens:
+  - phase: spec
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: self
+    input: 50
+    cache_read: 1458896
+    cache_write: 171373
+    output: 11436
+    cost_eq: 545866
+    wall_s: 8519
+    tool_calls: 34
+    rebuilds: 1
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Re-review spec 3230 round 3 [a39d4a]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 8
+    cache_read: 89461
+    cache_write: 40850
+    output: 10400
+    cost_eq: 112017
+    wall_s: 8344
+    tool_calls: 7
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Spec 3230 [a6ba1c]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 34
+    cache_read: 1861387
+    cache_write: 183740
+    output: 31256
+    cost_eq: 572128
+    wall_s: 7951
+    tool_calls: 38
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Review spec 3230 [a96e86]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 14
+    cache_read: 340263
+    cache_write: 104079
+    output: 12993
+    cost_eq: 229104
+    wall_s: 8094
+    tool_calls: 20
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Spec 3230 part 2 [aa1d0f]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 38
+    cache_read: 865904
+    cache_write: 82898
+    output: 20778
+    cost_eq: 294141
+    wall_s: 8479
+    tool_calls: 25
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Re-review spec 3230 round 4 [ac554e]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 10
+    cache_read: 119369
+    cache_write: 38910
+    output: 9905
+    cost_eq: 110109
+    wall_s: 8468
+    tool_calls: 8
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Re-review spec 3230 round 2 [af83f5]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 18
+    cache_read: 359047
+    cache_write: 59627
+    output: 13570
+    cost_eq: 178306
+    wall_s: 8250
+    tool_calls: 11
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 172
+    cache_read: 5094327
+    cache_write: 681477
+    output: 110338
+    cost_eq: 2041671
+    wall_s: 58105
+    tool_calls: 143
+    rebuilds: 1
+    review_rounds: "4"
+  - phase: spec
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 86
+    cache_read: 3067554
+    cache_write: 370717
+    output: 65027
+    cost_eq: 1095373
+    wall_s: 24524
+    tool_calls: 83
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 86
+    cache_read: 2026773
+    cache_write: 310760
+    output: 45311
+    cost_eq: 946298
+    wall_s: 33581
+    tool_calls: 60
+    rebuilds: 1
+    review_rounds: -
