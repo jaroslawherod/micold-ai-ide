@@ -41,3 +41,41 @@ The one that passed says that a flow without required steps misses none; it is g
 | `rule::the_newest_…` | `assertion failed: matches!(known(…), Some(StepKnown::Failed { .. }))` |
 | `rule::each_repository_…` | `site new`, `left: 0` |
 | `rule::a_missing_step_says_…`, `a_step_in_the_place_…`, `the_steps_around_…` | `left: []` |
+
+## Phase 3: to the orchestrator
+
+### T005, the daemon
+
+With the types of T007 and `steps`, `steps_stamp` and `Sent::due` giving nothing:
+
+| Test | Red |
+|---|---|
+| `task_flows::only_the_steps_of_a_journal_are_told`, `what_no_journal_tells_is_told_apart` | a panic at `expect`: `None` was told |
+| `task_steps::a_change_goes_once_and_all_go_after_linking_and_every_minute` | `after linking`, `left: []`, `right: ["t-1", "t-2"]` |
+| `task_steps::steps_that_cannot_be_told_are_not_sent` | `left: []`, `right: ["t-2"]` |
+
+- Both tests of the unreadable journal were red once more with the code: `before-results.json` has results, since it is what the program made of
+  an older journal. They read `flow/tests/bundles/1/journal.json` now.
+- `tests/task_flows.rs`, `the_steps_of_a_session_reach_the_orchestrator`, first ran with the code: its first build named a codec that is not
+  there. Its half without `task-steps/1` in the verdict is what fails when the switch is left out.
+
+### T006, `crates/micold-orchestrator/tests/orchestrator/task_steps_store.rs`
+
+With `record_steps` storing nothing, on SQLite and PostgreSQL 16: `0 passed; 4 failed`, each at the first report that should be stored
+(`the first`). With the code one was red again for the test's own way back to TODO: `task_finished`.
+
+### T007, the messages
+
+The new round trips did not compile without the messages. With the new version `the_wire_changes_for_this_feature_cost_exactly_one_version_bump` and
+`the_protocol_version_is_the_one_the_schema_hash_pins` were moved to 142 by hand.
+
+### T008, `flow_steps.rs`
+
+Written with the messages there; it was first run with T009 to T012 done, and then with the daemon's push switched off:
+`each_step_that_a_worker_ran_can_be_asked_for` fails at its first look, `not_found` for 20 s. So its red is one of a taken away part, not of a
+missing one. `steps_that_are_not_known_are_an_error` is green without the push by nature.
+
+### The short form and the limit
+
+`a_card_reads_the_standing_step_and_how_many_passed`, `a_client_does_not_get_what_was_found_for_earlier_commits` and
+`a_report_over_the_limit_is_neither_written_nor_read` were written with their code and first ran with it.

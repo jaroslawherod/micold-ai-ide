@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-2xqk4c
 started: 2026-12-29
 phase: milestones
-next_step: "M1: phase 3 of tasks.md (T005-T012), a fresh unit on this branch"
+next_step: "M1: phase 4 of tasks.md (T013-T023), a fresh unit on this branch"
 prs: []
 milestones:
   - id: M1
@@ -68,6 +68,25 @@ tasks:
       - gate: "clippy of the workspace, the crates that build on core"
         status: excluded
         reason: "core got one new module and nothing uses it yet; phase 3 builds them"
+      - gate: reviews A and B
+        status: excluded
+        reason: "once, on the whole diff of M1 after phase 5"
+  - id: T005-T012
+    unit: Milestone M1 3061, phase 3
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "tests of core, daemon and orchestrator"
+        status: run
+        result: "9525 passed, on SQLite and PostgreSQL 16; 9 failed, none of this change: 6 that need a user other than root, store_slow (the local server has no password), and a_discard_whose_pod_is_given_back_under_it and a_kept_pod_whose_volume_goes_under_a_read, which fail here on the commit before phase 3 too"
+      - gate: "clippy of the workspace with all targets, fmt"
+        status: run
+        result: clean
+      - gate: "jest project protocol; tsc of the protocol package and of the client"
+        status: run
+        result: "516 passed; clean"
       - gate: reviews A and B
         status: excluded
         reason: "once, on the whole diff of M1 after phase 5"
@@ -180,6 +199,12 @@ decisions:
     answer: "No: it leaves the journal as it is, so nothing is pushed for it and the test of #3060 for such calls holds"
     by: agent-resolved
     evidence: "flow/tests/runner/test_long_commands.py test_a_call_that_makes_no_sense_leaves_the_command_alone"
+  - id: D19
+    phase: milestones
+    question: "No code deletes a task. What takes its stored steps with it?"
+    answer: "A foreign key to queue_tasks with ON DELETE CASCADE, on both tables of migration 0050"
+    by: agent-resolved
+    evidence: "specs/3061-visible-steps/data-model.md: deleted with the task; crates/micold-orchestrator/src has no DELETE of queue_tasks"
 reviews:
   - review: Spec review
     round: 1

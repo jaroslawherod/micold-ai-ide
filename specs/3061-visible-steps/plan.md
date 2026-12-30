@@ -78,7 +78,7 @@ contract is enough. New journal keys: `began`, `changes`, `planned`, `results`; 
 
 ### 2. From the pod to the orchestrator (FR-002, FR-003, FR-010)
 
-- **Read.** `TaskFlows` (`crates/micold-daemon/src/platform/task_flows.rs`) gets `steps(flow) -> Option<String>`;
+- **Read.** `TaskFlows` (`crates/micold-daemon/src/platform/task_flows.rs`) gets `steps(flow) -> Result<Option<String>, String>`, an error for one of the disk;
   `coordination/task_flows.rs` reads the journal into `StepsReport` and writes only that type out again, so `log`, `stop.reason` and
   any unknown key stay in the pod. No journal gives a report in which nothing ran. One without `results`, one that is not a journal, and one whose
   report would be over 4 MiB give none, with a line in the log.
@@ -296,7 +296,7 @@ flow/tests/runner/test_results.py, flow/tests/steps/    # new
 crates/micold-core/src/coordination/                    # new task_steps.rs; board.rs (Facts.refused), pr_monitor.rs (head branch),
                                                         # work_order.rs (capability)
 crates/micold-core/src/platform/protocol/               # messages.rs, routing.rs, version.rs
-crates/micold-core/src/platform/client_api/             # new task_steps.rs, project_flow.rs; messages.rs, classify.rs
+crates/micold-core/src/platform/client_api/             # new project_flow.rs; messages.rs, classify.rs
 crates/micold-core/src/platform/mcp/errors.rs           # steps_missing, steps_unread, pr_commit_unread
 crates/micold-core/prompts/worker.md                    # a report can be refused, and what then
 crates/micold-daemon/src/platform/task_flows.rs, server.rs; coordination/task_flows.rs
