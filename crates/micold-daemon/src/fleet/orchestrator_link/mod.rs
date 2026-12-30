@@ -785,6 +785,12 @@ mod tests {
         assert!(CAPABILITIES.contains(&"send-now/1"), "{CAPABILITIES:?}");
     }
 
+    /// #3218 US3: without `send-now/2` the orchestrator refuses **Interrupt and send now**.
+    #[test]
+    fn the_announced_capabilities_include_interrupt_and_send() {
+        assert!(CAPABILITIES.contains(&"send-now/2"), "{CAPABILITIES:?}");
+    }
+
     /// #2460 M5: the link announces `coordinator-area-restore/1`, the one thing that lets the
     /// orchestrator send it a restore.
     #[test]

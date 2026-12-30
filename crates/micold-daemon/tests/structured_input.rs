@@ -106,6 +106,7 @@ struct Seen {
     hold: bool,
     queue: Vec<QueuedSummary>,
     handed: Option<Vec<HandedSummary>>,
+    interrupt_and_send: bool,
     at: Instant,
 }
 
@@ -194,12 +195,13 @@ impl Window {
                 hold,
                 queue,
                 handed,
-                ..
+                interrupt_and_send,
             }) => self.inputs.entry(session).or_default().push(Seen {
                 phase,
                 hold,
                 queue,
                 handed,
+                interrupt_and_send,
                 at: Instant::now(),
             }),
             Frame::Control(DaemonMsg::StructuredEvents { events, .. }) => {
@@ -2311,4 +2313,191 @@ async fn a_turn_end_handled_late_leaves_the_next_turns_request_waiting() {
     .await
     .unwrap();
     state.stop_session(id);
+}
+
+// #3218 US3: interrupt and send now.
+
+fn interrupt_and_send(
+    req: u64,
+    session: SessionId,
+    turn: TurnId,
+    entry: QueueEntryId,
+) -> ClientMsg {
+    ClientMsg::InterruptAndSend {
+        req,
+        session,
+        turn,
+        entry,
+    }
+}
+
+fn open_turn_of(window: &Window, id: SessionId) -> TurnId {
+    busy_with(window.last(id).expect("seen")).expect("busy").0
+}
+
+fn assert_refused_as(answer: &DaemonMsg, why: &str) {
+    assert!(
+        matches!(answer, DaemonMsg::OperationError { detail: Some(d), .. } if d == why),
+        "{why}: {answer:?}"
+    );
+}
+
+/// #3218 FR-012, FR-013, FR-015: the turn is interrupted, the same process gets the message once
+/// and before what waited ahead of it, and the others stay, on hold.
+#[tokio::test(flavor = "multi_thread")]
+async fn interrupt_and_send_stops_the_command_and_the_message_is_answered_next() {
+    let project = tempfile::tempdir().unwrap();
+    let dir = project.path();
+    let (state, id) = started(dir, &structured::receipting());
+    let (mut window, waiting) = waiting_behind_m1(&state, dir, id, &["q1", "q2", "q3"]).await;
+    received_is(dir, &["m1"]).await;
+    assert!(window.last(id).expect("seen").interrupt_and_send);
+    let pid = stand_in_pid(dir);
+    let turn = open_turn_of(&window, id);
+    assert_ack(
+        &window
+            .request(interrupt_and_send(1, id, turn, waiting[1]), 1)
+            .await,
+        "q2",
+    );
+    received_is(dir, &["m1", "q2"]).await;
+    let seen = window
+        .sees(id, "its turn", |s| {
+            s.queue.len() == 2 && handed(s).is_empty()
+        })
+        .await;
+    assert_eq!(seen.texts(), ["q1", "q3"]);
+    assert!(seen.busy() && seen.hold);
+    assert_eq!(stand_in_pid(dir), pid, "the same process");
+    assert_eq!(interrupts(dir).len(), 1);
+    end_turn(dir, 2);
+    window.sees(id, "idle, held", |s| !s.busy() && s.hold).await;
+    delivered_stays(dir, &["m1", "q2"]).await;
+    assert_eq!(closed_interrupted(&events_of(&window)), [true, false]);
+    state.stop_session(id);
+}
+
+/// FR-013: a message already written is in the agent's queue: the interrupt is all it needs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_handed_over_is_sent_with_an_interrupt_and_received_once() {
+    let project = tempfile::tempdir().unwrap();
+    let dir = project.path();
+    let (state, id) = started(dir, &structured::receipting());
+    let (mut window, waiting) = waiting_behind_m1(&state, dir, id, &["q1", "q2"]).await;
+    received_is(dir, &["m1"]).await;
+    assert_ack(
+        &window.request(send_now(1, id, &waiting[..1]), 1).await,
+        "q1",
+    );
+    delivered_is(dir, &["m1", "q1"]).await;
+    let turn = open_turn_of(&window, id);
+    assert_ack(
+        &window
+            .request(interrupt_and_send(2, id, turn, waiting[0]), 2)
+            .await,
+        "q1",
+    );
+    received_is(dir, &["m1", "q1"]).await;
+    let seen = window
+        .sees(id, "received", |s| handed(s).is_empty() && s.busy())
+        .await;
+    assert_eq!(seen.texts(), ["q2"]);
+    assert!(seen.hold);
+    delivered_stays(dir, &["m1", "q1"]).await;
+    assert_eq!(closed_interrupted(&events_of(&window)), [true]);
+    state.stop_session(id);
+}
+
+/// FR-014: refused, and neither the turn, the queue nor the hold changes.
+#[tokio::test(flavor = "multi_thread")]
+async fn interrupt_and_send_refused_interrupts_nothing() {
+    let project = tempfile::tempdir().unwrap();
+    let dir = project.path();
+    let (state, id) = started(dir, &structured::receipting());
+    let (mut window, waiting) = waiting_behind_m1(&state, dir, id, &["q1"]).await;
+    let turn = open_turn_of(&window, id);
+    let ended = TurnId(turn.0 + 40);
+    let gone = QueueEntryId(99);
+    for (req, named, entry, why) in [
+        (1, ended, waiting[0], "turn_ended"),
+        (2, turn, gone, "gone"),
+    ] {
+        let answer = window
+            .request(interrupt_and_send(req, id, named, entry), req)
+            .await;
+        assert_refused_as(&answer, why);
+    }
+    state.script_begins();
+    let answer = window
+        .request(interrupt_and_send(3, id, ended, gone), 3)
+        .await;
+    assert_refused_as(&answer, "held");
+    let seen = window.last(id).expect("seen");
+    assert_eq!(seen.texts(), ["q1"]);
+    assert!(!seen.hold && handed(seen).is_empty());
+    assert_eq!(busy_with(seen), Some((turn, InterruptAsk::None)));
+    assert!(interrupts(dir).is_empty());
+    state.stop_session(id);
+}
+
+/// Research R4, *Remaining race*: the interrupt reaches the turn the CLI began with the written
+/// message. The state settles, the message is in the transcript once, and nothing is lost.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_interrupt_that_reaches_the_next_turn_leaves_nothing_lost_or_repeated() {
+    let project = tempfile::tempdir().unwrap();
+    let dir = project.path();
+    let (state, id) = started(dir, &structured::receipting());
+    let (mut window, waiting) = waiting_behind_m1(&state, dir, id, &["q1", "q2"]).await;
+    received_is(dir, &["m1"]).await;
+    assert_ack(
+        &window.request(send_now(1, id, &waiting[..1]), 1).await,
+        "q1",
+    );
+    delivered_is(dir, &["m1", "q1"]).await;
+    std::fs::write(dir.join("interrupt-late"), "").unwrap();
+    let turn = open_turn_of(&window, id);
+    assert_ack(
+        &window
+            .request(interrupt_and_send(2, id, turn, waiting[0]), 2)
+            .await,
+        "q1",
+    );
+    let seen = window.sees(id, "settled", |s| !s.busy()).await;
+    assert_eq!((seen.texts(), handed(&seen)), (vec!["q2"], vec![]));
+    assert!(seen.hold);
+    received_is(dir, &["m1", "q1"]).await;
+    delivered_stays(dir, &["m1", "q1"]).await;
+    window
+        .until("both results", |w| w.results().len() == 2)
+        .await;
+    let sent = outline(&window).into_iter().filter(|l| l == "q1").count();
+    assert_eq!(sent, 1, "in the transcript once");
+    state.stop_session(id);
+}
+
+/// FR-014: an interrupt that is not answered leaves the message kept, to be sent after the turn.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_overdue_interrupt_keeps_the_message_to_be_sent() {
+    let project = tempfile::tempdir().unwrap();
+    let dir = project.path();
+    let (state, id) = started(dir, &ignoring());
+    state.set_interrupt_overdue(Duration::from_millis(400));
+    let (mut window, waiting) = waiting_behind_m1(&state, dir, id, &["q1"]).await;
+    let turn = open_turn_of(&window, id);
+    assert_ack(
+        &window
+            .request(interrupt_and_send(1, id, turn, waiting[0]), 1)
+            .await,
+        "q1",
+    );
+    let seen = window.sees(id, "overdue", overdue).await;
+    assert_eq!(handed(&seen).len(), 1, "kept");
+    delivered_stays(dir, &["m1"]).await;
+    end_turn(dir, 1);
+    delivered_is(dir, &["m1", "q1"]).await;
+    state.stop_session(id);
+}
+
+fn events_of(window: &Window) -> Vec<SequencedEvent> {
+    window.events.iter().map(|(e, _)| e.clone()).collect()
 }
