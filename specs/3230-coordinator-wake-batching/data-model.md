@@ -52,7 +52,7 @@ An acknowledgement of a withdrawn message changes nothing and succeeds.
 
 One row for each task of a `capacity_free` that still counts for FR-015. Written with the message, deleted as research R9 says. An offer from before the update has no rows, so its tasks can be told once more.
 
-**Covered**: a list of (task, phase) for a coordinator is covered when one `message_id` has all of them they are `held`, and its message is acknowledged and not withdrawn.
+**Covered**: a list of (task, phase) for a coordinator is covered when one `message_id` has all of them, its rows are `held`, and its message is acknowledged and not withdrawn.
 
 ## In memory
 

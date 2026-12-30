@@ -78,7 +78,7 @@ decisions:
   - id: D9
     phase: plan
     question: "May a line be typed once more when the orchestrator stops between typing it and recording it, and by what is an offer judged as startable at its acknowledgement?"
-    answer: "Yes, that one line; by the last look, at most 10 seconds old, and an offer whose room was unknown then covers nothing. Spec FR-011, FR-015, FR-017 and SC-005 say so"
+    answer: "Yes, that one line; by the last look, and an offer whose room was unknown then covers nothing. Spec FR-011, FR-015, FR-017 and SC-005 say so"
     by: agent-resolved
     evidence: "plan review round 1 F3, F5, F6; research.md R5 and R10"
 reviews:
