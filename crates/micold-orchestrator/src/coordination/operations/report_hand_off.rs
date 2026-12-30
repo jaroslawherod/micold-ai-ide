@@ -83,7 +83,7 @@ pub fn run(
             Observation::Reported(outcome, body),
             env.now,
         );
-        if hand_off.state == HandOffState::Ended && same {
+        if hand_off.state == HandOffState::Ended && same && hand_off.note.as_deref() == Some(body) {
             return Ok((answer(next), vec![]));
         }
         if over.state != HandOffState::Ended || over == hand_off {

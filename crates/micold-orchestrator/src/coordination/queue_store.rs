@@ -325,7 +325,7 @@ impl SqlQueueStore {
         }
     }
 
-    /// The unit of the worker `named` when its task is Done, and where the hand-off of that stands; none
+    /// The unit of the worker `named` when its task is Done or in HANDOFF, and where the hand-off stands; none
     /// for a task without one (#3060 FR-034).
     pub(super) fn finished_worker(
         &self,
@@ -337,7 +337,7 @@ impl SqlQueueStore {
                 "SELECT u.id, h.state FROM queue_tasks t \
                  JOIN units u ON u.tenant_id = t.tenant_id AND u.id = t.unit_id \
                  LEFT JOIN task_hand_offs h ON h.tenant_id = t.tenant_id AND h.task_id = t.id \
-                 WHERE t.tenant_id = $1 AND u.{column} = $2 AND t.phase = 'done'"
+                 WHERE t.tenant_id = $1 AND u.{column} = $2 AND t.phase IN ('done', 'handoff')"
             );
             sqlx::query_as(&sql)
                 .bind(self.tenant())

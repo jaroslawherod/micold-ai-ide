@@ -229,7 +229,7 @@ impl Loaded {
             let judged = observe(&self.board, item, &facts)
                 .map_or_else(|| self.judged(id), |seen| seen.judged);
             wants_session(item, judged)
-        })
+        }) || self.hands_off(id)
     }
 
     /// Whether an unread answer resumes the parked worker of the item `id` (#2899).

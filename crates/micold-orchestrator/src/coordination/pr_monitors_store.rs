@@ -197,8 +197,7 @@ impl SqlPrStore {
     /// The units of the items that did not end.
     pub fn open_item_units(&self) -> Result<std::collections::BTreeSet<String>, StoreError> {
         self.units_of_items(
-            "\
-             AND phase IN ('todo', 'plan', 'implement', 'ci', 'review_ship', 'handoff')",
+            " AND phase IN ('todo', 'plan', 'implement', 'ci', 'review_ship', 'handoff')",
         )
     }
 

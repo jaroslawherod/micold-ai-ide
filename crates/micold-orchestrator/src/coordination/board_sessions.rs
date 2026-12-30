@@ -136,12 +136,18 @@ pub(super) struct Held<'a> {
     pub(super) pod: Option<&'a WorkerRecord>,
 }
 
+/// The items whose worker the board looks after: the open ones, but for those in HANDOFF, whose worker
+/// [`super::hand_offs`] brings back and prompts (#3159).
+fn worked(t: &&StoredTask) -> bool {
+    t.is_open() && !t.place_in(Phase::Handoff)
+}
+
 /// The open items whose worker failed or was stopped, with its unit and session.
 fn ended<'a>(
     board: &'a Loaded,
     units: &'a [StoredUnit],
 ) -> Vec<(&'a StoredTask, &'a StoredUnit, &'a str)> {
-    let open = board.tasks.iter().filter(|t| t.is_open());
+    let open = board.tasks.iter().filter(worked);
     open.filter_map(|task| {
         let id = task.unit.as_deref()?;
         let unit = units.iter().find(|u| u.record.id.as_str() == id)?;
@@ -155,7 +161,7 @@ fn held<'a>(board: &'a Loaded, units: &'a [StoredUnit], rows: &'a [WorkerRecord]
     board
         .tasks
         .iter()
-        .filter(|t| t.is_open())
+        .filter(worked)
         .filter_map(|task| {
             let id = task.unit.as_deref()?;
             let unit = units.iter().find(|u| u.record.id.as_str() == id)?;

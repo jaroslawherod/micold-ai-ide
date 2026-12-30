@@ -1,6 +1,7 @@
 //! The look at the worker of a hand-off (#3060 T071, FR-028 to FR-032), over a directory that is played: how
 //! its session comes back, what it is told, and how a hand-off ends that no report ends.
 
+use micold_core::coordination::board::{Handoff, IssueAnswer};
 use micold_core::coordination::hand_off::{HandOff, HandOffOutcome, HandOffState, TRY_SECS};
 use micold_core::fleet::store::StoreError;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
@@ -51,8 +52,9 @@ impl Hand {
         (hand_off.state, hand_off.tries)
     }
 
-    /// Both looks of the board, once; what they called.
+    /// The board tick, once: it moves what may move, then both looks; what they called.
     fn look(&self) -> Vec<String> {
+        advance(&self.w.env(), &Projects::default()).unwrap();
         self.w.look();
         let w = &self.w;
         let env = SessionsEnv {
@@ -115,9 +117,28 @@ impl Hand {
         };
     }
 
+    /// The worker `unit` reports that nothing of its task is left to do.
     fn reports(&self, unit: &str, body: &str) -> Result<Value, CoordinatorCallError> {
+        self.says(unit, complete(), body)
+    }
+
+    fn says(
+        &self,
+        unit: &str,
+        handoff: Handoff,
+        body: &str,
+    ) -> Result<Value, CoordinatorCallError> {
         let unit = self.w.unit(unit);
-        report_hand_off::run(&self.w.env(), &self.store, &unit, "finished", body)
+        report_hand_off::run(&self.w.env(), &self.store, &unit, handoff, body).map(|(v, _)| v)
+    }
+}
+
+fn complete() -> Handoff {
+    Handoff {
+        prs_merged: true,
+        changes_needed: vec![],
+        issue: IssueAnswer::Closed,
+        remaining: vec![],
     }
 }
 
@@ -159,10 +180,7 @@ fn a_parked_worker_is_resumed_for_its_hand_off_and_told_once() {
         assert!(h.acts().is_empty(), "its turn runs");
 
         let answer = h.reports(&unit, " each line holds ").unwrap();
-        assert_eq!(
-            (&answer["task"], &answer["hand_off"]),
-            (&json!(task), &json!("ended"))
-        );
+        assert_eq!(&answer["task"], &json!(task));
         let ended = h.of(&task);
         assert_eq!(
             (ended.state, ended.outcome),
@@ -189,7 +207,10 @@ fn a_worker_without_a_pull_request_is_asked_after_its_turn() {
         let early = h.reports(&unit, "done").unwrap_err();
         assert_eq!(early.code, "no_hand_off");
         h.w.says_done(&task, &unit, "succeeded");
-        assert_eq!(h.w.queue.get(&task).unwrap().unwrap().phase_text(), "done");
+        assert_eq!(
+            h.w.queue.get(&task).unwrap().unwrap().phase_text(),
+            "handoff"
+        );
         assert_eq!(h.at(&task), (Due, 0));
         assert!(h.acts().is_empty(), "its turn runs");
         assert_eq!(h.reports(&unit, "done").unwrap_err().code, "no_hand_off");
