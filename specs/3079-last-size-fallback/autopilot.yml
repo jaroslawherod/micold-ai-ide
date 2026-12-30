@@ -1,0 +1,55 @@
+flow: feature
+issue: 3079
+slug: last-size-fallback
+input: "Issue #3079: a worker waiting for room for a larger pod can go on at its old size (per worker, in the app; the coordinator is told), and a user confirming a larger size sees whether the cluster has room now. Changes 2996 FR-030. Out: cluster capacity management and worker places (#2968)."
+labels:
+  - enhancement
+  - "area:coordinator"
+  - "flow:feature"
+  - in-progress
+effort: default
+model: opus
+supervised: false
+worktree_branch: task-1f5e7c99
+started: 2026-12-30
+phase: spec
+next_step: "Clarify unit: answer the two markers in spec.md (FR-005, FR-021)"
+prs: []
+milestones: []
+tasks:
+  - id: spec
+    unit: Spec 3079
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+decisions:
+  - id: D1
+    phase: spec
+    question: "Does a waiting worker also fall back to its last size by itself after a time?"
+    answer: "No, only when a user chooses it"
+    by: coordinator
+    evidence: "Coordinator's decision, 2026-12-30, in the spec unit's prompt"
+  - id: D2
+    phase: spec
+    question: "Which pods after the choice take the last size?"
+    answer: "Those until the worker is back; each later one asks for the value in force and may wait again, with a new choice"
+    by: agent-resolved
+    evidence: "Issue #3079 acceptance: the value in force applies again to its next pod; D1 rules out a fallback without a choice"
+  - id: D3
+    phase: spec
+    question: "Does the out-of-memory kill that led to the wait start the worker again after the choice?"
+    answer: "No, until a limit above the one at the choice is confirmed; a later kill does (2996 FR-028)"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/coordination/worker_resize.rs#wants_restart would start it again at once"
+  - id: D4
+    phase: spec
+    question: "When is the coordinator told?"
+    answer: "Once, when the worker is back, with the size and the choice; before that its tools show it"
+    by: agent-resolved
+    evidence: "Issue #3079 (the coordinator is told); 2996 FR-029; a message wakes a coordinator (#3230)"
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []
