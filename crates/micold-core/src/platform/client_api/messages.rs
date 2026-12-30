@@ -653,6 +653,19 @@ pub enum RequestBody {
         #[serde(default)]
         period: super::token_use::Period,
     },
+    /// Mark a suggestion of a project or coordinator, or take the mark back; answered
+    /// `suggestion_marked` (#3141). Refused `invalid` for another subject, an unknown rule or a
+    /// day after today.
+    MarkSuggestion {
+        /// The project or coordinator.
+        subject: super::token_use::Subject,
+        /// The rule's name, as in a view's suggestions.
+        rule: String,
+        /// The suggestion's key.
+        key: String,
+        /// What it is now.
+        state: super::token_use::MarkState,
+    },
     /// Run the daemon's Claude sign-in check now; answered `claude_state` with the new report
     /// (#1952, FR-011). Carries no credential (FR-010).
     RefreshClaudeState {
@@ -2150,6 +2163,7 @@ impl RequestBody {
             | Self::MapProjectToken { .. }
             | Self::ListProjectRegistry
             | Self::GetTokenUse { .. }
+            | Self::MarkSuggestion { .. }
             | Self::ListCoordinators
             | Self::AddProjectRepository { .. }
             | Self::RemoveProjectRepository { .. }
@@ -2754,6 +2768,8 @@ pub enum ServerBody {
         /// What was asked for.
         view: Box<super::token_use::TokenUseView>,
     },
+    /// The answer to `mark_suggestion` (#3141).
+    SuggestionMarked,
     /// The answer to `get_startup` (#2061 M6a3).
     Startup {
         /// The daemon's start script and last run.

@@ -82,6 +82,7 @@ pub const KINDS: &[&str] = &[
     "get_settings",
     "get_plan_usage",
     "get_token_use",
+    "mark_suggestion",
     "render_prompt_template",
     "get_startup",
     "get_startup_script",
@@ -282,6 +283,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::GetStartupScript { .. }
         | RequestBody::SetStartupScript { .. }
         | RequestBody::SetProjectSetup { .. }
+        | RequestBody::MarkSuggestion { .. }
         | RequestBody::RunSetup { .. }
         | RequestBody::StopSetup { .. }
         | RequestBody::OpenSetup { .. }
@@ -520,6 +522,7 @@ pub fn changes_daemon(request: &RequestBody) -> Option<Changes<'_>> {
         | RequestBody::RunSetup { .. }
         | RequestBody::StopSetup { .. }
         | RequestBody::OpenSetup { .. }
+        | RequestBody::MarkSuggestion { .. }
         | RequestBody::CloseSetup { .. } => None,
     }
 }
@@ -535,6 +538,9 @@ pub fn sample(kind: &str) -> ClientRequest {
             r#","daemon":"d","session":"s","prompt":1,"choice":{"kind":"allow"}"#
         }
         "get_token_use" => r#","subject":{"kind":"task","id":"t"}"#,
+        "mark_suggestion" => {
+            r#","subject":{"kind":"project","id":"p"},"rule":"read_again","key":"k","state":"open""#
+        }
         "stop_turn" => r#","daemon":"d","session":"s","turn":1"#,
         "edit_queued" => {
             r#","daemon":"d","session":"s","entry":1,"text":"t","keep":[],"pictures":0"#

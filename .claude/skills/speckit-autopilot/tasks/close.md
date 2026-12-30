@@ -23,7 +23,7 @@ When: every milestone in the ledger is merged.
    `autopilot-worker` subagents on `"sonnet"`, one per crate: give each its findings from
    `tdd/verification.md` by ID, the test files, and the test command that must pass. Run that
    command yourself afterwards.
-4. A fresh subagent reviews the diff ([review.md](review.md), no rubric file: correctness of the
+4. A fresh subagent (`model: "sonnet"`) reviews the diff ([review.md](review.md), no rubric file: correctness of the
    tests and truth of the docs).
 5. Cheap checks that fit the diff ([gate.md](gate.md)); CI is the full gate.
 6. **Finish the ledger** in the PR's last commit: `phase: done`, `next_step: handoff`, the

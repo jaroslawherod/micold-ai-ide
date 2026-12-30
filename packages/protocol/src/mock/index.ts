@@ -9,7 +9,7 @@ import { modelValues } from "../model";
 import { applyChanges } from "../order";
 import { parsePromptTemplate } from "../promptTemplate";
 import { buildFixture, mockChanges, mockDiff, mockLargeDiff, mockContent, mockPrChanges, shownContent } from "./fixture";
-import { MOCK_NOTHING, MOCK_REMOVED_COORDINATOR, MOCK_ROWS, mockCoordinatorTokenUse, mockNothingSession, mockNothingView, mockProjectTokenUse, mockTokenUse } from "./tokenUse";
+import { applyMarks, markKey, MOCK_NOTHING, MOCK_REMOVED_COORDINATOR, MOCK_ROWS, MOCK_RULES, type MockMarks, mockCoordinatorTokenUse, mockNothingSession, mockNothingView, mockProjectTokenUse, mockTokenUse } from "./tokenUse";
 
 /** How long the mock's start stays on each step (#1957), so a test can walk it with a timer. */
 export const MOCK_PROVISION_STEP_MS = 200;
@@ -599,6 +599,8 @@ export function createMockApi(): { api: Api; control: MockControl } {
   let promptRefused = false;
   // Enrollment tokens and certificates (#1729 M3): fixture daemons hold a valid certificate until a test changes it.
   let isOwner = true;
+  /** The suggestions marked (#3141), by `<kind>:<id>` of the project or coordinator. */
+  const tokenMarks = new Map<string, MockMarks>();
   let enrollSerial = 0;
   let enrollTokens: EnrollmentToken[] = [];
   // Provisioned daemons (#1957): an in-memory list, a start that walks its steps on a timer, and the feed.
@@ -1925,12 +1927,12 @@ export function createMockApi(): { api: Api; control: MockControl } {
           const project = registry.find((p) => p.identity === subject.id);
           if (!project) throw new ApiError("not_found");
           const theirs = (snap.coordinators ?? []).filter((c) => c.projects.includes(subject.id)).map((c) => ({ id: c.id, name: c.name }));
-          return mockProjectTokenUse(subject, project.name, period, [...theirs, { id: MOCK_REMOVED_COORDINATOR, name: null }]);
+          return applyMarks(mockProjectTokenUse(subject, project.name, period, [...theirs, { id: MOCK_REMOVED_COORDINATOR, name: null }]), tokenMarks.get(`project:${subject.id}`));
         }
         if (subject.kind === "coordinator") {
           const name = coordinatorName(subject.id);
           if (name === null && subject.id !== MOCK_REMOVED_COORDINATOR) throw new ApiError("not_found");
-          return mockCoordinatorTokenUse(subject, name, period);
+          return applyMarks(mockCoordinatorTokenUse(subject, name, period), tokenMarks.get(`coordinator:${subject.id}`));
         }
         // A worker's session, which its coordinator's children name, has figures too.
         const session = () => snap.sessions.find((x) => x.id === subject.id)?.name ?? (snap.children ?? []).find((c) => c.session === subject.id)?.session;
@@ -1939,6 +1941,20 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (name === undefined) throw new ApiError("not_found");
         // The coordinator that handed the task out, also one that is gone.
         return mockTokenUse(subject, name, task?.coordinator ? [{ id: task.coordinator, name: coordinatorName(task.coordinator) }] : []);
+      },
+      async markSuggestion(subject, rule, key, state) {
+        if (role === "viewer") throw new ApiError("forbidden");
+        const late = typeof state === "object" && state.done > Math.floor(Date.now() / 86_400_000);
+        if ((subject.kind !== "project" && subject.kind !== "coordinator") || late || !MOCK_RULES.includes(rule)) throw new ApiError("refused", "invalid");
+        const known =
+          subject.kind === "project"
+            ? registry.some((p) => p.identity === subject.id)
+            : subject.id === MOCK_REMOVED_COORDINATOR || (snap.coordinators ?? []).some((c) => c.id === subject.id);
+        if (!known) throw new ApiError("not_found");
+        const of = `${subject.kind}:${subject.id}`;
+        const marked: MockMarks = tokenMarks.get(of) ?? new Map();
+        tokenMarks.set(of, marked.set(markKey(rule, key), { rule, key, state }));
+        pushBatch([{ kind: "token-use", session: "", [subject.kind]: subject.id } as ChangeInput]);
       },
       async getTaskPlan(task) {
         const plan = taskPlans.get(task);

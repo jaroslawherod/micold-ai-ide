@@ -77,6 +77,12 @@ describe("Token use: figures that stand for more", () => {
     expect(card("rebuilds").getByText(/counts and sizes by cause are at least these/)).toBeTruthy();
   });
 
+  it("reads the compact tokens of subagents and of Micold's tool outputs by their whole numbers", async () => {
+    await show(PROJECT, {}, (v) => ({ ...v, subagents: { ...v.subagents, total: 2_100_000 }, micold_tool_outputs: 3_400_000 }));
+    expect(screen.getByText(/Of these, subagents: 2\.1M tokens/).props.accessibilityLabel).toContain("2,100,000");
+    expect(screen.getByText(/Its tools' outputs, 3\.4M tokens/).props.accessibilityLabel).toContain("3,400,000");
+  });
+
   it("reads a compact largest context by its whole number", async () => {
     await show(PROJECT, {}, (v) => ({ ...v, measures: { ...v.measures, peak: { tokens: 1_480_000, at: 1 } } }));
     expect(card("context").getByText(/Largest context: 1\.5M/).props.accessibilityLabel).toContain("1,480,000");
