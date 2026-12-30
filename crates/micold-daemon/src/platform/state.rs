@@ -9342,7 +9342,7 @@ impl DaemonState {
                 let mut ai_cli_env =
                     ai_cli_env.expect("the launch gate resolves every AI-CLI start's environment");
                 match self.coordinator_auto_compact_for(id, &plan.cwd) {
-                    Some(setting) => setting.apply(plan.provider, &mut ai_cli_env),
+                    Some(setting) => setting.apply_unless_set(plan.provider, &mut ai_cli_env),
                     None => self
                         .worker_auto_compact_for(&plan.cwd)
                         .apply(plan.provider, &mut ai_cli_env),
@@ -11233,7 +11233,7 @@ impl DaemonState {
                 let effort = self.launch_effort(id, &effective_model, &effort);
                 let mut env = self.ai_cli_env_for(&cwd, provider);
                 if let Some(setting) = self.coordinator_auto_compact_for(id, &cwd) {
-                    setting.apply(provider, &mut env);
+                    setting.apply_unless_set(provider, &mut env);
                 }
                 let mut spec = LaunchSpec {
                     env,

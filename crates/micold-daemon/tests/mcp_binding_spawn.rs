@@ -1159,21 +1159,212 @@ async fn a_coordinator_in_a_terminal_has_the_default_window_at_every_launch() {
         if configured {
             state.set_config(host_config(""));
         }
-        let had = async |n: usize, launch: &str| {
-            let had = sandbox.compaction(AiCli::ClaudeCode, n).await;
-            assert_eq!(had, [DEFAULT_WINDOW], "{launch}, configured: {configured}");
-        };
-
-        state.start_session(id, LaunchMode::Fresh).unwrap();
-        had(0, "a fresh start").await;
-        // The crash first: a run that began as a resume is not respawned without its conversation.
-        crash(&state, id).await;
-        had(1, "a respawn after a crash").await;
-        quit(&state, id).await;
-        state.start_session(id, LaunchMode::Resume).unwrap();
-        had(2, "a resume").await;
-        kill(&state, id);
+        let had = compaction_at_every_launch(&sandbox, &state, AiCli::ClaudeCode, id, 0).await;
+        for (launch, had) in had.iter().enumerate() {
+            assert_eq!(
+                *had,
+                [DEFAULT_WINDOW],
+                "launch {launch}, configured: {configured}"
+            );
+        }
     }
+}
+
+/// What `id` finds at a fresh start, at the respawn after a crash and at a resume. The `first` launch
+/// of `cli` is the fresh start: the sessions of a sandbox share the record.
+async fn compaction_at_every_launch(
+    sandbox: &Sandbox,
+    state: &DaemonState,
+    cli: AiCli,
+    id: SessionId,
+    first: usize,
+) -> [Vec<String>; 3] {
+    state.start_session(id, LaunchMode::Fresh).unwrap();
+    let fresh = sandbox.compaction(cli, first).await;
+    // The crash first: a run that began as a resume is not respawned without its conversation.
+    crash(state, id).await;
+    let respawn = sandbox.compaction(cli, first + 1).await;
+    quit(state, id).await;
+    state.start_session(id, LaunchMode::Resume).unwrap();
+    let resumed = sandbox.compaction(cli, first + 2).await;
+    // Not `kill`: a killed session counts as running, and refuses another in its worktree.
+    quit(state, id).await;
+    [fresh, respawn, resumed]
+}
+
+/// US2.1 to US2.3 (FR-002, FR-003): each mode of `[session.coordinator_auto_compact]`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_coordinator_is_started_with_what_its_table_says() {
+    let _guard = ENV.lock().await;
+    for (table, expected) in [
+        (
+            "window_tokens = 250000",
+            vec!["CLAUDE_CODE_AUTO_COMPACT_WINDOW=250000"],
+        ),
+        ("mode = \"off\"", vec!["DISABLE_AUTO_COMPACT=1"]),
+        ("mode = \"default\"", vec![]),
+    ] {
+        let sandbox = Sandbox::new();
+        let id = sid(0x3229_0002);
+        let state = sandbox.state(vec![coordinator(0x3229_0002)]);
+        state.set_config(host_config(&format!(
+            "[session.coordinator_auto_compact]\n{table}\n"
+        )));
+        let had = compaction_at_every_launch(&sandbox, &state, AiCli::ClaudeCode, id, 0).await;
+        for (launch, had) in had.iter().enumerate() {
+            assert_eq!(*had, expected, "{table}, launch {launch}");
+        }
+    }
+}
+
+/// US2.6 (FR-010): a compaction variable of the user's is the only one, also when this setting would
+/// add one of another name.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_compaction_variable_of_the_user_reaches_a_coordinator_alone() {
+    let _guard = ENV.lock().await;
+    for (config, users) in [
+        (
+            "[[ai.cli]]\nid = \"claude_code\"\nenv = { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE = \"70\" }\n",
+            "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=70",
+        ),
+        (
+            "[session]\nenv_allowlist = [\"DISABLE_AUTO_COMPACT\"]\n",
+            "DISABLE_AUTO_COMPACT=0",
+        ),
+    ] {
+        let sandbox = Sandbox::new();
+        let _own = Env::set(&[("DISABLE_AUTO_COMPACT", Some("0".into()))]);
+        let id = sid(0x3229_0003);
+        let state = sandbox.state(vec![coordinator(0x3229_0003)]);
+        state.set_config(host_config(config));
+        let had = compaction_at_every_launch(&sandbox, &state, AiCli::ClaudeCode, id, 0).await;
+        for (launch, had) in had.iter().enumerate() {
+            assert_eq!(*had, [users], "launch {launch}");
+        }
+    }
+}
+
+/// US2.5 (FR-008): a changed setting leaves the running coordinator alone and is in force at its next
+/// launch.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_changed_setting_reaches_a_coordinator_at_its_next_launch() {
+    use micold_daemon::platform::config_watch::{ConfigRuntime, Outcome};
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    let id = sid(0x3229_0004);
+    let file = sandbox.store.path().join("daemon.toml");
+    let write = |table: &str| {
+        let head = "schema = 1\n[daemon]\nname = \"d\"\nkind = \"kubernetes\"\n";
+        let text = format!("{head}[session.coordinator_auto_compact]\n{table}\n");
+        std::fs::write(&file, text).unwrap();
+    };
+    write("window_tokens = 250000");
+    let config = Arc::new(ConfigRuntime::open(&file).unwrap());
+    let state = sandbox.state(vec![coordinator(0x3229_0004)]);
+    state.set_config(Arc::clone(&config));
+
+    state.start_session(id, LaunchMode::Fresh).unwrap();
+    let before = sandbox.compaction(AiCli::ClaudeCode, 0).await;
+    let running = state.primary_pty(id).unwrap();
+    write("window_tokens = 300000");
+    assert_eq!(config.check(Instant::now()), Outcome::Applied);
+    state.supervise_exited_sessions();
+    let still = state.primary_pty(id).unwrap();
+    assert!(Arc::ptr_eq(&running, &still) && still.is_alive());
+    quit(&state, id).await;
+    state.start_session(id, LaunchMode::Resume).unwrap();
+    let after = sandbox.compaction(AiCli::ClaudeCode, 1).await;
+    kill(&state, id);
+
+    assert_eq!(before, ["CLAUDE_CODE_AUTO_COMPACT_WINDOW=250000"]);
+    assert_eq!(after, ["CLAUDE_CODE_AUTO_COMPACT_WINDOW=300000"]);
+}
+
+/// Both tables, with `coordinator` in the coordinator's one.
+fn both_tables(coordinator: &str) -> String {
+    format!(
+        "[session.worker_auto_compact]\nmode = \"on\"\nthreshold_pct = 70\n\
+         [session.coordinator_auto_compact]\n{coordinator}\n"
+    )
+}
+
+const WORKERS: &str = "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=70";
+
+/// A task whose folder is `cwd`.
+fn begin_task(state: &DaemonState, cwd: &Path) {
+    let task = micold_core::coordination::work_order::TaskId::generate();
+    state
+        .begin_session_task(&task, "p", None, &[], &[], None, cwd)
+        .unwrap();
+}
+
+/// US3.1, US3.2 (FR-001, FR-009, SC-003): no mode of the coordinator's setting reaches a worker, a
+/// session the user opened in a task's worktree, or an ordinary session. A respawn after a crash
+/// gives none of them the workers' setting, as before #3229.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_coordinator_setting_reaches_no_other_session() {
+    let _guard = ENV.lock().await;
+    let cli = AiCli::ClaudeCode;
+    for table in [
+        "window_tokens = 250000",
+        "mode = \"off\"",
+        "mode = \"default\"",
+    ] {
+        let sandbox = Sandbox::new();
+        let task = add_worktree(sandbox.repo(), "task");
+        let (worker, users, ordinary) = (sid(0x3229_0005), sid(0x3229_0006), sid(0x3229_0007));
+        let state = sandbox.state(vec![
+            with_standing(claude(0x3229_0005, Some("task")), worker_standing()),
+            claude(0x3229_0006, Some("task")),
+            with_standing(claude(0x3229_0007, Some("b")), worker_standing()),
+        ]);
+        state.set_config(host_config(&both_tables(table)));
+        begin_task(&state, &task);
+
+        for (n, id) in [worker, users].into_iter().enumerate() {
+            let [fresh, respawn, resumed] =
+                compaction_at_every_launch(&sandbox, &state, cli, id, 3 * n).await;
+            assert_eq!(fresh, [WORKERS], "{table}, {id:?}");
+            assert!(respawn.is_empty(), "{table}, {id:?}: {respawn:?}");
+            assert_eq!(resumed, [WORKERS], "{table}, {id:?}");
+        }
+        let had = compaction_at_every_launch(&sandbox, &state, cli, ordinary, 6).await;
+        assert_eq!(had, [const { Vec::<String>::new() }; 3], "{table}");
+    }
+}
+
+/// US3.1 (FR-001): in a task's folder a coordinator still has its own setting, not the workers'.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_coordinator_in_a_task_worktree_has_its_own_setting_only() {
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    let id = sid(0x3229_0008);
+    let state = sandbox.state(vec![coordinator(0x3229_0008)]);
+    state.set_config(host_config(&both_tables("window_tokens = 250000")));
+    begin_task(&state, sandbox.repo());
+
+    let had = compaction_at_every_launch(&sandbox, &state, AiCli::ClaudeCode, id, 0).await;
+    for had in had {
+        assert_eq!(had, ["CLAUDE_CODE_AUTO_COMPACT_WINDOW=250000"]);
+    }
+}
+
+/// US3.3 (FR-011): a CLI without a control starts as before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_copilot_coordinator_starts_without_a_compaction_variable() {
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    let id = sid(0x3229_0009);
+    let state = sandbox.state(vec![with_standing(
+        session(id, None, TerminalMode::AiCli, AiCli::Copilot),
+        coordinator_standing(),
+    )]);
+    state.set_config(host_config(&both_tables("window_tokens = 250000")));
+
+    state.start_session(id, LaunchMode::Fresh).unwrap();
+    let had = sandbox.compaction(AiCli::Copilot, 0).await;
+    kill(&state, id);
+    assert!(had.is_empty(), "{had:?}");
 }
 
 // --- #3072: whether a worker fixes failed checks without asking ---

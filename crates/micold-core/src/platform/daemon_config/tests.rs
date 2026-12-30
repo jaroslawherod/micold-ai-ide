@@ -728,6 +728,80 @@ fn v21_the_worker_auto_compact_default_is_validated() {
     }
 }
 
+/// #3229 FR-006: a bad table is refused, and the message names it and what is allowed.
+#[test]
+fn v21_a_bad_coordinator_auto_compact_is_refused_by_name() {
+    for (bad, says) in [
+        (
+            "mode = \"maybe\"",
+            "auto-compact mode must be `default`, `on` or `off`, not `maybe`",
+        ),
+        (
+            "window_tokens = 99999",
+            "`window_tokens` must be a whole number of at least 100000, not 99999",
+        ),
+        (
+            "window_tokens = 0",
+            "`window_tokens` must be a whole number of at least 100000, not 0",
+        ),
+        (
+            "mode = \"off\"\nwindow_tokens = 200000",
+            "a threshold applies to `on` only",
+        ),
+        (
+            "mode = \"default\"\nwindow_tokens = 200000",
+            "a threshold applies to `on` only",
+        ),
+    ] {
+        let all = errors(&pod(&format!(
+            "[session.coordinator_auto_compact]\n{bad}\n"
+        )));
+        let key = "session.coordinator_auto_compact";
+        let message = format!("`{key}`: {says}");
+        assert!(
+            all.iter()
+                .any(|e| e.rule == "V21" && e.key == key && e.message == message),
+            "no V21 for {bad} in {all:#?}"
+        );
+    }
+}
+
+/// #3229 FR-001: neither table takes the other's threshold.
+#[test]
+fn v21_neither_auto_compact_table_takes_the_threshold_of_the_other() {
+    for (table, key) in [
+        ("coordinator_auto_compact", "threshold_pct"),
+        ("worker_auto_compact", "window_tokens"),
+    ] {
+        let all = errors(&pod(&format!(
+            "[session.{table}]\nmode = \"on\"\n{key} = 70\n"
+        )));
+        assert!(
+            all.iter()
+                .any(|e| e.message.contains("unknown") && e.message.contains(key)),
+            "{table} took {key}: {all:#?}"
+        );
+    }
+}
+
+/// #3229 FR-001: the two tables stand side by side, each with a value of its own.
+#[test]
+fn v21_the_two_auto_compact_tables_are_read_beside_each_other() {
+    use crate::sessions::auto_compact::AutoCompact;
+    let both = ok(&pod(
+        "[session.worker_auto_compact]\nmode = \"on\"\nthreshold_pct = 70\n\
+         [session.coordinator_auto_compact]\nmode = \"off\"\n",
+    ));
+    assert_eq!(
+        both.session.worker_auto_compact.setting(),
+        AutoCompact::parse(Some("on"), Some(70))
+    );
+    assert_eq!(
+        both.session.coordinator_auto_compact.mode.as_deref(),
+        Some("off")
+    );
+}
+
 #[test]
 fn v16_a_cli_key_variable_is_reserved_when_the_cli_has_a_key_file() {
     let body = "[[ai.cli]]\nid = \"claude_code\"\napi_key_file = \"/s/k\"\nenv = { ANTHROPIC_API_KEY = \"x\" }\n";

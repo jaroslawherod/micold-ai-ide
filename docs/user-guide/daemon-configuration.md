@@ -577,8 +577,8 @@ daemon.toml:7:10: `orchestrator_link.socket` is empty: give a path, or remove th
 | `session.env` | `{}` | Added to every session's environment. |
 | `session.secret_env` | `{}` | Variable name to secret file; set to the file's content (trailing newline stripped) at session start. |
 | `session.env_allowlist` | `[]` | Names of the daemon's own variables that every session and worktree setup script also gets, besides the basics (see below). Names only; a reserved name is refused (V16). A project's allowlist, set in the orchestrator, is added to this one. |
-| `session.worker_auto_compact` | CLI default | `[session.worker_auto_compact]` with `mode` (`default`, `on`, `off`) and `threshold_pct` (1 to 95, `on` only): whether the CLI of a coordinator's worker session compacts its own context when it fills (#2891). Absent or `default`: the CLI's own behaviour, which for Claude Code is on. Applied to worker sessions only, as environment variables; a variable you set in `[[ai.cli]].env` or `[session.env]` wins. A bad value is refused (V21). See [Auto-compact of worker sessions](#auto-compact-of-worker-sessions). |
-| `session.coordinator_auto_compact` | on, `180000` | `[session.coordinator_auto_compact]`: whether, and at what size of its context, the CLI of a coordinator session compacts its own context (#3229). See [Auto-compact of coordinator sessions](#auto-compact-of-coordinator-sessions). |
+| `session.worker_auto_compact` | CLI default | `[session.worker_auto_compact]` with `mode` (`default`, `on`, `off`) and `threshold_pct` (1 to 95, `on` only): whether the CLI of a coordinator's worker session compacts its own context when it fills (#2891). Absent or `default`: the CLI's own behaviour, which for Claude Code is on. Applied to every session in the folder of a coordinator's task except a coordinator's own, as environment variables; a variable of the same name that you set in `[[ai.cli]].env` wins, one in `[session.env]` does not. A bad value is refused (V21). See [Auto-compact of worker sessions](#auto-compact-of-worker-sessions). |
+| `session.coordinator_auto_compact` | on, `180000` | `[session.coordinator_auto_compact]`: whether, and at what size of its context, the CLI of a coordinator session compacts its own context (#3229): `mode` (`on`, `default`, `off`) and `window_tokens` (at least 100000, `on` only). A bad value is refused (V21). See [Auto-compact of coordinator sessions](#auto-compact-of-coordinator-sessions). |
 | `session.files` | `[]` | `{ file, as, mode }`: copied into the session home, `mode` default `"0600"`. `as` is relative, stays inside the home and outside every CLI config dir. |
 | `session.max_depth` | `3` | How deep agents may nest worktrees below the project root: a whole number from 1 to 4, anything else is refused (V20). It is live: an edit is in force within 5 seconds without a restart, and an invalid edit keeps the last good value and shows in `last_error`. Lowering it removes nothing: worktrees and sessions deeper than the new value stay, only new creation is limited. `create_worktree` and `create_session` refuse deeper with `depth_limit`; see [agent tools](agent-tools.md#how-deep-a-tree-of-worktrees-can-grow). |
 | `session.role_rules.<code>` | `warn` | Each role rule's mode, `warn` or `block`; the codes are in [agent tools](agent-tools.md#role-rules). `warn` lets the call through and logs it; `block` refuses it with `refused_by_policy`. |
@@ -596,7 +596,9 @@ These names are reserved and refused in `session.env`, `session.secret_env` and 
 #### Auto-compact of worker sessions
 
 A worker whose context fills compacts and goes on instead of stalling. The setting is the daemon's
-default for every worker session (a session of a coordinator's task); other sessions are not touched.
+default for every worker session: a session in the folder of a coordinator's task, also one that you open
+there yourself. A coordinator session has [a setting of its own](#auto-compact-of-coordinator-sessions).
+Sessions elsewhere get neither.
 
 ```toml
 [session.worker_auto_compact]
@@ -613,7 +615,7 @@ What each CLI supports (checked against Claude Code 2.1.337):
 
 When the CLI compacts a worker's context, the coordinator gets a `compacted` event in its inbox
 (`read_inbox`) naming the worker, and a `context_full` event can be raised again if the context
-fills again. Per-coordinator and per-task settings follow with #2891's second slice.
+fills again. Settings per project and per task are planned in #2940.
 
 #### Auto-compact of coordinator sessions
 
@@ -622,6 +624,40 @@ context again. So a coordinator on Claude Code compacts early, also when nothing
 to work with a window of 180,000 tokens. Claude Code keeps about 33,000 tokens of a window free, so it
 compacts near 147,000. After a compaction the coordinator still has its role instructions, and they tell
 it to read its notes again.
+
+```toml
+[session.coordinator_auto_compact]
+mode = "on"              # "on" (the default), "default" (the CLI's own) or "off"
+window_tokens = 180000   # with "on" only; at least 100000; this is the default
+```
+
+- `on` compacts about 33,000 tokens before `window_tokens` is full. So for a compaction near 200,000 tokens
+  write `233000`. A number above the model's own window counts as that window.
+- `default` tells the CLI nothing. This is the way back to what a coordinator did before this setting.
+- `off` never compacts by itself; a manual `/compact` still works.
+
+A `window_tokens` below 100,000, one together with `default` or `off`, and an unknown mode are refused (V21).
+Unlike the workers' table, no `mode` means `on`, and `on` without a number means 180,000. Neither table
+changes what the other does.
+
+A change is in force within 5 seconds, but a running coordinator goes on as it was started: it gets the new
+value the next time it starts or resumes.
+
+| CLI | `on` | `off` | `default` |
+|---|---|---|---|
+| Claude Code | `CLAUDE_CODE_AUTO_COMPACT_WINDOW=<window_tokens>` | `DISABLE_AUTO_COMPACT=1` | nothing |
+| Codex, Copilot, Pi, OpenCode | nothing | nothing | nothing |
+
+**What wins over it.** When the coordinator already gets one of `CLAUDE_CODE_AUTO_COMPACT_WINDOW`,
+`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`, `DISABLE_AUTO_COMPACT` or `DISABLE_COMPACT` from you, whatever its value,
+this setting adds nothing. That is a variable in `[[ai.cli]].env`, one of the daemon's that
+`session.env_allowlist` names, or one that the environment-include script exports.
+A variable in `[session.env]` or `[session.secret_env]` does not reach a session today, so it does not count.
+
+**Claude Code's own settings.** Micold does not read them. A window size set there with Claude Code's own
+option (`autoCompactWindow`) loses to this setting while it is `on`, and applies again with
+`mode = "default"`. A compaction variable set there is combined with this setting by Claude Code, so the
+coordinator can compact earlier or later than you wrote, or not at all; `mode = "default"` is the way out.
 
 #### What a session and a setup script inherit
 

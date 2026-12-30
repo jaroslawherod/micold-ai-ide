@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-3cb0808e
 started: 2026-12-30
 phase: milestones
-next_step: "M1: T012 to T017, then verify, review and open the PR (user approves the merge); T018 is for the close unit"
+next_step: "M1: T001 to T017 done; scoped gate, reviews A and B, then the PR (user approves the merge); T018 is for the close unit"
 prs:
   - pr: 3238
     purpose: Design
@@ -189,19 +189,7 @@ reviews:
     head: 8fabaeb56cbec996bc1c6b513a3bdc1206ea6dbb
     verdict: "CLEAN: 1 MINOR, fixed in tasks.md (test-proof wording)"
 declined: []
-handover: |
-  Milestone unit M1, US1 done: T001 to T011 (B1 to B5), committed, not pushed, no PR.
-  Next: T012 to T014 (tests, red first), T015, T016, T017, then tasks/verify.md, review A (high) and B, tasks/pr.md.
-  - T015: CoordinatorAutoCompactConfig::setting() answers the default whatever the table says; both launch sites in
-    crates/micold-daemon/src/platform/state.rs (start_session, respawn_primary) call apply for a coordinator.
-  - T014, T017: in mcp_binding_spawn.rs use coordinator(n), Sandbox::compaction(cli, launch) -> ["NAME=value"], host_config(tables),
-    crash, quit. Crash the fresh run first, then quit and resume: a run that began as a resume is not respawned without its
-    conversation (#1459). A second crash is not respawned at once.
-  - A configuration change in a test: ConfigRuntime (crates/micold-daemon/src/platform/config_watch.rs) has open(path) and check(now).
-  - A worker needs begin_session_task over the folder (see a_worker_session_of_a_task_gets_the_worker_prompt_...).
-  - role_prompt_contract is in the `main` test target: cargo test -p micold-core --test main role_prompt_contract::
-  - Guide: the coordinator section exists with the default only; T016 completes it and corrects the workers' row and section.
-  Open findings: none; no review has run.
+handover: None.
 escalation: None.
 followups:
   - "To file (from the recorded plan, not verified in this unit): the workers' threshold_pct on models with a 1M window probably compacts later than the CLI's default"

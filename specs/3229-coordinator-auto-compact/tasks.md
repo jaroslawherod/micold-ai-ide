@@ -59,24 +59,24 @@ No setup tasks: no new crate, dependency or tool.
 
 **Independent Test**: set each mode, start a coordinator, compare what it was started with; write bad values and read the refusals.
 
-- [ ] T012 [P] [US2] [B6] In the tests of `crates/micold-core/src/sessions/auto_compact.rs`, write failing tests for every row of data-model.md, *What the
+- [X] T012 [P] [US2] [B6] In the tests of `crates/micold-core/src/sessions/auto_compact.rs`, write failing tests for every row of data-model.md, *What the
   coordinator's table means* (99,999 refused as `WindowTokens`, 100,000 accepted, no upper limit, zero and negative refused, a threshold with
   `default` or `off` refused, unknown mode refused), and for `apply_unless_set`: each of the four variables alone leaves the environment as it was,
   also when empty or `0`.
-- [ ] T013 [P] [US2] [B7] In `crates/micold-core/src/platform/daemon_config/tests.rs`, write failing tests: `V21` at `session.coordinator_auto_compact` for
+- [X] T013 [P] [US2] [B7] In `crates/micold-core/src/platform/daemon_config/tests.rs`, write failing tests: `V21` at `session.coordinator_auto_compact` for
   each bad value of contracts/daemon-toml.md (test names start with `v21_` and contain `auto_compact`), with a message that starts with the setting's name; `threshold_pct` in this table and `window_tokens`
   in the workers' table are refused as unknown keys; a good value of each table is accepted beside the other. Only the `V21`
   tests can be red: the unknown-key and side-by-side tests are guards that T008 already satisfies; prove the unknown-key ones by removing the
   `deny_unknown_fields` they rest on once, and the side-by-side one by renaming the `coordinator_auto_compact` field once.
-- [ ] T014 [US2] [B8] In `crates/micold-daemon/tests/mcp_binding_spawn.rs`, write failing tests: a configured `window_tokens` reaches the coordinator;
+- [X] T014 [US2] [B8] In `crates/micold-daemon/tests/mcp_binding_spawn.rs`, write failing tests: a configured `window_tokens` reaches the coordinator;
   `off` gives `DISABLE_AUTO_COMPACT=1` alone; `default` gives none of the four; a compaction variable from `[[ai.cli]].env` and one from an
   allowlisted variable each arrive alone, the `[[ai.cli]].env` one (a percentage, so the names differ) at a fresh start and again
   at the respawn after a crash; after a configuration change the running process is the same and the next launch has the new value (FR-008).
-- [ ] T015 [US2] [B6] [B7] [B8] In `crates/micold-core/src/sessions/auto_compact.rs`, complete `CoordinatorAutoCompactConfig::setting()` (read the modes in one place
+- [X] T015 [US2] [B6] [B7] [B8] In `crates/micold-core/src/sessions/auto_compact.rs`, complete `CoordinatorAutoCompactConfig::setting()` (read the modes in one place
   for both tables), add `AutoCompactError::WindowTokens(i64)`, and add `apply_unless_set(cli, env)`; `apply` stays as it is for the workers.
   In `crates/micold-core/src/platform/daemon_config/validate.rs`, report a refusal as `V21` at `session.coordinator_auto_compact`, the message
   starting with that name. In `crates/micold-daemon/src/platform/state.rs`, use `apply_unless_set` for the coordinator at both launch sites.
-- [ ] T016 [US2] Complete the section in `docs/user-guide/daemon-configuration.md` (FR-015): the three modes, the limit of 100,000, the difference from
+- [X] T016 [US2] Complete the section in `docs/user-guide/daemon-configuration.md` (FR-015): the three modes, the limit of 100,000, the difference from
   the workers' setting (no mode is `on`; `on` without a threshold is the default), effect at the next start or resume, the table per CLI, what wins over
   it (`[[ai.cli]].env`, `session.env_allowlist`, the environment-include script; not the CLI's own settings, which combine with it), `mode = "default"`
   as the way back; that a size set with Claude Code's own size option in its own settings loses to this setting while it is on and
@@ -89,7 +89,7 @@ No setup tasks: no new crate, dependency or tool.
 
 **Independent Test**: with two different settings, start each kind of session and compare with what it got before the change.
 
-- [ ] T017 [US3] [B9] In `crates/micold-daemon/tests/mcp_binding_spawn.rs`, add guard tests with both tables set to different values: a worker gets the
+- [X] T017 [US3] [B9] In `crates/micold-daemon/tests/mcp_binding_spawn.rs`, add guard tests with both tables set to different values: a worker gets the
   workers' variable only; an ordinary session gets none; a coordinator in a task's worktree gets the coordinator's only; a Copilot coordinator starts
   without error and gets none. Cover each mode of the coordinator's setting for the worker and the ordinary session (SC-003), fresh and resumed. A worker and an ordinary session get at a crash respawn what they got
   before (nothing), with both tables set; a session a user opened in a task's worktree gets the workers' setting.
