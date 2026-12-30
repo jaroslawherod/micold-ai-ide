@@ -24,7 +24,7 @@ use micold_core::platform::client_api::messages::{
 use micold_core::platform::client_api::models::ModelTracker;
 use micold_core::platform::client_api::permission::PermissionChoice;
 use micold_core::platform::client_api::session_input::{QueueChange, TakenMessage, WholeInput};
-use micold_core::platform::client_api::token_use::{Subject, SubjectKind, TokenUseView};
+use micold_core::platform::client_api::token_use::{Period, Subject, SubjectKind, TokenUseView};
 use micold_core::sessions::agent_run::{AgentRun, AgentRunState};
 use micold_core::sessions::plan_usage::UsageReading;
 use micold_core::workspaces::project_identity::ProjectIdentity;
@@ -225,6 +225,7 @@ pub trait LinkDirectory: Send + Sync {
     fn get_token_use<'a>(
         &'a self,
         subject: &'a Subject,
+        _period: Period,
     ) -> BoxFuture<'a, Result<TokenUseView, ApiError>> {
         let _ = subject;
         async { Err(unsupported()) }.boxed()
@@ -1521,7 +1522,11 @@ async fn ask_drain(shared: &Arc<Shared>, daemon: &str) -> Option<u32> {
 
 impl InProcess {
     /// The token use of `subject`: its sessions' record, with what the list and the daemons say.
-    async fn token_use_view(&self, subject: &Subject) -> Result<TokenUseView, ApiError> {
+    async fn token_use_view(
+        &self,
+        subject: &Subject,
+        period: Period,
+    ) -> Result<TokenUseView, ApiError> {
         use micold_core::coordination::work_order::CAP_TOKEN_USE_DRAIN;
         let services = self.services.as_ref().ok_or_else(unsupported)?;
         let records_none = self
@@ -1554,13 +1559,14 @@ impl InProcess {
                     }
                 })
             }
-            SubjectKind::Task => None,
+            SubjectKind::Task | SubjectKind::Project | SubjectKind::Coordinator => None,
         };
         let writer = Arc::clone(&services.token_use);
         let asked = subject.clone();
-        let read =
-            tokio::task::spawn_blocking(move || writer.view(&asked, listed, &records_none, &names))
-                .await;
+        let read = tokio::task::spawn_blocking(move || {
+            writer.view(&asked, period, listed, &records_none, &names)
+        })
+        .await;
         match read {
             Ok(Ok(Some(view))) => Ok(view),
             Ok(Ok(None)) => Err(ApiError::new(
@@ -4605,8 +4611,9 @@ impl LinkDirectory for InProcess {
     fn get_token_use<'a>(
         &'a self,
         subject: &'a Subject,
+        period: Period,
     ) -> BoxFuture<'a, Result<TokenUseView, ApiError>> {
-        self.token_use_view(subject).boxed()
+        self.token_use_view(subject, period).boxed()
     }
 
     fn start_watching(&self) {

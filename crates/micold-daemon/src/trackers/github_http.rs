@@ -2,7 +2,7 @@
 //! reads and writes send, shared by both. It sends the very requests `gh api` sends and answers as
 //! `gh` would.
 
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use micold_core::access::scoped_credential::pat::ApiBase;
@@ -29,6 +29,17 @@ pub const TIMEOUT: Duration = Duration::from_secs(30);
 const REDIRECTS: usize = 3;
 /// How many connections wait for the next request: a start reads as many files at once.
 const IDLE_CONNECTIONS: usize = 8;
+
+/// What sends every request: they share its connections, so only the first to a host waits for a
+/// connection to be made (#3228). The token goes with each request, never with the connection.
+static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
+    ureq::Agent::config_builder()
+        .max_redirects(0)
+        .max_idle_connections_per_host(IDLE_CONNECTIONS)
+        .http_status_as_error(false)
+        .build()
+        .new_agent()
+});
 
 /// GitHub gave no answer to a request: it may have acted on it or not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,8 +93,6 @@ pub struct HttpGh {
     last_status: Mutex<Option<u16>>,
     /// When every request is over, whatever [`TIMEOUT`] leaves it.
     until: Option<Instant>,
-    /// What sends the requests of [`GhRest`]: they share its connections.
-    agent: ureq::Agent,
 }
 
 impl std::fmt::Debug for HttpGh {
@@ -168,12 +177,6 @@ impl HttpGh {
             token,
             last_status: Mutex::new(None),
             until: None,
-            agent: ureq::Agent::config_builder()
-                .max_redirects(0)
-                .max_idle_connections_per_host(IDLE_CONNECTIONS)
-                .http_status_as_error(false)
-                .build()
-                .new_agent(),
         }
     }
 
@@ -228,7 +231,7 @@ impl HttpGh {
         if left.is_zero() {
             return Err(NoAnswer);
         }
-        let agent = &self.agent;
+        let agent = &*AGENT;
         let url = format!("{}/{path}", self.base);
         let bearer = format!("Bearer {}", self.token.expose());
         let sent = match (method, body) {
@@ -363,12 +366,7 @@ impl GhRunner for HttpGh {
         let Some(request) = GhRequest::parse(&args) else {
             return RunOutcome::SpawnFailed("a request this runner cannot send".into());
         };
-        let agent = ureq::Agent::config_builder()
-            .timeout_global(Some(timeout))
-            .max_redirects(0)
-            .http_status_as_error(false)
-            .build()
-            .new_agent();
+        let agent = &*AGENT;
         let url = format!("{}/{}", self.base, request.path.trim_start_matches('/'));
         let accept = request
             .accept
@@ -381,6 +379,9 @@ impl GhRunner for HttpGh {
             let body = serde_json::json!({ "query": query, "variables": variables });
             agent
                 .post(&url)
+                .config()
+                .timeout_global(Some(timeout))
+                .build()
                 .header("Authorization", &bearer)
                 .header("Accept", &accept)
                 .header("User-Agent", "micold-ai-ide")
@@ -389,6 +390,9 @@ impl GhRunner for HttpGh {
         } else {
             agent
                 .get(&url)
+                .config()
+                .timeout_global(Some(timeout))
+                .build()
                 .header("Authorization", &bearer)
                 .header("Accept", &accept)
                 .header("User-Agent", "micold-ai-ide")
@@ -696,9 +700,10 @@ mod tests {
         }
     }
 
-    /// #3060: a start reads tens of files; they do not each pay for a new connection.
+    /// #3060, #3228: a start reads tens of files with several readers; they do not each pay for a new
+    /// connection.
     #[test]
-    fn the_requests_of_one_reader_share_a_connection() {
+    fn the_requests_of_all_readers_share_a_connection() {
         use std::io::{BufRead as _, BufReader, Write as _};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
@@ -706,8 +711,9 @@ mod tests {
             let (mut stream, _) = listener.accept().unwrap();
             let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
             let mut requests = 0;
-            // The end of a request's head; its connection ends with its reader.
-            while let Some(Ok(line)) = lines.next() {
+            // The end of a request's head. All three come on this one connection, which stays open.
+            while requests < 3 {
+                let Some(Ok(line)) = lines.next() else { break };
                 if line.is_empty() {
                     requests += 1;
                     let answer = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}";
@@ -717,11 +723,11 @@ mod tests {
             requests
         });
         let until = Instant::now() + Duration::from_secs(5);
-        let gh = HttpGh::new(&base, SecretToken::new("t".to_owned())).until(until);
-        for _ in 0..3 {
+        let reader = || HttpGh::new(&base, SecretToken::new("t".to_owned())).until(until);
+        let (first, second) = (reader(), reader());
+        for gh in [&first, &second, &first] {
             assert_eq!(gh.send("GET", "x", None).unwrap().0, 200);
         }
-        drop(gh);
         assert_eq!(served.join().unwrap(), 3);
     }
 }
