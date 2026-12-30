@@ -1111,6 +1111,7 @@
   "coordinator.cause.sessionEnded": "jego sesja się zakończyła",
   "coordinator.cause.unavailable": "nie można go teraz uruchomić",
   "coordinator.cause.unknown": "zatrzymał się z nieznanego powodu",
+  "refusal.coordinator.ownerOnly": "Tylko właściciel może zmienić zatwierdzanie przed scaleniem.",
   "refusal.coordinator.duplicateName": "Koordynator o tej nazwie już istnieje.",
   "refusal.coordinator.invalidChoice": "Tego modelu lub wysiłku nie można wybrać.",
   "refusal.coordinator.reservedName": "Ta nazwa jest zarezerwowana. Wybierz inną.",

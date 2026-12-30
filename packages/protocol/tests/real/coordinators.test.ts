@@ -131,7 +131,25 @@ describe("coordinators and repositories on the real client (#2778)", () => {
         { type: "set_coordinator_projects", coordinator: "c1", projects: [P] },
         { type: "coordinator", coordinator: row },
       ),
-    ).toEqual(row);
+    ).toEqual({ outcome: "saved", row });
+    const preview = { projects: [P], tasks: [], no_checks_green: [], needs_confirm: true };
+    const change = { kind: "coordinator", coordinator: "c1", value: "not_required" } as const;
+    expect(await ask(() => api.previewApproval(change), { type: "preview_approval", change }, { type: "approval_preview", preview })).toEqual(preview);
+    const confirm = { projects: [P], tasks: [] };
+    expect(
+      await ask(
+        () => api.setCoordinatorSetting("c1", { setting: "approval", value: "not_required" }, confirm),
+        { type: "set_coordinator_setting", coordinator: "c1", setting: "approval", value: "not_required", confirm },
+        { type: "confirmation_outdated", preview },
+      ),
+    ).toEqual({ outcome: "confirmation_outdated", preview });
+    expect(
+      await ask(
+        () => api.setCoordinatorSetting("c1", { setting: "approval", value: null }),
+        { type: "set_coordinator_setting", coordinator: "c1", setting: "approval", value: null },
+        { type: "coordinator", coordinator: row },
+      ),
+    ).toEqual({ outcome: "saved", row });
     const choices = { model: "opus", worker_effort: "low" };
     await ask(
       () => api.createCoordinator("payments", [P], choices),
@@ -259,10 +277,9 @@ describe("the mock's coordinator selection (#2778)", () => {
     ).rejects.toMatchObject({ code: "refused", reason: "unknown_project" });
     expect(
       await o.setCoordinatorProjects(id, ["remote:github.com/acme-org/app"]),
-    ).toEqual({
-      id,
-      name: "payments",
-      projects: ["remote:github.com/acme-org/app"],
+    ).toMatchObject({
+      outcome: "saved",
+      row: { id, name: "payments", projects: ["remote:github.com/acme-org/app"] },
     });
     mock.control.setOwner(false);
     await expect(o.setCoordinatorProjects(id, [])).rejects.toEqual(

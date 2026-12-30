@@ -147,6 +147,7 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   github_repository_forbidden: "refusal.tracker.githubRepositoryForbidden",
   // Coordinators (#2451, #2778 FR-002) and a project's repositories (#2778 FR-083).
   duplicate_name: "refusal.coordinator.duplicateName",
+  owner_only: "refusal.coordinator.ownerOnly",
   reserved_name: "refusal.coordinator.reservedName",
   invalid_name: "refusal.coordinator.invalidName",
   invalid_project: "refusal.coordinator.invalidProject",

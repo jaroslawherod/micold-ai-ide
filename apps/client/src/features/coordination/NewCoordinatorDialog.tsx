@@ -4,6 +4,7 @@
 // read once when the dialog opens, never on a timer (FR-041).
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
+import { ApiError } from "@micold/protocol";
 import type {
   CoordinatorChoicesWire,
   CoordinatorRow,
@@ -100,7 +101,9 @@ export function NewCoordinatorDialog({
     const picked = picksChanged(of);
     const moved = touched && selection.join("\n") !== of.projects.join("\n");
     const projected = moved || !picked ? await orchestrator.setCoordinatorProjects(of.id, selection) : null;
-    return picked ? orchestrator.setCoordinatorChoices(of.id, choices) : projected!;
+    // No confirmation is offered here yet (#3247, T012).
+    if (projected?.outcome === "confirmation_outdated") throw new ApiError("refused", "confirmation_outdated");
+    return picked ? orchestrator.setCoordinatorChoices(of.id, choices) : projected!.row;
   };
   const pickers = (testID: string, model: "model" | "worker_model", effort: "effort" | "worker_effort") => (
     <SessionChoicePickers
