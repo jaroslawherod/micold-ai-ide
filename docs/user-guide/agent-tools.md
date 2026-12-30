@@ -672,7 +672,7 @@ several is told as `worker_unreachable` and `worker_back` too.
 |---|---|
 | `worker_unreachable` | the pod does not answer; the work is kept there and the worker goes on when it is back. Do not start its task again and do not close its unit |
 | `worker_waiting_for_room` | the pod has to start again with a larger size that a user confirmed, and the cluster has no room for it. It comes instead of `worker_unreachable`, and the same holds |
-| `worker_back` | the pod answers again, also a new one with another size, and the worker goes on, from where it was; `worker_interrupted` follows when its turn was cut off |
+| `worker_back` | the pod answers again, also a new one with another size, and the worker goes on, from where it was; `worker_interrupted` follows when its turn was cut off. When a user let a worker that waited for room go on at its last size, the message says that size, that a user chose it, and that the larger value waits for its next pod |
 | `worker_lost` | the pod's volume is gone, or a user discarded it: what was not pushed is lost, the unit is stopped and the task is blocked with `workspace_lost`. Look at what is on the `branch`, close the unit, and enqueue the rest again |
 
 After the loss of the coordinator's own pod, the first prompt of its new session lists the workers in pods of their own as running.
@@ -691,7 +691,7 @@ review or room, and no process runs), and whether it is `interrupted`, since `in
 | `working` | it is in a turn, or an agent run of it is running |
 | `waiting` | it waits for the answer to a question, or stands at a permission prompt |
 | `idle` | it is in no turn and asks nothing |
-| `starting` | its pod or its session starts |
+| `starting` | its pod or its session starts. With `last_size: true` it is on its way in a pod of its last size, which a user chose while it waited for room; you cannot make that choice |
 | `unreachable` | its pod or its daemon does not answer |
 | `waiting_for_room` | its next pod is larger than the last one and the cluster has no room for it |
 | `stopped` | its session does not run: it is parked, was stopped or failed |
@@ -724,7 +724,7 @@ confirm one: [When a worker needs more](coordinators.md#when-a-worker-needs-more
 
 | Tool | Does |
 |---|---|
-| `get_worker_diagnostics {unit}` | how one of its workers is doing, also one that ended: `status`, `last_failure`, `restarts`, memory (now, peak, limit and request), processor use, free disk, how the start-up script ended with the last 4 KiB of its output, and each setting with its source. A variable that the project's repository sets in `.claude/settings.json` is marked `not_in_effect`. `unknown` was never measured, `unavailable` cannot be told here |
+| `get_worker_diagnostics {unit}` | how one of its workers is doing, also one that ended: `status`, `last_failure`, `restarts`, memory (now, peak, limit and request), processor use, free disk, how the start-up script ended with the last 4 KiB of its output, and each setting with its source. After a user let a worker go on at its last size, the memory shows the size that it runs with as `value` and the larger one that waits for its next pod as `waiting_value`. A variable that the project's repository sets in `.claude/settings.json` is marked `not_in_effect`. `unknown` was never measured, `unavailable` cannot be told here |
 | `list_worker_settings {project, before?}` | what the next workers of the project get, the allowed range, how the start-up script ran last (`script`), which variables the project's repository sets itself and which additions it has by the same name (`not_in_effect`), the evidence of the last 30 days, the open proposals and the changes, 50 at a time |
 | `propose_worker_setting {project, setting, value \| remove, reason, evidence?, user_asked?}` | puts a change of `memory`, `memory_request`, `cpu`, `model`, `effort`, `startup_script`, `env:<name>`, `instructions`, `skill:<name>`, `hook:<name>` or `mcp_server:<name>` before the user and returns at once. The last four are added to what the repository has: instructions and a skill are the whole text (of a `SKILL.md`), a hook is `{"hooks": {<event>: [...]}}` with commands for a POSIX `sh`, a server is its entry of `.mcp.json`. A text or a variable that holds a credential, a variable that the product sets, and an addition that names permission rules are refused. Each text or value has at most 64 KiB, and what the user reads is the whole of it and its difference from the one of now. A larger size needs the ids of `evidence` from `list_worker_settings`, or `user_asked` when a user asked for it in the chat |
 | `withdraw_worker_proposal {proposal}` | takes back its own open proposal |

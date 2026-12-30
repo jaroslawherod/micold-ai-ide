@@ -293,3 +293,53 @@ async fn a_refused_drop_is_asked_again_until_the_flag_is_gone() {
     stand.listener.instances.set_keep_fault(None);
     stand.keeps(&row, false).await;
 }
+
+impl Stand {
+    /// How many workers a proposal of `value` for the memory would start again.
+    async fn restarts_of(&self, office: &Office, value: &str) -> Value {
+        let args = json!({"project": A, "setting": "memory", "value": value,
+            "reason": "its tests ran out", "user_asked": true});
+        let made = self
+            .call(office, "propose_worker_setting", args)
+            .await
+            .unwrap();
+        let ask = json!({"id": 2, "type": "list_questions"});
+        let listed = self.api.client().await.ask(ask).await;
+        let all = listed["questions"].as_array().expect("questions");
+        let asked = all.iter().find(|q| q["request_id"] == made["proposal"]);
+        asked.expect("the proposal")["proposal"]["affects"]["restarts"].clone()
+    }
+}
+
+/// FR-012, FR-013: a kill from before the choice starts the worker again only for a limit above the
+/// one at the choice, also after a restart; its next pod without room waits again.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_earlier_kill_counts_only_above_the_limit_of_the_choice() {
+    let (stand, office, row, _) = waiting().await;
+    stand
+        .sql(
+            "UPDATE worker_pods SET failure = '{\"kind\":\"out_of_memory\",\"at\":5,\
+             \"limit\":\"4Gi\",\"source\":\"s\",\"attempt\":0,\"told\":true}', measurements = \
+             '{\"at\":99999999999,\"memory_mib\":1,\"memory_limit_mib\":4096}'",
+        )
+        .await;
+    assert_eq!(stand.choose(&row.unit).await["type"], "ok");
+    stand.keeps(&row, true).await;
+    stand.comes_back_at_the_last_size(&row).await;
+    let stand = stand.restart().await;
+    stand.settle().await;
+    stand.some_looks().await;
+    assert_eq!(stand.workers().await[0].resize, Resize::None);
+    assert!(!stand.instance_keeps(&row));
+
+    stand.project_has("6Gi", None);
+    assert_eq!(stand.restarts_of(&office, "8Gi").await, 0);
+    assert_eq!(stand.restarts_of(&office, "12Gi").await, 1);
+
+    stand.project_has("8Gi", None);
+    stand.goes_away(&row).await;
+    stand.says(&row, without_room("8Gi", Reason::Unschedulable));
+    stand.leaps(181).await;
+    let waits = stand.resizes(&row, Resize::WaitingForRoom).await;
+    assert_eq!(waits.choosing(), None);
+}
