@@ -142,7 +142,7 @@ decisions:
     by: user
     evidence: "answer to the open escalation, passed on in the tasks unit's prompt"
   - id: D10
-    phase: M1
+    phase: milestones
     question: "Most of M1's tests were not seen red before their code (constitution I). What now?"
     answer: "The order cannot be redone. It is a recorded deviation, named in the body of PR #3241 for the coordinator or the user to accept or refuse; nobody has accepted it yet. From M2 on each test is written and seen red first"
     by: agent-resolved
