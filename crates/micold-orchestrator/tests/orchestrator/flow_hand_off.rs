@@ -41,6 +41,18 @@ impl Stand {
             events(self.dir(), &office.coordinator, GIVEN_UP).await,
         )
     }
+
+    /// Waits until the ends of the hand-offs are settled: their issues are read and the coordinator is told
+    /// what there is to tell. The board does that on its own, also after the pod of the worker is gone.
+    async fn is_settled(&self) {
+        until("its end is settled", async || {
+            let left = read(self.dir(), |db| {
+                SqlHandOffsStore::new(db, TenantId::default()).unsettled()
+            });
+            left.await.unwrap().is_empty()
+        })
+        .await;
+    }
 }
 
 /// US6.1, US6.3, US2.10: the runtime merges, and the worker that waited for it is resumed in its
@@ -87,6 +99,7 @@ async fn the_worker_settles_the_issue_after_the_merge_and_then_its_pod_goes() {
     })
     .await;
     assert_eq!(stand.unit(&row).await.record.state, UnitState::Done);
+    stand.is_settled().await;
     let reads = github.requests();
     let read = reads
         .iter()
@@ -163,13 +176,7 @@ async fn an_issue_that_cannot_be_read_is_told_after_ten_minutes() {
             github.fail(&path, 200);
         }
         stand.passes(60).await;
-        until("its end is settled", async || {
-            let left = read(stand.dir(), |db| {
-                SqlHandOffsStore::new(db, TenantId::default()).unsettled()
-            });
-            left.await.unwrap().is_empty()
-        })
-        .await;
+        stand.is_settled().await;
         stand.passes(60).await;
         let (open, given_up) = stand.hand_off_events(&office).await;
         assert!(given_up.is_empty(), "{given_up:?}");
@@ -287,6 +294,7 @@ async fn several_pull_requests_of_a_task_have_one_hand_off() {
     assert_eq!(asked(), 1);
     stand.hands_off(&row).await;
     stand.nothing_left(&office).await;
+    stand.is_settled().await;
     assert_eq!(stand.hand_off_events(&office).await, (vec![], vec![]));
 }
 
@@ -626,6 +634,7 @@ async fn a_worker_without_a_pod_gets_it_back_for_its_hand_off() {
     until("its turn ended", async || !stand.in_turn(&row)).await;
     stand.reports_the_end(&row).await;
     stand.is_gone(&row).await;
+    stand.is_settled().await;
     assert_eq!(stand.hand_off_events(&office).await, (vec![], vec![]));
 }
 
