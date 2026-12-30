@@ -1003,10 +1003,16 @@ async fn a_done_suggestion_shows_before_and_after() {
 async fn token_use_in_the_browser() {
     let turns = Turns3::new();
     let (stand, task, view) = released_and_restarted(&turns).await;
+    let mut ws = stand.api.client().await;
+    let project = token_use(&mut ws, "project", A).await;
+    let oversized = ("oversized_output", "Read", "project");
+    assert_eq!(suggested(&project), [oversized], "{project}");
     let mut browser = stand.browser("token-use");
     browser
         .env("MICOLD_E2E_TASK", &task)
-        .env("MICOLD_E2E_VIEW", view.to_string());
+        .env("MICOLD_E2E_VIEW", view.to_string())
+        .env("MICOLD_E2E_PROJECT", A)
+        .env("MICOLD_E2E_PROJECT_VIEW", project.to_string());
     let ran = browser.status().await.expect("npx runs");
     assert!(ran.success(), "the browser's part failed: {ran}");
 }

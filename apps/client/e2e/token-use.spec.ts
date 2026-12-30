@@ -262,4 +262,19 @@ test("against a real orchestrator and daemon: a released task's parts, sources a
   const largest = page.getByTestId("token-use-outputs");
   await expect(largest).toContainText(view.outputs[0]!.label);
   await expect(largest).toContainText(shown(view.outputs[0]!.tokens));
+  // US7: the project's page suggests a change to that output; marked done there, it moves to Done (T091).
+  const project = JSON.parse(process.env.MICOLD_E2E_PROJECT_VIEW!) as { suggestions: { rule: string; key: string; weighted: number }[] };
+  const found = project.suggestions[0]!;
+  const id = `${found.rule}-${found.key}`;
+  await page.goto(`/token-use?of=project&id=${encodeURIComponent(process.env.MICOLD_E2E_PROJECT!)}`);
+  const suggestion = page.getByTestId(`token-use-suggestion-${id}`);
+  await expect(suggestion).toContainText("Long outputs of “Read”");
+  await expect(suggestion).toContainText("big.txt");
+  await expect(suggestion).toContainText(`(${shown(found.weighted)} weighted)`);
+  await page.getByTestId(`token-use-suggestion-menu-${id}`).click();
+  await page.getByTestId("suggestion-done").click();
+  await page.getByTestId("token-use-done-confirm").click();
+  await expect(suggestion).toHaveCount(0);
+  await page.getByRole("button", { name: "Done (1)" }).click();
+  await expect(page.getByTestId(`token-use-done-${id}`)).toContainText(`Done on ${new Date().toISOString().slice(0, 10)}`);
 });
