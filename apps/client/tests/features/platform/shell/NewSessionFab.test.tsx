@@ -7,6 +7,7 @@ import { act, fireEvent, screen } from "@testing-library/react-native";
 import { FAB_RESERVE, NewSessionFab } from "../../../../src/features/platform/shell/NewSessionFab";
 import * as keyboard from "../../../../src/platform/keyboard";
 import { renderWithApi } from "../../../support/renderWithApi";
+import { shape } from "../../../../src/theme/tokens.generated";
 
 async function show(props: Partial<React.ComponentProps<typeof NewSessionFab>> = {}) {
   const onPress = jest.fn();
@@ -30,6 +31,15 @@ describe("NewSessionFab", () => {
     await show({ variant: "icon" });
     expect(screen.queryByText("New session")).toBeNull();
     expect(screen.getByRole("button", { name: "New session" })).toBeTruthy();
+  });
+
+  it("icon is flat with a shape.medium corner, as the rail's tiles (#3127)", async () => {
+    await show({ variant: "icon" });
+    const layers = [flat("new-session-fab-container-outer-layer"), flat("new-session-fab-container")];
+    for (const layer of layers) {
+      expect(layer.borderRadius).toBe(shape.medium);
+      expect(layer.shadowOpacity ?? 0).toBe(0);
+    }
   });
 
   it("floating sits at the bottom end corner, and the list reserves room for it", async () => {
