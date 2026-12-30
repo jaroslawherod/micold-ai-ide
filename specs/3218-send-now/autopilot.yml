@@ -74,6 +74,9 @@ tasks:
       - gate: api-types.sh --check
         status: run
         result: "exit 0"
+      - gate: "typecheck of @micold/protocol and @micold/client"
+        status: run
+        result: "exit 0 for both, on the head merged with main 141"
       - gate: client-e2e
         status: excluded
         reason: "nothing visible changes in M1"
@@ -135,6 +138,12 @@ decisions:
     answer: "Option A: a state of its own. It reads 'The worker receives this next.', offers no Interrupt and send now, and interrupt_and_send naming it succeeds without interrupting (FR-011)"
     by: user
     evidence: "answer to the open escalation, passed on in the tasks unit's prompt"
+  - id: D10
+    phase: M1
+    question: "Most of M1's tests were not seen red before their code (constitution I). What now?"
+    answer: "The order cannot be redone. It is a recorded deviation, named in the PR body for the coordinator or the user to accept or refuse; nobody has accepted it yet. From M2 on each test is written and seen red first"
+    by: agent-resolved
+    evidence: "review B round 1 F1; tdd/cycle-log.md, Deviation from constitution I"
 reviews:
   - review: Spec review
     round: 1
