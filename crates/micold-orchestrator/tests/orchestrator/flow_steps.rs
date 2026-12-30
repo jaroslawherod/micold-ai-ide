@@ -1,7 +1,7 @@
 //! Which steps of a task ran, from a real worker to a client (#3061): a real orchestrator, a real daemon and
 //! the flow program. What `claude` would do with the flow is done by the test, as in `flow_worker.rs`.
 
-use super::flow_start::{publish, FLOW, LIGHT};
+use super::flow_start::{publish, stored, FLOW, LIGHT};
 use super::flow_worker::{commits, names, put, Launched};
 use super::*;
 use crate::ws_default_models::starts::{Rig, PROJECT};
@@ -693,11 +693,103 @@ async fn a_report_that_github_does_not_answer_stores_nothing_and_can_be_repeated
         "{told:?}"
     );
 
+    // A worker that gives up is heard all the same, and that is no report of what nobody could judge.
+    github.fail("/graphql", 502);
+    let mut gives_up = done.clone();
+    gives_up["outcome"] = json!("failed");
+    let said = stand.worker_says(&row, "report_done", gives_up).await;
+    let said = said.unwrap();
+    for pr in said["prs"].as_array().unwrap() {
+        assert_eq!(pr["pr_link"], "not_linked", "{said}");
+        has_all(pr["next"].as_str().unwrap(), &["stored", "report_pr"]);
+    }
+    let now = stored(stand.dir(), row.task.as_ref().unwrap()).await;
+    assert_eq!(now.reported_at, None);
+
     github.fail("/graphql", 200);
     let said = stand.worker_says(&row, "report_done", done).await.unwrap();
     let linked = said["prs"].as_array().unwrap().iter();
     let linked: Vec<_> = linked.map(|pr| pr["pr_link"].clone()).collect();
     assert_eq!(linked, ["linked"; 3], "{said}");
+}
+
+/// US1.12: `report_done` names one whose steps are missing and one that another coordinator watches. The success is
+/// stored and is no report: the task goes on once the refused one is accepted, or closed when it was named alone. One
+/// that is only another's is no reason to wait, as before.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_success_waits_for_the_refused_pull_requests_that_it_names() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let mut ws = stand.api.client().await;
+    let other = create(&mut ws, 7, "docs", &[A]).await;
+    runtime_when(&mut ws, &other, |v| v["state"] == "running").await;
+    let other = stand.office(&other).await;
+    stand.listener.play_for(&other.daemon, Play::Run);
+    let script = json!({"repo": "acme/a", "number": 799, "branch": "docs", "head": "0ld0"});
+    stand.listener.github.pull("acme/a", 799, script);
+    let watch = json!({"project": A, "number": 799});
+    stand.call(&other, "watch_pr", watch).await.unwrap();
+
+    for (named, ends) in [
+        (vec![795, 799], "accepted"),
+        (vec![796], "closed"),
+        (vec![797], "merged"),
+        (vec![799], "at once"),
+    ] {
+        let (row, launched) = stand.at_its_steps(&office, CHECK).await;
+        let task = row.task.clone().unwrap();
+        let at = stand.worktree(&row);
+        commits(&at, "blue.txt", "blue\n");
+        launched.walks_to("review/1");
+        stand.push(&at);
+        let own = named[0];
+        let (branch, head) = head_of(&at);
+        let pull = |state: &str| {
+            let mut script = pending();
+            script["repo"] = json!("acme/a");
+            script["number"] = json!(own);
+            script["branch"] = json!(branch);
+            script["head"] = json!(head);
+            script["state"] = json!(state);
+            stand.listener.github.pull("acme/a", own, script);
+        };
+        if ends != "at once" {
+            pull("OPEN");
+        }
+        let prs: Vec<Value> = named.iter().map(|n| json!({ "number": n })).collect();
+        let done = json!({"outcome": "succeeded", "body": "blue", "prs": prs});
+        let said = stand.worker_says(&row, "report_done", done).await.unwrap();
+        let last = said["prs"].as_array().unwrap().last().unwrap();
+        if named.contains(&799) {
+            assert_eq!(last["pr_link"], "not_linked", "{said}");
+            assert!(last.get("missing").is_none(), "{said}");
+        }
+        if ends == "at once" {
+            stand.comes_to(&office, &row, "done").await;
+            continue;
+        }
+        let refused = &said["prs"][0];
+        assert_eq!(refused["pr_link"], "refused", "{said}");
+        let missing = refused["missing"].as_array().unwrap();
+        assert_eq!(missing.len(), 1, "{said}");
+        has_all(missing[0].as_str().unwrap(), &["review/1", "under way"]);
+        has_all(refused["next"].as_str().unwrap(), &["stored", "report_pr"]);
+        stand.stays(&office, &row).await;
+        assert_eq!(stand.standing(&office, &row).await, [json!(own)]);
+        let now = stored(stand.dir(), &task).await;
+        assert_eq!(now.reported_at, None, "it is no report");
+        match ends {
+            "accepted" => {
+                launched.walks(&["next"]);
+                stand.tries(&row, own, pending()).await.0.unwrap();
+                stand.comes_to(&office, &row, "ci").await;
+            }
+            state => {
+                pull(&state.to_uppercase());
+                stand.comes_by_github(&office, &row, "done").await;
+            }
+        }
+        assert!(stand.standing(&office, &row).await.is_empty());
+    }
 }
 
 /// FR-012: a worker whose daemon cannot tell its steps, or whose project replaced its instructions, reports as before.

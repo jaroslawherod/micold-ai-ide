@@ -1274,11 +1274,13 @@ pub(crate) fn clipped(text: &str, max: usize) -> &str {
 }
 
 /// The pull requests that a `report_done` with `args` names, once the rest of it can be read too.
-pub(super) fn done_prs(unit: &StoredUnit, args: &str) -> Result<Vec<PrRef>, CoordinatorCallError> {
+pub(super) fn done_prs(
+    unit: &StoredUnit,
+    args: &str,
+) -> Result<(Outcome, Vec<PrRef>), CoordinatorCallError> {
     let args: Value =
         serde_json::from_str(args).map_err(|e| refusal("invalid_argument", e.to_string()))?;
-    outcome_of(&args)?;
-    prs_of(unit, &args)
+    Ok((outcome_of(&args)?, prs_of(unit, &args)?))
 }
 
 /// The outcome that a `report_done` names.

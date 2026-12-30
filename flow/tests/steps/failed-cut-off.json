@@ -148,6 +148,8 @@
     {
      "result": "failed",
      "at": 1800000000000,
+     "code": "cut_off",
+     "value": null,
      "reason": "it was cut off",
      "cut": false,
      "heads": {

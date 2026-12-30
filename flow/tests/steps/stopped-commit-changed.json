@@ -172,6 +172,8 @@
     {
      "result": "passed",
      "at": 1800000000000,
+     "code": null,
+     "value": null,
      "reason": null,
      "cut": false,
      "heads": {
@@ -181,6 +183,8 @@
     {
      "result": "passed",
      "at": 1800000000000,
+     "code": null,
+     "value": null,
      "reason": null,
      "cut": false,
      "heads": {
@@ -190,6 +194,8 @@
     {
      "result": "passed",
      "at": 1800000000000,
+     "code": null,
+     "value": null,
      "reason": null,
      "cut": false,
      "heads": {
@@ -199,6 +205,8 @@
     {
      "result": "stopped",
      "at": 1800000000000,
+     "code": "commit_changed",
+     "value": null,
      "reason": "the commit, or a file, changed again after it had passed; after 3 attempts the coordinator decides",
      "cut": false,
      "heads": {

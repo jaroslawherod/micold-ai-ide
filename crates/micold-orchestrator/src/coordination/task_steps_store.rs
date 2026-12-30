@@ -46,15 +46,24 @@ pub struct StandingRefusal {
     pub commit: String,
     /// The steps that did not pass for it.
     pub missing: Vec<MissingStep>,
-    /// When GitHub was read for it, Unix milliseconds.
+    /// When its judgement began, before GitHub was read for it, Unix milliseconds.
+    pub at: i64,
+}
+
+/// The last accepted report of a pull request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AcceptedReport {
+    /// The commit it was accepted for; empty when it was not read.
+    pub commit: String,
+    /// When its judgement began, Unix milliseconds.
     pub at: i64,
 }
 
 /// What became of the reports of one pull request in the present start of its task.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PrReports {
-    /// The commit of the last accepted one; empty when it was not read.
-    pub accepted: Option<String>,
+    /// The last accepted one.
+    pub accepted: Option<AcceptedReport>,
     /// The refusal that stands.
     pub refusal: Option<StandingRefusal>,
 }
@@ -133,7 +142,9 @@ impl SqlTaskStepsStore {
             reports_in(&mut conn, self.tenant.as_str()).await
         })?;
         let of = all.get(task).and_then(|of| of.get(pr));
-        Ok(of.and_then(|of| of.accepted.clone()))
+        Ok(of
+            .and_then(|of| of.accepted.as_ref())
+            .map(|one| one.commit.clone()))
     }
 
     /// The digest of the present flow of `task`, and what its stored steps were read from: all that says
@@ -207,8 +218,8 @@ pub(super) async fn reports_in(
 ) -> Result<StepReports, sqlx::Error> {
     let mut all = StepReports::new();
     for row in &sqlx::query(
-        "SELECT r.task_id, r.repository, r.number, r.accepted_commit, r.refused_commit, r.missing, \
-         r.refused_at FROM step_reports r JOIN task_flows f ON f.tenant_id = r.tenant_id \
+        "SELECT r.task_id, r.repository, r.number, r.accepted_commit, r.accepted_at, \
+         r.refused_commit, r.missing, r.refused_at FROM step_reports r JOIN task_flows f ON f.tenant_id = r.tenant_id \
          AND f.task_id = r.task_id AND f.digest = r.digest WHERE r.tenant_id = $1",
     )
     .bind(tenant.to_owned())
@@ -228,8 +239,11 @@ pub(super) async fn reports_in(
             _ => None,
         };
         let number = u64::try_from(row.try_get::<i64, _>("number")?).unwrap_or(0);
+        let commit: Option<String> = row.try_get("accepted_commit")?;
+        let at: Option<i64> = row.try_get("accepted_at")?;
+        let accepted = commit.zip(at);
         let reports = PrReports {
-            accepted: row.try_get("accepted_commit")?,
+            accepted: accepted.map(|(commit, at)| AcceptedReport { commit, at }),
             refusal,
         };
         let task: String = row.try_get("task_id")?;
@@ -259,19 +273,20 @@ pub(super) async fn write_reports_in(
                 .map_err(|e| sqlx::Error::Encode(e.into()))?;
             sqlx::query(
                 "INSERT INTO step_reports (tenant_id, task_id, repository, number, digest, \
-                 accepted_commit, refused_commit, missing, refused_at) \
-                 SELECT tenant_id, task_id, $3, $4, digest, $5, $6, $7, $8 FROM task_flows \
+                 accepted_commit, accepted_at, refused_commit, missing, refused_at) \
+                 SELECT tenant_id, task_id, $3, $4, digest, $5, $6, $7, $8, $9 FROM task_flows \
                  WHERE tenant_id = $1 AND task_id = $2 \
                  ON CONFLICT (tenant_id, task_id, repository, number) DO UPDATE SET \
                  digest = excluded.digest, accepted_commit = excluded.accepted_commit, \
-                 refused_commit = excluded.refused_commit, missing = excluded.missing, \
-                 refused_at = excluded.refused_at",
+                 accepted_at = excluded.accepted_at, refused_commit = excluded.refused_commit, \
+                 missing = excluded.missing, refused_at = excluded.refused_at",
             )
             .bind(tenant.to_owned())
             .bind(task.clone())
             .bind(key.0.clone())
             .bind(i64::try_from(key.1).unwrap_or(i64::MAX))
-            .bind(reports.accepted.clone())
+            .bind(reports.accepted.as_ref().map(|one| one.commit.clone()))
+            .bind(reports.accepted.as_ref().map(|one| one.at))
             .bind(refusal.map(|r| r.commit.clone()))
             .bind(missing)
             .bind(refusal.map(|r| r.at))

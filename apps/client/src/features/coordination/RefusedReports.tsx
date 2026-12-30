@@ -7,7 +7,7 @@ import type { MessageId } from "../../i18n/catalog";
 import { useT } from "../../i18n/IntlProvider";
 import { AppText } from "../../ui";
 import { Refusal } from "./StartRefusal";
-import { WithCommit } from "./stepTexts";
+import { whyText, WithCommit } from "./stepTexts";
 
 const KNOWN_KEY: Record<Exclude<StepKnown["kind"], "other_commit" | "uncommitted">, MessageId> = {
   never_ran: "board.refusedReport.known.neverRan",
@@ -28,9 +28,8 @@ function Known({ known }: { known: StepKnown }) {
       return <>{t(known.result === "passed" ? "board.refusedReport.known.passedUncommitted" : "board.refusedReport.known.didNotApplyUncommitted")}</>;
     default: {
       const text = t(KNOWN_KEY[known.kind]);
-      if (!("reason" in known) || !known.reason) return <>{text}</>;
-      const reason = known.cut ? t("board.steps.cut", { text: known.reason }) : known.reason;
-      return <>{t("board.refusedReport.known.why", { known: text, reason })}</>;
+      const reason = "reason" in known ? whyText(t, known) : null;
+      return <>{reason ? t("board.refusedReport.known.why", { known: text, reason }) : text}</>;
     }
   }
 }

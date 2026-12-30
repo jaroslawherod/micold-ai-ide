@@ -152,12 +152,12 @@ of the same repository with a larger number was accepted in this start (`step_re
 merged or closed, the digest is that of another start, or the task went to To do or is over. The state is
 read for every link of the unit, only monitored and ended ones included, not from `Facts.prs`, which has only accepted ones.
 
-**`report_done`** judges first. When a commit or the steps are unread, the whole call is refused with that code and nothing is stored, so there is no
-half-read report. Else the refusals are stored, then the message, then the accepted ones are linked as today. `reported_fresh` is called when at
-least one accepted one was linked, or when none was refused (today's behaviour); not for *refused* beside *not_linked* alone. One that another
+**`report_done`** judges first. When a commit or the steps are unread, a success is refused as a whole with that code and nothing is stored, so there is no
+half-read report. A failure is stored in any case, and leaves an unread one unlinked. Else the refusals are stored, then the message, then the accepted ones are linked as today. `reported_fresh` is called when at
+least one accepted one was linked, or when none was refused or unread (today's behaviour); not for *refused* beside *not_linked* alone. One that another
 coordinator watches is *not_linked*, as today, and no refusal. A `done` then
-ends nothing: while a refusal stands by the hold, and after it because a `done` whose pull requests are not linked does not count (`linking`,
-`board_store.rs`). Values and texts: [contracts/tools-and-client.md](contracts/tools-and-client.md).
+ends nothing while a refusal stands, by the hold, and none of its pull requests is linked while they are open (`linking`, `board_store.rs`). It counts
+once those that are only monitored for it are merged or closed: nothing is left to wait for, and nobody has to report again (`are_over`). Values and texts: [contracts/tools-and-client.md](contracts/tools-and-client.md).
 
 **The time.** The call has one end time, 18 s after it began. Judging takes at most 8 s of it: one question to the daemon (3 s) and, beside it, one
 request to GitHub for each token, whatever the number of pull requests. `read_batch` gets its limit as an argument, and `refresh` in

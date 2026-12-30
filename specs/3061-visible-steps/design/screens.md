@@ -36,7 +36,7 @@ One block `b` for each refused pull request, never folded. In columns past Imple
 
 ```text
 Steps of “Add the export”
-Implement
+Implement                                      column: bodyStrong, muted, a heading
  check                                        action: bodyStrong, a heading
    test                    [✓ passed]         name: body; AppPill
    commit 1a2b3c4 · 14:02 · 1 of 3 attempts used        caption, muted
@@ -62,7 +62,7 @@ Plan
 | for an older commit, with uncommitted files | `warning` | `alert-outline`, a second pill |
 
 - With several repositories each commit has its label before it. Rows stack and wrap; no table; a name without a space wraps.
-- Actions in the order of the flow (the picture shortens). Gaps: `md` between actions, `sm` between steps, `xs` in a step.
+- Actions in the order of the flow (the picture shortens). Gaps: `lg` between columns, `md` between actions, `sm` between steps, `xs` in a step.
 - Loading: `AppLoading`. Failed: error `AppBanner` with **Try again**. Connection lost: the last known steps stay. Not known: `EmptyState`.
 - An attempt is never called a failure.
 

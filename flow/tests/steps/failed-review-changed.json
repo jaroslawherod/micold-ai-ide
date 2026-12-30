@@ -148,6 +148,8 @@
     {
      "result": "failed",
      "at": 1800000000000,
+     "code": "review_changed",
+     "value": null,
      "reason": "the commit or a file changed during the review, so its verdict does not count",
      "cut": false,
      "heads": {

@@ -195,6 +195,8 @@
     {
      "result": "did not apply",
      "at": 1800000000000,
+     "code": "labels",
+     "value": "Docs, guide",
      "reason": "the issue has none of the labels Docs, guide",
      "cut": false,
      "heads": {
@@ -218,6 +220,8 @@
     {
      "result": "did not apply",
      "at": 1800000000000,
+     "code": "paths",
+     "value": "docs/**, *.md",
      "reason": "no changed file matches docs/**, *.md",
      "cut": false,
      "heads": {
@@ -241,6 +245,8 @@
     {
      "result": "did not apply",
      "at": 1800000000000,
+     "code": "flow",
+     "value": "bug",
      "reason": "the flow is default, not bug",
      "cut": false,
      "heads": {

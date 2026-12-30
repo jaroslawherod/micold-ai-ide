@@ -15873,6 +15873,13 @@
         {
           "description": "It failed.",
           "properties": {
+            "code": {
+              "description": "Why, in a form to translate.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "commit": {
               "description": "For which commit, when that is known.",
               "type": [
@@ -15881,7 +15888,7 @@
               ]
             },
             "cut": {
-              "description": "Whether `reason` was longer.",
+              "description": "Whether `reason` or `value` was longer.",
               "type": "boolean"
             },
             "kind": {
@@ -15889,7 +15896,14 @@
               "type": "string"
             },
             "reason": {
-              "description": "Why.",
+              "description": "Why, as text.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "value": {
+              "description": "What `code` is about.",
               "type": [
                 "string",
                 "null"
@@ -15905,6 +15919,13 @@
         {
           "description": "The flow stopped at it.",
           "properties": {
+            "code": {
+              "description": "Why, in a form to translate.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "commit": {
               "description": "For which commit, when that is known.",
               "type": [
@@ -15913,7 +15934,7 @@
               ]
             },
             "cut": {
-              "description": "Whether `reason` was longer.",
+              "description": "Whether `reason` or `value` was longer.",
               "type": "boolean"
             },
             "kind": {
@@ -15921,7 +15942,14 @@
               "type": "string"
             },
             "reason": {
-              "description": "Why.",
+              "description": "Why, as text.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "value": {
+              "description": "What `code` is about.",
               "type": [
                 "string",
                 "null"

@@ -214,6 +214,8 @@
     {
      "result": "passed",
      "at": null,
+     "code": null,
+     "value": null,
      "reason": null,
      "cut": false,
      "heads": {
@@ -237,6 +239,8 @@
     {
      "result": "passed",
      "at": null,
+     "code": null,
+     "value": null,
      "reason": null,
      "cut": false,
      "heads": {

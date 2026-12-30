@@ -148,6 +148,8 @@
     {
      "result": "failed",
      "at": 1800000000000,
+     "code": "changes",
+     "value": null,
      "reason": "the reviewer asks for changes",
      "cut": false,
      "heads": {

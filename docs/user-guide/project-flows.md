@@ -287,7 +287,7 @@ finished task keeps its steps. Each one has its result:
 
 | Result | What it means |
 |---|---|
-| *passed*, *failed*, *stopped* | how it ended last; *2 of 3 attempts used* counts the failures since the task came into this column |
+| *passed*, *failed*, *stopped* | how it ended last; *2 of 3 attempts used* counts the attempts used since the task came into this column: failures, and runs again because a commit or a file changed after it had passed |
 | *did not apply* | its condition did not match, or another step took its place |
 | *left out* | the task does not come by it: it is on the fast path, the action is only for one that comes back, or the worker went on without it |
 | *skipped* | the project's files skip the action, with the reason they give |

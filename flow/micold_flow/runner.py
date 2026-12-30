@@ -225,7 +225,7 @@ class _Runner:
             found = self.journal["results"].get(step["id"], {}).get("found", [])
             if clean and heads:
                 found = [one for one in found if one["heads"] != heads][1 - MOST_FOUND:]
-                found.append({**{key: kept[key] for key in ("result", "at", "reason", "cut")}, "heads": heads})
+                found.append({**{key: kept[key] for key in ("result", "at", "code", "value", "reason", "cut")}, "heads": heads})
             kept.update(heads=heads, clean=clean, found=found)
         self.journal["results"][step["id"]] = kept
 

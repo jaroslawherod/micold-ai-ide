@@ -176,6 +176,8 @@
     {
      "result": "passed",
      "at": 1800000000000,
+     "code": null,
+     "value": null,
      "reason": null,
      "cut": false,
      "heads": {
@@ -199,6 +201,8 @@
     {
      "result": "did not apply",
      "at": 1800000000000,
+     "code": "replaced",
+     "value": "review/1",
      "reason": "review/1 takes its place",
      "cut": false,
      "heads": {

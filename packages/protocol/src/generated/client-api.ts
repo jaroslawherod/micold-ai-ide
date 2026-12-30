@@ -3371,33 +3371,49 @@ export type StepKnown =
     }
   | {
       /**
+       * Why, in a form to translate.
+       */
+      code?: string | null;
+      /**
        * For which commit, when that is known.
        */
       commit?: string | null;
       /**
-       * Whether `reason` was longer.
+       * Whether `reason` or `value` was longer.
        */
       cut: boolean;
       kind: "failed";
       /**
-       * Why.
+       * Why, as text.
        */
       reason?: string | null;
+      /**
+       * What `code` is about.
+       */
+      value?: string | null;
     }
   | {
+      /**
+       * Why, in a form to translate.
+       */
+      code?: string | null;
       /**
        * For which commit, when that is known.
        */
       commit?: string | null;
       /**
-       * Whether `reason` was longer.
+       * Whether `reason` or `value` was longer.
        */
       cut: boolean;
       kind: "stopped";
       /**
-       * Why.
+       * Why, as text.
        */
       reason?: string | null;
+      /**
+       * What `code` is about.
+       */
+      value?: string | null;
     }
   | {
       /**

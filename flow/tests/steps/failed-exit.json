@@ -138,6 +138,8 @@
     {
      "result": "failed",
      "at": 1800000000000,
+     "code": "exit",
+     "value": "1",
      "reason": "it ended with 1",
      "cut": false,
      "heads": {

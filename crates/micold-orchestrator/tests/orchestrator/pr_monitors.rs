@@ -14,6 +14,7 @@ use micold_core::platform::process::RunOutcome;
 use micold_core::trackers::github::GhRunner;
 use micold_orchestrator::coordination::messages::Caller;
 use micold_orchestrator::coordination::messages_store::SqlMessageStore;
+use micold_orchestrator::coordination::operations::judge_report::Judgement;
 use micold_orchestrator::coordination::pr_monitors_store::{Registered, SqlPrStore};
 use micold_orchestrator::coordination::pr_watch::{
     apply_read, end_done, link_done, mark_children, poll_once, pr_row, readiness, serve, PrEnv,
@@ -391,7 +392,7 @@ fn the_tools_refuse_by_role_and_repository() {
         number: 40,
     };
     assert_eq!(
-        link_done(&env(&w), &u, &[pr], &[])[0]["pr_link"],
+        link_done(&env(&w), &u, &[pr], &Judgement::default())[0]["pr_link"],
         "not_linked"
     );
 }

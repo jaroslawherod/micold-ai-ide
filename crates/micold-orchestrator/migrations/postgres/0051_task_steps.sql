@@ -28,8 +28,10 @@ CREATE TABLE step_reports (
     repository TEXT NOT NULL,
     number BIGINT NOT NULL,
     digest TEXT NOT NULL,
-    -- The commit of the last accepted report, empty when it was not read; NULL without one.
+    -- The commit of the last accepted report, empty when it was not read, and when its judgement began, Unix
+    -- milliseconds; NULL without one.
     accepted_commit TEXT,
+    accepted_at BIGINT,
     -- The standing refusal: the commit, the missing steps as JSON, Unix milliseconds; NULL without one.
     refused_commit TEXT,
     missing TEXT,

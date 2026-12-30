@@ -132,6 +132,7 @@ for (const [name, size] of SIZES) {
         missing("review/1", "review", { kind: "never_ran" }),
         missing("review/2", "second", { kind: "failed", reason: MARKUP, cut: true, commit: null }),
         missing("review/3", "third", { kind: "under_way" }),
+        missing("review/4", "fourth", { kind: "stopped", code: "time_limit", value: "5", reason: "it took longer", cut: false, commit: NEW }),
       ],
     };
     await show(page, HEAD, { refused_reports: [report, { ...report, repository: "docs", number: 7, missing: [report.missing[2]] }] });
@@ -145,6 +146,7 @@ for (const [name, size] of SIZES) {
       "review · review: never ran",
       `review · second: failed: ${MARKUP}… (shortened)`,
       "review · third: is under way",
+      "review · fourth: stopped: It took longer than its limit of 5 minutes.",
       "The worker runs these steps and reports again.",
     ])
       await expect(shown).toContainText(text);
@@ -171,7 +173,7 @@ for (const [name, size] of SIZES) {
       await toImplement(page);
       await openSteps(page);
       const shown = dialog(page);
-      await expect(shown).toContainText("Steps of task a");
+      await expect(shown).toContainText("Steps of “task a”");
       expect(await shown.getByRole("heading", { level: 2 }).allTextContents()).toEqual(["Plan", "Implement", "Done"]);
       expect(await shown.getByRole("heading", { level: 3 }).allTextContents()).toEqual(EVERY.map((a) => a.action));
 
@@ -306,11 +308,21 @@ test("in Polish the card and the dialog have no English words of ours", async ({
   await startInLocale(page, "pl");
   await board(page, SIZES[1][1]);
   await tell(page, "1.1", EVERY);
-  await show(page, HEAD, { refused_reports: [{ repository: "shop", number: 5, commit: NEW, missing: [{ action: "review", id: "review/1", name: "review", known: { kind: "never_ran" } }] }] });
+  const missing = (id: string, known: Row) => ({ action: "review", id, name: id, known });
+  const missed = [
+    missing("review/1", { kind: "never_ran" }),
+    missing("review/2", { kind: "failed", code: "changes", reason: "the reviewer asks for changes", cut: false, commit: NEW }),
+    missing("review/3", { kind: "stopped", code: "exit", value: "3", reason: "it ended with 3", cut: false, commit: NEW }),
+  ];
+  await show(page, HEAD, { refused_reports: [{ repository: "shop", number: 5, commit: NEW, missing: missed }] });
   await toImplement(page);
   await expect(refused(page)).toContainText("Nie przyjęto: shop#5");
-  await expect(refused(page)).toContainText("review · review: nie był uruchomiony");
+  await expect(refused(page)).toContainText("review · review/1: nie był uruchomiony");
+  await expect(refused(page)).toContainText("review · review/2: nie powiódł się: Przeglądający prosi o zmiany.");
+  await expect(refused(page)).toContainText("review · review/3: zatrzymany: Polecenie zakończyło się kodem 3.");
+  await expect(refused(page)).not.toContainText(/reviewer|ended|failed|stopped/);
   await openSteps(page);
+  await expect(dialog(page)).toContainText("Kroki zadania „task a”");
   await expect(stepRow(page, "check/1")).toContainText("wykorzystane próby: 2 z 3");
   await expect(stepRow(page, "check/5")).toContainText("1 minuta");
   await expect(dialog(page)).not.toContainText(/passed|failed|did not apply|left out|attempts|commit is/);

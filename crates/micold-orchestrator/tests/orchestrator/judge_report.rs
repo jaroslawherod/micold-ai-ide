@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use micold_core::coordination::message::{Outcome, PrRef};
+use micold_core::coordination::message::{MessageStore as _, Outcome, PrRef};
 use micold_core::coordination::pr_monitor::{Ci, CiReason, PrDetails, PrRead, PrState, Review};
 use micold_core::coordination::task_steps::{
     FoundResult, HoldsNothing, Reader, StepKnown, StepOutcome, StepResult, StepsReport,
@@ -74,6 +74,8 @@ fn passed(changes: u64, commit: &str, ids: &[&str]) -> String {
             result: StepOutcome::Passed,
             at: None,
             heads: heads.clone(),
+            code: None,
+            value: None,
             reason: None,
             cut: false,
         }],
@@ -246,6 +248,26 @@ impl Reporter {
         taken.map(drop).map_err(|e| (e.code, e.message))
     }
 
+    /// The worker calls `report_done` with `prs`, as the call is served: the answer's `prs`, or its refusal.
+    fn is_done(&self, outcome: Outcome, prs: &[PrRef]) -> Result<Vec<Value>, String> {
+        let (env, prs_env) = (self.w.env(), self.prs());
+        let judged = report_done::judge(&prs_env, &env, &self.unit, outcome, prs);
+        let judged = judged.map_err(|e| e.code)?;
+        let report = report_done::Report {
+            request_id: "r1".to_owned(),
+            outcome,
+            body: "",
+            prs: prs.to_vec(),
+        };
+        report_done::run(&env, &self.unit, "s", report).map_err(|e| e.code)?;
+        let links = link_done(&prs_env, &self.unit, prs, &judged);
+        if links.iter().any(|one| one["pr_link"] == "linked") {
+            let id = self.unit.record.id.as_str();
+            reported_with(&env, id, report_ms(), &judged.accepted).map_err(|e| e.code)?;
+        }
+        Ok(links)
+    }
+
     /// The numbers of the refusals that stand, as `list_queue` has them.
     fn standing(&self) -> Vec<u64> {
         let listed = self.w.call("c1", "list_queue", json!({})).unwrap();
@@ -282,6 +304,15 @@ fn repo(number: u64) -> PrKey {
 
 fn site(number: u64) -> PrKey {
     ("site".to_owned(), number)
+}
+
+/// `pr` of `project` as a `report_done` names it.
+fn named(project: &str, pr: PrKey) -> PrRef {
+    PrRef {
+        project: project.to_owned(),
+        repository: pr.0,
+        number: pr.1,
+    }
 }
 
 /// The seven rules, the first that holds.
@@ -549,11 +580,6 @@ fn a_merged_or_closed_one_is_monitored_and_holds_nothing() {
 fn a_success_is_stored_with_its_refused_pull_requests_named() {
     each(|w| {
         let one = Reporter::new(w);
-        let named = |project: &str, pr: PrKey| PrRef {
-            project: project.to_owned(),
-            repository: pr.0,
-            number: pr.1,
-        };
         let all = [
             named("a", repo(5)),
             named("a", site(7)),
@@ -563,7 +589,7 @@ fn a_success_is_stored_with_its_refused_pull_requests_named() {
         one.is_open(&repo(5), NEW);
         one.is_open(&site(7), OLD);
         let (prs, env) = (one.prs(), one.w.env());
-        let judge = || report_done::judge(&prs, &env, &one.unit, &all);
+        let judge = || report_done::judge(&prs, &env, &one.unit, Outcome::Succeeded, &all);
         assert_eq!(judge().unwrap_err().code, "pr_commit_unread");
         assert!(
             one.standing().is_empty() && one.links().is_empty(),
@@ -572,7 +598,7 @@ fn a_success_is_stored_with_its_refused_pull_requests_named() {
 
         one.is(&site(8), OLD, PrState::Open, Some("another"));
         let judged = judge().unwrap();
-        let links = link_done(&prs, &one.unit, &all, &judged.refused);
+        let links = link_done(&prs, &one.unit, &all, &judged);
         let said: Vec<&str> = links
             .iter()
             .map(|l| l["pr_link"].as_str().unwrap())
@@ -611,6 +637,135 @@ fn a_success_is_stored_with_its_refused_pull_requests_named() {
                 branches: vec![one.unit.record.worktree.clone()],
             })
         );
+    });
+}
+
+/// FR-016: a success whose pull requests were all refused counts once the last of them is closed or merged, and not
+/// while one is open.
+#[test]
+fn a_success_counts_once_its_refused_pull_requests_are_over() {
+    for state in [PrState::Closed, PrState::Merged] {
+        each(|w| {
+            let one = Reporter::new(w);
+            one.is_open(&repo(5), OLD);
+            one.is_open(&site(7), OLD);
+            let all = [
+                named("a", repo(5)),
+                named("a", site(7)),
+                named("b", repo(5)),
+            ];
+            let said = one.is_done(Outcome::Succeeded, &all).unwrap();
+            assert_eq!(said[0]["pr_link"], "refused");
+            assert_eq!(
+                (one.standing(), one.phase()),
+                (vec![5, 7], "implement".to_owned())
+            );
+            one.polled(5, state);
+            assert_eq!(
+                (one.phase(), one.standing()),
+                ("implement".to_owned(), vec![7])
+            );
+            one.polled(7, state);
+            assert_eq!(one.phase(), "done");
+        });
+    }
+}
+
+/// FR-016: one that was closed by the time of the report holds nothing up. One of another branch is not watched, so
+/// what became of it is not asked.
+#[test]
+fn a_success_counts_when_its_pull_request_was_closed_before() {
+    each(|mut w| {
+        w.now += 100;
+        let mut one = Reporter::new(w);
+        one.is(&repo(5), OLD, PrState::Closed, None);
+        one.is(&site(8), OLD, PrState::Open, Some("another"));
+        let all = [named("a", repo(5)), named("a", site(8))];
+        let said = one.is_done(Outcome::Succeeded, &all).unwrap();
+        assert!(said[0]["next"].as_str().unwrap().contains("is closed"));
+        assert_eq!(one.phase(), "implement", "the poller did not read it yet");
+        one.polled(5, PrState::Closed);
+        assert_eq!(
+            one.phase(),
+            "implement",
+            "the other one may still be linked"
+        );
+        one.w.now += 60;
+        assert_eq!(one.phase(), "done");
+    });
+}
+
+/// FR-011: a worker that gives up is heard although nobody can say whether its pull request has its steps.
+#[test]
+fn a_failure_is_stored_also_when_its_pull_request_cannot_be_judged() {
+    each(|w| {
+        let one = Reporter::new(w);
+        one.is_open(&site(7), NEW);
+        let all = [named("a", repo(5)), named("a", site(7))];
+        assert_eq!(
+            one.is_done(Outcome::Succeeded, &all).unwrap_err(),
+            "pr_commit_unread"
+        );
+        let done = || {
+            let stored = one.w.messages.list("c1").unwrap().into_iter();
+            stored.rev().find_map(|(m, _)| m.message.outcome)
+        };
+        assert_eq!(done(), None, "nothing is stored");
+        for (asked, code, linked) in [
+            (Asked::NoAnswer, "steps_unread", "not_linked"),
+            (
+                Asked::Steps(passed(1, NEW, &BOTH)),
+                "pr_commit_unread",
+                "linked",
+            ),
+        ] {
+            one.says(asked);
+            let said = one.is_done(Outcome::Failed, &all).unwrap();
+            assert_eq!(
+                (&said[0]["pr_link"], &said[1]["pr_link"]),
+                (&json!("not_linked"), &json!(linked))
+            );
+            let mut unread = said.iter().rev().filter_map(|one| one["next"].as_str());
+            assert!(unread.next().unwrap().contains(code), "{said:?}");
+            assert_eq!(done(), Some(Outcome::Failed));
+            assert!(one.standing().is_empty());
+        }
+        assert_eq!(one.links(), [false], "the one that was read");
+    });
+}
+
+/// FR-016: of two reports of a pull request at the same time the later judged one counts, whichever is stored last.
+#[test]
+fn a_report_that_is_stored_late_does_not_undo_a_later_judged_one() {
+    each(|w| {
+        let one = Reporter::new(w);
+        let (prs, env) = (one.prs(), one.w.env());
+        let judged = |head: &str, ids: &[&str]| {
+            one.is_open(&repo(5), head);
+            one.tells(NEW, ids);
+            // The next one is judged later.
+            report_ms();
+            one.judged(&[repo(5)]).unwrap()
+        };
+        let keep = |mut judged: Judgement| {
+            refuse(&prs, &env, &one.unit, &mut judged.refused).unwrap();
+        };
+        let old = judged(OLD, &BOTH);
+        let lacks = judged(NEW, &["check/1"]);
+        let has = judged(NEW, &BOTH);
+        let newer = judged(OLD, &BOTH);
+        one.takes(&repo(5), &has.accepted).unwrap();
+        for late in [lacks, old] {
+            keep(late);
+            assert!(one.standing().is_empty());
+        }
+        keep(newer);
+        assert_eq!(one.standing(), [5]);
+        one.takes(&repo(5), &has.accepted).unwrap();
+        assert_eq!(one.standing(), [5], "it was judged before");
+        one.is_open(&repo(5), NEW);
+        one.reports(&repo(5)).unwrap();
+        assert!(one.standing().is_empty());
     });
 }
 

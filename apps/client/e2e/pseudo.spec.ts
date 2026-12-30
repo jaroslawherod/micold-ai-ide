@@ -345,7 +345,7 @@ test("the pseudo-locale transforms the steps of a task and a refused report", as
   const reasons = ["fast_path", "red", "changes", "conflict", "passed_by"].map((left) => ({ action: `a-${left}`, column: "plan", state: { kind: "left_out", why: left }, steps: [] }));
   const actions = [...reasons, { action: "a-none", column: "implement", state: { kind: "nothing_to_do" }, steps: [] }, { action: "a-skip", column: "implement", state: { kind: "skipped", reason: "x" }, steps: [] }, { action: "a-runs", column: "done", state: { kind: "runs" }, steps }];
   await page.evaluate((answer) => (globalThis as unknown as { __micoldMock: { setTaskSteps(t: string, s: unknown): void } }).__micoldMock.setTaskSteps("p", answer), { version: "1.1", steps: { standing: null, actions } });
-  const known = [{ kind: "never_ran" }, { kind: "under_way" }, { kind: "failed", cut: false }, { kind: "stopped", cut: false }, ...["passed", "did_not_apply"].flatMap((result) => [{ kind: "other_commit", result }, { kind: "other_commit", result, commit: "1a2b3c4d5e6f" }, { kind: "uncommitted", result }])];
+  const known = [{ kind: "never_ran" }, { kind: "under_way" }, { kind: "failed", cut: false }, { kind: "stopped", code: "changes", cut: false }, ...["passed", "did_not_apply"].flatMap((result) => [{ kind: "other_commit", result }, { kind: "other_commit", result, commit: "1a2b3c4d5e6f" }, { kind: "uncommitted", result }])];
   const refused_reports = [{ repository: "app", number: 5, commit: "1a2b3c4d5e6f", missing: known.map((one, at) => ({ action: "x", id: `${at}`, name: "x", known: one })) }];
   const standing = { action: "x", step: "x/1", name: "x", stopped: false };
   for (const more of [{ standing }, { standing: { ...standing, stopped: true, code: "changes" } }, {}]) {

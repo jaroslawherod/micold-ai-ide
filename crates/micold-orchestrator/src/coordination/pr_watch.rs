@@ -24,7 +24,7 @@ use serde_json::{json, Value};
 use super::board_store::AcceptedPr;
 use super::daemons::{ReadSteps, StepsAnswer};
 use super::messages::{store_event_for, Caller, MessageEnv, Pointer};
-use super::operations::judge_report::{Asked, NoFacts, Refused, ReportFacts};
+use super::operations::judge_report::{Asked, Judgement, NoFacts, ReportFacts};
 use super::operations::{get_pr, list_prs, report_done, report_pr, watch_pr};
 use super::queue::QueueEnv;
 use super::task_steps_store::PrKey;
@@ -541,19 +541,19 @@ pub(super) fn register(
 }
 
 /// Link the PRs of `unit`'s `done` (FR-070): each its `pr_link`, `linked`, `not_linked` (another
-/// coordinator's, or a project other than the unit's) or one of `refused` for its steps (#3061). A done never
-/// fails for a PR.
+/// coordinator's, a project other than the unit's, or one that could not be judged) or refused for its steps, as
+/// `judged` says (#3061). A done never fails for a PR.
 pub fn link_done(
     env: &PrEnv<'_>,
     unit: &StoredUnit,
     prs: &[PrRef],
-    refused: &[Refused],
+    judged: &Judgement,
 ) -> Vec<Value> {
     prs.iter()
         .map(|pr| {
-            let of = |one: &&Refused| (&one.pr.0, one.pr.1) == (&pr.repository, pr.number);
             let own = pr.project == unit.record.project;
-            if let Some(refused) = refused.iter().find(|one| own && of(one)) {
+            let is = |one: &PrKey| own && (&one.0, one.1) == (&pr.repository, pr.number);
+            if let Some(refused) = judged.refused.iter().find(|one| is(&one.pr)) {
                 return json!({
                     "repository": pr.repository,
                     "number": pr.number,
@@ -562,8 +562,16 @@ pub fn link_done(
                     "next": report_done::next_of(refused),
                 });
             }
-            let linked = pr.project == unit.record.project
-                && matches!(register(env, unit, &pr.repository, pr.number), Ok(Some(_)));
+            if let Some((_, why)) = judged.unread.iter().find(|(one, _)| is(one)) {
+                return json!({
+                    "repository": pr.repository,
+                    "number": pr.number,
+                    "pr_link": "not_linked",
+                    "next": report_done::next_of_unread(why),
+                });
+            }
+            let linked =
+                own && matches!(register(env, unit, &pr.repository, pr.number), Ok(Some(_)));
             json!({
                 "repository": pr.repository,
                 "number": pr.number,

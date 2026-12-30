@@ -1347,7 +1347,7 @@
   "board.flowRefusal.mistakesDocs": "What each mistake means (user guide)",
   "board.flowRefusal.startDocs": "When a task starts (user guide)",
   "board.steps.menu": "Steps",
-  "board.steps.of": "Steps of {title}",
+  "board.steps.of": "Steps of “{title}”",
   "board.steps.underWay": "Step: {action}, {name} — under way",
   "board.steps.stopped": "Stopped at {action}, {name}: the coordinator is asked",
   "board.steps.count": "Steps: {passed} of {total} passed",

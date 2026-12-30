@@ -525,10 +525,10 @@ async fn serve_messages(
         // Judged before anything of the report is stored (#3061 FR-011).
         let judged = match (&who, tool.as_str()) {
             (Caller::Worker { unit, .. }, "report_done") => {
-                let named = messages::done_prs(unit, &args)?;
+                let (outcome, named) = messages::done_prs(unit, &args)?;
                 match named.is_empty() {
                     true => Judgement::default(),
-                    false => report_done::judge(&prs, &env, unit, &named)?,
+                    false => report_done::judge(&prs, &env, unit, outcome, &named)?,
                 }
             }
             _ => Judgement::default(),
@@ -543,11 +543,12 @@ async fn serve_messages(
             let id = value["id"].as_str().unwrap_or_default();
             let named = report_done::named_prs(env.messages, unit, id);
             if !named.is_empty() {
-                let links = pr_watch::link_done(&prs, unit, &named, &judged.refused);
-                // One that was refused and one that is not the task's are no report of it (#3061).
+                let links = pr_watch::link_done(&prs, unit, &named, &judged);
+                // One that was refused, or could not be judged, and one that is not the task's are no report of
+                // it (#3061).
                 let linked = links.iter().any(|one| one["pr_link"] == "linked");
                 value["prs"] = Value::Array(links);
-                let told = match linked || judged.refused.is_empty() {
+                let told = match linked || judged.refused.is_empty() && judged.unread.is_empty() {
                     true => {
                         let unit = unit.record.id.as_str();
                         let accepted = &judged.accepted;

@@ -62,9 +62,15 @@ pub struct FoundResult {
     pub at: Option<u64>,
     /// The commits.
     pub heads: Heads,
+    /// Why, in a form to translate.
+    #[serde(default)]
+    pub code: Option<String>,
+    /// What `code` is about.
+    #[serde(default)]
+    pub value: Option<String>,
     /// Why, as text.
     pub reason: Option<String>,
-    /// Whether `reason` was longer.
+    /// Whether `reason` or `value` was longer.
     #[serde(default)]
     pub cut: bool,
 }
@@ -151,7 +157,7 @@ impl StepsReport {
         for result in report.results.values_mut() {
             result.cut |= cut(&mut result.reason) | cut(&mut result.value);
             for found in &mut result.found {
-                found.cut |= cut(&mut found.reason);
+                found.cut |= cut(&mut found.reason) | cut(&mut found.value);
             }
         }
         Ok(report)
@@ -403,18 +409,30 @@ pub enum StepKnown {
     UnderWay,
     /// It failed.
     Failed {
-        /// Why.
+        /// Why, in a form to translate.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        code: Option<String>,
+        /// What `code` is about.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<String>,
+        /// Why, as text.
         reason: Option<String>,
-        /// Whether `reason` was longer.
+        /// Whether `reason` or `value` was longer.
         cut: bool,
         /// For which commit, when that is known.
         commit: Option<String>,
     },
     /// The flow stopped at it.
     Stopped {
-        /// Why.
+        /// Why, in a form to translate.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        code: Option<String>,
+        /// What `code` is about.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<String>,
+        /// Why, as text.
         reason: Option<String>,
-        /// Whether `reason` was longer.
+        /// Whether `reason` or `value` was longer.
         cut: bool,
         /// For which commit, when that is known.
         commit: Option<String>,
@@ -671,10 +689,11 @@ fn known(step: &StepView, repository: &str, commit: &str) -> StepKnown {
     if step.state == StepState::UnderWay {
         return StepKnown::UnderWay;
     }
-    let (result, reason, cut, of) = match found_for(step, repository, commit) {
+    let (result, (code, value, reason, cut), of) = match found_for(step, repository, commit) {
         Some(found) => {
-            let of = Some(commit.to_owned());
-            (found.result, found.reason.clone(), found.cut, of)
+            let (code, value) = (found.code.clone(), found.value.clone());
+            let why = (code, value, found.reason.clone(), found.cut);
+            (found.result, why, Some(commit.to_owned()))
         }
         None => {
             let result = match step.state {
@@ -688,16 +707,21 @@ fn known(step: &StepView, repository: &str, commit: &str) -> StepKnown {
             };
             let of = step.commits.iter().find(|one| one.repository == repository);
             let of = of.map(|one| one.commit.clone());
-            (result, step.reason.clone(), step.cut, of)
+            let (code, value) = (step.code.clone(), step.value.clone());
+            (result, (code, value, step.reason.clone(), step.cut), of)
         }
     };
     match result {
         StepOutcome::Failed => StepKnown::Failed {
+            code,
+            value,
             reason,
             cut,
             commit: of,
         },
         StepOutcome::Stopped => StepKnown::Stopped {
+            code,
+            value,
             reason,
             cut,
             commit: of,

@@ -140,6 +140,8 @@
     {
      "result": "stopped",
      "at": 1800000000000,
+     "code": "could_not_run",
+     "value": "-9",
      "reason": "it could not run, signal 9 ended it",
      "cut": false,
      "heads": {

@@ -165,3 +165,41 @@ has `steps: { known: false }` on the board now, and none once it is back in To d
 `a_task_that_came_back_needs_its_steps_for_the_new_commit` timed out once under the load of the full suite (*it is in implement: nothing within
 20s*) and passed in 4 runs alone. The cause was not found; the likely one is a read of GitHub that a busy machine missed, after which
 the clock of the test stands still. The test lets more time pass now.
+
+## After review round 1
+
+Each test below was run with the code, and then with the part it is for switched off in one temporary build (an environment variable chose the
+part; none of that was committed). So these are reds of a taken away part, on SQLite and PostgreSQL 16 where a test has a store, and
+not of a missing one. No test of them stayed green, but for the ones named as such.
+
+### What had no red run before
+
+| Part switched off | Tests | Red |
+|---|---|---|
+| the words of a refusal, of `HoldsNothing` and of what is known (T017) | all four of `task_steps::words` | `range end index 3 out of range for slice of length 0`; `check/1: ` (empty); `left: ""`, `right: "is under way"`; `assertion failed: past.text(…)` |
+| the three codes (T017) | `errors::a_failure_without_an_override_is_its_row`, `every_category_has_a_row_and_codes_are_unique` | `no refusal row for steps_missing`; `steps_missing` |
+| `next` of `unreported_pr` (T021) | `a_refused_one_is_told_once_with_its_missing_steps` | `p#5: {"next":"call report_pr with this repository and number when …` |
+| `refused` of `worker_idle` (T021) | `the_idle_notice_names_the_steps_that_a_refused_report_lacks` | `left: Null`, `right: "a#5 was not accepted, step review/1 (review): never ran"` |
+| `TaskRow.steps` (T027) | `the_board_shows_how_far_each_task_is` | `left: None`, `right: Some(TaskStepsRow { known: false, … })` |
+| the judge accepts all (T014, T016) | every test of `judge_report.rs` but `a_task_that_needs_no_step_is_not_asked_about`, every one of `flow_steps.rs` that reports, but the next row's | `unwrap_err() on an Ok value`; in `a_success_waits_…` `left: "linked"`, `right: "refused"` |
+| a daemon that cannot tell is judged like another (T014) | `a_worker_whose_steps_nobody_can_tell_reports_as_before` | `called Result::unwrap() on an Err value: … "steps_unread"` |
+| the hold (T014, T016) | `a_returned_task_keeps_its_report_…`, `a_success_is_stored_with_…`, `an_accepted_report_waits_…`, `a_task_that_waits_for_ci_…`, `a_task_waits_for_the_refused_…` | `left: "review_ship"`, `left: "ci"`, `right: "implement"`; `web#791: the runtime watches the pull request: …` |
+| asking the daemon at a report (T014) | `a_report_asks_for_the_steps_that_nobody_told_yet` | `left: "steps_unread"`, `right: "steps_missing"` |
+| `StepsLine`, `RefusedReports` and the list of the dialog draw nothing (T024, T028) | all twelve of `task-steps.spec.ts` against the mock | `Expected substring: "Step: build, build — under way"`, `"Not accepted: shop#5"`, `"Nie przyjęto: shop#5"`: `element(s) not found`; the headings `- Expected - 5`, `+ Received + 1`; `task-step-check/1`, `task-step-hand-off/1`: `element(s) not found` |
+| the dialog reads the list again when the row says so (T028) | `the open dialog follows the task, …` | `Expected substring: "passed"`, `Received string: "test failed app commit 1a2b3c4 …"` |
+
+`a_task_that_needs_no_step_is_not_asked_about` is green by nature, as before. With the daemon's answer ignored but still stored,
+`a_report_asks_for_the_steps_…` was green: what is stored is read then. The row above has it not asked at all.
+
+### The findings
+
+| Finding | Tests | Red |
+|---|---|---|
+| A1, a success whose pull requests are over | `a_success_counts_once_its_refused_pull_requests_are_over`, `a_success_counts_when_its_pull_request_was_closed_before`; `flow_steps.rs`, `a_success_waits_for_the_refused_pull_requests_that_it_names` | `left: "implement"`, `right: "done"`; `it is in done: nothing within 20s` |
+| A2, a failure is heard | `a_failure_is_stored_also_when_its_pull_request_cannot_be_judged`; `a_report_that_github_does_not_answer_…`, its new part | `called Result::unwrap() on an Err value: "pr_commit_unread"` |
+| A3, two reports at once | `a_report_that_is_stored_late_does_not_undo_a_later_judged_one` | without the rule in `refuse`: `assertion failed: one.standing().is_empty()`; without that in `accept`: `it was judged before`, `left: []`, `right: [5]` |
+| B2, `report_done` through the real call | `a_success_waits_…`, with every success taken as a report | `it is no report`, `left: Some(1798617097229)`, `right: None` |
+| B3, the reason in the client's language | `what_is_known_of_a_missing_step`; the journals of `test_results`; both sizes of *a refused report names …* and the Polish case | `left: Some(Failed { code: None, … })`; 14 journals differ in `found`; `Expected substring: "review · review/2: nie powiódł się: Przeglądający prosi o zmiany."`, received `… the reviewer asks for changes` |
+
+The journals of `flow/tests/steps/` got `code` and `value` in `found` from the result that each entry is of, as the contract has it, and not from
+a run of the program. The program was changed just before; the 14 differences above are its former version against them.

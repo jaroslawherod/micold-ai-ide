@@ -22,7 +22,7 @@ A result:
 | `code`, `value` | the reason in a form to translate, both text, or null |
 | `reason` | the reason as text, or null; at most 1,000 characters, then `cut` is true |
 | `heads`, `clean` | in `check` and `review`: commit by label, and whether no worktree had uncommitted files; those the step began with for a command, a review that something changed under, and a step that was cut off. `heads` is null and `clean` false when Git could not tell |
-| `found` | in `check` and `review`: the last clean result (`result`, `at`, `heads`, `reason`, `cut`) for each set of commits, this one's included, the latest 8, the newest last. A result with uncommitted files, or without `heads`, changes nothing here |
+| `found` | in `check` and `review`: the last clean result (`result`, `at`, `heads`, `code`, `value`, `reason`, `cut`) for each set of commits, this one's included, the latest 8, the newest last. A result with uncommitted files, or without `heads`, changes nothing here |
 
 | `code` | `value` | When |
 |---|---|---|
@@ -72,5 +72,7 @@ and an error or no answer does not (rule 6). `PROTOCOL_VERSION` goes up by one;
    another commit, that of this repository.
 
 `missing` is asked only once the results are known: when a report is accepted or refused without them is plan.md, design 4.
+
+*Failed* and *stopped* carry `code` and `value` beside `reason`, so that a client can say them in its language.
 
 A step that passed for the commit and is under way again for a later one is not missing: what was found for the commit holds.

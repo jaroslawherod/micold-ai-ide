@@ -143,6 +143,8 @@
     {
      "result": "passed",
      "at": 1800000000000,
+     "code": null,
+     "value": null,
      "reason": null,
      "cut": false,
      "heads": {

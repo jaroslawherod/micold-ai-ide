@@ -263,6 +263,8 @@ fn result(result: StepOutcome, commit: &str, clean: bool) -> StepResult {
         result,
         at: Some(AT),
         heads: heads(commit),
+        code: failed.then(|| "exit".to_owned()),
+        value: failed.then(|| "1".to_owned()),
         reason: reason.clone(),
         cut: false,
     };
@@ -693,11 +695,15 @@ mod rule {
     fn what_is_known_of_a_missing_step() {
         let reason = some("it ended with 1");
         let failed = |commit| StepKnown::Failed {
+            code: some("exit"),
+            value: some("1"),
             reason: reason.clone(),
             cut: false,
             commit,
         };
         let stopped = |commit| StepKnown::Stopped {
+            code: some("exit"),
+            value: some("1"),
             reason: reason.clone(),
             cut: false,
             commit,

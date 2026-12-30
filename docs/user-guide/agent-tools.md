@@ -758,8 +758,10 @@ No tool confirms, declines or reverts. When a project has a confirmed model or e
 | `steps_unread` | The worker's host did not say which steps ran, or is not connected. Nothing was reported | The same; a coordinator once the worker is connected |
 
 `report_done` is not refused for missing steps: each entry of its answer's `prs` has a `pr_link` (`linked`, `not_linked` or `refused`), and a
-refused one its `missing` steps. The success is stored, and the task goes on once that pull request is accepted by `report_pr` or closed. With `pr_commit_unread` or
-`steps_unread` the whole call is refused and stores nothing.
+refused one its `missing` steps. The report is stored, and the task goes on once that pull request is accepted by `report_pr` or closed: a
+success whose pull requests were all refused ends the task once each of them is closed or merged. With `pr_commit_unread` or
+`steps_unread` a call with `succeeded` is refused as a whole and stores nothing; one with `failed` is stored, and the pull requests that
+could not be read are `not_linked`.
 
 While a refusal stands, an accepted report of another pull request names it in `next`, `list_queue` has it in the task's
 `refused_reports`, and the `unreported_pr` and `worker_idle` events name the missing steps.

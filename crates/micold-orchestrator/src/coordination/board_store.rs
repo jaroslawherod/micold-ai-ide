@@ -14,7 +14,9 @@ use micold_core::coordination::board::{
     Phase, PrFacts, PrTrouble, ReviewClock, Slot, StartState, Trouble, TroubleRecord, Want, Worker,
 };
 use micold_core::coordination::kanban::{KanbanDefaults, KanbanOverride, NO_CHECKS_AFTER_SECS};
-use micold_core::coordination::message::{NewMessage, Outcome, StoredMessage, RUNTIME_SENDER};
+use micold_core::coordination::message::{
+    NewMessage, Outcome, PrRef, StoredMessage, RUNTIME_SENDER,
+};
 use micold_core::coordination::pr_monitor::{Ci, CiReason, Mergeable, PrState, ReviewLink};
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_place::PodAt;
@@ -30,10 +32,12 @@ use super::decisions_store::StoredDecision;
 use super::go_ahead_store::GivenAnswer;
 use super::holds::HoldNote;
 use super::messages::BOUNCE_QUESTION;
+use super::pr_watch::CALL_LIMIT;
 use super::queue_store::{json_of, Failure, SqlQueueStore, StoredTask, COLUMNS};
 use super::task_flows_store::FixedFlow;
 use super::task_steps_store::{
-    over_in, pr_text, reports_in, write_reports_in, PrKey, StandingRefusal, StepReports,
+    over_in, pr_text, reports_in, write_reports_in, AcceptedReport, PrKey, StandingRefusal,
+    StepReports,
 };
 use super::worker_pods_store::{rows_in, PodWrite};
 use crate::fleet::provisioning::PROVISIONED_ID_PREFIX;
@@ -215,6 +219,8 @@ pub struct AcceptedPr {
     pub pr: PrKey,
     /// Its commit; empty when it was not read.
     pub commit: String,
+    /// When its judgement began, Unix milliseconds: of two reports at the same time the later judged one counts.
+    pub at: i64,
 }
 
 impl Loaded {
@@ -234,22 +240,39 @@ impl Loaded {
         newer.next().map(|(pr, _)| pr.clone())
     }
 
-    /// Keeps that the reports of `accepted` were accepted for the task `id`: their refusals are over.
+    /// Keeps that the reports of `accepted` were accepted for the task `id`: their refusals are over, but for one
+    /// of another commit that was judged later.
     pub fn accept(&mut self, id: &str, accepted: &[AcceptedPr]) {
         for one in accepted {
             let of = self.step_reports.entry(id.to_owned()).or_default();
             let reports = of.entry(one.pr.clone()).or_default();
-            (reports.accepted, reports.refusal) = (Some(one.commit.clone()), None);
+            if reports.accepted.as_ref().is_none_or(|old| old.at <= one.at) {
+                let (commit, at) = (one.commit.clone(), one.at);
+                reports.accepted = Some(AcceptedReport { commit, at });
+            }
+            let later = |old: &StandingRefusal| old.at > one.at && old.commit != one.commit;
+            reports.refusal = reports.refusal.take().filter(later);
         }
     }
 
     /// Keeps that the report of `pr` of the task `id` is refused. Not when it would be over at once, as a newer
-    /// one of its repository is accepted: then that one.
+    /// one of its repository is accepted: then that one. Nor when another report of it came first that was
+    /// judged later, or was accepted for the same commit.
     pub fn refuse(&mut self, id: &str, pr: &PrKey, refusal: StandingRefusal) -> Option<PrKey> {
         let newer = self.newer_accepted(id, pr);
         if newer.is_none() {
             let of = self.step_reports.entry(id.to_owned()).or_default();
-            of.entry(pr.clone()).or_default().refusal = Some(refusal);
+            let reports = of.entry(pr.clone()).or_default();
+            let accepted = reports.accepted.as_ref();
+            let accepted =
+                accepted.is_some_and(|one| one.commit == refusal.commit || one.at > refusal.at);
+            let later = reports
+                .refusal
+                .as_ref()
+                .is_some_and(|one| one.at > refusal.at);
+            if !accepted && !later {
+                reports.refusal = Some(refusal);
+            }
         }
         newer
     }
@@ -1006,6 +1029,33 @@ fn go_on_note(t: &StoredTask, old: &StoredTask) -> Option<bool> {
     back.then_some(true)
 }
 
+/// How long after a `done` its pull requests may still wait to be linked, in seconds: a call takes no longer.
+const LINKED_AFTER: i64 = CALL_LIMIT.as_secs().cast_signed();
+
+/// Whether the pull requests `named` by a success that no link followed are over (#3061): its report was refused for
+/// one of them that is only monitored and by now merged or closed, and none of the others is known to be open. Of
+/// one that is not known it is asked only once it is `settled` that no link follows.
+fn are_over<'a>(
+    named: impl Iterator<Item = &'a PrRef>,
+    in_earlier_part: impl Fn(&str) -> bool,
+    watched: Option<&BTreeMap<PrKey, bool>>,
+    settled: bool,
+) -> bool {
+    let mut over = false;
+    for pr in named {
+        let key = (pr.repository.clone(), pr.number);
+        if in_earlier_part(&pr_text(&key)) {
+            continue;
+        }
+        match watched.and_then(|watched| watched.get(&key)) {
+            Some(false) => over = true,
+            None if settled => {}
+            Some(true) | None => return false,
+        }
+    }
+    over
+}
+
 /// The machine of `unit`, which has no pod of its own.
 fn machine_of(unit: &StoredUnit, daemons: Option<&DaemonLooks>) -> Machine {
     match daemons {
@@ -1468,8 +1518,8 @@ impl SqlQueueStore {
         .collect::<Result<_, _>>()?;
         // What is known of the workers in pods of their own (#2915 FR-024, FR-034).
         let pods = super::worker_pods_store::rows_in(&mut *conn, &self.tenant()).await?;
-        // The latest `done` of each unit, whether it named a pull request, and when it was stored.
-        let mut done: BTreeMap<String, (Option<Outcome>, bool, i64)> = BTreeMap::new();
+        // The latest `done` of each unit, the pull requests it named, and when it was stored.
+        let mut done: BTreeMap<String, (Option<Outcome>, Vec<PrRef>, i64)> = BTreeMap::new();
         for row in &sqlx::query(
             "SELECT unit_id, outcome, prs, created_at FROM messages WHERE tenant_id = $1 \
              AND kind = 'done' AND unit_id IS NOT NULL ORDER BY seq",
@@ -1480,26 +1530,30 @@ impl SqlQueueStore {
         {
             let outcome: Option<String> = row.try_get("outcome")?;
             let prs: Option<String> = row.try_get("prs")?;
+            let prs = prs.map(|prs| serde_json::from_str(&prs)).transpose();
             done.insert(
                 row.try_get("unit_id")?,
                 (
                     outcome.as_deref().and_then(Outcome::parse),
-                    prs.is_some_and(|p| p.trim_start().starts_with("[{")),
+                    prs.map_err(|e| sqlx::Error::Decode(e.into()))?
+                        .unwrap_or_default(),
                     row.try_get("created_at")?,
                 ),
             );
         }
         // Oldest monitor first: a pull request watched again has its newest record.
         let mut prs: BTreeMap<String, BTreeMap<(String, u64), PrFacts>> = BTreeMap::new();
+        // Those that are only monitored, by unit: whether each is open.
+        let mut watched: BTreeMap<String, BTreeMap<PrKey, bool>> = BTreeMap::new();
         // By unit and repository, the one with the highest number.
         let mut reports: BTreeMap<String, BTreeMap<String, (u64, PrReport)>> = BTreeMap::new();
         for row in &sqlx::query(
             "SELECT u.unit_id, m.repository, m.number, m.state, m.ci, m.ci_reason, m.facts_at, \
              m.head_sha, m.check_details, m.checks_at, m.changes_review, m.mergeable, \
-             m.merge_state, m.draft, m.review_required, m.base, m.checks_unfinished \
-             FROM pr_monitor_units u JOIN pr_monitors m \
+             m.merge_state, m.draft, m.review_required, m.base, m.checks_unfinished, \
+             u.only_monitored FROM pr_monitor_units u JOIN pr_monitors m \
              ON m.tenant_id = u.tenant_id AND m.id = u.monitor_id \
-             WHERE u.tenant_id = $1 AND u.only_monitored = 0 ORDER BY m.created_at, m.version",
+             WHERE u.tenant_id = $1 ORDER BY m.created_at, m.version",
         )
         .bind(self.tenant())
         .fetch_all(&mut *conn)
@@ -1539,6 +1593,11 @@ impl SqlQueueStore {
                 merged_head: None,
             };
             let open = pr.state == PrState::Open;
+            if row.try_get::<i64, _>("only_monitored")? != 0 {
+                let of = watched.entry(unit).or_default();
+                of.insert((pr.repository, pr.number), open);
+                continue;
+            }
             let report = PrReport {
                 failing: open && pr.ci == Ci::Failing,
                 review: details.changes_review.filter(|_| open),
@@ -1636,7 +1695,17 @@ impl SqlQueueStore {
                     // Those of earlier parts are not the ones it names.
                     let mut known = f.prs.iter().map(PrFacts::key);
                     let none = known.all(|key| t.evidence.in_earlier_part(&key));
-                    let linking = *named && none && f.worker == Worker::Running && !linked;
+                    // One whose report was refused is linked by none: once it is over nothing waits for it.
+                    let linking = !named.is_empty()
+                        && none
+                        && f.worker == Worker::Running
+                        && !linked
+                        && !are_over(
+                            named.iter().filter(|pr| pr.project == t.task.project),
+                            |key| t.evidence.in_earlier_part(key),
+                            watched.get(unit),
+                            reads.now.saturating_sub(*at) > LINKED_AFTER,
+                        );
                     // A success from before the worker said that more follows counts no more.
                     let void = t.follow.done_void && *outcome == Some(Outcome::Succeeded);
                     f.done = outcome.filter(|_| !linking && !void);

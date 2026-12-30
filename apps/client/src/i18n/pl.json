@@ -1347,7 +1347,7 @@
   "board.flowRefusal.mistakesDocs": "Co oznacza każdy błąd (podręcznik użytkownika)",
   "board.flowRefusal.startDocs": "Kiedy zadanie się uruchamia (podręcznik użytkownika)",
   "board.steps.menu": "Kroki",
-  "board.steps.of": "Kroki zadania {title}",
+  "board.steps.of": "Kroki zadania „{title}”",
   "board.steps.underWay": "Krok: {action}, {name} — w toku",
   "board.steps.stopped": "Zatrzymano na: {action}, {name}. Zapytano koordynatora",
   "board.steps.count": "Kroki: zaliczono {passed} z {total}",

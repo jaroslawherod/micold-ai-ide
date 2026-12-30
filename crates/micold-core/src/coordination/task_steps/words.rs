@@ -281,6 +281,8 @@ mod tests {
             (StepKnown::UnderWay, "is under way"),
             (
                 StepKnown::Failed {
+                    code: None,
+                    value: None,
                     reason: reason.clone(),
                     cut: false,
                     commit: None,
@@ -289,6 +291,8 @@ mod tests {
             ),
             (
                 StepKnown::Stopped {
+                    code: None,
+                    value: None,
                     reason,
                     cut: true,
                     commit: None,
@@ -297,6 +301,8 @@ mod tests {
             ),
             (
                 StepKnown::Stopped {
+                    code: None,
+                    value: None,
                     reason: None,
                     cut: false,
                     commit: None,

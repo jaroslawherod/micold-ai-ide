@@ -95,12 +95,28 @@ pub struct Judgement {
     pub accepted: Vec<AcceptedPr>,
     /// Those that lack a step.
     pub refused: Vec<Refused>,
+    /// Those of which it cannot be told, with what a report of them is refused with. [`run`] has none.
+    pub unread: Vec<(PrKey, CoordinatorCallError)>,
 }
 
 /// Judges the pull requests `named` that `unit` reports or that are watched for its task. Those that are not the
 /// task's to report are in neither list: one of an earlier part, and one that another coordinator watches.
 /// Refused `pr_commit_unread` or `steps_unread` when it cannot be told. **Blocking.**
 pub fn run(
+    prs: &PrEnv<'_>,
+    env: &QueueEnv<'_>,
+    unit: &StoredUnit,
+    named: &[PrKey],
+) -> Result<Judgement, CoordinatorCallError> {
+    let judged = look(prs, env, unit, named)?;
+    match judged.unread.first() {
+        Some((_, unread)) => Err(unread.clone()),
+        None => Ok(judged),
+    }
+}
+
+/// [`run`] that says of which it cannot be told, and is not refused for them. **Blocking.**
+pub fn look(
     prs: &PrEnv<'_>,
     env: &QueueEnv<'_>,
     unit: &StoredUnit,
@@ -116,11 +132,12 @@ pub fn run(
             asked.push(pr.clone());
         }
     }
+    let at = wall_ms();
     let accept = |commits: Vec<String>| Judgement {
         accepted: std::iter::zip(asked.clone(), commits)
-            .map(|(pr, commit)| AcceptedPr { pr, commit })
+            .map(|(pr, commit)| AcceptedPr { pr, commit, at })
             .collect(),
-        refused: Vec::new(),
+        ..Judgement::default()
     };
     let unread = || accept(vec![String::new(); asked.len()]);
     let task = env.queue.of_unit(id).map_err(internal)?;
@@ -144,7 +161,6 @@ pub fn run(
         digest: flow.digest.clone(),
     };
     // Neither needs the other, and the call has to end in time.
-    let at = wall_ms();
     let (reads, steps) = std::thread::scope(|scope| {
         let steps = scope.spawn(|| prs.facts.steps(&unit.daemon, &named));
         let reads = prs.facts.read(&unit.record.project, &asked, JUDGE_LIMIT);
@@ -158,17 +174,20 @@ pub fn run(
         let known = reads.iter().map(|read| commit(read).unwrap_or_default());
         return Ok(accept(known.collect()));
     }
+    let mut judgement = Judgement::default();
     let mut all = Vec::new();
     for (pr, read) in std::iter::zip(&asked, &reads) {
-        let head = commit(read).ok_or_else(|| commit_unread(pr, read))?;
-        all.push((pr, read, head));
+        match commit(read) {
+            Some(head) => all.push((pr, read, head)),
+            None => judgement.unread.push((pr.clone(), commit_unread(pr, read))),
+        }
     }
-    let mut judgement = Judgement::default();
     let mut view = None;
     for (pr, read, head) in all {
         let accepted = AcceptedPr {
             pr: pr.clone(),
             commit: head.clone(),
+            at,
         };
         let before = env.queue.steps().accepted(&task.task.id, pr);
         if before.map_err(internal)?.as_deref() == Some(head.as_str()) {
@@ -178,15 +197,19 @@ pub fn run(
         if view.is_none() {
             view = Some(known_steps(env, &task, &flow, &steps)?);
         }
-        let missing = view.as_ref().map(|view| missing(view, &pr.0, &head));
-        let missing = missing.unwrap_or_default();
+        let Some(Some(view)) = &view else {
+            judgement.unread.push((pr.clone(), steps_unread()));
+            continue;
+        };
+        let missing = missing(view, &pr.0, &head);
         if missing.is_empty() {
             judgement.accepted.push(accepted);
             continue;
         }
         if steps == Asked::NotLinked {
             // Old steps can prove that one passed, not that one did not.
-            return Err(steps_unread());
+            judgement.unread.push((pr.clone(), steps_unread()));
+            continue;
         }
         judgement.refused.push(Refused {
             pr: pr.clone(),
@@ -199,28 +222,29 @@ pub fn run(
     Ok(judgement)
 }
 
-/// The latest steps of `task` that are known, `asked` being what its daemon said now.
+/// The latest steps of `task` that are known, `asked` being what its daemon said now; none when nobody can tell.
 fn known_steps(
     env: &QueueEnv<'_>,
     task: &StoredTask,
     flow: &StoredFlow,
     asked: &Asked,
-) -> Result<StepsView, CoordinatorCallError> {
+) -> Result<Option<StepsView>, CoordinatorCallError> {
     let stored = env.queue.steps().get(&task.task.id).map_err(internal)?;
     let Asked::Steps(steps) = asked else {
         let stored = stored.filter(|_| *asked == Asked::NotLinked);
-        return stored.map(|stored| stored.view).ok_or_else(steps_unread);
+        return Ok(stored.map(|stored| stored.view));
     };
-    let unusable = |error: String| {
+    let view = told_in(steps).and_then(|(report, told)| {
+        // A later one came beside this answer.
+        match stored.filter(|stored| stored.told >= told) {
+            Some(stored) => Ok(stored.view),
+            None => view_of(flow, &report),
+        }
+    });
+    if let Err(error) = &view {
         tracing::warn!(task = task.task.id, %error, "a report was not judged");
-        steps_unread()
-    };
-    let (report, told) = told_in(steps).map_err(unusable)?;
-    // A later one came beside this answer.
-    if let Some(stored) = stored.filter(|stored| stored.told >= told) {
-        return Ok(stored.view);
     }
-    view_of(flow, &report).map_err(unusable)
+    Ok(view.ok())
 }
 
 /// Whether the monitor of `pr` is of another coordinator than that of `unit`.

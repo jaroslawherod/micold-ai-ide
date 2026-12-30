@@ -5,7 +5,7 @@ No tool and no argument is added. Three refusals are new (`platform/mcp/errors.r
 | Code | From | Text |
 |---|---|---|
 | `steps_missing` | `report_pr`, `watch_pr` with a task | below; in `report_done` an entry of `prs`, no refusal of the call |
-| `pr_commit_unread` | the same, and `report_done` for the whole call | the pull request's commit could not be read from GitHub, and why; nothing was reported, report again |
+| `pr_commit_unread` | the same, and a `report_done` that `succeeded` for the whole call | the pull request's commit could not be read from GitHub, and why; nothing was reported, report again |
 | `steps_unread` | the same as `pr_commit_unread` | the worker's host did not say which steps ran, or is not connected; nothing was reported, report again (a coordinator: once the worker is connected) |
 
 `steps_missing`, one line for each step:
@@ -29,7 +29,7 @@ another commit, …*, *did not apply for another commit, …*, *passed with unco
 | Surface | Change |
 |---|---|
 | `report_pr` of another pull request, accepted while a refusal stands | `next` names the refused pull request and its missing steps, and says that the task goes to CI once that one is accepted or closed |
-| `report_done` | `pr_link` of each pull request: `linked` and `not_linked` as today (also for one that another coordinator watches), or `refused` with `missing` (the lines above). For an entry whose refusal stands, `next` says that the success is stored and the task goes on once it is accepted with `report_pr` or closed; every other refused entry carries its "holds up nothing" reason instead. A commit or steps that cannot be read refuse the whole call before anything is stored, so no entry is ever unread |
+| `report_done` | `pr_link` of each pull request: `linked` and `not_linked` as today (also for one that another coordinator watches), or `refused` with `missing` (the lines above). For an entry whose refusal stands, `next` says that the report is stored and the task goes on once it is accepted with `report_pr` or closed; every other refused entry carries its "holds up nothing" reason instead. When none was accepted the stored success counts once no refusal stands and each named one is merged or closed: then the task ends. A commit or steps that cannot be read refuse a `succeeded` as a whole before anything is stored. A `failed` is stored in any case: such an entry is `not_linked`, with a `next` that says so |
 | `unreported_pr` | `next` names the missing steps when the report of this pull request was refused; the request id is unchanged |
 | `worker_idle` | the body says which pull request was refused and names the missing steps; the request id is unchanged |
 | `list_queue` | the item has `refused_reports`, as in the client |

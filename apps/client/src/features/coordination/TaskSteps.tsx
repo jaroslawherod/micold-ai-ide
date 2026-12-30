@@ -171,10 +171,10 @@ export function StepsDialog({ task: id, onDismiss }: { task: string; onDismiss()
       {known && !view && !read.failure ? <AppLoading testID="task-steps-loading" label={t("board.steps.loading")} /> : null}
       {view ? (
         <AppDialogScroll tabStop maxHeight={420} testID="task-steps-list">
-          <View style={{ gap: spacing.md }}>
+          <View style={{ gap: spacing.lg }}>
             {byColumn(view.actions).map(({ column, actions }, at) => (
               <View key={at} style={{ gap: spacing.md }}>
-                <AppText role="label" tone="muted" heading level={2}>
+                <AppText role="bodyStrong" tone="muted" heading level={2}>
                   {COLUMN_KEY[column] ? t(COLUMN_KEY[column]) : column}
                 </AppText>
                 {actions.map((action) => (
