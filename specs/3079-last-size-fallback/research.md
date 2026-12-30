@@ -10,20 +10,20 @@
 
 ## R2. The order of the row and the cluster
 
-- **Decision**: the row first, then the flag; a refused patch takes the row back; the driver sets or drops the flag until it is as the row says.
-- **Rationale**: the row's compare-and-set decides between two users, a discard and the driver. After a crash the choice is there and is carried out. An unclear patch (time-out) that did land is dropped by the driver.
-- **Rejected**: the flag first (a crash leaves a smaller pod without a choice in the row, against SC-004); a write-ahead row as `worker_settings_writes` (needed there for a value
+- **Decision**: the row first, then the flag; a definitely refused patch takes the row back, an unclear one does not; the driver sets or drops the flag until it is as the row says.
+- **Rationale**: the row's compare-and-set decides between two users, a discard and the driver. After a crash the choice is there and is carried out. An unclear patch (time-out) may have landed, and a smaller pod may already be placed. Taking the row back then would leave a worker at its last size that nobody chose there, started again for the old kill.
+- **Rejected**: taking the row back on every failure (see above); the flag first (a crash leaves a smaller pod without a choice in the row, against SC-004); a write-ahead row as `worker_settings_writes` (needed there for a value
   whose loss cannot be seen; here one read shows the flag).
 
 ## R3. When the flag goes
 
-- **Decision**: at the end of the choice, as an effect repeated until it is seen gone. The worker is told as back without a wait for it.
+- **Decision**: at the end of the choice (for *back*: when the session is up, not when the daemon links), as an effect repeated until it is seen gone. The worker is told as back without a wait for it.
 - **Rationale**: a placed pod is not touched by a change of values, so nothing restarts. Waiting would keep a working worker "away" while the API server is down.
 - **Rejected**: the listener drops it when the pod is bound (it writes only status today, and a pod that fails before the worker is back would lose the choice, against the edge case).
 
 ## R4. The kill from before the choice
 
-- **Decision**: the row keeps time and memory limit of the choice; `wants_restart` compares `WorkerFailure.at` and the limit in force.
+- **Decision**: the row keeps time and memory limit of the choice; one core function compares `WorkerFailure.at` and a limit with them, for `wants_restart` and for the workers that a proposal starts again.
 - **Rationale**: the evidence stays as it is, so the diagnostics still show the kill. It holds after a lowered value (still at most the limit at the choice) and ends with a value above it, without a write.
 - **Rejected**: deleting the failure (evidence lost, and a proposal could not cite it); a flag "do not restart" (does not know of later kills or raises).
 

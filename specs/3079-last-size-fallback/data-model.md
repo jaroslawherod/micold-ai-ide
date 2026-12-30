@@ -17,16 +17,16 @@ Boolean, default false, left out when false. Worker only: `refusal()` and the CR
 `Stage`:
 
 ```text
-Asked ──daemon links──────────────────────────────▶ Back
-  ├────the bound pod asks for more than `size`────▶ HadRoom
+Asked ──`Change::Back`: session up, pod of `size`──▶ Back
+  ├────the bound pod asks for more than `size`────▶ HadRoom   (judged first)
   ├────value in force asks for no more / held, parked, discarded, unit over──▶ Over
-  └────the flag could not be stored───────────────▶ NotStored
+  └────the flag was definitely refused────────────▶ NotStored
 ```
 
 - At most one is `Asked` per row. A new choice replaces an ended one.
 - `flag_may_be_set` is true from `Asked` until the flag is seen gone after the end.
 - The kill rule (FR-013) reads `at` and `in_force.memory_mib` of a choice in each stage but `NotStored`.
-- The app shows `Asked` and `HadRoom` until the worker is back; the others show nothing.
+- The app shows `Asked` and `HadRoom` until the worker is back, and `NotStored` while it waits; the others show nothing.
 - The row is deleted with the pod, and the choice with it.
 
 With `Asked`: `state = running`, `resize = starting`, no cause, `unlinked_since` = the time of the choice, `resize_memory` and `resize_cpu` = the last limits.
