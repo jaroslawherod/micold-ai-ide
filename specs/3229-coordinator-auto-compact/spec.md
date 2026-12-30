@@ -26,8 +26,9 @@ limit. Wanted: a setting that makes a coordinator compact earlier." The target i
 - **Compaction variable**: an environment variable that the CLI reads to decide whether or when it compacts by itself,
   whether it names a size, a percentage or an off switch.
 - **The user's compaction variable**: a compaction variable that a session starts with because of the user: from the
-  daemon's configuration (for that CLI or for all sessions), from the project's environment, or from the daemon's own
-  environment when the user allowed it to pass. What is written in the CLI's own settings is not one: Micold does not
+  daemon's configuration (for that CLI or for all sessions), from the project's environment (the variables confirmed for
+  its workers included, where a session gets them), or from the daemon's own environment when the user allowed it to
+  pass. What is written in the CLI's own settings is not one: Micold does not
   read those.
 - **The CLI's own behaviour**: what the CLI does when Micold tells it nothing about compaction.
 
@@ -123,11 +124,11 @@ session and a coordinator on another CLI, and compare each with what it was star
   other setting. A start of a coordinator does not fail because of it.
 - **A resumed coordinator whose context is already above the threshold**: it compacts early in its next turn. Nothing
   is lost that a compaction would not lose at any other moment.
-- **A size that the user chose inside the CLI, in the CLI's own settings**: the coordinator's setting wins while it is
+- **A size that the user chose with the CLI's own size option, in the CLI's own settings**: the coordinator's setting wins while it is
   on. With `default` the user's choice inside the CLI applies again. The user guide says so.
-- **A percentage or a variable that the user wrote in the CLI's own settings**: Micold does not see it, and the CLI
-  combines it with this setting by its own rules, so the coordinator can compact earlier than the threshold says. The
-  user guide says so and names `default` as the way out.
+- **A compaction variable that the user wrote in the CLI's own settings**: Micold does not see it, and the CLI combines
+  it with this setting by its own rules, so the coordinator can compact earlier or later than the threshold says, or
+  not at all. The user guide says so and names `default` as the way out.
 - **A compaction variable of the user's that is not the one this setting uses**: a percentage beside a token threshold
   would count twice and compact far too early. So any compaction variable of the user's puts this setting aside, also
   the default one.
