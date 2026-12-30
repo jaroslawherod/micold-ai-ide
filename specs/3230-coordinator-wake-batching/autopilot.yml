@@ -14,7 +14,17 @@ started: 2026-12-30
 phase: tasks
 next_step: "tasks unit"
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    tasks: "T001-T016"
+    tier: full
+    deliverable: "Coordinator woken at once for now events, once after a minute for grouped, after 30 minutes for quiet; guide lists classes (US1, US2, US3, US5)"
+    state: queued
+  - id: M2
+    tasks: "T017-T026"
+    tier: full
+    deliverable: "Out-of-date stuck and capacity_free leave the inbox and are not repeated (US4)"
+    state: queued
 tasks:
   - id: spec
     unit: Spec 3230
