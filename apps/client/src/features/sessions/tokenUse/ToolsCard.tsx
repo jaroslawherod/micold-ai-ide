@@ -6,6 +6,7 @@ import { AppTable, AppText, type AppTableColumn } from "../../../ui";
 import type { MessageId } from "../../../i18n/catalog";
 import { useTranslator } from "../../../i18n/IntlProvider";
 import { Figure } from "./Figure";
+import { evidenceRow } from "./evidence";
 import { EntryLine, Heading, Nothing, Section } from "./Section";
 
 const column = (id: string, label: string, flex: number, named = true): AppTableColumn => ({ id, label, flex, named });
@@ -74,6 +75,7 @@ export function ToolsCard({ tools, outputs, reads, moreOutputs, moreReads, perio
           ]}
           rows={outputs.map((e, at) => ({
             key: key(e, at),
+            testID: evidenceRow("outputs", at),
             cells: [text("tool", e.tool), text("ranOn", e.label), figure("size", e.tokens), figure("requests", e.requests), figure("carried", e.carried), figure("weighted", e.weighted), text("began", formatDateTime(new Date(e.at)))],
           }))}
         />
@@ -93,7 +95,7 @@ export function ToolsCard({ tools, outputs, reads, moreOutputs, moreReads, perio
             numbers("requests", t("tokenUse.requests"), 1),
             size("carried", "tokenUse.carried", 1),
           ]}
-          rows={reads.map((e, at) => ({ key: key(e, at), cells: [text("ranOn", e.label), figure("times", e.reads), figure("size", e.tokens), figure("requests", e.requests), figure("carried", e.carried)] }))}
+          rows={reads.map((e, at) => ({ key: key(e, at), testID: evidenceRow("reads", at), cells: [text("ranOn", e.label), figure("times", e.reads), figure("size", e.tokens), figure("requests", e.requests), figure("carried", e.carried)] }))}
         />
       )}
       {moreReads ? more : null}

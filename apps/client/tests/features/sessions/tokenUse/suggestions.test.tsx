@@ -1,6 +1,6 @@
 // The suggestions of the page Token use and what became of them (#3141, US7, US8, contracts/ui.md 4).
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react-native";
-import type { TokenSubject, TokenUseView } from "@micold/protocol";
+import type { TokenSubject } from "@micold/protocol";
 import { localeStore } from "../../../../src/i18n/localeStore";
 import { COORDINATOR, PROJECT, settle, show } from "./render";
 

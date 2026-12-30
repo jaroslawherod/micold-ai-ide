@@ -174,7 +174,10 @@ for (const [width, locale, scheme] of [
       await expect(signIn.or(page.getByTestId("token-use-measures"))).toBeVisible();
       if (await signIn.isVisible()) await signIn.click();
       await expect(page.getByTestId("token-use-measures")).toBeVisible();
-      await page.getByTestId("token-use-suggestions-all").click();
+      // The project has more than 5 suggestions, the coordinator 5.
+      const all = page.getByTestId("token-use-suggestions-all");
+      await expect(all).toHaveCount(address.includes("of=project") ? 1 : 0);
+      if (await all.count()) await all.click();
       const folded = page.getByTestId("token-use-suggestions").locator('[aria-expanded="false"]').filter({ hasText: /\(\d+\)$/ });
       while ((await folded.count()) > 0) await folded.first().click();
       if (width < 600) await expect(page.getByTestId("token-use-sort")).toBeVisible();
@@ -190,7 +193,7 @@ for (const [width, locale, scheme] of [
   });
 }
 
-test("a suggestion is marked not useful and done, stays so after a reload, and is taken back", async ({ page }) => {
+test("a suggestion is marked not useful and done, stays so when the page is opened again, and is taken back", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await signInToDesk(page);
   await projectPage(page);

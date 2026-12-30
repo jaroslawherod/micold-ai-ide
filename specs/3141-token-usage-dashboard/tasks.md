@@ -142,8 +142,8 @@ Three milestones, one pull request each, as in plan.md; see [Milestones](#milest
 
 - [x] T086 [US7] The mock's suggestions of every rule, with marks and both kinds of comparison; test first in `mockContract.test.ts`. Verify: green.
 - [x] T087 [US7] Failing Jest in `tests/features/sessions/tokenUse/suggestions.test.tsx`: a sentence for each rule in both languages, owner, tokens and weighted, *weighted only* for a rebuild, evidence link, 5 then *Show all*, *Nothing stands out*, *savings overlap* and no sum, a viewer without actions, the dialog with today and no later day, the lists *Done* (medians, missing, still occurring, left out) and *Not useful*. Failing Playwright: mark, reload, take back; widths, axe. Verify: red.
-- [ ] T088 [US7] `tokenUse/SuggestionsCard.tsx`. Verify: the cases of US7 green.
-- [ ] T089 [US8] `tokenUse/{DoneDialog,DoneList}.tsx`. Verify: T087 green in three engines.
+- [x] T088 [US7] `tokenUse/SuggestionsCard.tsx`. Verify: the cases of US7 green.
+- [x] T089 [US8] `tokenUse/{DoneDialog,DoneList}.tsx`. Verify: T087 green in three engines.
 - [ ] T090 [P] [US7] User guide: suggestions, owners, bounds, marks, before and after, in `docs/user-guide/token-use.md`. Verify: as T059.
 - [ ] T091 [US7] The case of `token_use_in_the_browser` reads a suggestion and marks it done. Verify: green, output in the ledger; then quickstart §A in full.
 

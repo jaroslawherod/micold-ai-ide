@@ -28,7 +28,7 @@ export function Beside({ view, onOpen, onShowTasks }: { view: TokenUseView; onOp
   if (!view.beside) return null;
   return (
     <View testID="token-use-beside" style={rowStyle}>
-      <TokensSentence id={kind === "project" ? "tokenUse.besideProject" : "tokenUse.besideCoordinator"} tokens={view.beside.total} />
+      <TokensSentence id={kind === "project" ? "tokenUse.besideProject" : "tokenUse.besideCoordinator"} numbers={{ tokens: view.beside.total }} />
       {kind === "project" ? coordinators : <TextLink label={t("tokenUse.showThem")} href="#token-use-handed-out" onPress={onShowTasks} />}
     </View>
   );

@@ -11,7 +11,7 @@ export const formatLocale = (locale: string) => (locale === PSEUDO_LOCALE ? "en"
 
 export function formatTokens(locale: string, n: number): { shown: string; whole: string } {
   const whole = new Intl.NumberFormat(formatLocale(locale)).format(n);
-  if (n <= WHOLE_UP_TO) return { shown: whole, whole };
+  if (Math.abs(n) <= WHOLE_UP_TO) return { shown: whole, whole };
   const compact = new Intl.NumberFormat(formatLocale(locale), { notation: "compact", minimumFractionDigits: 1, maximumFractionDigits: 1 });
   return { shown: compact.format(n), whole };
 }
