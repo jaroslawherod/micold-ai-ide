@@ -376,7 +376,7 @@ already had keep the kind they were created with.
   **Send now** is offered only while the agent runs, and needs a background service that knows it:
   with an older one, messages wait for the end of the turn as before.
 - **Queue on hold**: stopping a turn, or the agent stopping, puts the waiting messages **On hold**:
-  none is sent on its own. A message you send now is answered first and the queue stays on hold.
+  none is sent on its own. A new message you write and send is answered first and the queue stays on hold.
   Press **Send queued** to release it: the waiting messages go out in order, one per turn. While the
   agent is not running there is no **Send queued**; send a message to start it again first. Editing,
   taking back and removing work as before. After the background service restarts, waiting messages

@@ -12,6 +12,8 @@ The check does not know `.ts` and `.tsx`, so it reports every client file. These
 `apps/client/tests/features/sessions/transcript/QueueCard.test.tsx`, `apps/client/src/i18n/en.json`,
 `apps/client/src/i18n/pl.json` (T025 to T028); `apps/client/e2e/send-now.spec.ts`, `apps/client/e2e/geometry.spec.ts`,
 `apps/client/e2e/desk.spec.ts`, `apps/client/e2e/visual/screens.ts` (T029); `apps/client/playwright.real.config.ts` (T030).
+T025 also names `TranscriptView.test.tsx`, which did not change: `QueueCard.test.tsx` renders the whole `TranscriptView`
+(`tests/support/turnQueue.tsx`), so its cases of the view, as the command that runs, are there.
 `contracts/ui.md` is in this directory, which the check does not compare.
 
 | File | Why it changed |

@@ -327,6 +327,9 @@ describe("QueueCard: Send now (#3218)", () => {
     // Not from here: it is on its way to the prompt.
     expect(disabled("Send now: first")).toBe(true);
     expect(disabled("Send now: second")).toBe(false);
+    await press("Send all now");
+    expect(s.calls.at(-1)).toEqual(["sendNow", "s9", [2]]);
+    await s.pending[1]!.resolve();
     await s.pending[0]!.reject(new ApiError("timeout"));
     await s.opened(handing(input(busy(), false, waits(2, "second")), goes(1, "first")));
     expect(screen.getByTestId("queue-notice")).toHaveTextContent(/That message was already sent or removed\./);

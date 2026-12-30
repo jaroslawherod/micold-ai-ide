@@ -232,7 +232,8 @@ export function QueueCard({ daemon, sessionId, input, enabled, commandRuns, open
   const sendAllNow = () => {
     setNotice(null);
     setSendingAll(true);
-    orchestrator.sendNow(ref, queue.map((q) => q.id)).then(
+    // One on its way to the prompt is not sent too.
+    orchestrator.sendNow(ref, queue.filter((q) => q.id !== take?.entry).map((q) => q.id)).then(
       () => {
         setSendingAll(false);
         focusComposer();

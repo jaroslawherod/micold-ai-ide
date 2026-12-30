@@ -38,6 +38,8 @@ export interface AppMenuProps {
   placement?: "over" | "under";
 }
 
+/** Where Paper's item starts its label after an icon. */
+const LABEL_START = 48;
 const ITEM_HEIGHT = 40;
 const ICON_SIZE = 20;
 
@@ -78,7 +80,7 @@ export function AppMenu({ anchor, items, onDismiss, placement = "under" }: AppMe
             />
             {why ? (
               // Under the label: Paper's item has one line.
-              <View style={{ paddingHorizontal: spacing.md, paddingBottom: spacing.sm }}>
+              <View style={{ paddingStart: item.icon ? LABEL_START : spacing.md, paddingEnd: spacing.md, paddingBottom: spacing.sm }}>
                 <AppText role="caption" tone="muted">
                   {why}
                 </AppText>
