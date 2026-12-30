@@ -886,7 +886,7 @@ impl Stand {
     }
 
     /// `count` offers were made by now, the last of `tasks`; none is read.
-    async fn offered(&self, office: &Office, count: usize, tasks: &[&String]) {
+    pub(super) async fn offered(&self, office: &Office, count: usize, tasks: &[&String]) {
         self.passes(10).await;
         until("the offer is made", async || {
             self.announced(office).await.len() >= count
@@ -913,7 +913,7 @@ impl Stand {
     }
 
     /// The room for a worker goes, and comes back.
-    async fn room_goes_and_comes(&self, office: &Office) {
+    pub(super) async fn room_goes_and_comes(&self, office: &Office) {
         self.places(1);
         self.rests(&[office], 1).await;
         self.places(2);

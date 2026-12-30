@@ -616,9 +616,10 @@ the resume.
 task becomes blocked until the project is selected again) or `no_capacity` (the task stays in TODO).
 A `no_capacity` for a full phase says which one in `full`: `phase`, `count` and `limit`, or
 `global_cap` for the limit over all projects; without `full`, no machine has room. After a
-`no_capacity`, wait: when a place frees, a `capacity_free` event arrives in `read_inbox` naming the
-tasks that could start and the phase each would enter. Only a coordinator refused for capacity
-is told; one whose start failed for another cause is not. A task that comes after one that fails or is
+`no_capacity`, wait: once there is room, a `capacity_free` event arrives in `read_inbox` naming the
+tasks that could start and the phase each would enter. It is taken back when it is out of date and
+is not sent twice for the same offer ([Withdrawn events](#withdrawn-events)). Only a coordinator
+refused for capacity is told; one whose start failed for another cause is not. A task that comes after one that fails or is
 cancelled becomes blocked. One `item_blocked` event per cause tells the coordinator: `dependency`,
 `bounce_limit`, `worker_failed`, `worker_stopped`, `workspace_lost`, `pr_closed` or `go_ahead`. The blocks
 `unreachable` and `waiting_for_room` come as `worker_unreachable` and `worker_waiting_for_room` instead. A worker
@@ -710,7 +711,7 @@ Beside the messages above these are:
 | `worker_idle` | the worker ended its turn, its task in PLAN or IMPLEMENT is unfinished and it has no question open: read its last output, then answer it or send it on |
 | `worker_waiting` | the worker stands at a permission prompt or a question for the user |
 | `worker_question` | the worker ended its turn with a question in its text and has none open; `question` is what it wrote. Answer it with `send_session_input`, as there is no open question for `answer_question`, and ask the user when the decision is the user's. It comes at once and in place of `worker_idle` |
-| `stuck` | the worker was silent in its turn for 15 minutes, with no subagent running and, in a structured session, no tool call running. After 15 minutes more the runtime restarts it, and the `worker_interrupted` that follows names that restart in its `cause` |
+| `stuck` | the worker was silent in its turn for 15 minutes, with no subagent running and, in a structured session, no tool call running. It comes once for each silence and is [withdrawn](#withdrawn-events) when the silence is over. After 15 minutes more the runtime restarts it, and the `worker_interrupted` that follows names that restart in its `cause` |
 | `context_full` | the worker's context is nearly full |
 | `escalated` | a worker without a task failed for good; with one, `item_blocked` says so |
 
@@ -958,6 +959,24 @@ not read, or that it read and did not acknowledge. An event that does not wake i
 | `go_ahead_ended` | not by itself | a task waits for the user's go-ahead no more |
 
 <!-- coordinator-events:end -->
+
+#### Withdrawn events
+
+The runtime takes back a `stuck` or a `capacity_free` that is out of date before the coordinator has
+acknowledged it. `read_inbox` no longer returns it, no line counts it, and acknowledging it succeeds
+and changes nothing. The history keeps it, with the time it was withdrawn. An inbox can therefore be
+empty after a line was typed.
+
+- `stuck` is withdrawn when the worker does something, when its session ends or is started again, or
+  when its unit is closed. One silence gives one `stuck`, also over a restart of the orchestrator.
+- `capacity_free` is withdrawn when none of the tasks it names can be started any more. When there is
+  room again, a new one is sent.
+
+A `capacity_free` is not sent again when it would offer nothing new: it names only tasks, each in the
+same phase, that one earlier `capacity_free` named; the coordinator acknowledged that one while one of its tasks
+could be started; since then it called no `start_task`; and the tasks became startable again only
+because room went away and came back. Anything else, for example one more task or a task released
+from hold, gives a new event. A withdrawn event counts as never sent.
 
 ### Who answers first
 

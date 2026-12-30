@@ -244,3 +244,28 @@ async fn a_silence_that_is_over_types_nothing() {
     stays(&typed, before).await;
     assert_eq!(stand.reads(&office, true).await, 0);
 }
+
+/// US4.6, US4.7, FR-015: an offer that was read types no line when its room goes and comes back, and
+/// one when there is one more task to offer.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_offer_that_holds_nothing_new_types_no_line() {
+    let (stand, office) = Stand::with_office().await;
+    stand.places(2);
+    let typed = stand.at_rest(&office).await;
+    let before = typed();
+    let one = stand.enqueue(&office, "one").await;
+    stand.offered(&office, 1, &[&one]).await;
+    stand.sql(A_MINUTE_AGO).await;
+    stays(&typed, before + 1).await;
+    assert_eq!(stand.reads(&office, true).await, 1);
+
+    stand.room_goes_and_comes(&office).await;
+    stand.sql(A_MINUTE_AGO).await;
+    stays(&typed, before + 1).await;
+    assert_eq!(stand.reads(&office, true).await, 0);
+
+    let two = stand.enqueue(&office, "two").await;
+    stand.offered(&office, 2, &[&one, &two]).await;
+    stand.sql(A_MINUTE_AGO).await;
+    stays(&typed, before + 2).await;
+}

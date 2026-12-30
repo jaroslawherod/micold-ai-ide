@@ -77,7 +77,7 @@ Ships with M1, because the guide changes with the behaviour (Constitution VII).
 - [x] T023 [US4] Write failing tests in `O/queue.rs` for the sender without pods of their own: the same cases as T021 that apply; a restart whose daemon links late withdraws nothing, and one whose daemon never links withdraws after `RESUME_WINDOW` (15 minutes); the request id gets `:w<n>` after n > 0 withdrawn offers. Add one end-to-end case to `T/coordinator_wake.rs`: an acknowledged offer whose room goes and returns types no line, and one more task gives one line (US4 scenarios 6 and 7)
 - [x] T024 [US4] Implement it in `O/queue.rs#emit_capacity_free` and `board_tick`, with the start time of the process and the daemons online since then passed by the capacity watch in `O/messages.rs#watch_worker_exits`; `untold` leaves out withdrawn offers, and a withdrawal marks the coordinator as refused for capacity again
 - [X] T025 [US4] Write a failing test and then implement in `O/operations/start_task.rs`: the coordinator's `start_task` deletes all its offer rows, whether it starts a task or is refused; auto-start does not
-- [ ] T026 [US4] Add to `docs/user-guide/agent-tools.md`, beside the table of T016, what withdrawn events are (`stuck`, `capacity_free`) and when an offer is not sent again. Rewrite the sentence on when `capacity_free` arrives and the `stuck` row of the event table (withdrawn, once for each silence)
+- [X] T026 [US4] Add to `docs/user-guide/agent-tools.md`, beside the table of T016, what withdrawn events are (`stuck`, `capacity_free`) and when an offer is not sent again. Rewrite the sentence on when `capacity_free` arrives and the `stuck` row of the event table (withdrawn, once for each silence)
 
 ## Dependencies
 

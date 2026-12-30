@@ -312,9 +312,8 @@ declined:
     finding: "F1 MINOR: record_parent_input stores its history row and acknowledges it in a second write, so a look between the two sees a due now event"
     why: "as on main in structure; the window is one write, the result one extra line, and the fix is a new method of the MessageStore trait; named in the PR"
 handover: |
-  M2 T017-T025 done. Left: the e2e case of T023 in tests/orchestrator/coordinator_wake.rs, T026,
-  gate, reviews, PR. Seen green: queue::service and the refused-again board tests (20). A first
-  run under load had pool timeouts that passed when run again.
+  M2 T017-T026 done (T023 e2e seen green with coordinator_wake and worker_pods::room, 31 tests).
+  Left: clippy of micold-core and micold-orchestrator, merge origin/main, reviews A and B, PR.
 escalation: None.
 followups: []
 phase_times:
