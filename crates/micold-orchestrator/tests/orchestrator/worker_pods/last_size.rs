@@ -103,6 +103,10 @@ async fn the_choice_brings_the_worker_back_once_and_says_so() {
     let item = stand.task(&office, &task).await;
     assert_eq!((blocks(&item), &item["phase"]), (vec![], &phase), "{item}");
     assert_eq!(item["worker"]["last_size"], Value::Null, "{item}");
+    let shown = stand.diagnostics(&office, &row.unit).await;
+    let memory = &shown["settings"][0];
+    assert_eq!(memory["value"], "4Gi", "{shown}");
+    assert_eq!(memory["waiting_value"], "8Gi", "{shown}");
     assert_eq!(stand.listener.settings.spec(&settings[0]), spec);
 }
 
@@ -141,38 +145,59 @@ async fn a_larger_pod_that_has_room_meanwhile_stays() {
     assert!(!cause.contains("a user chose"), "{cause}");
 }
 
-/// FR-004, FR-005: each refusal says why and changes nothing.
+/// FR-004, FR-005: each refusal says why and changes nothing. That a viewer is refused is in the
+/// role table of the client API (`classify.rs`).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_choice_that_cannot_be_made_is_refused_and_changes_nothing() {
     let (stand, _office, row, _) = waiting().await;
     let unchanged = async || {
-        assert_eq!(stand.workers().await, vec![row.clone()]);
+        assert_eq!(stand.stage(&row).await, None);
         assert!(!stand.instance_keeps(&row));
         assert_eq!(stand.audited("worker.last_size_chosen").await, Vec::new());
     };
     refused(&stand.choose("no-such-unit").await, "not_waiting_for_room");
 
-    // Its larger pod has a node.
-    stand.says(&row, up(NEXT, "8Gi"));
-    refused(&stand.choose(&row.unit).await, "has_room");
-    unchanged().await;
-
     // Its last size cannot be read.
+    let waits = without_room("8Gi", Reason::Unschedulable);
     let unreadable = DaemonInstanceStatus {
         applied: None,
-        ..without_room("8Gi", Reason::Unschedulable)
+        ..waits.clone()
     };
     stand.says(&row, unreadable);
     refused(&stand.choose(&row.unit).await, "last_size_unknown");
+    unchanged().await;
 
-    // The value in force asks for no more than the last size.
-    let waits = without_room("8Gi", Reason::Unschedulable);
-    stand.says(&row, waits.clone());
+    stand.says(&row, waits);
     stand.listener.instances.set_down(true);
     refused(&stand.choose(&row.unit).await, "cluster_unavailable");
     stand.listener.instances.set_down(false);
-    stand.says(&row, waits);
-    assert_eq!(stand.workers().await[0].state, WorkerState::Unreachable);
+    unchanged().await;
+
+    // Its larger pod has a node. Last: the worker does not wait from here on.
+    stand.says(&row, up(NEXT, "8Gi"));
+    refused(&stand.choose(&row.unit).await, "has_room");
+    unchanged().await;
+}
+
+/// FR-004: the value in force asks for no more than the last size.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_value_in_force_that_asks_for_no_more_is_refused() {
+    let (stand, _office, row, _) = waiting().await;
+    stand.project_has("4Gi", None);
+    refused(&stand.choose(&row.unit).await, "not_waiting_for_room");
+    assert_eq!(stand.stage(&row).await, None);
+    assert_eq!(stand.audited("worker.last_size_chosen").await, Vec::new());
+}
+
+/// FR-005: a held worker is in no wait for room: it has no pod to make at another size.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_worker_gets_no_choice() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, task) = stand.at_work(&office).await;
+    stand.order("hold_task", &task).await;
+    stand.is_away(&row).await;
+    refused(&stand.choose(&row.unit).await, "not_waiting_for_room");
+    assert_eq!(stand.audited("worker.last_size_chosen").await, Vec::new());
 }
 
 /// A discard that comes first counts: the choice finds no worker that waits.
