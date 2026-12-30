@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-duu3a2
 started: 2026-12-28
 phase: milestones
-next_step: "M3: T079-T091 done; next verify, review, gate and the PR. T064 waits for the owner's real-sizes.json."
+next_step: "M3: verified and gated; next review A and B (prompts /tmp/s/m3-review{A,B}-prompt.txt), their fixes, then the PR. T064 waits for the owner's real-sizes.json."
 prs:
   - pr: 3148
     purpose: design
@@ -126,6 +126,12 @@ tasks:
       - gate: client
         status: run
         result: "tsc, eslint, protocol tsc green; jest 3642 passed; playwright token-use chromium against the mock 16 passed, 1 skipped (the real one). T087's browser cases were not run red first"
+      - gate: workspace-clippy
+        status: run
+        result: "fmt, clippy -p micold-core and --workspace --all-targets -D warnings green"
+      - gate: whole-crate-tests
+        status: run
+        result: "micold-core, -daemon, -orchestrator: 9526 passed, 9 failed; one was ours (documentation_is_not_read, a CLAUDE.md literal in a suggest.rs test) and is fixed; six need a permission refusal (we are root), two are worker_pods held-read tests that failed the same on origin/main at M2"
       - gate: docs
         status: run
         result: "check-doc-set-complete.sh complete"
@@ -604,7 +610,7 @@ reviews:
     verdict: pending
 declined: []
 handover: |
-  M3: T079-T091 ticked, pushed, no PR. Left for M3: verify.md, reviews (none of M3 run yet), gate.md, pr.md (write M3's PR title and body; those in /tmp/s are M2's). T064 still waits for real-sizes.json.
+  M3: T079-T091 ticked, pushed, no PR. Gate green but for failures not from this diff. Next: review A and B, fixes, PR (/tmp/s/pr-title, pr-body.md; fill the review lines). T064 still waits for real-sizes.json.
 escalation: None.
 followups:
   - "Possible coordination bug, seen in T065, not ours: after answer_question of a question the coordinator never acknowledged, later coordinator events type no pointer (messages.rs pointer_of / core needs_pointer: the answered question keeps pointer_pending with acked_at null, and read_inbox no longer lists it). The e2e reads and acknowledges before answering."

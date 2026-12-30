@@ -692,7 +692,7 @@ mod tests {
                 Source::Harness,
                 PartKind::Instructions,
                 Thing::File,
-                "CLAUDE.md",
+                "rules.md",
             ),
             owner(Source::Harness, PartKind::McpServer, Thing::Server, OTHER),
         ] {
