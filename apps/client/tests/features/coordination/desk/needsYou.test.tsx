@@ -3,7 +3,7 @@ import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { ApiError, type QuestionRow } from "@micold/protocol";
 import en from "../../../../src/i18n/en.json";
 import { localeStore } from "../../../../src/i18n/localeStore";
-import { childRow, openDesk, press, push, questionRow, run, taskRow, withCoordinators } from "./support";
+import { childRow, openDesk, press, PROJECT, push, questionRow, run, taskRow, withCoordinators } from "./support";
 
 jest.mock("expo-router", () => require("../../../support/mockRouter").expoRouter);
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({ __esModule: true, default: () => ({ width: 1440, height: 900, scale: 1, fontScale: 1 }) }));
@@ -127,4 +127,15 @@ it("a viewer reads the question and has no control", async () => {
   expect(section().queryByLabelText("Answer main")).toBeNull();
   expect(section().queryByTestId("question-own-q1")).toBeNull();
   expect(section().queryByTestId("question-dismiss-q2")).toBeNull();
+});
+
+it("offers Withdraw on an overdue approval by the task's value, not the project's", async () => {
+  const { mock, id } = await desk();
+  const approved = (task: string, value: "required" | "not_required") =>
+    ({ type: "task" as const, value: taskRow(id, task, { phase: "review_ship", review_overdue: true, decision: { kind: "approve", at: 1, merging: false }, settings: { approval: { in_force: value, source: { level: "coordinator" } } } }) });
+  await push(mock, approved("late1", "not_required"));
+  expect(screen.queryByTestId("needs-you-withdraw-late1")).toBeNull();
+  await act(async () => void (await mock.api.orchestrator.updateProject(PROJECT, { requireApproval: false })));
+  await push(mock, approved("late2", "required"));
+  expect(screen.getByTestId("needs-you-withdraw-late2")).toBeTruthy();
 });

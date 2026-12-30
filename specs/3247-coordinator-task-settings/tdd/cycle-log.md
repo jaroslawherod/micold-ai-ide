@@ -39,3 +39,7 @@
 ## T011: the project's approval is the fallback
 - Red: the switch-off dialog did not ask `previewApproval`; no fallback note or names of coordinators with their own.
 - Green: the dialog shows the server's preview (13/13); `update_project` has no confirmation field, so the save is unchanged.
+
+## T013: board, card and Needs-you follow the task's value in force
+- Red: 3 tests; Approve and Withdraw followed the project's value, the board said nothing for a coordinator's own value.
+- Green: `approvalFor`/`mergesUnapproved` in board.ts; board mark with source, card mark where a task differs (95/95 in the three files).

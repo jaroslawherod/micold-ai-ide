@@ -11,7 +11,7 @@ import { ChoiceGroup } from "../../ui/ChoiceGroup";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
-import { boardOf, boardProjects, PHASE_KEY, reachedCap, type BoardColumnView, type ColumnId } from "./board";
+import { approvalFor, boardOf, boardProjects, PHASE_KEY, reachedCap, type BoardColumnView, type ColumnId } from "./board";
 import { BoardItem } from "./BoardItem";
 import { Mark } from "./Mark";
 import { projectLabel } from "./coordinatorCauseKey";
@@ -71,6 +71,7 @@ function ProjectBoardView({ project, coordinator, onOpenChild, onDecide, onRunFi
   const columns = boardOf(snapshot, project, coordinator);
   const board = snapshot?.projectBoards?.find((b) => b.project === project);
   const cap = reachedCap(snapshot, board);
+  const approval = approvalFor(snapshot, coordinator, project);
   const id = `board-${project}`;
   const column = (c: BoardColumnView) => {
     const title = t(PHASE_KEY[c.id]);
@@ -102,7 +103,14 @@ function ProjectBoardView({ project, coordinator, onOpenChild, onDecide, onRunFi
       <AppText role="bodyStrong" accessibilityRole="header" level={3}>
         {name}
       </AppText>
-      {board && !board.require_approval ? <Mark testID={`${id}-unapproved`} icon="shield-off-outline" text={t("board.mergesWithoutApproval")} /> : null}
+      {board && approval.in_force === "not_required" ? (
+        <View>
+          <Mark testID={`${id}-unapproved`} icon="shield-off-outline" text={t("board.mergesWithoutApproval")} />
+          <AppText role="caption" tone="muted" testID={`${id}-unapproved-source`}>
+            {t(approval.source.level === "coordinator" ? "coordinatorSettings.source.coordinator" : approval.source.level === "installation" ? "coordinatorSettings.source.installation" : "coordinatorSettings.source.project")}
+          </AppText>
+        </View>
+      ) : null}
       {cap ? (
         <AppText role="caption" tone="muted" testID={`${id}-cap`}>
           {t("board.capReached", cap)}

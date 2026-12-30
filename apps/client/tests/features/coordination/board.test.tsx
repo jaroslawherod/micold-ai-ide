@@ -918,3 +918,42 @@ describe("a dead worker (#2904)", () => {
     expect(screen.queryByTestId("task-restart-failure-a")).toBeNull();
   });
 });
+
+describe("the approval in force for a task (#3247 FR-016)", () => {
+  beforeEach(() => {
+    width(1280);
+    localeStore.getState().setLocale("en");
+  });
+  const inForce = (value: "required" | "not_required"): Partial<TaskRow> => ({ settings: { approval: { in_force: value, source: { level: "coordinator" } } } });
+  const approved: Partial<TaskRow> = { decision: { kind: "approve", at: 1, merging: false } };
+
+  it("offers Approve and Withdraw by the task's value, not the project's", async () => {
+    const { mock, task, push } = await mounted();
+    await push(task("a", "review_ship", 0, inForce("not_required")), task("b", "review_ship", 1, { ...approved, ...inForce("not_required") }));
+    await openTaskMenu("a");
+    expect(screen.queryByTestId("task-approve-a")).toBeNull();
+    expect(screen.getByTestId("task-reject-a")).toBeTruthy();
+    await openTaskMenu("b");
+    expect(screen.queryByTestId("task-withdraw-b")).toBeNull();
+    // The project merges alone; these two wait for the owner all the same.
+    await act(async () => void (await mock.api.orchestrator.updateProject(PROJECT, { requireApproval: false })));
+    await push(task("c", "review_ship", 2, inForce("required")), task("d", "review_ship", 3, { ...approved, ...inForce("required") }));
+    await openTaskMenu("c");
+    expect(screen.getByTestId("task-approve-c")).toBeTruthy();
+    await openTaskMenu("d");
+    expect(screen.getByTestId("task-withdraw-d")).toBeTruthy();
+  });
+
+  it("names a project that merges without approval for this coordinator, with the source, and a task that differs", async () => {
+    const { mock, id, task, push } = await mounted();
+    expect(screen.queryByTestId(`${BOARD}-unapproved`)).toBeNull();
+    const change = { setting: "approval" as const, value: "not_required" as const };
+    const { projects, tasks } = await mock.api.orchestrator.previewApproval({ kind: "coordinator", coordinator: id, value: change.value });
+    await act(async () => void (await mock.api.orchestrator.setCoordinatorSetting(id, change, { projects, tasks })));
+    expect(screen.getByTestId(`${BOARD}-unapproved`)).toHaveTextContent(/Merges without approval$/);
+    expect(screen.getByTestId(`${BOARD}-unapproved-source`)).toHaveTextContent(en["coordinatorSettings.source.coordinator"]);
+    await push(task("a", "ci", 0, inForce("not_required")), task("b", "ci", 1, inForce("required")));
+    expect(screen.queryByTestId("task-approval-a")).toBeNull();
+    expect(screen.getByTestId("task-approval-b")).toHaveTextContent(/Needs approval$/);
+  });
+});

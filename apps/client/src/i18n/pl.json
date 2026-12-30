@@ -1454,6 +1454,7 @@
   "board.merging": "Trwa scalanie",
   "board.mergedWithoutApproval": "Scalone na GitHubie bez zatwierdzenia przez właściciela",
   "board.mergesWithoutApproval": "Scala bez zatwierdzenia",
+  "board.needsApproval": "Wymaga zatwierdzenia",
   "board.overdue": "Czeka tu dłużej niż czas do przypomnienia",
   "needsYou.review.since": "Przeniesiono do fazy Przegląd i wydanie",
   "decision.cancel": "Anuluj",

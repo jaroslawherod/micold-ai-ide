@@ -1454,6 +1454,7 @@
   "board.merging": "Merging now",
   "board.mergedWithoutApproval": "Merged on GitHub without the owner's approval",
   "board.mergesWithoutApproval": "Merges without approval",
+  "board.needsApproval": "Needs approval",
   "board.overdue": "Waits here longer than the reminder time",
   "needsYou.review.since": "Moved to Review and ship",
   "decision.cancel": "Cancel",
