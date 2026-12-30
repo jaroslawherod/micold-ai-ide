@@ -120,6 +120,7 @@ reviews:
   - review: Spec
     round: 5
     scope: spec
+    snapshot: "a186ee3d7f9571c0099931fd639572768ae5d8a1:cf52154fff12716d784a6228e7b877fb8e676caa"
     head: cf52154fff12716d784a6228e7b877fb8e676caa
     verdict: "ACCEPTED: the fix of round 4 held; three additions given with the verdict are applied (D9)"
 declined: []
