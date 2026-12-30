@@ -171,6 +171,24 @@ reviews:
     snapshot: "19e2faebfbdb1fc77e7ae39728c96d3c4bbb5630:ce861c6fa437b9dcfc2d4527010197e74e23833e"
     head: ce861c6fa437b9dcfc2d4527010197e74e23833e
     verdict: "MINOR-ONLY: 3 MINOR, fixed"
+  - review: Spec review
+    round: 6
+    scope: design
+    snapshot: "b01b34cf9c5eedf2c1e1c2d6d59c2fd0d3d4b846:be420970194400e301d63eefa7400a28dd50eef7"
+    head: be420970194400e301d63eefa7400a28dd50eef7
+    verdict: "MINOR-ONLY: 1 MINOR, fixed"
+  - review: Plan review
+    round: 4
+    scope: design
+    snapshot: "b01b34cf9c5eedf2c1e1c2d6d59c2fd0d3d4b846:be420970194400e301d63eefa7400a28dd50eef7"
+    head: be420970194400e301d63eefa7400a28dd50eef7
+    verdict: CLEAN
+  - review: Tasks review
+    round: 3
+    scope: design
+    snapshot: "b01b34cf9c5eedf2c1e1c2d6d59c2fd0d3d4b846:be420970194400e301d63eefa7400a28dd50eef7"
+    head: be420970194400e301d63eefa7400a28dd50eef7
+    verdict: CLEAN
 declined:
   - milestone: M1
     review: speckit-analyze
