@@ -4,15 +4,21 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use micold_core::coordination::task_steps::{MissingStep, StepsView};
+use micold_core::coordination::task_steps::{MissingStep, ShortSteps, StepsView};
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::StoreError;
+use micold_core::platform::client_api::messages::TaskStepsRow;
 use sqlx::{AnyConnection, Row};
 
 use crate::platform::store::StoreHandle;
 
 /// When a worker's journal was made, Unix milliseconds, and how often it changed.
 pub type Told = (i64, i64);
+
+/// What a client compares to see that the steps changed.
+pub(super) fn version((began, changes): Told) -> String {
+    format!("{began}.{changes}")
+}
 
 /// The stored steps of a task.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -90,6 +96,33 @@ impl SqlTaskStepsStore {
                 view,
                 told_at: row.try_get("told_at")?,
             }))
+        })
+    }
+
+    /// How far each task is with the steps of its present start, as the board shows it.
+    pub fn short(&self) -> Result<BTreeMap<String, TaskStepsRow>, StoreError> {
+        self.db.run(async {
+            let rows = sqlx::query(
+                "SELECT s.task_id, s.began, s.changes, s.short FROM task_steps s \
+                 JOIN task_flows f ON f.tenant_id = s.tenant_id AND f.task_id = s.task_id \
+                 AND f.digest = s.digest WHERE s.tenant_id = $1",
+            )
+            .bind(self.tenant.as_str().to_owned())
+            .fetch_all(self.db.pool())
+            .await?;
+            let short = rows.iter().map(|row| {
+                let short: ShortSteps = serde_json::from_str(&row.try_get::<String, _>("short")?)
+                    .map_err(|e| sqlx::Error::Decode(e.into()))?;
+                let steps = TaskStepsRow {
+                    known: true,
+                    version: Some(version((row.try_get("began")?, row.try_get("changes")?))),
+                    standing: short.standing,
+                    passed: short.passed,
+                    total: short.total,
+                };
+                Ok((row.try_get("task_id")?, steps))
+            });
+            short.collect()
         })
     }
 

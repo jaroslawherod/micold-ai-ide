@@ -3868,6 +3868,44 @@ pub struct TaskRow {
     /// It waits for the user's go-ahead to fix failed checks or a conflict (#3072).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub go_ahead: Option<Box<TaskGoAhead>>,
+    /// How far the steps of its flow are (#3061); absent while it never started. `get_task_steps` has each.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steps: Option<Box<TaskStepsRow>>,
+    /// Its pull requests that were not accepted, as steps did not pass for them (#3061).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refused_reports: Vec<RefusedReport>,
+}
+
+/// The steps of a task in one line (#3061).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TaskStepsRow {
+    /// Whether its worker's daemon told them. The rest is empty when not.
+    pub known: bool,
+    /// Another one once a step changed; that of `get_task_steps`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// The step in hand, or the one its flow stopped at; absent between two steps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standing: Option<crate::coordination::task_steps::ShortStanding>,
+    /// How many passed.
+    #[serde(default)]
+    pub passed: u32,
+    /// Of how many, those that are left out not counted.
+    #[serde(default)]
+    pub total: u32,
+}
+
+/// The report of a pull request that was not accepted and stands (#3061 FR-016).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct RefusedReport {
+    /// The label of its repository in the project.
+    pub repository: String,
+    /// Its number.
+    pub number: u64,
+    /// The commit it was refused for.
+    pub commit: String,
+    /// The steps that did not pass for it.
+    pub missing: Vec<crate::coordination::task_steps::MissingStep>,
 }
 
 /// A failing check and its page.

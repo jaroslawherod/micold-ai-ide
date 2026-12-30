@@ -9,9 +9,11 @@ use micold_core::coordination::unit::{UnitId, UnitState};
 use micold_core::coordination::work_order::TaskId;
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::UnitStore as _;
+use micold_core::platform::client_api::messages::TaskStepsRow;
 use micold_core::platform::protocol::messages::TaskFlowRef;
 use micold_orchestrator::coordination::operations::start_task::claim;
 use micold_orchestrator::coordination::operations::{record_steps, report_not_ready};
+use micold_orchestrator::coordination::queue::steps_row;
 use micold_orchestrator::coordination::task_flows_store::{FixedFlow, SqlTaskFlowsStore};
 use micold_orchestrator::coordination::task_steps_store::{SqlTaskStepsStore, StoredSteps};
 
@@ -202,5 +204,34 @@ fn the_steps_go_with_their_task_and_not_before() {
         assert_eq!(one.told(), Some((1, 1)), "over, and still there to read");
         one.w.run("DELETE FROM queue_tasks");
         assert_eq!(one.w.count("SELECT count(*) FROM task_steps"), 0);
+    });
+}
+
+/// FR-014, FR-018: the board shows how far a task is, says that it does not know the steps of one that started,
+/// and nothing of one that never did.
+#[test]
+fn the_board_shows_how_far_each_task_is() {
+    each(|w| {
+        let waits = w.add("a", "two", None);
+        let worked = Worked::new(w);
+        let shown = |task: &str| {
+            let mut short = worked.store().short().unwrap();
+            steps_row(&worked.w.stored(task), &mut short)
+        };
+        assert_eq!(shown(&waits), None);
+        assert_eq!(shown(&worked.task), Some(TaskStepsRow::default()));
+        assert!(worked.tells((1_000, 2)));
+        let row = shown(&worked.task).unwrap();
+        assert_eq!((row.known, row.version.as_deref()), (true, Some("1000.2")));
+        let short = worked.stored().unwrap().view.short();
+        assert_eq!((row.passed, row.total), (short.passed, short.total));
+        assert_eq!(row.standing, short.standing);
+        assert!(worked.tells((1_000, 3)));
+        let row = shown(&worked.task).unwrap();
+        assert_eq!(row.version.as_deref(), Some("1000.3"));
+        // What an earlier start did is not that of the present one.
+        let other = "UPDATE task_steps SET digest = 'another'";
+        worked.w.run(other);
+        assert_eq!(shown(&worked.task), Some(TaskStepsRow::default()));
     });
 }

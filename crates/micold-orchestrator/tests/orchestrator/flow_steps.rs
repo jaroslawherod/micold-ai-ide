@@ -128,6 +128,33 @@ async fn steps_that_are_not_known_are_an_error() {
     }
 }
 
+/// The row of `task` on the board once `is_it` holds for it, read as a client reads it.
+async fn on_board(
+    ws: &mut Ws,
+    office: &Office,
+    task: &str,
+    is_it: impl Fn(&Value) -> bool,
+) -> Value {
+    let queue = json!({"id": 1, "type": "list_queue", "coordinator": office.coordinator});
+    let mut row = Value::Null;
+    let found = async {
+        loop {
+            let said = ws.ask(queue.clone()).await;
+            let rows = said["tasks"].as_array();
+            let mut rows = rows.unwrap_or_else(|| panic!("{said}")).iter();
+            row = rows.find(|row| row["id"] == *task).unwrap().clone();
+            if is_it(&row) {
+                return;
+            }
+            // A session may ask 20 times a second.
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    };
+    let found = tokio::time::timeout(Duration::from_secs(20), found).await;
+    assert!(found.is_ok(), "{row}");
+    row
+}
+
 /// The branch and the commit of the worktree `at`.
 fn head_of(at: &Path) -> (String, String) {
     let branch = git(at, &["rev-parse", "--abbrev-ref", "HEAD"]);
@@ -191,6 +218,15 @@ async fn a_pull_request_without_its_review_is_refused_until_the_review_passed() 
     let at = stand.worktree(&row);
     commits(&at, "blue.txt", "blue\n");
     let (build, _) = launched.step();
+    let task = row.task.clone().unwrap();
+    let mut ws = stand.api.client().await;
+    let begun = on_board(&mut ws, &office, &task, |row| {
+        row["steps"]["standing"]["step"] == *build
+    })
+    .await;
+    assert_eq!(begun["steps"]["known"], true, "{begun}");
+    assert_eq!(begun["steps"]["standing"]["stopped"], false, "{begun}");
+    assert!(begun.get("refused_reports").is_none(), "{begun}");
     launched.asks(&["done", &build]);
     let (check, _) = launched.step();
     launched.asks(&["run", &check]);
@@ -217,6 +253,15 @@ async fn a_pull_request_without_its_review_is_refused_until_the_review_passed() 
         (&json!(PULL), &json!(head))
     );
     assert_eq!(refused["missing"][0]["id"], "review/1");
+    let stands = |row: &Value| row["steps"]["standing"].is_null();
+    let shown = on_board(&mut ws, &office, row.task.as_ref().unwrap(), stands).await;
+    let review = json!({"action": "review", "id": "review/1", "name": "review", "known": {"kind": "never_ran"}});
+    let refused = json!([{"repository": "a", "number": PULL, "commit": head, "missing": [review]}]);
+    assert_eq!(shown["refused_reports"], refused);
+    let passed = |row: &Value| row["steps"]["passed"].as_u64().unwrap();
+    assert_eq!(passed(&shown), passed(&begun) + 2, "{shown}");
+    assert_ne!(shown["steps"]["version"], begun["steps"]["version"]);
+    assert_eq!(shown["steps"]["total"], begun["steps"]["total"]);
 
     // Green checks change nothing, also after some looks at GitHub.
     let green = json!({"checks": [{"name": "test", "conclusion": "SUCCESS"}]});
@@ -239,6 +284,11 @@ async fn a_pull_request_without_its_review_is_refused_until_the_review_passed() 
     .await;
     let task = stand.task(&office, row.task.as_ref().unwrap()).await;
     assert_eq!(task["refused_reports"], json!([]));
+    let shown = on_board(&mut ws, &office, row.task.as_ref().unwrap(), |row| {
+        row["phase"] == "ci" && passed(row) == passed(&begun) + 3
+    })
+    .await;
+    assert!(shown.get("refused_reports").is_none(), "{shown}");
 }
 
 /// A check of the project's own that passes.

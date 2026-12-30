@@ -3360,6 +3360,68 @@ export type FlowRefusal =
  */
 export type FlowUnread = "not_on_github" | "no_answer" | "refused" | "not_found" | "labels_unread" | "check_failed";
 /**
+ * What is known of a required step that did not pass for a commit.
+ */
+export type StepKnown =
+  | {
+      kind: "never_ran";
+    }
+  | {
+      kind: "under_way";
+    }
+  | {
+      /**
+       * For which commit, when that is known.
+       */
+      commit?: string | null;
+      /**
+       * Whether `reason` was longer.
+       */
+      cut: boolean;
+      kind: "failed";
+      /**
+       * Why.
+       */
+      reason?: string | null;
+    }
+  | {
+      /**
+       * For which commit, when that is known.
+       */
+      commit?: string | null;
+      /**
+       * Whether `reason` was longer.
+       */
+      cut: boolean;
+      kind: "stopped";
+      /**
+       * Why.
+       */
+      reason?: string | null;
+    }
+  | {
+      /**
+       * Which commit, when that is known.
+       */
+      commit?: string | null;
+      kind: "other_commit";
+      /**
+       * Which of the two.
+       */
+      result: StepOutcome;
+    }
+  | {
+      kind: "uncommitted";
+      /**
+       * Which of the two.
+       */
+      result: StepOutcome;
+    };
+/**
+ * How a step ended.
+ */
+export type StepOutcome = "passed" | "failed" | "stopped" | "did_not_apply";
+/**
  * One thing a refused start misses. It names no daemon and no value.
  */
 export type MissingItem =
@@ -6142,6 +6204,10 @@ export interface TaskRow {
    */
   project: string;
   /**
+   * Its pull requests that were not accepted, as steps did not pass for them (#3061).
+   */
+  refused_reports?: RefusedReport[];
+  /**
    * It comes back to an earlier phase and waits for room there.
    */
   returning?: boolean;
@@ -6166,6 +6232,10 @@ export interface TaskRow {
    * once it starts.
    */
   start_refusal?: AccessRefusal | null;
+  /**
+   * How far the steps of its flow are (#3061); absent while it never started. `get_task_steps` has each.
+   */
+  steps?: TaskStepsRow | null;
   /**
    * Its title.
    */
@@ -6415,6 +6485,48 @@ export interface TaskPlanRow {
   recorded_at: number;
 }
 /**
+ * The report of a pull request that was not accepted and stands (#3061 FR-016).
+ */
+export interface RefusedReport {
+  /**
+   * The commit it was refused for.
+   */
+  commit: string;
+  /**
+   * The steps that did not pass for it.
+   */
+  missing: MissingStep[];
+  /**
+   * Its number.
+   */
+  number: number;
+  /**
+   * The label of its repository in the project.
+   */
+  repository: string;
+}
+/**
+ * A required step that did not pass for a commit.
+ */
+export interface MissingStep {
+  /**
+   * Its action.
+   */
+  action: string;
+  /**
+   * Its id.
+   */
+  id: string;
+  /**
+   * What is known of it.
+   */
+  known: StepKnown;
+  /**
+   * Its name.
+   */
+  name: string;
+}
+/**
  * How the last start of a task ended without a worker (#2915 FR-010, FR-013).
  */
 export interface StartEnd {
@@ -6439,6 +6551,68 @@ export interface AccessRefusal {
    * The project as the coordinator reads it.
    */
   project: string;
+}
+/**
+ * The steps of a task in one line (#3061).
+ */
+export interface TaskStepsRow {
+  /**
+   * Whether its worker's daemon told them. The rest is empty when not.
+   */
+  known: boolean;
+  /**
+   * How many passed.
+   */
+  passed?: number;
+  /**
+   * The step in hand, or the one its flow stopped at; absent between two steps.
+   */
+  standing?: ShortStanding | null;
+  /**
+   * Of how many, those that are left out not counted.
+   */
+  total?: number;
+  /**
+   * Another one once a step changed; that of `get_task_steps`.
+   */
+  version?: string | null;
+}
+/**
+ * The step at which a flow stands, as a card names it.
+ */
+export interface ShortStanding {
+  /**
+   * Its action.
+   */
+  action: string;
+  /**
+   * Why the flow stopped there, in a form to translate.
+   */
+  code?: string | null;
+  /**
+   * Whether `reason` or `value` was longer.
+   */
+  cut?: boolean;
+  /**
+   * Its name.
+   */
+  name: string;
+  /**
+   * Why the flow stopped there, as text.
+   */
+  reason?: string | null;
+  /**
+   * Its id.
+   */
+  step: string;
+  /**
+   * Whether the flow stopped there until the coordinator answers.
+   */
+  stopped: boolean;
+  /**
+   * What `code` is about.
+   */
+  value?: string | null;
 }
 /**
  * That how a project's workers run is not what it was (#2996): a window that shows it asks for

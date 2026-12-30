@@ -1195,7 +1195,7 @@ export function createAuthSession(accessToken: string, identity: { name: string 
 
 /** The client's own failures plus every code the orchestrator can answer with (FR-015: each maps to a translated line). */
 /** The steps of a task as the orchestrator says them (#3061); their fields keep the wire's names. */
-export type { ActionState, ActionView, LeftOut, Standing, StepCommit, StepPart, StepsView, StepState, StepView } from "./generated/client-api";
+export type { ActionState, ActionView, LeftOut, MissingStep, RefusedReport, ShortStanding, Standing, StepCommit, StepKnown, StepPart, StepsView, StepState, StepView, TaskStepsRow } from "./generated/client-api";
 
 /** The token use of a task or a session as the orchestrator says it (#3141); its fields keep the wire's names. */
 export type {
