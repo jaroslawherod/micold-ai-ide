@@ -41,7 +41,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: in_progress
+    state: handover
     gates:
       - gate: scoped-gate
         status: excluded
