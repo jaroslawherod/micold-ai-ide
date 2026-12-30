@@ -33,9 +33,7 @@ use micold_core::platform::protocol::messages::{
 };
 use micold_core::sessions::structured::model::ModelChoice;
 
-use super::messages::{
-    asks, event, pointer_again, store_event_about, store_quiet, turn_end_unseen, MessageEnv,
-};
+use super::messages::{asks, pointer_again, store_event_about, turn_end_unseen, MessageEnv};
 use super::outbox::Outbox;
 use super::worker_evidence::name_failure;
 use micold_core::coordination::unit_ladder::{
@@ -885,7 +883,7 @@ fn told_before(
     Some(true)
 }
 
-/// Stores `e` about `unit` and parks its pointer, but for one that asks for no reaction. `question`
+/// Stores `e` about `unit` and parks its pointer, if a line is due. `question`
 /// is what the worker asked in its text.
 fn tell(
     env: &MessageEnv<'_>,
@@ -919,17 +917,6 @@ fn tell(
         body["next"] = json!(format!("{next}; get_worker_diagnostics has more"));
     }
     let body = body.to_string();
-    if e.event_type == CoordinatorEvent::Compacted {
-        let quiet = event(
-            coordinator,
-            Some(id),
-            &e.request_id,
-            e.event_type,
-            &e.subject,
-            &body,
-        );
-        return store_quiet(env, quiet);
-    }
     let (_, pointer) = store_event_about(
         env,
         coordinator,
@@ -1414,7 +1401,6 @@ mod tests {
     mod spells {
         use super::live::{rig, Rig};
         use super::*;
-        use crate::coordination::messages::Pointer;
         use micold_core::coordination::message::{
             AnsweredBy, Insert, MemoryMessageStore, MessageState, MessageStore, StatePatch,
             StoredMessage,
@@ -1570,11 +1556,7 @@ mod tests {
                 };
                 assert_eq!(told.event_type, kind);
                 let coordinator = r.unit().record.coordinator.to_string();
-                let parked = r.outbox.parked();
-                assert!(
-                    matches!(&parked[..], [Pointer { coordinator: c, session: None, .. }] if *c == coordinator),
-                    "{kind:?}: {parked:?}"
-                );
+                assert_eq!(r.outbox.asked(), [coordinator], "{kind:?}");
                 r.seen(200, spell(100));
                 assert_eq!(r.told(), [kind.as_str()], "told once");
                 let body = r.messages.list_all().unwrap()[0].0.message.body.clone();
@@ -1880,6 +1862,7 @@ mod tests {
         struct Flaky<'a> {
             messages: &'a MemoryMessageStore,
             units: &'a MemoryUnitStore,
+            /// Whether it fails once it holds a message, so that a pointer cannot be made.
             down: bool,
             /// Whether its messages cannot be read.
             unread: bool,
@@ -1910,7 +1893,11 @@ mod tests {
                         reason: "unread".into(),
                     });
                 }
-                self.messages.list(c)
+                let all = self.messages.list(c)?;
+                if !all.is_empty() {
+                    self.check()?;
+                }
+                Ok(all)
             }
             fn list_all(&self) -> Result<Vec<(StoredMessage, MessageState)>, StoreError> {
                 self.messages.list_all()
@@ -1982,7 +1969,7 @@ mod tests {
         }
 
         #[test]
-        fn a_pointer_that_could_not_be_stored_is_made_on_the_next_look() {
+        fn a_pointer_that_could_not_be_made_is_made_on_the_next_look() {
             let mut r = at_work();
             for (now, down) in [(130, true), (132, false), (134, false)] {
                 let messages = Flaky {
@@ -1998,25 +1985,21 @@ mod tests {
                 };
                 r.seen_in(&env, idle(100));
                 assert_eq!(r.told(), [CoordinatorEvent::WorkerIdle.as_str()]);
-                assert_eq!(r.outbox.parked().len(), usize::from(!down), "at {now}");
+                assert_eq!(r.outbox.asked().len(), usize::from(!down), "at {now}");
                 // Its words may be others by then.
                 r.about.as_mut().unwrap().reference = "q / w".into();
             }
         }
 
         #[test]
-        fn stuck_wakes_and_compacted_does_not() {
+        fn neither_stuck_nor_compacted_asks_for_a_line_at_once() {
             let r = at_work();
             r.seen(100, |s| s.compactions = 1);
             assert_eq!(r.told(), [CoordinatorEvent::Compacted.as_str()]);
-            assert!(r.outbox.parked().is_empty());
+            assert!(r.outbox.asked().is_empty());
             r.seen(200, |s| s.last_activity_at = Some(100));
             assert_eq!(r.told(), [CoordinatorEvent::Compacted.as_str(), "stuck"]);
-            assert_eq!(
-                r.outbox.parked().len(),
-                1,
-                "the compaction silences nothing"
-            );
+            assert!(r.outbox.asked().is_empty(), "each waits its time");
         }
 
         /// #2901: a turn that ended with a question in its text.
@@ -2152,11 +2135,7 @@ mod tests {
             assert_eq!(told.event_type, CoordinatorEvent::WorkerQuestion);
             assert!(!format!("{told:?}").contains(ASKED), "an action is logged");
             let unit = r.unit();
-            let parked = r.outbox.parked();
-            assert!(
-                matches!(&parked[..], [Pointer { coordinator, session: None, .. }] if *coordinator == unit.record.coordinator.to_string()),
-                "{parked:?}"
-            );
+            assert_eq!(r.outbox.asked(), [unit.record.coordinator.to_string()]);
             let message = r.messages.list_all().unwrap()[0].0.message.clone();
             assert_eq!(message.event_type.as_deref(), Some("worker_question"));
             assert_eq!(message.unit.as_deref(), Some(unit.record.id.as_str()));
@@ -2249,7 +2228,7 @@ mod tests {
         }
 
         #[test]
-        fn a_question_whose_pointer_could_not_be_stored_gets_it_on_the_next_look() {
+        fn a_question_whose_pointer_could_not_be_made_gets_it_on_the_next_look() {
             let r = at_work();
             for (now, down) in [(100, true), (105, false), (110, false)] {
                 let messages = Flaky {
@@ -2265,7 +2244,7 @@ mod tests {
                 };
                 r.seen_in(&env, asked(100));
                 assert_eq!(r.told(), [CoordinatorEvent::WorkerQuestion.as_str()]);
-                assert_eq!(r.outbox.parked().len(), usize::from(!down), "at {now}");
+                assert_eq!(r.outbox.asked().len(), usize::from(!down), "at {now}");
             }
         }
 

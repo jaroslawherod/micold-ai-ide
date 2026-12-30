@@ -660,9 +660,9 @@ pub fn boot(env: &QueueEnv<'_>) -> Result<(), CoordinatorCallError> {
     Ok(())
 }
 
-/// The pointers a stopped process may not have typed: one for each reader with one outstanding, the
-/// coordinators, whatever is left of their items and workers (#2977), and the workers that run. A
-/// reader that did get it reads its inbox once more.
+/// The pointers a stopped process may not have typed: one for each worker that runs and has one
+/// outstanding. A reader that did get it reads its inbox once more. A coordinator's line is marked only
+/// after it was typed, so the first look finds the one that is still due (#3230).
 fn untyped(env: &QueueEnv<'_>) -> Result<Vec<Pointer>, CoordinatorCallError> {
     let units = env.units.units().map_err(internal)?;
     let running: BTreeSet<&str> = units
@@ -671,15 +671,13 @@ fn untyped(env: &QueueEnv<'_>) -> Result<Vec<Pointer>, CoordinatorCallError> {
         .filter_map(|u| u.session_id.as_deref())
         .collect();
     let all = env.messages.list_all().map_err(internal)?;
-    let readers: BTreeSet<(&str, Option<&str>)> = all
+    let readers: BTreeSet<(&str, &str)> = all
         .iter()
-        .map(|(m, _)| {
-            (
-                m.message.coordinator.as_str(),
-                m.message.to_session.as_deref(),
-            )
+        .filter_map(|(m, _)| {
+            let session = m.message.to_session.as_deref()?;
+            Some((m.message.coordinator.as_str(), session))
         })
-        .filter(|(_, session)| session.is_none_or(|s| running.contains(s)))
+        .filter(|(_, session)| running.contains(session))
         .collect();
     Ok(readers
         .into_iter()
@@ -687,10 +685,10 @@ fn untyped(env: &QueueEnv<'_>) -> Result<Vec<Pointer>, CoordinatorCallError> {
             let theirs = all
                 .iter()
                 .filter(|(m, _)| m.message.coordinator == coordinator);
-            let count = super::outbox::outstanding(theirs, session).len();
+            let count = super::outbox::outstanding(theirs, Some(session)).len();
             (count > 0).then(|| Pointer {
                 coordinator: coordinator.to_owned(),
-                session: session.map(str::to_owned),
+                session: Some(session.to_owned()),
                 text: pointer_text(count),
             })
         })
@@ -833,27 +831,17 @@ fn sessions_looked_at(
     }
 }
 
-/// Types the parked pointers whose session is placed; the others wait for the next tick.
+/// Types the parked pointers of workers whose session is placed; the others wait for the next tick.
 /// **Blocking.**
 fn deliver_parked(
     coordination: &crate::coordination::service::CoordinationService,
     directory: &dyn super::daemons::SendPrompt,
     handle: &tokio::runtime::Handle,
 ) {
-    // A removed coordinator reads nothing any more, and its pointers do not expire. Rows that cannot be
-    // read drop none.
-    let live = coordination.coordinator_runtime.live().ok();
-    let removed = |p: &Pointer| {
-        p.session.is_none()
-            && live
-                .as_ref()
-                .is_some_and(|rows| !rows.iter().any(|r| r.coordinator == p.coordinator))
-    };
     let (due, given_up) = coordination
         .outbox
         .take_due(&*coordination.messages, coordination.now());
-    let (since, pointers): (Vec<i64>, Vec<Pointer>) =
-        due.into_iter().filter(|(_, p)| !removed(p)).unzip();
+    let (since, pointers): (Vec<i64>, Vec<Pointer>) = due.into_iter().unzip();
     let left =
         super::coordinator_calls::deliver_pointers(coordination, directory, handle, &pointers);
     for (since, pointer) in since.into_iter().zip(pointers) {
@@ -983,7 +971,6 @@ pub(crate) fn board_tick(
 ) -> Option<Capacity> {
     board_changed(coordination, directory, handle, true);
     sessions_looked_at(coordination, directory, handle, room, came_up);
-    super::coordinator_wakes::look(coordination, directory, handle);
     deliver_parked(coordination, directory, handle);
     // GitHub may take minutes to answer, and the watch waits for this tick.
     let posting = std::sync::Arc::clone(coordination);
@@ -1631,7 +1618,8 @@ mod tests {
             .changed_by_user(&task, Ok(vec![coordinator.clone(), worker.clone()]))
             .unwrap();
         assert_eq!(first, Some(worker));
-        assert_eq!(coordination.outbox.parked(), [coordinator]);
+        assert!(coordination.outbox.parked().is_empty());
+        assert_eq!(coordination.outbox.asked(), [coordinator.coordinator]);
     }
 
     #[test]
@@ -1642,6 +1630,7 @@ mod tests {
         let refused = coordination.changed_by_user(&task, Err(refusal("not_blocked", "no")));
         assert_eq!(refused.unwrap_err().code, "not_blocked");
         assert!(coordination.outbox.parked().is_empty());
+        assert!(coordination.outbox.asked().is_empty());
     }
 
     #[test]
@@ -1664,10 +1653,11 @@ mod tests {
         assert_eq!(row.id, a);
         let state = coordination.queue.get(&a).unwrap().unwrap().task.state;
         assert_eq!(state, TaskState::Cancelled);
-        // Whatever the cancel made is either typed to the user's caller or kept for the tick:
-        // never lost.
-        let kept = coordination.outbox.parked().len() + usize::from(first.is_some());
-        assert!(kept >= 1, "the blocked dependent's event is told");
+        // The event waits its minute (#3230), so it hands over no pointer now.
+        assert_eq!(first, None);
+        let all = coordination.messages.list("c1").unwrap();
+        let kinds: Vec<_> = all.iter().map(|(m, _)| &m.message.event_type).collect();
+        assert_eq!(kinds.len(), 1, "the blocked dependent's event: {kinds:?}");
     }
 
     /// One workspace, on the branch of `worktree`, and no session in it. Keeps what a session made

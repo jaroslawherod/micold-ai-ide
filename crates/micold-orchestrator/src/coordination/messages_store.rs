@@ -261,7 +261,7 @@ pub(super) async fn insert_in(
 }
 
 /// [`insert_in`], with its pointer still to type: that happens after the commit, and a boot types the
-/// one of a process that was stopped in between.
+/// one of a process that was stopped in between. A coordinator's is marked once it was typed.
 pub(super) async fn tell_in(
     conn: &mut AnyConnection,
     tenant: &str,
@@ -269,7 +269,8 @@ pub(super) async fn tell_in(
     now: i64,
 ) -> Result<Option<StoredMessage>, sqlx::Error> {
     let stored = insert_in(&mut *conn, tenant, message, now).await?;
-    if let Some(stored) = &stored {
+    let for_worker = |m: &&StoredMessage| m.message.to_session.is_some();
+    if let Some(stored) = stored.as_ref().filter(for_worker) {
         sqlx::query(
             "UPDATE message_state SET pointer_pending = 1 \
              WHERE tenant_id = $1 AND message_id = $2",

@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-62c77695
 started: 2026-12-30
 phase: milestones
-next_step: "milestone M1: T007 (see handover)"
+next_step: "milestone M1: T009 (see handover)"
 prs:
   - pr: 3242
     purpose: design
@@ -65,7 +65,7 @@ tasks:
     gates:
       - gate: "scoped-gate.sh (fmt, clippy, tests of micold-core and micold-orchestrator)"
         status: run
-        result: "pending; so far only: cargo test -p micold-core --lib coordination::wake, 5 passed"
+        result: "pending; so far: micold-core --lib coordination::wake 5 passed, micold-orchestrator --lib coordination:: 268 passed"
       - gate: "scripts/tests/documentation-set.test.sh (T015)"
         status: run
         result: pending
@@ -224,37 +224,28 @@ declined:
     finding: "C2: split M1 (16 tasks) into foundation and behaviour"
     why: "phase 2 has no observable deliverable (milestones.md rule 1) and US1 to US3 are one rule; reason recorded under tasks.md Milestones"
 handover: |
-  Milestone M1. Done and committed: T001 to T006. No PR yet, nothing pushed. Next: T007 to T009 in one commit, then
-  T010, T012 to T014, then T011 (e2e), T015, T016, then verify.md (scoped gate, review A high, review B sonnet) and the PR
-  as a draft: do not merge, no auto-merge. No LSP tool here, use grep. C, O, T as in tasks.md.
-  Exists: C/wake.rs has outstanding, first_line, can_be_repeated (ids) and line(all, LineReason::First|Repeat, now) ->
-  Option<Line { count, tells_of }>; tells_of is empty for a pure repetition. MessageStore::mark. store_event and
-  store_event_about take CoordinatorEvent, store_worker_event takes text.
-  Design worked out for T007 to T014, not started:
-  Outbox: `asked` (a set of coordinators). park() puts a pointer without session there; `parked` and take_due keep workers
-  only; holds_one_of goes. Add a test helper asked() beside parked(). Tests to change: queue.rs 1634, 1669 (kept counts),
-  unit_supervision.rs 1573 to 2264, T/board.rs 1288 to 1431, T/worker_pod_store.rs 1084 (tell_in marks workers only).
-  messages.rs#pointer_of: for a coordinator first_line, then the pointer with the count of the inbox, no patch. store_quiet
-  goes (unit_supervision.rs#tell uses it for compacted). queue.rs: untyped for workers only, deliver_parked loses `removed`,
-  board_tick loses the look.
-  type_line(coordination, directory, handle, snapshot, coordinator, reason) -> Typed | NotNeeded | Left: a guard in
-  Wakes.typing (held already: Left); read the inbox, wake::line; session from coordinator_runtime.live(), daemon by
-  coordinator_calls.rs#daemon_of_session; send_prompt; then mark(tells_of, pointer_pending). A mark that fails is kept in
-  memory in Wakes and stored before the next judging, else the look types the line again every 2 s. For Repeat check `owed`
-  again inside the guard. deliver_or_skip returns a pointer as left on Left, and its callers park it, which asks again.
-  watch(coordination, every, directory): each second take `asked` (drop those not live; keep all when the rows cannot be
-  read) and on ticks 0, 2, 4.. judge all live ones; one spawn_blocking for each type_line, not awaited; on Left ask again.
-  Row: `owed` (set when back with a set that is not empty, or when a reminder is due; cleared when a line was typed or the
-  set is empty); the look types only while `up`; First before Repeat. While first_line holds nothing is reminded and the
-  clocks of messages not yet reminded start again, but the mark "reminded" stays. The last typing (session, time, number)
-  is kept beside the rows; the number is given when the typing ended. It settles "back" when its session is the one seen
-  and its number is above the number taken before the list of the last look that showed the session away; for a cut-off
-  turn when its time is after interrupted_at (Unix seconds); for another session always.
-  Not checked: how long InProcess::list (fleet/directory.rs#snapshot, list::gather_watched) can wait for a daemon that
-  does not answer. FR-006 needs the loop to stay below 10 seconds.
-  Test fixtures: operations/mod.rs has Board, Typist and listed(session); a coordinator_runtime row has to be put for c1.
-  The clock of service.rs#alone stands at 1000.
-  T011: move created_at back in the store instead of waiting. T015: .gitattributes exception, see the task.
+  Milestone M1. Done and committed: T001 to T008, T010, T012, T014. No PR yet, nothing pushed. No LSP tool here, use grep.
+  All of the mechanism is written: O/coordinator_wakes.rs (type_line, watch, due_lines, Wakes, Row), Outbox.asked,
+  messages.rs#pointer_of, read_inbox.rs. cargo test -p micold-orchestrator --lib -- coordination:: is green (268 tests); it
+  was red before with type_line and judge stubbed (19 of 23).
+  Next, in this order:
+  1. T009: the tests in crates/micold-orchestrator/tests/orchestrator were NOT run yet (only worker_pod_store.rs was edited
+     by reading). Run `--test orchestrator` with filters, one build: messages, board, go_on, worker_pod, worker_pods,
+     unit_supervision, pr_, merge, hand_off, announce, queue, coordinator, restart. Update those that expect a pointer or
+     pointer_pending for a coordinator's grouped or quiet event, and name each changed test in the commit message. A test
+     of a worker's inbox must stay as it is. Already changed, to name there too: queue.rs a_change_returns_its_last_pointer,
+     a_refused_change_parks_nothing, a_user_cancel_ends_the_task; unit_supervision.rs a_pointer_that_could_not_be_made,
+     a_question_whose_pointer_could_not_be_made, neither_stuck_nor_compacted, and two that read asked() for parked();
+     worker_pod_store.rs line 1084; coordinator_wakes.rs a_message_whose_pointer_is_parked (now whose_line_is_not_typed_yet)
+     and a_compaction_alone (now a_returned_message_is_repeated_unless_it_is_quiet).
+  2. T011 and the end-to-end half of T013: new T/coordinator_wake.rs (module in T/main.rs), created_at moved back in the
+     store. T013's unit half is in coordinator_wakes.rs.
+  3. T015 (with the .gitattributes exception), T016.
+  4. verify.md: clippy of both crates (not run yet), review A high, review B sonnet, then the PR as a draft: do not merge, no
+     auto-merge. The scoped gate runs whole crates, which this pod does not survive: targeted tests and clippy, CI is the gate.
+  Checked: InProcess::list waits at most 2 seconds for a daemon (list.rs LIST_DEADLINE), so a look comes within about 6.
+  Known and kept as before: in a new process a session first seen away and then up counts as back, so an outstanding line
+  is repeated then. .autopilot/t.sh <log> <cargo test args> runs one targeted test with its log in .autopilot/logs/.
 escalation: None.
 followups: []
 phase_times:

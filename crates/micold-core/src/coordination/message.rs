@@ -380,7 +380,7 @@ impl Inbox {
 
 /// Whether the message `m` in state `s` is in the inbox of `reader` (`None` = the coordinator's
 /// session), as [`inbox`] lists it.
-pub(super) fn listed(m: &StoredMessage, s: &MessageState, reader: Option<&str>) -> bool {
+pub fn listed(m: &StoredMessage, s: &MessageState, reader: Option<&str>) -> bool {
     m.message.to_session.as_deref() == reader
         && s.asker_gone_at.is_none()
         && s.acked_at.is_none()

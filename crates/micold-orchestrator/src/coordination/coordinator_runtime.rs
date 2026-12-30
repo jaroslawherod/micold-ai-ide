@@ -680,7 +680,7 @@ fn startable(
 }
 
 /// The row of a coordinator with no dedicated pod that has none yet.
-fn fresh(coordinator: &str, now: i64) -> RuntimeRow {
+pub(super) fn fresh(coordinator: &str, now: i64) -> RuntimeRow {
     RuntimeRow {
         coordinator: coordinator.to_owned(),
         placement: Placement::None,

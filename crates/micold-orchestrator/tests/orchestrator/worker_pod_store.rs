@@ -1081,7 +1081,7 @@ mod evidence {
             assert_eq!(see(110, "b"), []);
             let all = messages.list(&rig.coordinator).unwrap();
             assert_eq!(all.len(), 1);
-            assert!(all[0].1.pointer_pending);
+            assert!(!all[0].1.pointer_pending, "its line is not typed yet");
             assert_eq!(store.of_project(PROJECT, 200).unwrap()[0].count, 2);
             let read = StatePatch {
                 acked_at: Some(120),

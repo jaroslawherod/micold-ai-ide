@@ -14,7 +14,7 @@ use micold_core::coordination::message::{
     StoredMessage,
 };
 use micold_core::coordination::unit::{StoredUnit, UnitState};
-use micold_core::coordination::wake::CoordinatorEvent;
+use micold_core::coordination::wake::{self, CoordinatorEvent};
 use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
 use micold_core::fleet::store::{CoordinatorStore, UnitStore};
 use micold_core::platform::client_api::messages::{
@@ -184,8 +184,8 @@ pub(super) fn new_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
-/// Store `message` and, when it is new and its reader has no pointer outstanding, mark it pointed
-/// and return the pointer (FR-034, FR-035).
+/// Store `message` and, when it is new and its reader has to be told now, return the pointer (FR-034,
+/// FR-035; for a coordinator #3230 FR-006).
 pub(super) fn store(
     env: &MessageEnv<'_>,
     message: NewMessage,
@@ -205,18 +205,10 @@ pub(super) fn store(
     Ok((stored, pointer))
 }
 
-/// Stores `event`, which asks for no reaction: it is in the inbox, and no pointer tells of it.
-pub(super) fn store_quiet(
-    env: &MessageEnv<'_>,
-    event: NewMessage,
-) -> Result<(), CoordinatorCallError> {
-    validate(&event).map_err(message_error)?;
-    env.messages.insert(event, env.now).map_err(internal)?;
-    Ok(())
-}
-
 /// The pointers that tell of the messages `new`, which one transaction stored: one for each reader,
-/// marked outstanding, and none for a reader that has one outstanding for an earlier message.
+/// and none for a reader that has one outstanding for an earlier message. A worker's is marked
+/// outstanding. A coordinator's is one when a line is due (`wake::first_line`), and nothing is marked
+/// before `coordinator_wakes::type_line` typed it.
 pub(super) fn pointers_of(
     env: &MessageEnv<'_>,
     new: &[StoredMessage],
@@ -240,6 +232,13 @@ fn pointer_of(
     let coordinator = stored.message.coordinator.clone();
     let reader = stored.message.to_session.clone();
     let all = env.messages.list(&coordinator).map_err(internal)?;
+    if reader.is_none() {
+        return Ok(wake::first_line(&all, env.now).then(|| Pointer {
+            text: pointer_text(inbox(&all, None).len()),
+            coordinator,
+            session: None,
+        }));
+    }
     let others: Vec<&MessageState> = all
         .iter()
         .filter(|(m, _)| m.message.to_session == reader && new.iter().all(|n| n.id != m.id))
@@ -694,7 +693,7 @@ pub fn settle_ended(
 /// running again, a daemon coming or going, a selection changing. Within SC-009's 5 s.
 const CAPACITY_WATCH: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// How often the pointers that were not typed are tried again.
+/// How often the pointers that were not typed are tried again, and the coordinators looked at.
 const PARKED_RETRY: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Every how many [`CAPACITY_WATCH`] ticks the exit watch lists the directory, while a worker runs.
@@ -1052,16 +1051,24 @@ pub(crate) fn watch_worker_exits(
     coordination: std::sync::Arc<crate::coordination::service::CoordinationService>,
     keeping: Option<std::sync::Weak<crate::fleet::provisioning::ProvisioningService>>,
 ) -> tokio::task::JoinHandle<()> {
-    let typing_from = shared.clone();
-    let retry = super::queue::retry_parked(
-        std::sync::Arc::clone(&coordination),
-        PARKED_RETRY,
+    let directory = || {
+        let typing_from = shared.clone();
         move || {
             let strong = typing_from.upgrade()?;
             let services = strong.services().cloned();
             let directory = crate::fleet::directory::InProcess::new(strong).with_services(services);
             Some(std::sync::Arc::new(directory) as std::sync::Arc<dyn super::daemons::SendPrompt>)
-        },
+        }
+    };
+    let retry = super::queue::retry_parked(
+        std::sync::Arc::clone(&coordination),
+        PARKED_RETRY,
+        directory(),
+    );
+    let wakes = super::coordinator_wakes::watch(
+        std::sync::Arc::clone(&coordination),
+        PARKED_RETRY,
+        directory(),
     );
     let looks = async move {
         let mut every = tokio::time::interval(CAPACITY_WATCH);
@@ -1247,6 +1254,7 @@ pub(crate) fn watch_worker_exits(
         tokio::select! {
             () = looks => {}
             () = retry => {}
+            () = wakes => {}
         }
     })
 }

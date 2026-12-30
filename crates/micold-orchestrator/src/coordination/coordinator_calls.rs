@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use micold_core::coordination::coordinator::CoordinatorRecord;
 use micold_core::coordination::unit::{CoordinatorId, StoredUnit};
+use micold_core::coordination::wake::LineReason;
 use micold_core::fleet::store::{CoordinatorStore, UnitStore};
 use micold_core::platform::mcp::peer::split_project_ref;
 use micold_core::platform::mcp::tools::LineCount;
@@ -15,6 +16,7 @@ use micold_core::platform::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
 use tokio::runtime::Handle;
 
+use super::coordinator_wakes::{self, Typing};
 use super::daemons::{Daemons, SendPrompt, ToolHost};
 use super::messages::{Caller, Pointer};
 use super::operations::workers::{ProjectFacts, Workers};
@@ -921,39 +923,45 @@ fn deliver_or_skip(
         .filter_map(|u| u.session_id)
         .collect();
     for pointer in pointers {
+        let Some(session) = pointer.session.clone() else {
+            let session = live
+                .iter()
+                .find(|r| r.coordinator == pointer.coordinator)
+                .and_then(|r| r.session.as_deref());
+            let typed = coordinator_wakes::type_line(
+                coordination,
+                directory,
+                handle,
+                &snapshot,
+                (&pointer.coordinator, session),
+                LineReason::First,
+            );
+            if typed == Typing::Left {
+                left.push(pointer.clone());
+            }
+            continue;
+        };
         // Typing would start a parked session; its resume types what is unread (#2814 FR-032).
-        if pointer.session.as_ref().is_some_and(|s| parked.contains(s)) {
+        if parked.contains(&session) {
             skipped = true;
             continue;
         }
         // One on hold that was not stopped yet is told by its resume too (#2956).
-        if let Some(session) = pointer.session.as_deref() {
-            match coordination
-                .queue
-                .held_worker(super::holds::Named::Session(session))
-            {
-                Ok(None) => {}
-                Ok(Some(_)) => {
-                    skipped = true;
-                    continue;
-                }
-                Err(error) => {
-                    tracing::warn!(%error, "a pointer waits: its task was not read");
-                    left.push(pointer.clone());
-                    continue;
-                }
+        match coordination
+            .queue
+            .held_worker(super::holds::Named::Session(&session))
+        {
+            Ok(None) => {}
+            Ok(Some(_)) => {
+                skipped = true;
+                continue;
+            }
+            Err(error) => {
+                tracing::warn!(%error, "a pointer waits: its task was not read");
+                left.push(pointer.clone());
+                continue;
             }
         }
-        let session = pointer.session.clone().or_else(|| {
-            live.iter()
-                .find(|r| r.coordinator == pointer.coordinator)
-                .and_then(|r| r.session.clone())
-        });
-        let Some(session) = session else {
-            tracing::debug!(coordinator = %pointer.coordinator, "no live session for a pointer");
-            left.push(pointer.clone());
-            continue;
-        };
         let Some(daemon) = daemon_of_session(&snapshot, &session) else {
             tracing::debug!(coordinator = %pointer.coordinator, "a pointer's session is not placed");
             left.push(pointer.clone());
@@ -969,7 +977,7 @@ fn deliver_or_skip(
 }
 
 /// The daemon whose snapshot rows hold `session`.
-fn daemon_of_session(
+pub(super) fn daemon_of_session(
     snapshot: &micold_core::platform::client_api::messages::Snapshot,
     session: &str,
 ) -> Option<String> {
