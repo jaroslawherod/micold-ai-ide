@@ -39,15 +39,24 @@ pub fn marked_section(page: &str, marker: &str) -> String {
 
 /// The table's body rows as `(first cell, second cell)`, header and rule left out.
 pub fn rows(section: &str) -> Vec<(String, String)> {
+    let rows = cells(section).into_iter().map(|row| {
+        <[String; 2]>::try_from(row)
+            .unwrap_or_else(|row| panic!("two cells: {row:?}"))
+            .into()
+    });
+    rows.collect()
+}
+
+/// The cells of the table's body rows, header and rule left out.
+pub fn cells(section: &str) -> Vec<Vec<String>> {
     section
         .lines()
         .map(str::trim)
         .filter(|l| l.starts_with('|'))
         .skip(2)
         .map(|l| {
-            let cells: Vec<&str> = l.trim_matches('|').split('|').map(str::trim).collect();
-            assert_eq!(cells.len(), 2, "two cells: {l}");
-            (cells[0].to_string(), cells[1].to_string())
+            let cells = l.trim_matches('|').split('|');
+            cells.map(|cell| cell.trim().to_owned()).collect()
         })
         .collect()
 }
