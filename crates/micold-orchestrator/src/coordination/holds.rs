@@ -863,6 +863,7 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::RetryMerge { .. }
         | RequestBody::GetTaskPlan { .. }
         | RequestBody::GetTaskSteps { .. }
+        | RequestBody::GetProjectFlow { .. }
         | RequestBody::ListPrs { .. }
         | RequestBody::AnswerQuestion { .. }
         | RequestBody::AnswerWorkerProposal { .. }

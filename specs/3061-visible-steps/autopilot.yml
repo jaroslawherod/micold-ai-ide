@@ -9,25 +9,26 @@ labels:
 effort: high
 model: opus
 supervised: false
-worktree_branch: claude/project-thread-2xqk4c
+worktree_branch: claude/project-thread-y3p1tt
 started: 2026-12-29
 phase: milestones
-next_step: "M1: PR #3246 red CI fixed and main merged; mark ready, merge on green; then M2 (T030-T036) in a fresh thread"
+next_step: "M2 (T030-T036) on claude/project-thread-y3p1tt: reviews A and B, then the orchestrator opens its PR; after the merge, the close unit"
 prs:
   - pr: 3246
     purpose: "M1 a report without its steps is refused, and the card shows them"
-    state: open
+    state: merged
+    merged_as: 551f5da0d
 milestones:
   - id: M1
     tasks: T001-T029
     tier: full
     deliverable: "a pull request report is refused while a required step is missing, and the card lists each step's result"
-    state: running
+    state: done
   - id: M2
     tasks: T030-T036
     tier: full
     deliverable: "a project's settings show the combined flow, its layers and its mistakes"
-    state: queued
+    state: running
 tasks:
   - id: SPEC
     unit: Spec 3061
@@ -335,6 +336,37 @@ tasks:
       - gate: "the full runs and Playwright"
         status: excluded
         reason: "one test file changed; CI runs them on the pull request"
+  - id: T030-T036
+    unit: Milestone M2 3061
+    model: sonnet
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "clippy of the workspace with all targets, fmt; tsc and eslint of the client; tsc of the protocol package; api-types --check; check-platform-imports"
+        status: run
+        result: clean
+      - gate: "core: all targets"
+        status: run
+        result: "4 failed, all permission tests that fail here as root"
+      - gate: "orchestrator: project_flow, flow_*, viewer, task_steps, SQLite"
+        status: run
+        result: "one race of a new test, fixed; the settings' seven tests pass"
+      - gate: "jest of the client and the protocol package with coverage"
+        status: run
+        result: "3736 of 3738 passed; the two that failed count what the settings now have, corrected and passed"
+      - gate: "Playwright in Chromium: settings*, project-flow, geometry, md3, phone, large-content, pseudo, flow-refusal, coordinator-board, task-steps, rtl, focus-ring, projects"
+        status: run
+        result: "passed after the column weights were changed (D36), with the preinstalled Chromium 1243"
+      - gate: "client-e2e-real: the_settings_show_a_projects_flow_and_its_mistake_in_the_browser, a_refused_start_shows_its_mistakes_in_the_browser"
+        status: run
+        result: passed
+      - gate: "Playwright in Firefox and WebKit, PostgreSQL, the full orchestrator and daemon runs, the kind suites"
+        status: excluded
+        reason: "not available or too long here; CI runs them"
+      - gate: reviews A and B
+        status: excluded
+        reason: "no Agent tool in this unit: the orchestrator runs them"
 decisions:
   - id: D1
     phase: spec
@@ -516,6 +548,42 @@ decisions:
     answer: "145; migration 0053 stays. D28 and D29 name the protocol by its old number"
     by: agent-resolved
     evidence: "crates/micold-core/src/platform/protocol/version.rs on origin/main at 40ac7e521"
+  - id: D31
+    phase: milestones
+    question: "The settings cannot say which variables a worker has when the pod template or the project's worker settings cannot be read. Is a variable then missing?"
+    answer: "No: the check of variables is left out, as without pods. A start still makes it"
+    by: agent-resolved
+    evidence: "specs/3061-visible-steps/spec.md FR-022, what cannot be read is no mistake"
+  - id: D32
+    phase: milestones
+    question: "Do the 10 s of a reading include its wait for one of the two turns?"
+    answer: "Yes: the answer comes within 10 s, as unreadable when no turn was free"
+    by: agent-resolved
+    evidence: "specs/3061-visible-steps/plan.md, section 6"
+  - id: D33
+    phase: milestones
+    question: "A reading takes seconds. Does the socket wait for it?"
+    answer: "No: it is answered from a task of its own, at most 64 per connection, as a worktree's creation is"
+    by: agent-resolved
+    evidence: "tasks.md T031, the other settings usable while it loads"
+  - id: D34
+    phase: milestones
+    question: "A viewer has a page of its own for projects. Is the group there too?"
+    answer: "Yes, with Read again; it only reads"
+    by: agent-resolved
+    evidence: "specs/3061-visible-steps/spec.md FR-023; design/screens.md, Read again is there for every role"
+  - id: D35
+    phase: milestones
+    question: "When does a project have no flow files?"
+    answer: "When nothing is under .micold/flow; a worker.md alone is said by its own banner"
+    by: agent-resolved
+    evidence: "design/screens.md, the settings group Flow"
+  - id: D36
+    phase: milestones
+    question: "With the design's weight 6 the columns of a project's groups end far apart. Which weights?"
+    answer: "Flow 2 and Kanban 4, so both stand in one column"
+    by: agent-resolved
+    evidence: "apps/client/e2e/settings-layout.spec.ts, no column ends far above the tallest (#2381)"
 reviews:
   - review: Spec review
     round: 1

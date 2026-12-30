@@ -23,6 +23,7 @@ import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 import { ProjectCard, ProjectTokenUseLink } from "./ProjectCard";
 import { ProjectRepositories } from "./ProjectRepositories";
 import { ImplementationRulesGroup } from "./ImplementationRulesGroup";
+import { ProjectFlowGroup } from "./ProjectFlowGroup";
 import { WorkerSettingsGroup } from "./WorkerSettingsGroup";
 
 /** How often the list on screen reloads (FR-005: a change shows within 5 s). */
@@ -154,8 +155,9 @@ export function OrchestratorProjects({ tokens, onTokens }: Props) {
 }
 
 /**
- * A viewer's Settings › Projects (#2778 US12 s6, D20): each registry project's repositories group
- * and how its workers run (#2996 FR-031), the harness marked and no control (both hide them for a viewer).
+ * A viewer's Settings › Projects (#2778 US12 s6, D20): each registry project's repositories group,
+ * its combined flow (#3061 FR-023) and how its workers run (#2996 FR-031), the harness marked and no
+ * changing control.
  * The list is read again when the sidebar's projects change, and stays on screen meanwhile (#3109 FR-008).
  */
 export function ViewerProjectRepositories() {
@@ -181,6 +183,9 @@ export function ViewerProjectRepositories() {
           <SettingsCard testID={`project-group-repositories-${p.identity}`} title={p.name} subtitle={p.identity} description={t("settings.project.repositories.title")}>
             <ProjectRepositories project={p} beginSave={beginSave} />
             <ProjectTokenUseLink project={p} />
+          </SettingsCard>
+          <SettingsCard testID={`project-group-flow-${p.identity}`} title={t("settings.project.flow.title")} label={t("settings.card.inSection", { title: t("settings.project.flow.title"), section: p.name })} subtitle={p.name}>
+            <ProjectFlowGroup project={p.identity} />
           </SettingsCard>
           <SettingsCard testID={`project-group-workers-${p.identity}`} title={t("workerSettings.title")} label={t("settings.card.inSection", { title: t("workerSettings.title"), section: p.name })} subtitle={p.name} description={t("workerSettings.hint")}>
             <WorkerSettingsGroup project={p.identity} />

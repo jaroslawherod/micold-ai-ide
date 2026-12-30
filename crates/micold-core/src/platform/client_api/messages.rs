@@ -1092,6 +1092,13 @@ pub enum RequestBody {
         /// The task's id.
         task: String,
     },
+    /// What the next task of a project runs (#3061 US3): its flow files of the default branch, combined;
+    /// answered `project_flow` within 10 s. It changes nothing, and every role may ask. Refused
+    /// `not_found` for an unknown project.
+    GetProjectFlow {
+        /// The project's identity.
+        project: String,
+    },
     /// A coordinator's PR monitors (#2778 M6, FR-071, FR-079); answered `prs`. Read only: the
     /// client never writes to GitHub. Refused `not_found` for an unknown coordinator.
     ListPrs {
@@ -2264,6 +2271,7 @@ impl RequestBody {
             | Self::RetryMerge { .. }
             | Self::GetTaskPlan { .. }
             | Self::GetTaskSteps { .. }
+            | Self::GetProjectFlow { .. }
             | Self::ListPrs { .. }
             | Self::AnswerQuestion { .. }
             | Self::AnswerWorkerProposal { .. }
@@ -2938,6 +2946,11 @@ pub enum ServerBody {
         version: String,
         /// The steps, as the worker's daemon told them last.
         steps: crate::platform::client_api::task_steps::StepsView,
+    },
+    /// The answer to `get_project_flow` (#3061).
+    ProjectFlow {
+        /// The flow, or why there is none.
+        flow: crate::platform::client_api::project_flow::ProjectFlow,
     },
     /// The answer to `list_prs` (#2778 M6), in registration order.
     Prs {

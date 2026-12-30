@@ -481,6 +481,8 @@ struct Terminals {
     setups: HashMap<String, SetupHandle>,
     /// The `create_worktree` requests in flight (#2061 M4a), aborted when the socket ends.
     creates: tokio::task::JoinSet<()>,
+    /// The `get_project_flow` requests in flight (#3061), aborted when the socket ends.
+    reads: tokio::task::JoinSet<()>,
     /// What this socket's window reports in view (#2061 M5g1); ends with the socket.
     view: Option<ViewHandle>,
     sink: mpsc::Sender<ServerMessage>,
@@ -488,6 +490,8 @@ struct Terminals {
 
 /// How many `create_worktree` requests one socket may have in flight.
 const CREATES_IN_FLIGHT: usize = 2;
+/// The most flows of projects that one socket may wait for; their readings take turns.
+const READS_IN_FLIGHT: usize = 64;
 
 /// One socket's subscription: the feed's batches and the last seq it was sent.
 struct Feeding {
@@ -739,6 +743,7 @@ impl Connection {
             transcripts: HashMap::new(),
             setups: HashMap::new(),
             creates: tokio::task::JoinSet::new(),
+            reads: tokio::task::JoinSet::new(),
             view: None,
             sink,
         };
@@ -2409,6 +2414,31 @@ impl Connection {
                         "no setup run of this location is open on this socket",
                     ))),
                 };
+            }
+            RequestBody::GetProjectFlow { project } => {
+                // The files are read from GitHub, which takes seconds: answered from a task of its
+                // own, so this socket keeps reading and serving the other settings meanwhile.
+                while terminals.reads.try_join_next().is_some() {}
+                if terminals.reads.len() >= READS_IN_FLIGHT {
+                    return Err(Box::new(ServerMessage::refused(
+                        id,
+                        "busy",
+                        "this connection already reads many flows; wait for them to finish",
+                    )));
+                }
+                let coordination = Arc::clone(&self.services(id)?.coordination);
+                let sink = terminals.sink.clone();
+                terminals.reads.spawn(async move {
+                    let read = coordination.project_flow(project).await;
+                    let reply = match read {
+                        Ok(flow) => ServerMessage::reply(id, ServerBody::ProjectFlow { flow }),
+                        Err(error) => *refused_call(id, error),
+                    };
+                    if sink.send(reply).await.is_err() {
+                        tracing::debug!(id, "get_project_flow answered after its socket closed");
+                    }
+                });
+                return Ok(Ok(Vec::new()));
             }
             body @ RequestBody::CreateWorktree { .. } => {
                 // A worktree's setup can run for minutes: answer from a task of its own, so this

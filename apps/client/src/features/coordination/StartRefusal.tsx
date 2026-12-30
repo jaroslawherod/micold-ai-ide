@@ -4,8 +4,9 @@
 import React, { type ReactNode } from "react";
 import { View } from "react-native";
 import type { AccessRefusal, FlowRefusal, FlowUnread, MissingItem } from "@micold/protocol";
-import { AppSpan, AppText } from "../../ui";
+import { AppText } from "../../ui";
 import { Mark } from "./Mark";
+import { FlowMistakes } from "./FlowMistakes";
 import { DocsLink } from "../../ui/DocsLink";
 import { TextLink } from "../../ui/TextLink";
 import { useT } from "../../i18n/IntlProvider";
@@ -59,17 +60,7 @@ export function FlowRefused({ task, refusal }: { task: string; refusal: FlowRefu
     case "mistakes":
       return (
         <Refusal title={t("board.flowRefusal.title.mistakes")} testID={testID}>
-          {refusal.mistakes.map(({ file, line, reason }, at) => (
-            <AppText key={at} role="caption" testID={`task-flow-mistake-${task}-${at}`}>
-              <AppSpan code>{line == null ? file : `${file}:${line}`}</AppSpan>
-              {`: ${reason}`}
-            </AppText>
-          ))}
-          {refusal.more ? (
-            <AppText role="caption" tone="muted">
-              {t("board.flowRefusal.more", { count: refusal.more })}
-            </AppText>
-          ) : null}
+          <FlowMistakes mistakes={refusal.mistakes} more={refusal.more} testID={`task-flow-mistake-${task}`} />
           <AppText role="caption" tone="muted">
             {t("board.flowRefusal.next.mistakes", { commit: refusal.commit.slice(0, 7) })}
           </AppText>

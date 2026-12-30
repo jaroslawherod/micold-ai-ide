@@ -83,6 +83,10 @@ mod flow_steps_e2e;
 mod flow_worker;
 mod hold;
 mod merged;
+#[path = "project_flow.rs"]
+mod project_flow;
+#[path = "project_flow_e2e.rs"]
+mod project_flow_e2e;
 mod resize;
 mod room;
 mod settings;

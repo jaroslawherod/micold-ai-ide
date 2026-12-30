@@ -140,6 +140,29 @@ Both forms know the placeholders `{{project}}`, `{{task}}` and `{{fix_rule}}`, w
 `micold-flow.pyz` of a release after 0.19.0. With the second form, the worker's first message still ends with the
 request to call `record_plan` before it changes code.
 
+## The flow in the project's settings
+
+**Settings › Projects** has a group **Flow** on each project's card: what the next task of the project runs, read from
+GitHub as a start reads it.
+
+It names the harness repository and the commit that was read, and lists every action in order with its column. Each step
+has its kind (command, prompt, skill or review), where it comes from (framework, preset or project) and its conditions,
+and a skipped action has the project's reason. It also says when the project has no flow files of its own, and when
+`.micold/prompts/worker.md` adds to the worker's instructions or replaces them; with a replacement only the hand-off is
+left.
+
+In place of the flow it shows one of two things:
+
+- **the mistakes in the files**, all that a refused start would show, in the words of [`check`](#check), with the commit;
+- **why the files could not be read or checked**, for example that GitHub refused the project's token. That is no mistake
+  in your files, and the preset is not shown in their place.
+
+**Read again** asks GitHub again, for example after you merged a change. Reading takes up to 10 seconds, runs nothing of
+the project and changes nothing: no file, no task, and not whether a refused task may start. Every role that opens the
+project's settings can read the group.
+
+A task that already started keeps the flow it got, so its card can list other steps than the settings.
+
 ## When a task starts
 
 `start_task`, auto-start and **Run first** read the files of this page from GitHub, from the newest commit of the default branch of the
@@ -398,7 +421,8 @@ It ends with 0 when there is none, and with 2 when it could not run. Two kinds o
 ### `show`
 
 Prints the combined flow: each action with its steps in order, their kind, where each comes from (`framework`, `preset` or
-`project`), its conditions, and the reason of each skip. `--json` prints it for a program.
+`project`), its conditions, and the reason of each skip. `--json` prints it for a program. The
+[project's settings](#the-flow-in-the-projects-settings) show the same for the default branch on GitHub.
 
 ```text
 check (implement)

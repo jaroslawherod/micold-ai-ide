@@ -11,7 +11,7 @@ import {
   type ChildRow,
   type CoordinatorRemoveResult,
   type WorkerDiscardResult,
-  type TaskPlan, type TaskSteps, type Period, type TokenSubject, type TokenUseView, type TokenRule, type MarkState,
+  type TaskPlan, type TaskSteps, type ProjectFlow, type Period, type TokenSubject, type TokenUseView, type TokenRule, type MarkState,
   type AutoFix, type DecidedHead, type TaskDecision, type TaskFeedback, type TaskRow, type FirstRoom,
   type PrRow,
   type CoordinatorChoicesWire,
@@ -152,6 +152,9 @@ const CREATE_WORKTREE_TIMEOUT_MS = 310_000;
 const TAKE_QUEUED_TIMEOUT_MS = 35_000;
 /** GitHub reads have 30 s on the orchestrator (contracts/projects-ws.md); wait a little longer. */
 const GITHUB_READ_TIMEOUT_MS = 35_000;
+
+/** A project's flow is read from GitHub within 10 s on the orchestrator (#3061); wait a little longer. */
+const PROJECT_FLOW_TIMEOUT_MS = 15_000;
 
 /** One open terminal stream's listeners. */
 interface TerminalStream {
@@ -1237,6 +1240,12 @@ export class RealOrchestratorApi implements OrchestratorApi {
     const reply = await this.request({ type: "get_task_steps", task });
     if (reply.type !== "task_steps") throw new ApiError("internal");
     return { version: reply.version, steps: reply.steps };
+  }
+
+  async getProjectFlow(project: string): Promise<ProjectFlow> {
+    const reply = await this.request({ type: "get_project_flow", project }, PROJECT_FLOW_TIMEOUT_MS);
+    if (reply.type !== "project_flow") throw new ApiError("internal");
+    return reply.flow;
   }
 
   async reorderQueueTask(task: string, position: number): Promise<TaskRow> {

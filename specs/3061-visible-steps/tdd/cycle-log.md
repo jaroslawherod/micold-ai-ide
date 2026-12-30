@@ -212,3 +212,21 @@ a run of the program. The program was changed just before; the 14 differences ab
 
 `a_success_without_its_links_waits_for_them` is green by nature: it guards that the fix does not end a task whose links were lost to a stop of
 the runtime.
+
+## Phase 6, the settings (T030 to T036, milestone M2)
+
+There is no `tdd/test-list.md`; as before, the runs are recorded here by test.
+
+| Behaviour | Tests | Red |
+|---|---|---|
+| the request answers (T030, T034) | the seven of `orch-tests/project_flow.rs` | `left: "error"`, `right: "project_flow"`; two readings at once: `left: 0`, `right: 2` |
+| a variable that a worker does not have is a mistake here too (T030, T034) | `every_mistake_is_shown_in_the_words_of_a_refused_start` | the settings said no `a worker has no variable "OK"`: a template without variables left the names unknown |
+| the group of the settings (T031, T035) | `e2e/project-flow.spec.ts` | `setProjectFlow is not a function`, then `project-group-flow-…`: `element(s) not found` |
+| a viewer reads it too (T031) | the viewer's case of `project-flow.spec.ts` | the group is not on the viewer's own page: `element(s) not found` |
+
+Written after the code, so never seen red: the two tests of `coordination/project_flow.rs` in core, `projectFlow.test.tsx` (jest) and
+`protocol/tests/real/projectFlow.test.ts`; `project_flow_e2e.rs` passed on its first run (T032).
+
+Three older tests changed with what they count: `settings-layout.spec.ts` (13 groups), `SettingsPage.test.tsx` (the tab also asks
+`getProjectFlow`) and `readOnly.test.tsx` (the one button of a viewer's page is the flow's **Read again**).
+

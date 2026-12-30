@@ -62,9 +62,9 @@ export function whyText(t: Translator["t"], { code, value, reason, cut }: Why, n
 /** Stands for the commit in a text, so that it can be told from the words around it. */
 const HERE = "\u0001";
 
-/** The text `id` with its `{commit}` in the code font; for inside an `AppText`. */
-export function WithCommit({ t, id, commit }: { t: Translator["t"]; id: MessageId; commit: string }) {
-  const [before, after = ""] = t(id, { commit: HERE }).split(HERE);
+/** The text `id` with its `{commit}` in the code font, and its other `values` filled in; for inside an `AppText`. */
+export function WithCommit({ t, id, commit, values }: { t: Translator["t"]; id: MessageId; commit: string; values?: Record<string, string> }) {
+  const [before, after = ""] = t(id, { ...values, commit: HERE }).split(HERE);
   return (
     <>
       {before}
