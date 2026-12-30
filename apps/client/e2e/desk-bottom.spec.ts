@@ -3,7 +3,7 @@
 // specs/3030-desk-bottom/plan.md. The mock holds two daemons and thirteen waiting sessions.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { menuHasFocus, openAllSessions, openDeskPart, pushChange, startInLocale } from "./helpers";
+import { menuHasFocus, openAllSessions, openDeskPart, pushChange, queueControl, startInLocale } from "./helpers";
 
 const TWO = "/?mock-coordinators=alpha,beta";
 const WIDE = { width: 1440, height: 900 };
@@ -781,17 +781,17 @@ for (const size of [{ width: 1280, height: 720 }, { width: 1280, height: 800 }, 
     await desk(page);
     await input(page, "none", false, WAITS);
     const fold = page.getByRole("button", { name: "20 messages wait" });
-    const edit = page.getByRole("button", { name: "Edit message: waiting 2", exact: true });
+    const second = page.getByTestId("queue-row").nth(1);
     // A low view starts with the queue folded.
-    await expect(fold.or(edit)).toBeVisible();
+    await expect(fold.or(second)).toBeVisible();
     if (await fold.isVisible()) await fold.click();
-    await edit.click();
+    await (await queueControl(page, "Edit message: waiting 2")).click();
     await whole(page.getByLabel("Waiting message"));
     await whole(page.getByTestId("queue-edit-save"));
     await whole(page.getByTestId("queue-edit-cancel"));
     await whole(page.getByTestId("composer-box"));
     await page.getByLabel("Waiting message").fill("better");
     await page.getByTestId("queue-edit-save").click();
-    await expect(page.getByTestId("queue-row").nth(1)).toContainText("better");
+    await expect(second).toContainText("better");
     await whole(page.getByTestId("composer-box"));
   });

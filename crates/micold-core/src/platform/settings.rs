@@ -163,9 +163,9 @@ pub struct Settings {
     #[serde(default = "default_mapping", deserialize_with = "known_entries")]
     pub issue_label_types: Vec<LabelTypeEntry>,
     /// Whether pull request status is read from GitHub and shown on worktree rows (feature 040,
-    /// FR-029). Off until the user turns it on (FR-030): nothing is sent to GitHub for this
-    /// feature before then. Service-owned like the binding toggle, so every window follows it.
-    #[serde(default)]
+    /// FR-029). On until the user turns it off (FR-030); a project without a GitHub token sends
+    /// nothing either way. Service-owned like the binding toggle, so every window follows it.
+    #[serde(default = "default_pr_status_enabled")]
     pub pr_status_enabled: bool,
     /// Whether new sessions are guarded to their own worktree (feature 1210, FR-008). On by
     /// default; off, sessions launched afterwards get no `PreToolUse` guard and no
@@ -209,6 +209,11 @@ fn default_save_terminal_history() -> bool {
     true
 }
 
+/// Pull request status when no choice is stored: on (feature 040, FR-030).
+fn default_pr_status_enabled() -> bool {
+    true
+}
+
 /// The GitHub issues switch when a file predates it: on (feature 1102, FR-007).
 fn default_github_issues_enabled() -> bool {
     true
@@ -226,7 +231,7 @@ impl Default for Settings {
             default_prompt_template: String::new(),
             save_terminal_history: default_save_terminal_history(),
             issue_label_types: default_mapping(),
-            pr_status_enabled: false,
+            pr_status_enabled: default_pr_status_enabled(),
             worktree_guard_enabled: default_worktree_guard_enabled(),
             jira_enabled: false,
             jira_connections: BTreeMap::new(),
@@ -451,9 +456,10 @@ struct StoredSettings {
     /// `settings_version` does not move for it.
     #[serde(default = "default_mapping", deserialize_with = "known_entries")]
     issue_label_types: Vec<LabelTypeEntry>,
-    /// Missing in pre-040 files → off, the requirement's default (FR-030). Additive and
+    /// Missing → on (FR-030). Stored under its own key: every `pr_status_enabled: false` written
+    /// while off was the default records no choice, so that key is no longer read. Additive and
     /// defaulted, so `settings_version` does not move for it either.
-    #[serde(default)]
+    #[serde(rename = "pull_request_status", default = "default_pr_status_enabled")]
     pr_status_enabled: bool,
     /// Missing in files written before feature 1210 → on (FR-008). Additive and defaulted, so
     /// `settings_version` does not move for it either.
@@ -691,9 +697,9 @@ impl SettingsStore for JsonFileSettingsStore {
     }
 }
 
-/// The settings earlier versions stored and this one does not know (#2999): read as if absent, and
+/// The settings keys earlier versions stored and this one does not know (#2999): read as if absent, and
 /// dropped from the file by the next save, so none comes back on a rollback.
-pub const REMOVED_SETTINGS_KEYS: [&str; 21] = [
+pub const REMOVED_SETTINGS_KEYS: [&str; 22] = [
     "theme",
     "reduce_motion",
     "suggestion_chips",
@@ -715,6 +721,7 @@ pub const REMOVED_SETTINGS_KEYS: [&str; 21] = [
     "default_ai_cli",
     "plan_usage_enabled",
     "plan_usage_warn_percent",
+    "pr_status_enabled",
 ];
 
 /// The settings keys the Kubernetes-only runtime retires (#2492, FR-018): the container sandbox's

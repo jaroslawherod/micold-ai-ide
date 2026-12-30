@@ -854,6 +854,34 @@ pub enum ClientMsg {
         pr: Option<PrSend>,
     },
 
+    /// The prompt that [`ClientMsg::ReviewSend`] would type for the entry's drafts, and their ids,
+    /// changing nothing (#3178). Answered [`OperationResult::ReviewRendered`], empty with no draft.
+    /// Sent only to a daemon announcing `review-render/1`.
+    ReviewRender {
+        /// Correlation id.
+        req: u64,
+        /// The project.
+        project: PathBuf,
+        /// The worktree directory name; `""` is the Default entry.
+        worktree_dir: String,
+        /// The pull request to render the drafts of; `None` renders the working tree's.
+        pr: Option<PrSend>,
+    },
+    /// Mark the drafts `ids` of the entry sent (#3178), after what [`ClientMsg::ReviewRender`]
+    /// rendered of them reached the worker. An id that is no draft is left as it is. Answered
+    /// `OperationOk(Ack)` and pushed as [`DaemonMsg::ReviewChanged`]. Sent only to a daemon
+    /// announcing `review-render/1`.
+    ReviewMarkSent {
+        /// Correlation id.
+        req: u64,
+        /// The project.
+        project: PathBuf,
+        /// The worktree directory name; `""` is the Default entry.
+        worktree_dir: String,
+        /// The drafts that were delivered.
+        ids: Vec<CommentId>,
+    },
+
     // --- AI CLIs ---
     /// Ask which AI CLIs exist **where sessions run** (feature 027, FR-023c).
     ///
@@ -1517,6 +1545,18 @@ pub enum ClientMsg {
         bundle: String,
         /// The facts of the task at its start, JSON.
         context: String,
+    },
+    /// The orchestrator lists, reads or writes the files of a coordinator's state area (#3160).
+    /// Sent only to a daemon announcing `coordinator-area-files/1`. Answered
+    /// [`OperationResult::CoordinatorAreaFiles`], or `OperationError` `NotFound` (`area_missing`,
+    /// `file_missing`) or `InvalidInput` for a path that may not be used so.
+    CoordinatorAreaFiles {
+        /// Correlation id.
+        req: u64,
+        /// The coordinator's id.
+        coordinator: String,
+        /// What is asked.
+        ask: crate::platform::area_files::AreaFilesAsk,
     },
 }
 
@@ -3089,6 +3129,13 @@ pub enum OperationResult {
         /// Every branch, ordered and annotated with any block reason.
         candidates: Vec<BranchCandidate>,
     },
+    /// The answer to [`ClientMsg::ReviewRender`] (#3178).
+    ReviewRendered {
+        /// The prompt, empty with no draft.
+        text: String,
+        /// The drafts it was built from.
+        ids: Vec<CommentId>,
+    },
     /// An entry's review comments were delivered to `session` (feature 482, W8).
     ReviewSent {
         /// The session that received the prompt.
@@ -3299,6 +3346,8 @@ pub enum OperationResult {
         /// The flow's digest.
         digest: String,
     },
+    /// The answer to [`ClientMsg::CoordinatorAreaFiles`] (#3160).
+    CoordinatorAreaFiles(crate::platform::area_files::AreaFilesAnswer),
 }
 
 /// The flow a worker's session runs by (#3060): the task it was fixed for, and the digest of the flow
@@ -4172,6 +4221,15 @@ mod coordinator_area_tests {
                 req: 9,
                 coordinator: "c1".into(),
             },
+            ClientMsg::CoordinatorAreaFiles {
+                req: 10,
+                coordinator: "c1".into(),
+                ask: crate::platform::area_files::AreaFilesAsk::Write {
+                    path: "memory.md".into(),
+                    content: "x".into(),
+                    base: None,
+                },
+            },
         ] {
             both_wires(&msg);
         }
@@ -4194,6 +4252,7 @@ mod coordinator_area_tests {
             allow_additional_session: false,
         });
         let access = crate::coordination::work_order::WorkspaceAccess {
+            rules: None,
             task_id: crate::coordination::work_order::TaskId::for_location("d:/w"),
             git_identity: None,
             auto_fix: None,

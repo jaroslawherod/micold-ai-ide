@@ -1,0 +1,11 @@
+# Test list (#3178)
+
+- [x] render returns the drafts' prompt and ids and leaves them drafts; mark sent marks only those (US2, FR-004)
+- [x] request changes in CI returns the item to IMPLEMENT (US3)
+- [ ] feedback in PLAN/IMPLEMENT keeps the phase and reaches the worker (US2)
+- [x] feedback resumes a parked worker (US2)
+- [ ] each refusal of FR-006; a refused send marks nothing sent (FR-004)
+- [x] a viewer is refused (FR-001)
+- [x] button shown for started open tasks only, narrow and wide, with its label (US1)
+- [x] the view sends note and drafts, shows Sent or the refusal (US2)
+- [x] request changes and approve shown by phase and role (US3, US4)

@@ -7,7 +7,7 @@
 use micold_core::coordination::child_state::{
     child_state, on_session_end, ChildFacts, ChildState, LatestDone,
 };
-use micold_core::coordination::message::question_status;
+use micold_core::coordination::message::{clipped, question_status};
 use micold_core::coordination::message::{
     inbox, needs_pointer, pointer_text, validate, AnswerRefusal, AnsweredBy, Inbox, Insert,
     MessageError, MessageKind, MessageState, MessageStore, NewMessage, Outcome, PrRef, StatePatch,
@@ -1320,16 +1320,6 @@ pub const PARENT_INPUT: &str = "send_parent_input";
 
 /// The `event` type of a [`PARENT_INPUT`] record.
 pub const PARENT_INPUT_EVENT: &str = "parent_input";
-
-/// `text` cut to at most `max` bytes on a character boundary: the record keeps the start of a
-/// longer input.
-pub(crate) fn clipped(text: &str, max: usize) -> &str {
-    let mut end = text.len().min(max);
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    &text[..end]
-}
 
 fn prs_of(unit: &StoredUnit, args: &Value) -> Result<Vec<PrRef>, CoordinatorCallError> {
     let Some(list) = args.get("prs") else {

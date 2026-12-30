@@ -574,6 +574,19 @@ async fn a_name_collision_spawns_unbound_and_logs_the_colliding_file() {
     );
 }
 
+/// Turns the environment-include script on, with `text` as its content.
+fn include_script(sandbox: &Sandbox, text: &str) {
+    let script = sandbox.home.path().join("env-include.sh");
+    std::fs::write(&script, text).unwrap();
+    JsonFileSettingsStore::at(sandbox.store.path().join("settings.json"))
+        .save(&Settings {
+            env_include_enabled: true,
+            env_include_script_path: script.to_string_lossy().into_owned(),
+            ..Settings::default()
+        })
+        .unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_collision_in_the_copilot_home_the_session_environment_sets_is_found() {
     // The environment-include script relocates Copilot's store for this session only; the
@@ -584,19 +597,10 @@ async fn a_collision_in_the_copilot_home_the_session_environment_sets_is_found()
     std::fs::create_dir_all(&relocated).unwrap();
     let taken = relocated.join("mcp-config.json");
     std::fs::write(&taken, r#"{"mcpServers":{"micold":{"command":"mine"}}}"#).unwrap();
-    let script = sandbox.home.path().join("env-include.sh");
-    std::fs::write(
-        &script,
-        format!("export COPILOT_HOME='{}'\n", relocated.display()),
-    )
-    .unwrap();
-    JsonFileSettingsStore::at(sandbox.store.path().join("settings.json"))
-        .save(&Settings {
-            env_include_enabled: true,
-            env_include_script_path: script.to_string_lossy().into_owned(),
-            ..Settings::default()
-        })
-        .unwrap();
+    include_script(
+        &sandbox,
+        &format!("export COPILOT_HOME='{}'\n", relocated.display()),
+    );
     let id = sid(0x34_0064);
     let state = sandbox.state(vec![session(id, None, TerminalMode::AiCli, AiCli::Copilot)]);
     serve_tool_server(&state, sandbox.binding_dir()).await;
@@ -1234,6 +1238,24 @@ async fn a_compaction_variable_of_the_user_reaches_a_coordinator_alone() {
         for (launch, had) in had.iter().enumerate() {
             assert_eq!(*had, [users], "launch {launch}");
         }
+    }
+}
+
+/// US2.6 (FR-010): a compaction variable from the environment-include script counts too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_compaction_variable_of_the_environment_include_script_reaches_a_coordinator_alone() {
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    include_script(&sandbox, "export CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=70\n");
+    let id = sid(0x3229_0008);
+    let state = sandbox.state(vec![coordinator(0x3229_0008)]);
+    let had = compaction_at_every_launch(&sandbox, &state, AiCli::ClaudeCode, id, 0).await;
+    for (launch, had) in had.iter().enumerate() {
+        assert_eq!(
+            *had,
+            ["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=70"],
+            "launch {launch}"
+        );
     }
 }
 

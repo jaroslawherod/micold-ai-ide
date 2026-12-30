@@ -122,6 +122,20 @@ impl Briefing {
     }
 }
 
+/// The implementation rules of the coordinator's projects (#3160), `(project, rules)`, after a
+/// rendered briefing; `text` as it is when none has rules.
+#[must_use]
+pub fn append_rules(mut text: String, rules: &[(String, String)]) -> String {
+    for (project, rules) in rules.iter().filter(|(_, rules)| !rules.trim().is_empty()) {
+        text.push_str(&format!(
+            "\n\nThe user's implementation rules for tasks of {project}. Workers get them from \
+             the runtime; write no brief that goes against them:\n\n{}",
+            rules.trim()
+        ));
+    }
+    text
+}
+
 /// What became of the coordinator's state area on a start that tried a restore, or after a loss
 /// (#2460 M5, FR-011, FR-024): the sentence a briefing ends with.
 #[derive(Debug, Clone, PartialEq, Eq)]

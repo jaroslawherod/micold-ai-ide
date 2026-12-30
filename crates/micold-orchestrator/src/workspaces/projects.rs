@@ -250,6 +250,7 @@ impl ProjectService {
             });
         }
         Ok(WorkspaceAccess {
+            rules: None,
             task_id: task,
             git_identity: author.map(|(name, email)| GitIdentity { name, email }),
             grants,

@@ -636,19 +636,31 @@ pub fn read_batch(runner: &dyn GhRunner, targets: &[PrTarget]) -> Result<Vec<PrR
         .as_ref()
         .and_then(|r| serde_json::from_slice(r.body).ok())
         .unwrap_or_default();
-    let limited = matches!(
-        micold_core::review::pull_request::reading_failure(&outcome, 0),
-        micold_core::review::pull_request::ReadingFailure::RateLimited { .. }
-    );
+    let reason = reason_of(&outcome);
     match status {
-        _ if limited => Err(CiReason::RateLimited),
-        Some(200) if body["data"].is_object() => Ok((0..targets.len())
+        Some(200) if reason != CiReason::RateLimited && body["data"].is_object() => Ok((0
+            ..targets.len())
             .map(|i| parse_read(&body["data"], i))
             .collect()),
-        Some(401) => Err(CiReason::TokenRefused),
-        Some(403 | 404) => Err(CiReason::NoAccess),
-        Some(429) => Err(CiReason::RateLimited),
-        _ => Err(CiReason::Unavailable),
+        _ => Err(reason),
+    }
+}
+
+/// Why `outcome`, an answer with its status line that is of no use, could not be read (FR-078).
+pub(super) fn reason_of(outcome: &RunOutcome) -> CiReason {
+    let RunOutcome::Exited { stdout, .. } = outcome else {
+        return CiReason::Unavailable;
+    };
+    let limited = matches!(
+        micold_core::review::pull_request::reading_failure(outcome, 0),
+        micold_core::review::pull_request::ReadingFailure::RateLimited { .. }
+    );
+    match micold_core::review::pull_request::split_response(stdout).map(|r| r.status) {
+        _ if limited => CiReason::RateLimited,
+        Some(401) => CiReason::TokenRefused,
+        Some(403 | 404) => CiReason::NoAccess,
+        Some(429) => CiReason::RateLimited,
+        _ => CiReason::Unavailable,
     }
 }
 

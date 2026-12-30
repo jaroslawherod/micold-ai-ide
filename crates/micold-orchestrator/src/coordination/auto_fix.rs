@@ -18,12 +18,13 @@ use serde_json::{json, Value};
 use super::board_store::Loaded;
 use super::go_ahead_store::GivenAnswer;
 use super::holds::stored;
-use super::messages::{clipped, event, Pointer};
+use super::messages::{event, Pointer};
 use super::operations::Asker;
 use super::queue::task_value;
 use super::queue_store::StoredTask;
 use crate::coordination::service::CoordinationService;
 use crate::trackers::tokens::TokenFailure;
+use micold_core::coordination::message::clipped;
 
 /// The audit action of a changed value of a coordinator.
 pub const COORDINATOR_AUTO_FIX_SET: &str = "coordinator.auto_fix_set";
@@ -269,6 +270,11 @@ impl CoordinationService {
             FixRuleChange::Coordinator(id) => {
                 let mut tasks = self.queue.list(Some(id))?;
                 tasks.retain(|t| t.auto_fix == AutoFix::Default);
+                tasks
+            }
+            FixRuleChange::Project(project) => {
+                let mut tasks = self.queue.list(None)?;
+                tasks.retain(|t| &t.task.project == project);
                 tasks
             }
         };

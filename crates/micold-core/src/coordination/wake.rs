@@ -143,6 +143,14 @@ coordinator_events! {
     TaskFirstRemoved => "task_first_removed",
     /// The user's go-ahead ended.
     GoAheadEnded => "go_ahead_ended",
+    /// A workflow fails on the default branch.
+    MainCiFailed => "main_ci_failed",
+    /// The jobs that failed on the default branch passed again.
+    MainCiRecovered => "main_ci_recovered",
+    /// The user changed the implementation rules.
+    RulesChanged => "rules_changed",
+    /// The user changed a file of the state area.
+    StateChanged => "state_changed",
 }
 
 impl CoordinatorEvent {
@@ -157,7 +165,12 @@ impl CoordinatorEvent {
             | Self::NotReady
             | Self::AnswerUndelivered
             | Self::Escalated
-            | Self::WorkerLost => WakeClass::Now,
+            | Self::WorkerLost
+            // Not in the spec's table, so *now* (FR-001).
+            | Self::MainCiFailed
+            | Self::MainCiRecovered
+            | Self::RulesChanged
+            | Self::StateChanged => WakeClass::Now,
             Self::CapacityFree
             | Self::Stuck
             | Self::ContextFull
@@ -338,6 +351,11 @@ mod tests {
         "answer_undelivered",
         "escalated",
         "worker_lost",
+        // Newer than the spec's table (FR-001).
+        "main_ci_failed",
+        "main_ci_recovered",
+        "rules_changed",
+        "state_changed",
     ];
     const GROUPED: &[&str] = &[
         "capacity_free",

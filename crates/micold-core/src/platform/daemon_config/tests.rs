@@ -711,8 +711,8 @@ fn v21_the_worker_auto_compact_default_is_validated() {
         "[session.worker_auto_compact]\nmode = \"on\"\nthreshold_pct = 70\n",
     ));
     assert_eq!(
-        on.session.worker_auto_compact.setting(),
-        AutoCompact::parse(Some("on"), Some(70))
+        format!("{:?}", on.session.worker_auto_compact.setting()),
+        "Ok(On { threshold: Some(Pct(70)) })"
     );
     for bad in [
         "mode = \"on\"\nthreshold_pct = 99\n",
@@ -787,14 +787,13 @@ fn v21_neither_auto_compact_table_takes_the_threshold_of_the_other() {
 /// #3229 FR-001: the two tables stand side by side, each with a value of its own.
 #[test]
 fn v21_the_two_auto_compact_tables_are_read_beside_each_other() {
-    use crate::sessions::auto_compact::AutoCompact;
     let both = ok(&pod(
         "[session.worker_auto_compact]\nmode = \"on\"\nthreshold_pct = 70\n\
          [session.coordinator_auto_compact]\nmode = \"off\"\n",
     ));
     assert_eq!(
-        both.session.worker_auto_compact.setting(),
-        AutoCompact::parse(Some("on"), Some(70))
+        format!("{:?}", both.session.worker_auto_compact.setting()),
+        "Ok(On { threshold: Some(Pct(70)) })"
     );
     assert_eq!(
         both.session.coordinator_auto_compact.mode.as_deref(),

@@ -201,7 +201,7 @@ function ProjectRowContent({ row, live, review, onDialog, onSetup }: { row: Proj
       </View>
       {project.clone ? <CloneRow project={project} live={live} onDialog={onDialog} /> : null}
       {reading && !reading.pullRequests ? (
-        // Off is not "no pull request": the daemon did not look (pull request status is off by default).
+        // Off is not "no pull request": the daemon did not look (pull request status is turned off).
         <View testID="review-off" accessibilityLabel={t("review.prOffHint")}>
           <AppText role="caption" tone="muted">
             {t("review.prOff")}

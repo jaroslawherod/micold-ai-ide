@@ -12,6 +12,7 @@ prefix (`a_`, `c_`, `t_`), except that `fork.jsonl` (a fork of `compact.jsonl`) 
 | `compact.jsonl` | `/compact`, one preserved message |
 | `fork.jsonl` | a fork of `compact` |
 | `tool-reference.jsonl` | a deferred tool loaded by `tool_reference` |
+| `real-sizes.json` | the sizes of 15 real conversations of pods (`token-use-check --sizes`, joined; no text), for SC-004 |
 
 Check, from this directory (per file: requests with usage, then input, cache write, cache read, output):
 

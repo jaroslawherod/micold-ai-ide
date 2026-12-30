@@ -7,7 +7,7 @@
 | core rules | `mise run test-core` |
 | daemon | `scripts/dev/build-lock.sh cargo test -p micold-daemon --test structured_input --test structured_input_saved` |
 | N1 to N9 | `scripts/dev/build-lock.sh cargo test -p micold-orchestrator ws_send_now` |
-| browser to daemon | `scripts/dev/build-lock.sh cargo test -p micold-orchestrator send_now_e2e` |
+| browser to daemon | `mise run client-e2e-real`, or after its export `scripts/dev/build-lock.sh cargo test -p micold-orchestrator --test orchestrator -- --ignored send_now_e2e` |
 | client | Jest and Playwright as `docs/development` describes; the spec is `apps/client/e2e/send-now.spec.ts` |
 
 Expected: all pass. Cases and what each proves: [plan.md](plan.md), *Test strategy*.

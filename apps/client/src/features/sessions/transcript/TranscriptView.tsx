@@ -38,6 +38,7 @@ import { saysMore, TurnNotice, useRunningTurn } from "./TurnStrip";
 import { groupByRole, withoutEchoedResult } from "./groups";
 import { spawnTree, type SpawnRun } from "./spawnTree";
 import { AskCard } from "./AskCard";
+import { commandRuns } from "./queue";
 import { firstCallIds, inputSummary, oneLine, parseQuestions, toolCards, toolName, type ToolCardData, type TranscriptItem } from "./toolCards";
 import { RUN_MARK, runStatus } from "./runStatus";
 import { activityOf, usageOf } from "./usage";
@@ -440,7 +441,8 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
   const turn = useRunningTurn({ daemon, sessionId, input: state.input, enabled: answerable, focusComposer });
   const noticed = turn !== null && saysMore(turn, mayChange);
   const overdue = turn?.stop === "overdue";
-  const waiting = (state.input?.queue.length ?? 0) > 0;
+  const handed = (state.input?.handed?.length ?? 0) > 0;
+  const waiting = handed || (state.input?.queue.length ?? 0) > 0;
   // A low view: by its height and by what shows, not by what the parts then take.
   const low = height !== undefined && height < TRANSCRIPT_LOW_HEIGHT + (overdue ? TURN_OVERDUE_HEIGHT : waiting ? QUEUE_FOLDED_HEIGHT : 0);
   const wants = queueWants + (tight && overdue ? TURN_OVERDUE_HEIGHT : 0);
@@ -589,7 +591,7 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
         </View>
       ) : null}
       </View>
-      <QueueCard key={sessionId} daemon={daemon} sessionId={sessionId} input={state.input} enabled={answerable} opened={opened} tight={tight || low} low={low && !tight} onEditing={setQueueEditing} giveWay={giveWay} onWantsHeight={setQueueWants} onLeastHeight={setQueueLeast} room={spare - (noticed ? noticeLeast + gap : 0)} focusComposer={focusComposer} reopen={() => reopen.current()} />
+      <QueueCard key={sessionId} daemon={daemon} sessionId={sessionId} input={state.input} enabled={answerable} commandRuns={handed && commandRuns(main, state.prompts.some((h) => h.resolution === null))} opened={opened} tight={tight || low} low={low && !tight} onEditing={setQueueEditing} giveWay={giveWay} onWantsHeight={setQueueWants} onLeastHeight={setQueueLeast} room={spare - (noticed ? noticeLeast + gap : 0)} focusComposer={focusComposer} reopen={() => reopen.current()} />
       {noticed ? (
         <ScrollView testID="turn-notice" onContentSizeChange={(_, h) => setNoticeHeight(h)} style={{ flexGrow: 0, flexShrink: 0, height: noticeLeast || undefined }}>
           <TurnNotice turn={turn} brief={low || (phone && waiting)} coordinator={coordinator !== undefined} />

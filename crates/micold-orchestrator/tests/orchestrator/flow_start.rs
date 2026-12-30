@@ -635,6 +635,13 @@ async fn a_later_start_reads_only_what_changed_on_the_default_branch() {
         let object = |p: &&String| p.contains("/git/trees/") || p.contains("/git/blobs/");
         paths.iter().filter(object).count()
     };
+    // The CI watcher (#2905) asks for the repository too, once in 5 minutes of this stand's clock:
+    // it has asked before the start's requests are counted.
+    stand.clock.advance(Duration::from_secs(40));
+    until("the CI watcher to read the repository", async || {
+        asked(0).iter().any(|p| p.ends_with("/actions/runs"))
+    })
+    .await;
 
     let before = github.requests().len();
     let (_, kept) = stand.refused(&office, &task).await;
@@ -1094,8 +1101,8 @@ fn a_board_that_moves_between_the_two_looks_starts_no_task_without_a_flow() {
     let selection = ["a".to_owned()];
     let first = w.add("a", "one", None);
     let task = w.add("a", "two", Some(&first));
-    // The first write of a start comes between the looks: the dependency goes with it.
-    let moves = "CREATE TRIGGER moves AFTER UPDATE OF auto_start_held ON queue_tasks BEGIN \
+    // The first write of a refused start comes between the looks: the dependency goes with it.
+    let moves = "CREATE TRIGGER moves AFTER UPDATE OF start_refusal ON queue_tasks BEGIN \
          UPDATE queue_tasks SET after_task = NULL; END";
     let run = |sql: &'static str| {
         let ran = db.block_on(async { sqlx::query(sql).execute(db.pool()).await });

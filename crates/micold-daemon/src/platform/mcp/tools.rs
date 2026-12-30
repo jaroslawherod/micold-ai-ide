@@ -101,6 +101,7 @@ async fn call_through(
 ) -> (Result<Value, OpError>, Option<Deferred>) {
     // The first-prompt bound is counted from here, the request (FR-017).
     let asked = tokio::time::Instant::now();
+    let unlinked = gateway.is_none();
     if let Some(gateway) = &gateway {
         // A ref this daemon listed with its own prefix goes back to every tool in its local form.
         strip_own_prefix(&mut arguments, gateway.own_daemon());
@@ -117,7 +118,12 @@ async fn call_through(
     let own_daemon = gateway.as_ref().map(|g| g.own_daemon().clone());
     let task_from = gateway.clone().filter(|_| name == "whoami");
     let merge_sessions = gateway.filter(|_| name == "list_sessions");
-    let (parsed, follow_up) = match parse_tool_call(&name, &arguments) {
+    let call = match parse_tool_call(&name, &arguments) {
+        // #3243: the arguments are the orchestrator's, so they are not what is wrong.
+        Err(_) if unlinked && waits_for_link(&state, caller, &name).await => Err(needs_link(&name)),
+        call => call,
+    };
+    let (parsed, follow_up) = match call {
         Ok(call) => (Ok(call.operation), call.follow_up),
         Err(error) => (Err(error), None),
     };
@@ -517,6 +523,21 @@ async fn is_coordinator(state: &Arc<DaemonState>, caller: SessionId) -> bool {
     })
     .await
     .unwrap_or(false)
+}
+
+/// The refusal of a call that only the orchestrator can serve, made while it is not linked.
+fn needs_link(tool: &str) -> OpError {
+    OpError::service_error(format!(
+        "{tool} needs this daemon linked to an orchestrator"
+    ))
+}
+
+/// Whether `tool` of `caller` is the orchestrator's to serve, on a daemon that dials one: what
+/// [`coordinator_route`] sends it while the link stands.
+async fn waits_for_link(state: &Arc<DaemonState>, caller: SessionId, tool: &str) -> bool {
+    COORDINATOR_TOOLS.contains(&tool)
+        && state.dials_orchestrator()
+        && is_coordinator(state, caller).await
 }
 
 /// How long `whoami` waits for the caller's task.
@@ -951,9 +972,7 @@ async fn dispatch(
         } => report_review_comment(&state, caller, comment, outcome, reply).await,
         // Served by the orchestrator through `coordinator_route`: a daemon with no gateway has
         // no coordinator to message.
-        Operation::Message { tool, .. } => Err(OpError::service_error(format!(
-            "{tool} needs this daemon linked to an orchestrator"
-        ))),
+        Operation::Message { tool, .. } => Err(needs_link(tool)),
         read => {
             blocking(move || {
                 let requester = Requester::Local(resolve_caller(&state, caller)?.0);

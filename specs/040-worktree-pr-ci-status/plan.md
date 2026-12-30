@@ -31,8 +31,8 @@ The design rests on five decisions:
    the rate-limit pause ([R9](./research.md#r9--the-request-limit-read-the-reset-time-from-the-response-headers)),
    the schedule ([R8](./research.md#r8--the-schedule-a-render-free-reducer-one-timer-subscribed-only-when-needed))
    and staleness ([R13](./research.md#r13--staleness-and-the-clock)).
-4. **The switch is a service-owned setting, off by default**
-   ([R12](./research.md#r12--the-switch-a-service-owned-setting-off-by-default)), so the daemon's
+4. **The switch is a service-owned setting, on by default**
+   ([R12](./research.md#r12--the-switch-a-service-owned-setting-on-by-default)), so the daemon's
    existing `SettingsChanged` broadcast turns every window on or off at once.
 5. **The indicator is a new shared component** in the row's trailing slot
    ([R14](./research.md#r14--the-indicator-a-shared-component-in-the-rows-trailing-slot)); a row
@@ -94,9 +94,10 @@ Settings control; the sidebar row, tooltip and row menu extended; user guide and
   removal suggestion leads to the existing Delete action and its confirmation (FR-016). The new git
   reads are read-only and go through the `Git` trait in the daemon. The "Default" entry gets no
   indicator (FR-007).
-- [x] **IV. Local-First Storage (NON-NEGOTIABLE)**: PASS. GitHub is contacted only after the user
-  turns on a switch that says what is read, how often and what is sent (FR-029, FR-030), and only
-  with the repository identity and branch names (FR-031). Offline, every existing function works and
+- [x] **IV. Local-First Storage (NON-NEGOTIABLE)**: PASS. GitHub is the git host the user configured
+  with a token, which the principle exempts from the opt-in. The switch says what is read, how often
+  and what is sent (FR-029, FR-030); only the repository identity and branch names are sent (FR-031).
+  Offline, every existing function works and
   the rows simply show no indicator (FR-025). Status is never persisted.
 - [x] **V. Rust + iced Stack**: PASS. Rust and iced only. Types narrow the states: `CheckStatus` is
   only present on an open or draft `PullRequestStatus`; the schedule is an enum (`Idle` /
@@ -148,7 +149,7 @@ No entry in Complexity Tracking.
 | FR-025, FR-026 | `ReadingFailure::Unavailable` clears; no remote → `gh` not run; no notification anywhere (R10) |
 | FR-027 | Reading starts after `RefreshFinished` settled the control (R7) |
 | FR-028 | `gh` owns the sign-in; no anonymous path exists (034 R1); the arguments carry no credential ([pull-request-source §2](./contracts/pull-request-source.md)) |
-| FR-029, FR-030 | `pr_status_enabled`, default false, service-owned; Settings control and its text (R12) |
+| FR-029, FR-030 | `pr_status_enabled`, default true, service-owned; Settings control and its text (R12) |
 | FR-031 | Arguments are `owner`, `name`, branch names ([pull-request-source §2](./contracts/pull-request-source.md)) |
 | FR-032 | No `Serialize`, redacting `Debug`, source gate (R15) |
 | FR-034 | No new platform code (Constitution VI above) |

@@ -1,6 +1,6 @@
 # Data model: Wake a coordinator only when it can act, and group inbox events
 
-Migration `0051_wake_classes.sql`, for `sqlite` and `postgres`, in `crates/micold-orchestrator/migrations/`.
+Migration `0053_wake_classes.sql`, for `sqlite` and `postgres`, in `crates/micold-orchestrator/migrations/`.
 
 ## `message_state` (extended)
 

@@ -630,6 +630,17 @@ The coordinator is told only when something is left:
 | `hand_off_given_up` | The worker did not finish the hand-off, or its pod did not come back for it, with the `reason`. The task stays Done | Check the acceptance lines yourself and close the issue, or make a new task |
 | `answer_undelivered` | The hand-off is over, and the worker did not confirm that it read this answer or message; `text` is what was sent | Make a new task when it asked for more work |
 
+### Review a task's changes
+
+Every task whose worker has started has a **Review changes** button, beside its pull request where it
+has one: on the board card, the workers' lists, the decision dialog and a question about its failed
+checks. It opens the changes of the worker's worktree, per file, on its pull request where there is one.
+
+Write a note, comment on lines, and press **Send feedback**: both reach the task's worker, a parked one
+is brought back, and the task stays in its phase. In CI and REVIEW/SHIP, **Request changes** sends the
+same and returns the task to IMPLEMENT. In REVIEW/SHIP an owner can also **Approve** here. The feedback
+stays in Micold; nothing is posted to the pull request. A viewer reads the changes only.
+
 ### Pull requests
 
 A pull request chip reads `project/repository #number · state · CI status` once a worker
@@ -645,6 +656,16 @@ its failing checks and whether a reviewer asked for changes. The runtime closes 
 task that is **Done**, also when somebody merged the pull request on GitHub, once its [hand-off](#after-the-merge) is over,
 and stops its session once its turn is over. A worker without a task on the board shows **Ready to close** once its latest pull request in each repository
 merged; it becomes *done* when the coordinator closes it.
+
+### CI on the default branch
+
+The runtime tells a running coordinator when GitHub Actions fails on the default branch of a repository of its
+selected projects (`main_ci_failed`), and when the jobs that failed have passed again (`main_ci_recovered`), each
+once and within about a minute of the end of the run. The same failure in the next run is not told again; a job
+that newly breaks is. The runtime starts no fix by itself: the coordinator decides what to do, or asks you.
+There is nothing to switch on, but the project's GitHub token needs *Actions: Read-only* and
+*Metadata: Read-only*; without them the coordinator is told nothing of it.
+[CI on the default branch](agent-tools.md#ci-on-the-default-branch) says what is in the events and when none comes.
 
 ### When a worker needs more
 
@@ -1011,6 +1032,34 @@ that. The new area's next backup replaces the stored one, and the cause stays on
 
 A restore that gets no answer in time does not hold the session back: the session starts, and its
 prompt says restored when the daemon's area turns out to be there, gone when it does not.
+
+## Reading and editing the state area
+
+In the client, open a coordinator's menu and choose **Memory and decisions**. It lists the files of
+the state area and shows one; a wide window shows the list beside the file.
+
+- The owner and operators can edit `memory.md`, `decisions.md` and the files under `notes/`.
+  `ledger.md` and `coordinator.toml` are read-only, and a viewer reads everything and changes
+  nothing. No agent session has a tool for any of this.
+- A save is its own commit, `User edits <path>`, and the coordinator gets a `state_changed` event
+  that tells it to read the file again.
+- If the file changed since you opened it, nothing is saved: your text stays in the field, and you
+  choose to reload or to save yours over it. A line that the coordinator appends in the same
+  milliseconds as your save can still be replaced.
+- The coordinator's daemon must be online. A file over 256 KiB, or that is not text, is not shown.
+
+## Implementation rules
+
+Each project has one text of **Implementation rules** (in the project's settings, at most 16 KiB):
+how its tasks are to be done. The owner and operators edit it.
+
+- A worker's session of a task of the project starts with the rules in its instructions, also when
+  the project's own role prompt or flow replaces the standard text. The rules allow nothing that
+  the runtime forbids.
+- The coordinators that selected the project get the rules when they start. When the rules change,
+  they and the running workers get a `rules_changed` event with the new text.
+- They differ from the `instructions` [worker setting](#a-pod-for-each-worker), which adds to the
+  agent's set-up in a pod and which a coordinator may propose. No agent changes the rules.
 
 ## Permissions of a coordinator's session
 

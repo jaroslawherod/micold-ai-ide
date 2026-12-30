@@ -140,6 +140,8 @@ pub struct DaemonState {
     /// How the MCP tools reach the other daemons of a project: set while the orchestrator link is
     /// up and its orchestrator listed `mcp-peer/1` (#1727, FR-009).
     peer_gateway: Mutex<Option<Arc<dyn crate::platform::mcp::peer::PeerGateway>>>,
+    /// Whether this daemon dials an orchestrator, linked now or not (#3243).
+    dials_orchestrator: std::sync::atomic::AtomicBool,
     /// The commit watcher of each coordinator state area on this daemon, by coordinator id (#2460
     /// FR-019): started when an area is created or found at boot, dropped when it is removed.
     area_watches: Mutex<BTreeMap<String, crate::coordination::state_area::AreaWatch>>,
@@ -157,6 +159,11 @@ pub struct DaemonState {
     /// What each task's order said of its worker's failed checks and conflicts (#3072).
     held_fix_rules:
         crate::platform::held_fix_rule::HeldFixRules<micold_core::coordination::work_order::TaskId>,
+    /// The implementation rules of the tasks here (#3160), held as `held_fix_rules`.
+    held_rules: crate::platform::held_fix_rule::HeldFixRules<
+        micold_core::coordination::work_order::TaskId,
+        String,
+    >,
     /// The one-time upgrade notice of the explicit session environment, once the data directory
     /// is known (#2175, FR-046).
     env_notice: std::sync::OnceLock<crate::sessions::env_notice::EnvNotice>,
@@ -1455,6 +1462,16 @@ struct LeavingSessions {
     _held: crate::access::secrets::Leaving,
 }
 
+/// [`DaemonState::review_prepare`]'s answer.
+struct Prepared {
+    kind: micold_core::review::prompt::EntryKind,
+    /// The pull request whose drafts these are; `None` for the working tree's.
+    pr: Option<u64>,
+    /// The drafts the prompt calls outdated, sorted.
+    judged: Vec<micold_core::review::comment::CommentId>,
+    context: Option<micold_core::review::prompt::PrContext>,
+}
+
 impl DaemonState {
     /// Make a crashed session wait the unit ladder's backoff (10 s, then 30 s) before its respawn.
     pub fn enable_respawn_backoff(&self) {
@@ -1523,6 +1540,7 @@ impl DaemonState {
             deferred_respawns: Mutex::new(HashMap::new()),
             respawn_backoff: std::sync::atomic::AtomicBool::new(false),
             peer_gateway: Mutex::new(None),
+            dials_orchestrator: Default::default(),
             area_watches: Mutex::new(BTreeMap::new()),
             dirty_areas: Arc::default(),
             worktrees: Arc::clone(&worktrees),
@@ -1536,6 +1554,7 @@ impl DaemonState {
             secrets: Arc::default(),
             held_trackers: crate::trackers::held_trackers::HeldTrackers::default(),
             held_fix_rules: crate::platform::held_fix_rule::HeldFixRules::default(),
+            held_rules: crate::platform::held_fix_rule::HeldFixRules::default(),
             env_notice: std::sync::OnceLock::new(),
             memory: crate::platform::memory::MemoryHub::default(),
             loadavg_path: std::sync::OnceLock::new(),
@@ -2069,6 +2088,34 @@ impl DaemonState {
             self.refresh_worktrees(area.repo());
         }
         Ok(restore)
+    }
+
+    /// List, read or write the files of `coordinator`'s area (`CoordinatorAreaFiles`, #3160). A
+    /// write marks the area for its backup: it commits itself, so the watcher sees nothing left.
+    /// `NotFound` `area_missing` when the area is not there. **Blocking**.
+    pub fn coordinator_area_files(
+        &self,
+        coordinator: &str,
+        ask: micold_core::platform::area_files::AreaFilesAsk,
+    ) -> io::Result<micold_core::platform::area_files::AreaFilesAnswer> {
+        use micold_core::platform::area_files::AreaFilesAsk;
+        let missing = || {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                crate::platform::server::AREA_MISSING,
+            )
+        };
+        let data = self.data_dir().ok_or_else(missing)?;
+        let area = crate::coordination::state_area::StateArea::at(data, coordinator)?;
+        if !area.exists_once_shaped() {
+            return Err(missing());
+        }
+        let writes = matches!(ask, AreaFilesAsk::Write { .. });
+        let answer = area.files(ask);
+        if writes {
+            self.dirty_areas.mark(coordinator);
+        }
+        answer
     }
 
     /// Replace the area's `ledger.md` and commit it (`CoordinatorLedgerWrite`). `NotFound` when
@@ -3173,6 +3220,7 @@ impl DaemonState {
         let launch = uuid::Uuid::new_v4().to_string();
         let project = self.project_name_of(id);
         let worktrees = self.worktrees_of(id);
+        let rules = self.task_at(cwd).and_then(|task| self.held_rules.of(&task));
         let launch = FlowLaunch {
             id: &launch,
             workspace: cwd,
@@ -3181,6 +3229,7 @@ impl DaemonState {
             auto_fix: self
                 .task_at(cwd)
                 .and_then(|task| self.held_fix_rules.of(&task)),
+            rules: rules.as_deref(),
         };
         self.task_flows()?.launch(&flow, &launch).map(Some)
     }
@@ -3216,6 +3265,7 @@ impl DaemonState {
         let facts = RoleFacts {
             project: self.project_name_of(id),
             auto_fix: task.as_ref().and_then(|task| self.held_fix_rules.of(task)),
+            rules: task.as_ref().and_then(|task| self.held_rules.of(task)),
             task: task.map(|task| task.as_str().to_owned()),
         };
         let extension_path = spec
@@ -4004,6 +4054,18 @@ impl DaemonState {
             .clone()
     }
 
+    /// Whether this daemon dials an orchestrator, so that a missing gateway is a lost link.
+    pub fn dials_orchestrator(&self) -> bool {
+        self.dials_orchestrator
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Records that this daemon dials an orchestrator; the link's start says so.
+    pub fn set_dials_orchestrator(&self) {
+        self.dials_orchestrator
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
     /// Install or clear the gateway with the orchestrator link's state (#1727).
     pub fn set_peer_gateway(
         &self,
@@ -4174,6 +4236,7 @@ impl DaemonState {
                 self.task_env_with(held, any, author, missing, true)
             })?;
         self.held_fix_rules.hold(&access.task_id, access.auto_fix);
+        self.held_rules.hold(&access.task_id, access.rules.clone());
         Ok(())
     }
 
@@ -4496,6 +4559,7 @@ impl DaemonState {
     fn end_held(&self, task: &micold_core::coordination::work_order::TaskId) {
         self.held_trackers.end(task);
         self.held_fix_rules.end(task);
+        self.held_rules.end(task);
     }
 
     /// BUG-2222: the session an agent starts with the MCP tools in `cwd` gets the task of the
@@ -5436,6 +5500,16 @@ impl DaemonState {
         &self.held_trackers
     }
 
+    /// The implementation rules held for each task's worker (#3160).
+    pub fn held_rules(
+        &self,
+    ) -> &crate::platform::held_fix_rule::HeldFixRules<
+        micold_core::coordination::work_order::TaskId,
+        String,
+    > {
+        &self.held_rules
+    }
+
     /// The rule each task's order gave its worker (#3072).
     pub fn held_fix_rules(
         &self,
@@ -5958,81 +6032,23 @@ impl DaemonState {
         crate::review::comments::Refusal,
     > {
         use micold_core::platform::protocol::messages::{ErrorKind, OperationResult};
-        use micold_core::review::prompt::EntryKind;
         let asked = tokio::time::Instant::now();
-        let kind = if worktree_dir.is_empty() {
-            EntryKind::Default
-        } else {
-            EntryKind::Worktree
-        };
-        // W20: a pull request's send is checked before anything else.
-        let checked = pr
-            .map(|pr| Self::checked_pr_send(pr, worktree_dir))
-            .transpose()?;
-        let scope = checked
-            .as_ref()
-            .map_or(micold_core::review::comment::Scope::WorkingTree, |pr| {
-                micold_core::review::comment::Scope::PullRequest(pr.number)
-            });
-        let drafts = {
-            let mut inner = self.lock();
-            Self::check_entry_locked(&inner, project, worktree_dir)?;
-            let inner = &mut *inner;
-            inner
-                .reviews
-                .drafts(&inner.catalog, project, worktree_dir, scope)
-        };
-        let root = crate::platform::catalog::location_of(worktree_dir).cwd(project);
-        let (mut judged, moves, context) = match checked {
-            // W20: read the checked-out branch and each recorded commit, off the state lock. A
-            // pull request's comments are never relocated against the working tree.
-            Some(pr) => {
-                let context = Self::pr_context(&root, pr, &drafts).await;
-                (outdated.to_vec(), Vec::new(), Some(context))
-            }
-            // W16: find where each Draft's code is now, reading files off the state lock.
-            None => {
-                let located_drafts = drafts.clone();
-                let relocated = tokio::task::spawn_blocking(move || {
-                    crate::review::comments::relocate(&root, &located_drafts)
-                })
-                .await
-                .unwrap_or_default();
-                // The client's verdict stands for removed-side comments only.
-                let mut judged = relocated.outdated;
-                judged.extend(
-                    drafts
-                        .iter()
-                        .filter(|c| {
-                            c.side == micold_core::review::Side::Old && outdated.contains(&c.id)
-                        })
-                        .map(|c| c.id),
-                );
-                (judged, relocated.moves, None)
-            }
-        };
-        judged.sort();
-        judged.dedup();
+        let Prepared {
+            kind,
+            pr: number,
+            judged,
+            context,
+        } = self
+            .review_prepare(project, worktree_dir, outdated, pr)
+            .await?;
+        let scope = number.map_or(
+            micold_core::review::comment::Scope::WorkingTree,
+            micold_core::review::comment::Scope::PullRequest,
+        );
         let (snapshot, candidates) = {
             let mut inner = self.lock();
             Self::check_entry_locked(&inner, project, worktree_dir)?;
             let inner = &mut *inner;
-            if !moves.is_empty() {
-                let moved = inner.reviews.apply_edit(
-                    &inner.catalog,
-                    project,
-                    worktree_dir,
-                    micold_core::platform::protocol::messages::ReviewEditOp::Reanchor { moves },
-                    micold_core::platform::unix_time::unix_secs(),
-                );
-                match moved {
-                    Ok(Some(msg)) => Self::broadcast_locked(inner, vec![msg]),
-                    Ok(None) => {}
-                    Err(refusal) => {
-                        tracing::warn!(entry = worktree_dir, %refusal.message, "moved comments not written");
-                    }
-                }
-            }
             let (snapshot, msg) = inner.reviews.begin_send(
                 &inner.catalog,
                 project,
@@ -6085,6 +6101,171 @@ impl DaemonState {
                 Err(crate::review::comments::Refusal { kind, message })
             }
         }
+    }
+
+    /// What a send or a render of entry `worktree_dir`'s drafts is built from: the drafts' places
+    /// are found anew first (W16), and a pull request's context read (W20).
+    async fn review_prepare(
+        self: &Arc<Self>,
+        project: &Path,
+        worktree_dir: &str,
+        outdated: &[micold_core::review::comment::CommentId],
+        pr: Option<&micold_core::platform::protocol::messages::PrSend>,
+    ) -> Result<Prepared, crate::review::comments::Refusal> {
+        use micold_core::review::prompt::EntryKind;
+        let kind = if worktree_dir.is_empty() {
+            EntryKind::Default
+        } else {
+            EntryKind::Worktree
+        };
+        // W20: a pull request's send is checked before anything else.
+        let checked = pr
+            .map(|pr| Self::checked_pr_send(pr, worktree_dir))
+            .transpose()?;
+        let number = checked.as_ref().map(|pr| pr.number);
+        let scope = number.map_or(
+            micold_core::review::comment::Scope::WorkingTree,
+            micold_core::review::comment::Scope::PullRequest,
+        );
+        let drafts = {
+            let mut inner = self.lock();
+            Self::check_entry_locked(&inner, project, worktree_dir)?;
+            let inner = &mut *inner;
+            inner
+                .reviews
+                .drafts(&inner.catalog, project, worktree_dir, scope)
+        };
+        let root = crate::platform::catalog::location_of(worktree_dir).cwd(project);
+        let (mut judged, moves, context) = match checked {
+            // W20: read the checked-out branch and each recorded commit, off the state lock. A
+            // pull request's comments are never relocated against the working tree.
+            Some(pr) => {
+                let context = Self::pr_context(&root, pr, &drafts).await;
+                (outdated.to_vec(), Vec::new(), Some(context))
+            }
+            // W16: find where each Draft's code is now, reading files off the state lock.
+            None => {
+                let located_drafts = drafts.clone();
+                let relocated = tokio::task::spawn_blocking(move || {
+                    crate::review::comments::relocate(&root, &located_drafts)
+                })
+                .await
+                .unwrap_or_default();
+                // The client's verdict stands for removed-side comments only.
+                let mut judged = relocated.outdated;
+                judged.extend(
+                    drafts
+                        .iter()
+                        .filter(|c| {
+                            c.side == micold_core::review::Side::Old && outdated.contains(&c.id)
+                        })
+                        .map(|c| c.id),
+                );
+                (judged, relocated.moves, None)
+            }
+        };
+        judged.sort();
+        judged.dedup();
+        if !moves.is_empty() {
+            let mut inner = self.lock();
+            Self::check_entry_locked(&inner, project, worktree_dir)?;
+            let inner = &mut *inner;
+            let moved = inner.reviews.apply_edit(
+                &inner.catalog,
+                project,
+                worktree_dir,
+                micold_core::platform::protocol::messages::ReviewEditOp::Reanchor { moves },
+                micold_core::platform::unix_time::unix_secs(),
+            );
+            match moved {
+                Ok(Some(msg)) => Self::broadcast_locked(inner, vec![msg]),
+                Ok(None) => {}
+                Err(refusal) => {
+                    tracing::warn!(entry = worktree_dir, %refusal.message, "moved comments not written");
+                }
+            }
+        }
+        Ok(Prepared {
+            kind,
+            pr: number,
+            judged,
+            context,
+        })
+    }
+
+    /// The prompt [`Self::review_send`] would type for entry `worktree_dir`'s drafts, and their
+    /// ids (#3178).
+    pub async fn review_render(
+        self: &Arc<Self>,
+        project: &Path,
+        worktree_dir: &str,
+        pr: Option<&micold_core::platform::protocol::messages::PrSend>,
+    ) -> Result<
+        micold_core::platform::protocol::messages::OperationResult,
+        crate::review::comments::Refusal,
+    > {
+        use micold_core::platform::protocol::messages::OperationResult;
+        let empty = || OperationResult::ReviewRendered {
+            text: String::new(),
+            ids: Vec::new(),
+        };
+        let Prepared {
+            kind,
+            pr: number,
+            judged,
+            context,
+        } = self.review_prepare(project, worktree_dir, &[], pr).await?;
+        let scope = number.map_or(
+            micold_core::review::comment::Scope::WorkingTree,
+            micold_core::review::comment::Scope::PullRequest,
+        );
+        let mut inner = self.lock();
+        Self::check_entry_locked(&inner, project, worktree_dir)?;
+        let inner = &mut *inner;
+        let drafts = inner
+            .reviews
+            .drafts(&inner.catalog, project, worktree_dir, scope);
+        if drafts.is_empty() {
+            return Ok(empty());
+        }
+        let snapshot = inner.reviews.preview_send(
+            &inner.catalog,
+            project,
+            worktree_dir,
+            kind,
+            (scope, context.as_ref()),
+            &judged,
+        )?;
+        Ok(OperationResult::ReviewRendered {
+            text: snapshot.prompt,
+            ids: snapshot.ids,
+        })
+    }
+
+    /// Mark the drafts `ids` of entry `worktree_dir` sent (#3178).
+    pub fn review_mark_sent(
+        &self,
+        project: &Path,
+        worktree_dir: &str,
+        ids: &[micold_core::review::comment::CommentId],
+    ) -> Result<
+        micold_core::platform::protocol::messages::OperationResult,
+        crate::review::comments::Refusal,
+    > {
+        let mut inner = self.lock();
+        Self::check_entry_locked(&inner, project, worktree_dir)?;
+        let inner = &mut *inner;
+        let marked = inner.reviews.mark_sent(
+            &inner.catalog,
+            project,
+            worktree_dir,
+            ids,
+            micold_core::platform::unix_time::unix_secs(),
+        );
+        if let Some(msg) = marked {
+            Self::broadcast_locked(inner, vec![msg]);
+        }
+        Ok(micold_core::platform::protocol::messages::OperationResult::Ack)
     }
 
     /// A pull request's send as the wire carries it, checked (W20): the rules of W18 for the
@@ -11837,7 +12018,10 @@ impl DaemonState {
     /// Change `session`'s input by what its process `process` reported, then go on with what it gives
     /// the CLI now. `change` is told whether `process` is the one that runs. `turn_changed`: another
     /// turn of it is open than before the report, or none. **Blocking**: it writes the delivery.
-    pub fn input_reported(
+    ///
+    /// `change` runs under the locks of the state and of the queues: it must not take either, write to
+    /// the CLI or wait.
+    pub(crate) fn input_reported(
         &self,
         session: SessionId,
         process: u64,

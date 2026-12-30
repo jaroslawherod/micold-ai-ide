@@ -10,7 +10,9 @@ use micold_core::coordination::briefing::{ledger_mirror, Briefing};
 use micold_core::coordination::coordinator::{CoordinatorRecord, SessionPicks};
 use micold_core::coordination::coordinator_pod::{Placement, PodState};
 use micold_core::coordination::unit::CoordinatorId;
+use micold_core::coordination::wake::CoordinatorEvent;
 use micold_core::fleet::store::{CoordinatorStore as _, UnitStore as _};
+use micold_core::platform::area_files::{AreaFilesAnswer, AreaFilesAsk};
 use micold_core::platform::client_api::messages::WorkerLoss;
 use micold_core::platform::client_api::messages::{
     CoordinatorBackupView, CoordinatorRuntimeView, ErrorCode,
@@ -20,6 +22,7 @@ use micold_core::sessions::session::AiCli;
 
 use super::coordinator_runtime_store::{AreaRow, AreaState, RuntimeRow};
 use super::daemons::{CoordinatorHost, ListSessions, StateAreas};
+use super::messages::{store_event, MessageEnv, Pointer};
 use super::worker_loss::Accept;
 use crate::coordination::service::CoordinationService;
 use crate::fleet::directory::ApiError;
@@ -57,6 +60,13 @@ pub enum AreaAsk {
         /// The mirror's text.
         content: String,
     },
+    /// List, read or write the area's files for the user (#3160).
+    Files {
+        /// The coordinator's id.
+        coordinator: String,
+        /// What is asked.
+        ask: AreaFilesAsk,
+    },
     /// Remove the area and its sessions.
     Remove {
         /// The coordinator's id.
@@ -91,6 +101,11 @@ impl AreaAsk {
                 req,
                 coordinator,
                 content,
+            },
+            Self::Files { coordinator, ask } => ClientMsg::CoordinatorAreaFiles {
+                req,
+                coordinator,
+                ask,
             },
             Self::Remove { coordinator } => ClientMsg::CoordinatorAreaRemove { req, coordinator },
         }
@@ -241,8 +256,9 @@ pub async fn start_in_area(
     briefing: Option<String>,
 ) -> Result<AreaSession, ApiError> {
     let coordinator = record.id.to_string();
-    let (orders, defaults) = blocking({
+    let (orders, defaults, rules) = blocking({
         let (coordinator, daemon) = (coordinator.clone(), daemon.to_owned());
+        let (coordination, projects) = (Arc::clone(&coordination), record.projects.clone());
         move || {
             let store = &coordination.coordinator_runtime;
             let recorded = store.areas_of(&coordinator).map_err(internal)?;
@@ -258,13 +274,15 @@ pub async fn start_in_area(
             }
             let orders = super::holds::briefed_orders(&coordination.queue_env(), &coordinator)
                 .map_err(|e| ApiError::new(ErrorCode::Internal, e.message))?;
-            Ok((orders, coordination.default_models_for_start()))
+            let rules = coordination.rules_of_projects(&projects);
+            Ok((orders, coordination.default_models_for_start(), rules))
         }
     })
     .await?;
     let briefing = briefing
         .unwrap_or_else(|| Briefing::first(record.name.clone(), record.projects.clone()).render())
         + &orders;
+    let briefing = micold_core::coordination::briefing::append_rules(briefing, &rules);
     let started = directory
         .coordinator_area(
             daemon,
@@ -313,6 +331,89 @@ pub async fn write_mirror(
     if let Err(error) = directory.coordinator_area(daemon, ask).await {
         tracing::warn!(daemon, error = %error.message, "the coordinator ledger was not written");
     }
+}
+
+/// The files of `coordinator`'s state area (#3160), asked of the daemon that holds it. A write
+/// that was stored is told to the coordinator; its pointer, if any, comes back to be typed.
+/// Refused `area_missing` for a coordinator that was never started, `daemon_offline` and
+/// `daemon_too_old`.
+pub async fn area_files(
+    directory: &dyn StateAreas,
+    coordination: Arc<CoordinationService>,
+    coordinator: String,
+    ask: AreaFilesAsk,
+) -> Result<(AreaFilesAnswer, Option<Pointer>), ApiError> {
+    let row = blocking({
+        let (coordination, coordinator) = (Arc::clone(&coordination), coordinator.clone());
+        move || live(&coordination, &coordinator).map(|(_, row)| row)
+    })
+    .await?;
+    let daemon = row.and_then(|row| row.instance).ok_or_else(|| {
+        ApiError::refused(
+            "area_missing",
+            "this coordinator has no state area yet: start it once",
+        )
+    })?;
+    let written = match &ask {
+        AreaFilesAsk::Write { path, .. } => Some(path.clone()),
+        AreaFilesAsk::List | AreaFilesAsk::Read { .. } => None,
+    };
+    let ask = AreaAsk::Files {
+        coordinator: coordinator.clone(),
+        ask,
+    };
+    let answered = directory
+        .coordinator_area(&daemon, ask)
+        .await
+        .map_err(offline_refused)?;
+    let OperationResult::CoordinatorAreaFiles(answer) = answered else {
+        return Err(ApiError::new(
+            ErrorCode::Internal,
+            "the daemon gave no state area files",
+        ));
+    };
+    let pointer = match (&answer, written) {
+        (AreaFilesAnswer::Written { version }, Some(path)) => {
+            let (version, coordination) = (version.clone(), Arc::clone(&coordination));
+            blocking(move || Ok(state_changed(&coordination, &coordinator, &path, &version)))
+                .await?
+        }
+        _ => None,
+    };
+    Ok((answer, pointer))
+}
+
+/// Tell `coordinator` that the user changed `path`. The write is stored whether or not the event
+/// is: a failure is logged.
+fn state_changed(
+    coordination: &CoordinationService,
+    coordinator: &str,
+    path: &str,
+    version: &str,
+) -> Option<Pointer> {
+    let now = coordination.now();
+    let body = serde_json::json!({
+        "path": path,
+        "next": "the user changed this file of your state area: read it again before you go on, \
+                 and keep what they wrote",
+    });
+    let env = MessageEnv {
+        messages: &*coordination.messages,
+        units: &*coordination.units,
+        now,
+    };
+    store_event(
+        &env,
+        coordinator,
+        &format!("state_changed:{path}:{version}:{now}"),
+        CoordinatorEvent::StateChanged,
+        &format!("The user changed {path}"),
+        &body.to_string(),
+    )
+    .unwrap_or_else(|error| {
+        tracing::warn!(coordinator, path, error = %error.message, "the change was not told");
+        None
+    })
 }
 
 /// `start_coordinator` (US2.3, FR-005): a `failed` coordinator with a dedicated pod begins a new

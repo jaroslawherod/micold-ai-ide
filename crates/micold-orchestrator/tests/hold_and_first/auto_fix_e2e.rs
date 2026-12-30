@@ -6,14 +6,12 @@ use micold_orchestrator::coordination::auto_fix::go_ahead_request;
 
 use super::*;
 
-const REQUEST: u64 = 3072;
-
 impl Rig {
-    /// Pull request [`REQUEST`] into `release/2` at `head`, with green checks, which GitHub calls
+    /// The rig's pull request into `release/2` at `head`, with green checks, which GitHub calls
     /// `mergeable`.
     async fn release_pull(&self, head: &str, mergeable: &str) {
         let more = json!({"base": "release/2", "mergeable": mergeable});
-        self.checks(REQUEST, head, Some("SUCCESS"), more).await;
+        self.checks(self.pull, head, Some("SUCCESS"), more).await;
     }
 
     /// The bodies of the `returned` messages that the worker of `task` has to read.
@@ -26,13 +24,23 @@ impl Rig {
 
     /// Orchestrator and daemon end, and others start on the same data.
     async fn restart_both(self) -> Self {
-        let Self { api, daemon, home } = self;
+        let Self {
+            api,
+            daemon,
+            home,
+            pull,
+        } = self;
         drop(daemon);
         let dir = api.stop().await;
         let api = Api::start_tokens_in(dir, fast(), |_, _| {}).await;
         let projects = vec![(home.path().join("p"), true, vec![])];
         let daemon = link(&api, mcp::state_over(projects, home.path())).await;
-        Self { api, daemon, home }
+        Self {
+            api,
+            daemon,
+            home,
+            pull,
+        }
     }
 
     /// The user sets the override of `task`.
@@ -49,8 +57,8 @@ impl Rig {
         self.sets(&task, "off").await;
         let dir = self.start_worker(&task).await;
         at_work(&dir).await;
-        self.to_ci(&task, REQUEST).await;
-        self.checks(REQUEST, "h1", Some("FAILURE"), Value::Null)
+        self.to_ci(&task, self.pull).await;
+        self.checks(self.pull, "h1", Some("FAILURE"), Value::Null)
             .await;
         until("the task waits for the go-ahead", 30, async || {
             let blocks = self.item(&task).await.blocks();
@@ -126,7 +134,7 @@ async fn a_conflict_goes_back_to_the_worker_until_it_is_resolved() {
     let task = rig.enqueue("Fix the login").await;
     let dir = rig.start_worker(&task).await;
     at_work(&dir).await;
-    rig.to_ci(&task, REQUEST).await;
+    rig.to_ci(&task, rig.pull).await;
 
     rig.release_pull("h1", "CONFLICTING").await;
     until("the worker is told of the conflict", 30, async || {
@@ -148,7 +156,7 @@ async fn a_conflict_goes_back_to_the_worker_until_it_is_resolved() {
     assert!(next.contains(method), "{next}");
 
     let session = rig.session(&task).await;
-    let report = json!({"number": REQUEST});
+    let report = json!({"number": rig.pull});
     let refused = rig.call_as(&session, "report_pr", report.clone()).await;
     let refused = refused.unwrap_err();
     assert!(refused.starts_with("conflict_not_resolved"), "{refused}");
@@ -220,17 +228,7 @@ async fn a_worker_starts_with_the_rule_of_its_task() {
 async fn a_user_goes_on_in_the_browser() {
     let rig = Rig::start().await;
     let task = rig.waits_for_the_user().await;
-    let client = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/client");
-    let mut browser = tokio::process::Command::new("npx");
-    browser
-        .args(["playwright", "test", "-c", "playwright.real.config.ts"])
-        .arg("coordinator-auto-fix")
-        .current_dir(client)
-        .env("MICOLD_REAL_ORCHESTRATOR", rig.api.addr.to_string())
-        .env(
-            "MICOLD_REAL_TOKEN",
-            micold_orchestrator::access::authn::STATIC_TOKEN,
-        );
+    let mut browser = rig.api.browser("coordinator-auto-fix");
     let ran = browser.status().await.expect("npx runs");
     assert!(ran.success(), "the browser's part failed: {ran}");
     rig.comes_back(&task).await;
