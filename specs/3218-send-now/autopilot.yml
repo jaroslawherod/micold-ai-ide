@@ -239,6 +239,12 @@ reviews:
     snapshot: "b6be8f5098ebf6bbd405c7e72881aede58e46cd3:0bc53f6e03b351575b6f97afea510930b01a8459"
     head: 0bc53f6e03b351575b6f97afea510930b01a8459
     verdict: "CLEAN: scoped to the changes after round 3 and the merge of main; not counted"
+  - review: Review A
+    round: 5
+    scope: M1
+    snapshot: "ca5f2ae3523ad6f42c760c51d8cbc8874de783ab:143ed8b94e6eab3014ae46f0a72e9da2d67ce227"
+    head: 143ed8b94e6eab3014ae46f0a72e9da2d67ce227
+    verdict: "CLEAN: scoped to the red CI fix and the merge of main; 1 MINOR on the PR body, declined (the note stays as the coordinator asked); not counted"
 declined:
   - milestone: M1
     review: A
