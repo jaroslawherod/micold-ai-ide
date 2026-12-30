@@ -60,5 +60,6 @@ One row for each task of a `capacity_free` that still counts for FR-015. Written
 |---|---|---|
 | `Wakes` row for each coordinator | `owed`; the last typing: session, time, number | a line that is due is found by the stored state; a repetition is found again after 30 seconds at rest |
 | `Wakes` | the coordinators a line is being typed for | empty |
+| the capacity watch (`messages.rs#watch_worker_exits`), which passes `board_tick` whether no room is known | when the process started; the daemons that were online since then (research R10) | starts anew, so for 15 minutes at most no room can mean that it is not known |
 | `Outbox` | the coordinators that were asked for (research R5) | empty; the first tick looks at all |
 | `UnitSupervisor` row for each unit | `active_at`, `ended_at` | filled by the daemon's next report |
