@@ -579,10 +579,10 @@ pub fn admit(
     };
     let mut flow_refused = false;
     let mut start = || {
-        if project.is_some() && refused {
-            access(None)?;
-        }
         if refused {
+            if project.is_some() {
+                access(None)?;
+            }
             // The rules refuse it as the board stands: `take` says why, and blocks what is to be blocked.
             // When it does not, the board moved in between, and the task is judged as any other (#3060, R5).
             take(env, coordinator, selection, task, fast_path, None)?;
@@ -608,11 +608,15 @@ pub fn admit(
             }
         }
     };
-    let started = start();
+    let mut started = start();
     // The coordinator acted on its task: auto-start may try it again (#2910). Only now, or it could take
     // a held task while this start is still judged, and this one would be refused as already started.
     if project.is_some() && !flow_refused {
         env.queue.set_held(task, false).map_err(internal)?;
+        // The claim read the task before this.
+        if let Ok(started) = &mut started {
+            started.held = false;
+        }
     }
     started
 }
