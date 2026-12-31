@@ -1651,10 +1651,28 @@ export type ClientRequest1 =
       on: boolean;
       type: "set_coordinator_auto_fix";
     }
-  | ({
-      setting: "approval";
-      value: Approval | null;
-    } & {
+  | ((
+      | {
+          setting: "approval";
+          value: Approval | null;
+        }
+      | {
+          setting: "max_ci_bounces";
+          value: number | null;
+        }
+      | {
+          setting: "auto_start";
+          value: OnOff | null;
+        }
+      | {
+          setting: "max_waiting_in_plan";
+          value: number | null;
+        }
+      | {
+          setting: "review_reminder_hours";
+          value: number | null;
+        }
+    ) & {
       /**
        * What the preview named, needed where the change lets merges go without approval.
        */
@@ -1665,10 +1683,16 @@ export type ClientRequest1 =
       coordinator: string;
       type: "set_coordinator_setting";
     })
-  | ({
-      setting: "approval";
-      value: Approval | null;
-    } & {
+  | ((
+      | {
+          setting: "approval";
+          value: Approval | null;
+        }
+      | {
+          setting: "max_ci_bounces";
+          value: number | null;
+        }
+    ) & {
       /**
        * What the preview named, needed where the change lets merges go without approval or
        * lifts a "required" of linked tasks.
@@ -2188,6 +2212,10 @@ export type TrackerOrigin = "default" | "migrated" | "user";
  * Whether a merge needs the owner's approval.
  */
 export type Approval = "required" | "not_required";
+/**
+ * The choices of `auto_start`.
+ */
+export type OnOff = "on" | "off";
 /**
  * A change of the approval that an owner is about to make.
  */
@@ -6061,6 +6089,22 @@ export interface CoordinatorSettingsRow {
    * while on.
    */
   auto_fix: CoordinatorSettingRow2;
+  /**
+   * Whether queued tasks start by themselves.
+   */
+  auto_start?: CoordinatorSettingRow2;
+  /**
+   * How often failed checks return a task before a user is asked.
+   */
+  max_ci_bounces?: CoordinatorSettingRow3;
+  /**
+   * The most items of a project that wait in PLAN before its tasks stop starting.
+   */
+  max_waiting_in_plan?: CoordinatorSettingRow3;
+  /**
+   * Hours in REVIEW/SHIP after which the user is reminded of a task.
+   */
+  review_reminder_hours?: CoordinatorSettingRow3;
 }
 /**
  * One setting of a coordinator.
@@ -6113,6 +6157,36 @@ export interface SettingInProject2 {
    * The value.
    */
   in_force: boolean;
+  /**
+   * The project's registry identity.
+   */
+  project: string;
+  /**
+   * Its level.
+   */
+  source: SettingSource;
+}
+/**
+ * One setting of a coordinator.
+ */
+export interface CoordinatorSettingRow3 {
+  /**
+   * What its tasks get per project it may use.
+   */
+  projects: SettingInProject3[];
+  /**
+   * The coordinator's own value.
+   */
+  value?: number | null;
+}
+/**
+ * What a coordinator's tasks of one project get.
+ */
+export interface SettingInProject3 {
+  /**
+   * The value.
+   */
+  in_force: number;
   /**
    * The project's registry identity.
    */
@@ -6233,6 +6307,22 @@ export interface OverriddenBy {
    * Coordinators of the project with their own approval.
    */
   approval?: SettingCoordinator[];
+  /**
+   * Those with their own automatic start.
+   */
+  auto_start?: SettingCoordinator[];
+  /**
+   * Those with their own limit of failed attempts.
+   */
+  max_ci_bounces?: SettingCoordinator[];
+  /**
+   * Those with their own number of waiting tasks.
+   */
+  max_waiting_in_plan?: SettingCoordinator[];
+  /**
+   * Those with their own hours until a reminder.
+   */
+  review_reminder_hours?: SettingCoordinator[];
 }
 /**
  * A coordinator that has a value of its own.
@@ -7261,6 +7351,10 @@ export interface TaskSettingsRow {
    * Whether its merge needs the owner's approval.
    */
   approval: TaskSettingRow;
+  /**
+   * How often failed checks return it before a user is asked.
+   */
+  max_ci_bounces?: TaskSettingRow2 | null;
 }
 /**
  * One setting of a task: what its control shows.
@@ -7291,6 +7385,40 @@ export interface SettingInForce {
    * The value.
    */
   in_force: Approval;
+  /**
+   * Its level.
+   */
+  source: SettingSource;
+}
+/**
+ * One setting of a task: what its control shows.
+ */
+export interface TaskSettingRow2 {
+  /**
+   * The choice shown; absent is "default". A "required" of a linked task is shown here too.
+   */
+  choice?: number | null;
+  /**
+   * What choosing "default" would put in force.
+   */
+  default: SettingInForce2;
+  /**
+   * The value in force.
+   */
+  in_force: number;
+  /**
+   * Its level.
+   */
+  source: SettingSource;
+}
+/**
+ * A value in force and where it comes from (#3247, FR-019).
+ */
+export interface SettingInForce2 {
+  /**
+   * The value.
+   */
+  in_force: number;
   /**
    * Its level.
    */

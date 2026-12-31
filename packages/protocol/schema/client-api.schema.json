@@ -5322,6 +5322,96 @@
                 "value"
               ],
               "type": "object"
+            },
+            {
+              "description": "How often failed checks return a task before a user is asked. A JSON value, so that another\none is answered `invalid_setting` with the range.",
+              "properties": {
+                "setting": {
+                  "const": "max_ci_bounces",
+                  "type": "string"
+                },
+                "value": {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "setting",
+                "value"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "Whether queued tasks start by themselves.",
+              "properties": {
+                "setting": {
+                  "const": "auto_start",
+                  "type": "string"
+                },
+                "value": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/definitions/OnOff"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "setting",
+                "value"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "The most items of a project that wait in PLAN before its tasks stop starting.",
+              "properties": {
+                "setting": {
+                  "const": "max_waiting_in_plan",
+                  "type": "string"
+                },
+                "value": {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "setting",
+                "value"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "Hours in REVIEW/SHIP after which the user is reminded of a task.",
+              "properties": {
+                "setting": {
+                  "const": "review_reminder_hours",
+                  "type": "string"
+                },
+                "value": {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "setting",
+                "value"
+              ],
+              "type": "object"
             }
           ],
           "properties": {
@@ -5369,6 +5459,28 @@
                     {
                       "type": "null"
                     }
+                  ]
+                }
+              },
+              "required": [
+                "setting",
+                "value"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "How often failed checks return it before a user is asked. A JSON value, so that another one\nis answered `invalid_setting` with the range.",
+              "properties": {
+                "setting": {
+                  "const": "max_ci_bounces",
+                  "type": "string"
+                },
+                "value": {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
                   ]
                 }
               },
@@ -6788,6 +6900,31 @@
       ],
       "type": "object"
     },
+    "CoordinatorSettingRow3": {
+      "description": "One setting of a coordinator.",
+      "properties": {
+        "projects": {
+          "description": "What its tasks get per project it may use.",
+          "items": {
+            "$ref": "#/definitions/SettingInProject3"
+          },
+          "type": "array"
+        },
+        "value": {
+          "description": "The coordinator's own value.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "projects"
+      ],
+      "type": "object"
+    },
     "CoordinatorSettingsRow": {
       "description": "See [`CoordinatorRow::settings`]: one field per setting with a coordinator level.",
       "properties": {
@@ -6806,6 +6943,50 @@
             }
           ],
           "description": "Whether workers fix failed checks and conflicts without being asked; `value` is absent\nwhile on."
+        },
+        "auto_start": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/CoordinatorSettingRow2"
+            }
+          ],
+          "default": {
+            "projects": []
+          },
+          "description": "Whether queued tasks start by themselves."
+        },
+        "max_ci_bounces": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/CoordinatorSettingRow3"
+            }
+          ],
+          "default": {
+            "projects": []
+          },
+          "description": "How often failed checks return a task before a user is asked."
+        },
+        "max_waiting_in_plan": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/CoordinatorSettingRow3"
+            }
+          ],
+          "default": {
+            "projects": []
+          },
+          "description": "The most items of a project that wait in PLAN before its tasks stop starting."
+        },
+        "review_reminder_hours": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/CoordinatorSettingRow3"
+            }
+          ],
+          "default": {
+            "projects": []
+          },
+          "description": "Hours in REVIEW/SHIP after which the user is reminded of a task."
         }
       },
       "required": [
@@ -10280,6 +10461,14 @@
         }
       ]
     },
+    "OnOff": {
+      "description": "The choices of `auto_start`.",
+      "enum": [
+        "on",
+        "off"
+      ],
+      "type": "string"
+    },
     "OrderedBy": {
       "description": "Who put a task on hold, or made it run first.",
       "oneOf": [
@@ -10351,6 +10540,34 @@
       "properties": {
         "approval": {
           "description": "Coordinators of the project with their own approval.",
+          "items": {
+            "$ref": "#/definitions/SettingCoordinator"
+          },
+          "type": "array"
+        },
+        "auto_start": {
+          "description": "Those with their own automatic start.",
+          "items": {
+            "$ref": "#/definitions/SettingCoordinator"
+          },
+          "type": "array"
+        },
+        "max_ci_bounces": {
+          "description": "Those with their own limit of failed attempts.",
+          "items": {
+            "$ref": "#/definitions/SettingCoordinator"
+          },
+          "type": "array"
+        },
+        "max_waiting_in_plan": {
+          "description": "Those with their own number of waiting tasks.",
+          "items": {
+            "$ref": "#/definitions/SettingCoordinator"
+          },
+          "type": "array"
+        },
+        "review_reminder_hours": {
+          "description": "Those with their own hours until a reminder.",
           "items": {
             "$ref": "#/definitions/SettingCoordinator"
           },
@@ -16750,6 +16967,30 @@
       ],
       "type": "object"
     },
+    "SettingInForce2": {
+      "description": "A value in force and where it comes from (#3247, FR-019).",
+      "properties": {
+        "in_force": {
+          "description": "The value.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/SettingSource"
+            }
+          ],
+          "description": "Its level."
+        }
+      },
+      "required": [
+        "in_force",
+        "source"
+      ],
+      "type": "object"
+    },
     "SettingInProject": {
       "description": "What a coordinator's tasks of one project get.",
       "properties": {
@@ -16787,6 +17028,35 @@
         "in_force": {
           "description": "The value.",
           "type": "boolean"
+        },
+        "project": {
+          "description": "The project's registry identity.",
+          "type": "string"
+        },
+        "source": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/SettingSource"
+            }
+          ],
+          "description": "Its level."
+        }
+      },
+      "required": [
+        "project",
+        "in_force",
+        "source"
+      ],
+      "type": "object"
+    },
+    "SettingInProject3": {
+      "description": "What a coordinator's tasks of one project get.",
+      "properties": {
+        "in_force": {
+          "description": "The value.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
         },
         "project": {
           "description": "The project's registry identity.",
@@ -19297,6 +19567,48 @@
       ],
       "type": "object"
     },
+    "TaskSettingRow2": {
+      "description": "One setting of a task: what its control shows.",
+      "properties": {
+        "choice": {
+          "description": "The choice shown; absent is \"default\". A \"required\" of a linked task is shown here too.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "default": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/SettingInForce2"
+            }
+          ],
+          "description": "What choosing \"default\" would put in force."
+        },
+        "in_force": {
+          "description": "The value in force.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/SettingSource"
+            }
+          ],
+          "description": "Its level."
+        }
+      },
+      "required": [
+        "in_force",
+        "source",
+        "default"
+      ],
+      "type": "object"
+    },
     "TaskSettingsRow": {
       "description": "See [`TaskRow::settings`].",
       "properties": {
@@ -19307,6 +19619,17 @@
             }
           ],
           "description": "Whether its merge needs the owner's approval."
+        },
+        "max_ci_bounces": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TaskSettingRow2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How often failed checks return it before a user is asked."
         }
       },
       "required": [
