@@ -70,6 +70,19 @@ tasks:
       - gate: doc-set-and-criteria
         status: run
         result: "both green"
+  - id: M1-S1
+    unit: Milestone M1 3062 stage S1
+    model: sonnet
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: targeted-tests
+        status: run
+        result: "T001-T007: flow/tests 248 green; micold-e2e fake_github 18 green; micold-core ci_gate green; ci-plan, ci-complete-verdict, ci-plan-miss suites green"
+      - gate: scoped-gate
+        status: excluded
+        reason: "cloud thread: targeted tests and touched crates only; CI on the PR is the gate"
 decisions:
   - id: D1
     phase: spec
@@ -265,7 +278,17 @@ reviews:
     head: 6e937ec1c5b303b72a6322b8d799d8caf659aa2f
     verdict: "CLEAN: 1 MINOR fixed, prose only"
 declined: []
-handover: None.
+handover: |
+  Stage S1 (T001-T025): T001-T007 done, ticked, committed and pushed. Next: T008 (micold-core tests), then T009-T025 in order; then reviews A and B (prompts to /tmp/scratch-3062/, return REVIEW-NEEDED); no PR.
+  Traps:
+  - flow/tests/bundles/ has no format 2 example yet: record bundles/2 (bundle format 2, context format 1, a journal mid-task) once spec-kit.toml exists (T013) and make test_formats compare with combine.BUNDLE_FORMAT and runner.FLOW_FORMAT.
+  - `needs` and `of` are parsed and checked (kind, action) only: behaviour is T018 and T027.
+  - test_presets.py mocks `layers` in combine AND cli (NAMED preset); after T013 add the real spec-kit tests beside them.
+  - `rounds` is written to the journal for a preset with named flows only (contracts/runner.md).
+  - stand-in gh: crates/micold-orchestrator/tests/support/gh.py, needs MICOLD_FAKE_GITHUB (the fake's base url) and GH_TOKEN=fake-good...; copy it as `gh` into a PATH folder. The fake now serves pulls/{n}, check-runs of a scripted head, actions/jobs/{id}/rerun, labels POST/DELETE, comment DELETE.
+  - orchestrator tests of flows are modules of worker_pods.rs (`#[path]`), not of main.rs. The new CI job `client e2e real` filters `flow_steps_e2e:: project_flow_e2e::`: T016 adds `flow_named_e2e::` to it.
+  - scripts/tests/autopilot.test.sh "facts: caps the callers shown" fails now and then, also without this change.
+  - cargo: export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0; checkpoint.sh cannot measure context here.
 escalation: None.
 followups: []
 phase_times:
