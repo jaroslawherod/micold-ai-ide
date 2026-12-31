@@ -11,11 +11,11 @@
 #   2. a marker row, the orchestrator, web and database pods deleted, then a probe on the published ports (L07), then the daemon
 #      pods' network policy deleted and its check (L27)
 #   3. a rerun reuses the cluster (L08), a stopped node (L09)
-#   4. a cluster without the data mount (B3), down and reset (L11), the default ephemeral stack with a coordinator (L18), the
-#      phase durations (L14)
+#   4. a cluster without the data mount (B3), down and reset (L11), the phase durations (L14)
 #   part b (shard local-b): its own new cluster with a marker row, a rerun on it with the operator as a stack from before the
-#      helmfile had it (L25), then `down` and a new cluster over the kept data (L10) and the
-#      secret scan (L15).
+#      helmfile had it (L25), then `down` and a new cluster over the kept data (L10), the
+#      secret scan (L15) and, after a reset, the default ephemeral stack with a coordinator (L18; here and not in part a for
+#      SC-008's 25 minutes, #3355).
 #   part c (shard local-c, BUG-2829): its own new cluster with no static daemon and a coordinator, whose daemon, volume, Claude login,
 #      conversation and worker's session record must survive a rerun (L20) and its pod unlinked past relinkSeconds (L21); a mismatched user's daemon on a volume without a certificate is replaced (L29)
 #   part d (shard local-d, BUG-2829): the same start on its own cluster, then a stopped node (L22), one stopped for longer than
@@ -472,6 +472,8 @@ row a L11 down_reset || note_rc 1
 # L18: the stack has no fixed daemons: no daemon pod or StatefulSet, no sign-in line, the web client answers, a coordinator gets its own
 # pod and runs a session (the listener), and TERM of an ephemeral stack deletes the cluster (the part of the old L12 that is left).
 no_static_daemons() {
+  # From no cluster and no data: what part b's rows above left is not what a new ephemeral stack starts from.
+  "$ROOT/scripts/local-stack/local-stack.sh" reset || return 1
   up MICOLD_LOCAL_EPHEMERAL=1 || return 1
   [ "$(k -n "$NS" get pods -l app.kubernetes.io/component=daemon -o name | wc -l)" = 0 ] || { say "the stack runs fixed daemon pods" >&2; return 1; }
   ! k -n "$NS" get statefulset micold-daemon >/dev/null 2>&1 || { say "the default stack has a daemon StatefulSet" >&2; return 1; }
@@ -482,7 +484,7 @@ no_static_daemons() {
   stop_stack
   ! kind get clusters | grep -qx "$CLUSTER" || { say "TERM with MICOLD_LOCAL_EPHEMERAL=1 left the cluster" >&2; return 1; }
 }
-row a L18 no_static_daemons || note_rc 1
+row b L18 no_static_daemons || note_rc 1
 
 # Parts c and d (BUG-2829, #2829): what a coordinator's pod holds is kept over everything the owner may do to the stack, although each
 # step leaves the pod unlinked for longer than relinkSeconds (30 here; on the stack onUnlinked is `keep`).

@@ -183,6 +183,26 @@ export async function seedChildren(page: Page): Promise<void> {
     await expect(page.getByTestId("question-rq-1")).toBeVisible();
   }
   await expect(page.getByTestId("child-state-u1")).toBeVisible();
+  // The column narrows the Workers table, which stacks under 800 px (`WORKERS_TABLE_MIN_WIDTH`) once it has
+  // measured itself, and every cell is then a new element: a box read before that is `null` (#3377).
+  await expect.poll(() => page.getByTestId("children-list").evaluate((el) => (el as HTMLElement).offsetWidth < 800 === (el.getAttribute("role") === "list"))).toBe(true);
+}
+
+/**
+ * Waits until `part`, or the surface of a dialog named by it, has stopped changing colour: fully faded in,
+ * and no CSS transition running, such as a button's 150 ms one from disabled to enabled. axe reads the
+ * colours of the moment, which are too low in contrast on the way (#3377).
+ */
+export async function settled(part: Locator): Promise<void> {
+  await expect
+    .poll(() =>
+      part.evaluate((el) => {
+        const shown = el.querySelector(`[data-testid="${el.getAttribute("data-testid")}-surface"]`) ?? el;
+        for (let n: Element | null = shown; n; n = n.parentElement) if (getComputedStyle(n).opacity !== "1") return false;
+        return !shown.getAnimations({ subtree: true }).some((a) => a instanceof CSSTransition);
+      }),
+    )
+    .toBe(true);
 }
 
 /** The registry identity of the mock's seeded project, which `createCoordinator` selects. */
