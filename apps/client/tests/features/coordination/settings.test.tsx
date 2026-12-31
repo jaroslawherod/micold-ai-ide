@@ -277,6 +277,15 @@ describe("a task's settings", () => {
     expect(screen.queryByTestId("task-settings-dialog")).toBeNull();
   });
 
+  it("stays open when the task's card moves to another column, and goes once the task ended", async () => {
+    const { mock, id } = await board();
+    await open("a");
+    await push(mock, { type: "task", value: taskRow(id, "a", { issue: ISSUE, phase: "implement" }) });
+    expect(screen.getByTestId("task-settings-dialog")).toBeTruthy();
+    await push(mock, { type: "task", value: taskRow(id, "a", { issue: ISSUE, phase: "done" }) });
+    expect(screen.queryByTestId("task-settings-dialog")).toBeNull();
+  });
+
   it("is not offered on a task that ended, whose card says that it merged without approval", async () => {
     const { mock, id } = await board();
     await push(mock, { type: "task", value: taskRow(id, "c", { phase: "done", merged_without_approval: true }) });

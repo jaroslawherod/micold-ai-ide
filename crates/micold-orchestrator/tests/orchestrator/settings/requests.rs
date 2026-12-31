@@ -328,7 +328,7 @@ async fn tasks(data: &Path, coordinator: &str, ids: &[&str], linked: &[&str]) {
         .iter()
         .zip(0..)
         .map(|(id, position)| {
-            json!({"id": id, "coordinator": coordinator, "project": A, "phase": "todo",
+            json!({"id": id, "coordinator": coordinator, "project": A, "phase": if id.starts_with("ended") { "done" } else { "todo" },
                 "title": format!("task {id}"), "phase_since": 5, "position": position})
         })
         .collect();
@@ -403,7 +403,7 @@ async fn pushed(ws: &mut Ws, task: &str, source: &str) -> Value {
 async fn only_an_owner_chooses_the_approval_of_a_task() {
     let mut r = rig().await;
     let (data, c) = (r.api.orchestrator.dir.path().to_owned(), r.coordinator);
-    tasks(&data, &c, &["t1"], &[]).await;
+    tasks(&data, &c, &["t1", "ended"], &[]).await;
     let coordinators = ask(&mut r.operator, approval(&c, Some("required"), None)).await;
 
     for value in [Some("not_required"), Some("required"), None] {
@@ -449,6 +449,13 @@ async fn only_an_owner_chooses_the_approval_of_a_task() {
     assert_eq!(unknown["reason"], "not_found", "{unknown}");
     let unknown = ask(&mut r.owner, task_preview("none", None)).await;
     assert_eq!(unknown["code"], "not_found", "{unknown}");
+    for request in [
+        choose("ended", Some("required"), None),
+        task_preview("ended", None),
+    ] {
+        let over = ask(&mut r.owner, request).await;
+        assert_eq!(over["reason"], "task_finished", "{over}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -19,7 +19,6 @@ use micold_core::platform::protocol::messages::CoordinatorCallError;
 use super::board_store::Loaded;
 use super::holds::stored;
 use super::operations::Asker;
-use super::queue_store::StoredTask;
 use crate::coordination::messages::Pointer;
 use crate::coordination::service::CoordinationService;
 use crate::trackers::tokens::TokenFailure;
@@ -231,11 +230,11 @@ impl CoordinationService {
         let loaded = self.loaded_values()?;
         let values = &loaded.approval;
         match change {
-            ApprovalChange::Task { task, .. } => {
-                if !loaded.task(task).is_some_and(StoredTask::is_open) {
-                    return Err(TokenFailure::UnknownTask);
-                }
-            }
+            ApprovalChange::Task { task, .. } => match loaded.task(task) {
+                None => return Err(TokenFailure::UnknownTask),
+                Some(task) if !task.is_open() => return Err(TokenFailure::TaskFinished),
+                Some(_) => {}
+            },
             ApprovalChange::Coordinator { coordinator, .. }
             | ApprovalChange::Projects { coordinator, .. } => {
                 if !values.coordinators.contains_key(coordinator) {

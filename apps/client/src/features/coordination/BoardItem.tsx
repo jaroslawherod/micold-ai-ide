@@ -33,7 +33,6 @@ import { PrChip } from "./PrChip";
 import { ReviewTaskButton } from "../review/ReviewTaskButton";
 import { RefusedReports } from "./RefusedReports";
 import { FlowRefused, StartRefusal } from "./StartRefusal";
-import { TaskSettings } from "./settings/TaskSettings";
 import { StepsLine } from "./TaskSteps";
 import { useItemText } from "./useItemText";
 import type { WorkerRestart } from "./useWorkerRestarts";
@@ -50,6 +49,8 @@ export interface BoardItemProps {
   onDecide(task: TaskRow, ask: DecisionAsk): void;
   /** Asks which tasks to put on hold so that it runs before all others (#2956). */
   onRunFirst(task: TaskRow): void;
+  /** Opens the settings of one task (#3247, FR-018), a dialog the pane holds: a card is drawn anew in another column. */
+  onSettings(task: string): void;
   /** Opens the list of its steps (#3061). */
   onSteps(task: string): void;
   /** The restart of its worker that is on its way or was refused (#2904). */
@@ -57,14 +58,13 @@ export interface BoardItemProps {
   onRestart(task: TaskRow): void;
 }
 
-export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst, onSteps, restart, onRestart }: BoardItemProps) {
+export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst, onSteps, onSettings, restart, onRestart }: BoardItemProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const mayChange = useMayChange();
   const isOwner = useCallerRole() === "owner";
   const { busy, failure, run } = useRequest();
   const [plan, setPlan] = useState<TaskPlan | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const snapshot = useSnapshot((s) => s.snapshot);
   const id = task.id;
   const phone = useWindowDimensions().width < BREAKPOINT;
@@ -251,10 +251,9 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
       {prs.length === 0 ? <ReviewTaskButton task={id} /> : null}
       {isEnded(task) ? null : (
         <View style={{ alignItems: "flex-start" }}>
-          <AppButton label={t("settings.open")} accessibilityLabel={t("task.settings.openFor", { title: task.title })} onPress={() => setSettingsOpen(true)} testID={`task-settings-${id}`} />
+          <AppButton label={t("settings.open")} accessibilityLabel={t("task.settings.openFor", { title: task.title })} onPress={() => onSettings(task.id)} testID={`task-settings-${id}`} />
         </View>
       )}
-      {settingsOpen && !isEnded(task) ? <TaskSettings task={task} onClose={() => setSettingsOpen(false)} /> : null}
       {mayChange && own && approvable && noApproval ? (
         <AppText role="caption" tone="muted" testID={`task-approve-why-${id}`}>
           {t(noApproval)}

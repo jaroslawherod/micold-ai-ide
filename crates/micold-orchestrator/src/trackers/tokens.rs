@@ -70,8 +70,10 @@ pub enum TokenFailure {
     Kanban(micold_core::coordination::kanban::InvalidKanban),
     /// No such coordinator (#2451).
     UnknownCoordinator,
-    /// A task that does not exist or is over (#3247).
+    /// No such task (#3247).
     UnknownTask,
+    /// The task is over (#3247).
+    TaskFinished,
     /// A project request refused for `reason` (#2277: `unknown_project`, `still_placed`,
     /// `credentials_changed`); `names` are the credentials it concerns, never a value.
     ProjectRefused {
@@ -90,7 +92,8 @@ impl fmt::Display for TokenFailure {
             Self::UnknownToken => f.write_str("no such GitHub token"),
             Self::UnknownProject => f.write_str("not a project identity"),
             Self::UnknownCoordinator => f.write_str("no such coordinator"),
-            Self::UnknownTask => f.write_str("no such open task"),
+            Self::UnknownTask => f.write_str("no such task"),
+            Self::TaskFinished => f.write_str("the task is finished"),
             Self::Invalid(what) => f.write_str(what),
             Self::ConfirmRequired(_) => f.write_str("projects use this token; confirm first"),
             Self::Store(reason) => write!(f, "the token store failed: {reason}"),
@@ -114,6 +117,9 @@ impl TokenFailure {
         }
         if let Self::Prompt(refusal) = self {
             return ServerMessage::refused(id, refusal.reason(), self.to_string());
+        }
+        if let Self::TaskFinished = self {
+            return ServerMessage::refused(id, "task_finished", self.to_string());
         }
         if let Self::Kanban(_) = self {
             return ServerMessage::refused(id, "invalid_kanban", self.to_string());
@@ -142,6 +148,7 @@ impl TokenFailure {
             | Self::Invalid(_)
             | Self::Prompt(_)
             | Self::Kanban(_)
+            | Self::TaskFinished
             | Self::ProjectRefused { .. } => ErrorCode::Refused,
             Self::Store(_) => ErrorCode::Internal,
             Self::EnvName(refusal) => match refusal {

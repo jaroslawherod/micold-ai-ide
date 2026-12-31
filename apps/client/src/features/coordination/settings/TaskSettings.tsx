@@ -13,7 +13,7 @@ import { spacing } from "../../../theme/tokens.generated";
 import { AppBanner, AppButton, AppText, SwitchRow } from "../../../ui";
 import { AppDialog, AppDialogScroll } from "../../../ui/AppDialog";
 import { useSnapshot } from "../../platform/sidebar/SnapshotProvider";
-import { approvalSource } from "../board";
+import { approvalSource, isEnded } from "../board";
 import { useSavedValue } from "../useSavedValue";
 import { SettingControl } from "./SettingControl";
 import { APPROVAL_NAMES, useApprovalSetting, type ApprovalChoice } from "./useApprovalSetting";
@@ -28,7 +28,13 @@ function Refocus({ busy, pending, target }: { busy: boolean; pending: RefObject<
   return null;
 }
 
-export function TaskSettings({ task, onClose }: { task: TaskRow; onClose(): void }) {
+/** The dialog of the task with this id; gone once it ended. */
+export function TaskSettings({ task: id, onClose }: { task: string; onClose(): void }) {
+  const task = useSnapshot((s) => s.snapshot?.tasks?.find((one) => one.id === id));
+  return task && !isEnded(task) ? <OpenTaskSettings task={task} onClose={onClose} /> : null;
+}
+
+function OpenTaskSettings({ task, onClose }: { task: TaskRow; onClose(): void }) {
   const t = useT();
   const { orchestrator } = useApi();
   const isOwner = useCallerRole() === "owner";

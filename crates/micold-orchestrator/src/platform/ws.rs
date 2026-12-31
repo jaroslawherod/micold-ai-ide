@@ -2965,15 +2965,15 @@ fn invalid_setting(setting: &str, choices: Vec<&str>) -> ServerBody {
 }
 
 /// The answer to a `set_task_setting`, and what is to be told of the change.
-fn task_or_outdated(
+fn task_or_outdated<P>(
     made: Result<
         (
             micold_core::platform::client_api::messages::TaskRow,
-            Option<crate::coordination::messages::Pointer>,
+            Option<P>,
         ),
         ApprovalPreview,
     >,
-) -> (ServerBody, Option<crate::coordination::messages::Pointer>) {
+) -> (ServerBody, Option<P>) {
     match made {
         Ok((task, pointer)) => (ServerBody::Task { task }, pointer),
         Err(preview) => (ServerBody::ConfirmationOutdated { preview }, None),
