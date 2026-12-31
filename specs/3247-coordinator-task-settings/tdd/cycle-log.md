@@ -66,7 +66,7 @@
 
 ## T021: the API of a task's setting
 - No red run when written: a node restart cut the unit between the code and its tests (57698c124).
-- Red, made afterwards with T021's source reverted (`git apply -R` of 57698c124's `src`): `-- settings::requests` -> `3 passed; 2 failed`, the two task-setting tests (`only_an_owner_chooses_the_approval_of_a_task`, `a_lift_is_confirmed_with_its_tasks_and_linked_rows_reach_a_subscriber`).
+- Red, made afterwards with T021's source reverted (`git apply -R` of 57698c124's `src`): `-- settings::requests` -> `3 passed; 2 failed`, the two task-setting tests (`only_an_owner_chooses_the_approval_of_a_task`, `a_lift_is_confirmed_with_its_tasks_and_linked_rows_reach_a_subscriber`).  Both failed on `unknown_type`: "no request type 'set_task_setting'".
 - Green: `-- settings::` 45 passed; `ws_board_contract` in the 274 targeted tests.
 
 ## T022/T023: the task's settings dialog
