@@ -24,3 +24,5 @@ The `next` text of `worker_waiting_for_room` is written by `waits_for_room` in `
 - `apps/client/src/platform/api/errors.ts`, `apps/client/tests/i18n/refusal-reasons.test.ts`: the texts of the
   refusals of the choice (T028, FR-023); every reason has one, and the test lists them.
 - `packages/protocol/src/api.ts`: exports `LastSizeView` and `PodSize` for the client (T028).
+- `packages/protocol/src/mock/index.ts`: the mock states, which T028 names by their directory only; a chosen worker
+  is `running` there, as the server sends it.

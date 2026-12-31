@@ -42,6 +42,7 @@ engines.
 |---|---|---|---|
 | T026, T028 | the client without the change | jest `shows both sizes of a worker that waits for room, what going on does, and offers it (#3079)` and 7 more of `workerPod.test.tsx` | `expect(instance).toHaveTextContent()` |
 | T026, T028 (review A) | the client that said limits only | jest `shows the requests when the limits of both sizes are the same (#3079)` | `expect(instance).toHaveTextContent()` |
+| T026, T028 (review A) | seeded: the choice's mark covers an unreachable worker too | jest `says of a chosen worker that cannot be reached that it cannot (#3079)` | `expect(instance).toHaveTextContent()` |
 | T027, T028 | seeded: the button is never offered | Playwright `a worker that waits for room goes on at its last size by keyboard` | `locator.focus: Test timeout of 30000ms exceeded.` |
 | T027, T028 | seeded: the button is never offered | Playwright `on a phone the list of workers is two actions from going on at the last size (SC-001)`, `a second window shows the choice without a reload` | `expect(locator).toBeVisible() failed` |
 | T029, T030 | the orchestrator without the change | `orch::the_choice_brings_the_worker_back_once_and_says_so` | `panicked at .../worker_pods/last_size.rs:101:5` |
