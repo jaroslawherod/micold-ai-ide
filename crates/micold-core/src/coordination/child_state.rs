@@ -65,7 +65,9 @@ pub fn child_state(facts: ChildFacts) -> ChildState {
     if let (Some(phase), true) = (facts.phase, facts.unit != UnitState::Done) {
         return match phase {
             Phase::ReviewShip => ChildState::ReadyForReview,
-            Phase::Todo | Phase::Plan | Phase::Implement | Phase::Ci => ChildState::Working,
+            Phase::Todo | Phase::Plan | Phase::Implement | Phase::Ci | Phase::Handoff => {
+                ChildState::Working
+            }
         };
     }
     if facts.unit != UnitState::Done

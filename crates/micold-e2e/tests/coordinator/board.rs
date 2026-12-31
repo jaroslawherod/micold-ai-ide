@@ -565,7 +565,7 @@ fn reviewed(
     worker.call("report_pr", json!({"number": pr}));
     api.until("the item passed its checks", PARKED_OR_BACK_WITHIN, || {
         let phase = board(coordinator, &task).0["phase"].clone();
-        (phase == "review_ship" || phase == "done").then_some(())
+        (phase == "review_ship" || phase == "handoff").then_some(())
     });
     Reviewed { task, pr }
 }
@@ -637,8 +637,8 @@ fn an_approved_item_merges_once_and_a_project_can_do_without_the_approval() {
     let coordinator = Running::start(&cluster, &api, &format!("gate-{stamp}"), &[IDENTITY]);
     let others = bindings(&cluster);
     let merged = |api: &Api, item: &Reviewed| {
-        api.until("the item is DONE", Duration::from_secs(90), || {
-            (row(api, &coordinator.made.id, &item.task)["phase"] == "done").then_some(())
+        api.until("the item is in HANDOFF", Duration::from_secs(90), || {
+            (row(api, &coordinator.made.id, &item.task)["phase"] == "handoff").then_some(())
         });
         assert_eq!(merges(api, item.pr), 1, "one merge request");
     };
@@ -742,8 +742,8 @@ fn an_approved_item_merges_once_and_a_project_can_do_without_the_approval() {
     assert_eq!(kept["decision"]["kind"], "approve", "{kept}");
     assert_eq!(merges(&again, second.pr), 0, "GitHub waits for a review");
     script_green(&again, second.pr, "h2", &json!({"review": "APPROVED"}));
-    again.until("the item is DONE", Duration::from_secs(90), || {
-        (row(&again, &coordinator_id, &second.task)["phase"] == "done").then_some(())
+    again.until("the item is in HANDOFF", Duration::from_secs(90), || {
+        (row(&again, &coordinator_id, &second.task)["phase"] == "handoff").then_some(())
     });
     assert_eq!(merges(&again, second.pr), 1, "one merge request");
     hands_off(&again, new);
@@ -813,11 +813,12 @@ fn a_task_with_two_pull_requests_in_a_row_ends_after_the_second() {
         let answer = worker.result("report_pr", json!({"number": second}));
         (answer["isError"] == json!(false)).then_some(())
     });
-    again.until("the item is DONE", Duration::from_secs(120), || {
-        (row(&again, &coordinator_id, &task)["phase"] == "done").then_some(())
+    again.until("the item is in HANDOFF", Duration::from_secs(120), || {
+        (row(&again, &coordinator_id, &task)["phase"] == "handoff").then_some(())
     });
     assert_eq!(merges(&again, second), 1, "one merge request");
-    // A closed unit is named by its session: its `project / worktree` names a live one only.
+    // Its worker is closed before it reported, which ends the task. A closed unit is named by its session: its
+    // `project / worktree` names a live one only.
     let done = row(&again, &coordinator_id, &task);
     let session = done["session"].as_str().expect("a session").to_owned();
     end_workers(&coordinator, &[session]);

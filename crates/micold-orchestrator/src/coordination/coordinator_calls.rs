@@ -6,6 +6,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use micold_core::coordination::board::Handoff;
 use micold_core::coordination::coordinator::CoordinatorRecord;
 use micold_core::coordination::unit::{CoordinatorId, StoredUnit};
 use micold_core::coordination::wake::LineReason;
@@ -18,7 +19,7 @@ use serde_json::{json, Value};
 use tokio::runtime::Handle;
 
 use super::coordinator_wakes::{self, Typing};
-use super::daemons::{Daemons, ReadSteps, ReportHost, SendPrompt, ToolHost};
+use super::daemons::{Daemons, ReportHost, SendPrompt, ToolHost};
 use super::messages::{Caller, Pointer};
 use super::operations::judge_report::{Judgement, STEPS_MISSING};
 use super::operations::workers::{ProjectFacts, Workers};
@@ -841,11 +842,11 @@ async fn serve_not_ready(
     Ok(answer)
 }
 
-/// Serve `report_hand_off` (#3060 FR-029) of a worker: the board's next look reads the issue and closes the
-/// unit. **Blocking.**
+/// Serve `report_hand_off` (#3060 FR-029, #3159) of a worker: with the changes it names the task returns to
+/// IMPLEMENT; else the board's next look reads the issue and closes the unit. **Blocking.**
 fn serve_hand_off(
     coordination: &CoordinationService,
-    directory: &dyn ReadSteps,
+    directory: &dyn Daemons,
     handle: &Handle,
     caller: CallerRole,
     session: String,
@@ -858,10 +859,21 @@ fn serve_hand_off(
         ));
     };
     let args = args_of(args)?;
-    let text = |name: &str| args[name].as_str().unwrap_or_default();
     pr_watch::pull_steps(coordination, directory, handle, &unit);
+    let body = args["body"].as_str().unwrap_or_default().to_owned();
+    let mut answers = args.clone();
+    if let Some(answers) = answers.as_object_mut() {
+        answers.remove("body");
+    }
+    let handoff: Handoff = serde_json::from_value(answers).map_err(|error| {
+        refusal(
+            "invalid_argument",
+            format!("a hand-off says prs_merged, issue and body: {error}"),
+        )
+    })?;
     let (env, store) = (coordination.queue_env(), &coordination.hand_offs);
-    let said = report_hand_off::run(&env, store, &unit, text("outcome"), text("body"))?;
+    let (said, pointers) = report_hand_off::run(&env, store, &unit, handoff, &body)?;
+    deliver_or_park(coordination, directory, handle, &pointers);
     coordination.messages_changed();
     Ok(said.to_string())
 }
@@ -1305,7 +1317,7 @@ mod tests {
     use micold_core::coordination::coordinator::NewCoordinator;
     use micold_core::coordination::unit::{CoordinatorId, NewUnit};
 
-    use crate::coordination::daemons::ListSessions;
+    use crate::coordination::daemons::{ListSessions, ReadSteps};
     use crate::coordination::service::alone;
     use crate::workspaces::projects_store::ProjectRow;
     use micold_core::platform::client_api::messages::Snapshot;

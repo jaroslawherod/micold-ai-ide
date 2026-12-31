@@ -210,14 +210,14 @@ test("the columns share the whole width, and scroll below their smallest one (30
   await open(page);
   await seedBoard(page);
   await page.setViewportSize({ width: 1920, height: 1000 });
-  const phases = ["todo", "plan", "implement", "ci", "review_ship", "done"];
+  const phases = ["todo", "plan", "implement", "ci", "review_ship", "handoff", "done"];
   const boxes = async () => Promise.all(phases.map(async (p) => (await page.getByTestId(boardColumn(p)).boundingBox())!));
   const pane = (await page.getByTestId("content-pane").boundingBox())!;
   const wide = await boxes();
   for (const box of wide) expect(Math.abs(box.width - wide[0]!.width)).toBeLessThanOrEqual(1);
-  // Only the pane's own padding is left on each side of the six.
+  // Only the pane's own padding is left on each side of the seven.
   expect(wide[0]!.x - pane.x).toBeLessThanOrEqual(20);
-  const spare = pane.x + pane.width - (wide[5]!.x + wide[5]!.width);
+  const spare = pane.x + pane.width - (wide[6]!.x + wide[6]!.width);
   expect(spare).toBeGreaterThanOrEqual(0);
   expect(spare).toBeLessThanOrEqual(20);
   const scroller = page.getByTestId(`board-${BOARD_PROJECT}-columns`);

@@ -67,10 +67,10 @@ impl Default for Limits {
 }
 
 impl Limits {
-    /// The limit of `phase`; TODO has none.
+    /// The limit of `phase`; TODO and HANDOFF have none.
     pub fn of(&self, phase: Phase) -> Option<u32> {
         match phase {
-            Phase::Todo => None,
+            Phase::Todo | Phase::Handoff => None,
             Phase::Plan => Some(self.plan),
             Phase::Implement => Some(self.implement),
             Phase::Ci => Some(self.ci),
