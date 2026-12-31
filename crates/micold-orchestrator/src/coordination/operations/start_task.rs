@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use micold_core::coordination::board::{start_check, MoveCause, Phase};
 use micold_core::coordination::coordinator::NamedPicks;
 use micold_core::coordination::queue::{start_phase, StartRefusal};
-use micold_core::coordination::task_flow::{TaskContext, FORMAT};
+use micold_core::coordination::task_flow::{TaskContext, CONTEXT_FORMAT};
 use micold_core::coordination::unit::CoordinatorId;
 use micold_core::fleet::daemon_instance::worker_settings::choice;
 use micold_core::fleet::store::{StoreError, UnitStore as _};
@@ -328,7 +328,7 @@ fn fixed_flow(
         release: combined.flow.release,
         bundle: combined.bundle,
         context: TaskContext {
-            format: FORMAT,
+            format: CONTEXT_FORMAT,
             task: task.to_owned(),
             // The claim counts it.
             start: 0,

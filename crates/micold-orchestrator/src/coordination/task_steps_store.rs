@@ -126,6 +126,7 @@ impl SqlTaskStepsStore {
                     known: true,
                     version: Some(version((row.try_get("began")?, row.try_get("changes")?))),
                     standing: short.standing,
+                    flow: short.flow,
                     passed: short.passed,
                     total: short.total,
                 };

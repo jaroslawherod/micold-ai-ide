@@ -9227,6 +9227,16 @@
           "const": "passed_by",
           "description": "The worker went on without it, or its record of it is lost.",
           "type": "string"
+        },
+        {
+          "const": "other_flow",
+          "description": "Only for another flow of the preset than the task's.",
+          "type": "string"
+        },
+        {
+          "const": "no_flow_yet",
+          "description": "Only for some flows of the preset, and the task's is not chosen yet.",
+          "type": "string"
         }
       ]
     },
@@ -10844,6 +10854,13 @@
               "description": "The commit of the default branch they were read from.",
               "type": "string"
             },
+            "flows": {
+              "description": "The names of the preset's flows; empty for a preset with the one flow.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
             "has_files": {
               "description": "Whether it has flow files of its own; without them the light preset is the flow.",
               "type": "boolean"
@@ -10981,11 +10998,11 @@
       "description": "One step of an action, with the conditions on which it runs: each empty one always holds.",
       "properties": {
         "flow": {
-          "description": "It runs when the task's flow is this one.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "description": "It runs when the task's flow is one of these.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "id": {
           "description": "Its id in the flow.",
@@ -12880,6 +12897,28 @@
         "number",
         "head_branch",
         "head_commit"
+      ],
+      "type": "object"
+    },
+    "ReviewRounds": {
+      "description": "The verdicts of one review.",
+      "properties": {
+        "changes": {
+          "description": "Those that asked for changes.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "clean": {
+          "description": "Those that found nothing to change.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "clean",
+        "changes"
       ],
       "type": "object"
     },
@@ -17504,6 +17543,24 @@
           },
           "type": "array"
         },
+        "flow": {
+          "description": "The task's flow by name, under a preset with named flows; none before it is chosen.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "flows": {
+          "description": "Whether the preset has named flows.",
+          "type": "boolean"
+        },
+        "rounds": {
+          "additionalProperties": {
+            "$ref": "#/definitions/ReviewRounds"
+          },
+          "description": "By review step, its verdicts over all visits and starts of the task.",
+          "type": "object"
+        },
         "standing": {
           "anyOf": [
             {
@@ -18379,6 +18436,13 @@
     "TaskStepsRow": {
       "description": "The steps of a task in one line (#3061).",
       "properties": {
+        "flow": {
+          "description": "The task's flow by name, under a preset with named flows, once it is chosen.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "known": {
           "description": "Whether its worker's daemon told them. The rest is empty when not.",
           "type": "boolean"

@@ -23,8 +23,8 @@ before US2.
 - [x] T005 Implement named flows and format 2 in `flow/micold_flow/combine.py`, `text.py`, `cli.py` (plan.md, design 1; `PRESETS`, `layers()` takes the preset)
 - [x] T006 Tests in `flow/tests/runner/`: `flow <name> [<why>]` and its refusals, `done choose-flow` before it refused, `choose` in Plan (also after an invalid plan), `answered` with a prompt or skill step in hand and no stop and its refusals, *No pull request* for each flow, first and after `returned red`, `changes`, `conflict`, `merged`, with and without `plan:file`, no flow chosen asks `flow <name>`, `rounds` over visits (FR-002, FR-023; contracts/runner.md)
 - [x] T007 Implement them in `flow/micold_flow/runner.py` and `cli.py`; a format 1 flow keeps today's answers word for word
-- [ ] T008 Tests in `crates/micold-core`: format 2 with `flows` and `given_up` is read and format 3 refused; a view and `missing` before and after the choice, `other_flow` and `no_flow_yet`, `for_client` drops them, `rounds` over an earlier journal or start (FR-014, FR-023; data-model.md)
-- [ ] T009 Implement in `crates/micold-core/src/coordination/task_flow.rs` (`BUNDLE_FORMAT`, `CONTEXT_FORMAT`), `task_steps.rs`, `platform/client_api/task_steps.rs`, `project_flow.rs`; regenerate the client types
+- [X] T008 Tests in `crates/micold-core`: format 2 with `flows` and `given_up` is read and format 3 refused; a view and `missing` before and after the choice, `other_flow` and `no_flow_yet`, `for_client` drops them, `rounds` over an earlier journal or start (FR-014, FR-023; data-model.md)
+- [X] T009 Implement in `crates/micold-core/src/coordination/task_flow.rs` (`BUNDLE_FORMAT`, `CONTEXT_FORMAT`), `task_steps.rs`, `platform/client_api/task_steps.rs`, `project_flow.rs`; regenerate the client types
 - [ ] T010 Orchestrator: tests for `rounds` kept over journals and `get_project_flow` equal to `show --json`, then `crates/micold-orchestrator/src/coordination/operations/record_steps.rs` and `read_project_flow.rs` (FR-012, FR-023)
 
 ## Phase 3: US1, a bug, bugfix and chore through the board (P1) 🎯 MVP

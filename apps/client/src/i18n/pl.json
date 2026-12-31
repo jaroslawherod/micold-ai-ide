@@ -1393,6 +1393,8 @@
   "board.steps.leftOut.changes": "Tylko dla zadania, które wraca, bo poproszono o zmiany.",
   "board.steps.leftOut.conflict": "Tylko dla zadania, które wraca z powodu konfliktu scalania.",
   "board.steps.leftOut.passedBy": "Wykonawca poszedł dalej bez tego albo zapis o tym zaginął.",
+  "board.steps.leftOut.otherFlow": "Tylko dla innego przebiegu niż przebieg zadania.",
+  "board.steps.leftOut.noFlowYet": "Tylko dla niektórych przebiegów; przebieg zadania nie jest jeszcze wybrany.",
   "board.steps.commit": "commit {commit}",
   "board.steps.attempts": "wykorzystane próby: {used} z {limit}",
   "board.steps.why.exit": "Polecenie zakończyło się kodem {value}.",

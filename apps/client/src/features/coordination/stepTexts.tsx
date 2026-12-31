@@ -29,6 +29,8 @@ export const LEFT_OUT_KEY: Record<LeftOut, MessageId> = {
   changes: "board.steps.leftOut.changes",
   conflict: "board.steps.leftOut.conflict",
   passed_by: "board.steps.leftOut.passedBy",
+  other_flow: "board.steps.leftOut.otherFlow",
+  no_flow_yet: "board.steps.leftOut.noFlowYet",
 };
 
 const WHY_KEY: Record<string, MessageId> = {

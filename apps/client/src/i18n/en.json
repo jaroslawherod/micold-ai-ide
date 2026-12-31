@@ -1393,6 +1393,8 @@
   "board.steps.leftOut.changes": "Only for a task that comes back because changes were asked for.",
   "board.steps.leftOut.conflict": "Only for a task that comes back because of a merge conflict.",
   "board.steps.leftOut.passedBy": "The worker went on without it, or its record is lost.",
+  "board.steps.leftOut.otherFlow": "Only for another flow than the task's.",
+  "board.steps.leftOut.noFlowYet": "Only for some flows; the task's flow is not chosen yet.",
   "board.steps.commit": "commit {commit}",
   "board.steps.attempts": "{used} of {limit} attempts used",
   "board.steps.why.exit": "Its command ended with code {value}.",

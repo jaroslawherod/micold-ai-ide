@@ -33,6 +33,9 @@ pub enum ProjectFlow {
         has_files: bool,
         /// What its `.micold/prompts/worker.md` does to the worker's instructions.
         worker_prompt: PromptForm,
+        /// The names of the preset's flows; empty for a preset with the one flow.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        flows: Vec<String>,
         /// Every action in the order of the flow.
         actions: Vec<ProjectFlowAction>,
         /// What `micold-flow check` warns of, in its words.
@@ -105,9 +108,9 @@ pub struct ProjectFlowStep {
     pub paths: Vec<String>,
     /// It runs when the issue has one of these labels.
     pub labels: Vec<String>,
-    /// It runs when the task's flow is this one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub flow: Option<String>,
+    /// It runs when the task's flow is one of these.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flow: Vec<String>,
 }
 
 /// What refuses a start of a task refuses the flow in the settings too.

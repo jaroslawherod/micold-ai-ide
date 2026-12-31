@@ -153,7 +153,7 @@ function Step({ step, number }: { step: ProjectFlowStep; number: number }) {
     t(LAYER_KEY[step.layer]),
     step.paths.length ? <WithCode t={t} id="settings.project.flow.when.paths" name="paths" code={step.paths.join(", ")} /> : null,
     step.labels.length ? t("settings.project.flow.when.labels", { labels: step.labels.join(", ") }) : null,
-    step.flow ? t("settings.project.flow.when.flow", { flow: step.flow }) : null,
+    step.flow?.length ? t("settings.project.flow.when.flow", { flow: step.flow.join(", ") }) : null,
   ];
   return (
     <View testID={`project-flow-step-${step.id}`} style={{ paddingStart: spacing.sm }}>

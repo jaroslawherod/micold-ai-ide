@@ -22,7 +22,7 @@ const action = (name: string, column: string, steps: Row[], more: Row = {}): Row
 const ACTIONS = [
   action("write-plan", "plan", [step("write-plan/1", "write-plan", "prompt", "preset")]),
   action("check", "implement", [
-    step("check/1", "test", "command", "project", { part: "replace", paths: ["src/**", "crates/**"], labels: ["Docs"], flow: "default" }),
+    step("check/1", "test", "command", "project", { part: "replace", paths: ["src/**", "crates/**"], labels: ["Docs"], flow: ["default"] }),
     step("check/2", LONG, "skill", "framework", { part: "after" }),
   ]),
   action("review", "implement", [], { skipped: `Reviews happen on GitHub. ${MARKUP}` }),

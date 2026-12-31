@@ -6,11 +6,14 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::task_flow::{document, FlowAction, TaskContext, TaskFlow, Unusable};
+use super::task_flow::{
+    document, FlowAction, FlowNames, TaskContext, TaskFlow, Unusable, CONTEXT_FORMAT,
+};
 
 pub use crate::platform::client_api::task_steps::{
-    ActionState, ActionView, FoundResult, Heads, LeftOut, MissingStep, ShortStanding, ShortSteps,
-    Standing, StepCommit, StepKnown, StepOutcome, StepPart, StepState, StepView, StepsView,
+    ActionState, ActionView, FoundResult, Heads, LeftOut, MissingStep, ReviewRounds, ShortStanding,
+    ShortSteps, Standing, StepCommit, StepKnown, StepOutcome, StepPart, StepState, StepView,
+    StepsView,
 };
 
 /// The most characters of a reason or of a value that leave the worker's pod.
@@ -21,6 +24,12 @@ pub const MOST_REPORT: usize = 4 << 20;
 
 /// The actions whose steps must have passed for a pull request's commit, in the order of the flow.
 const CHECKED: [&str; 2] = ["check", "review"];
+/// The format of the flow program's journal that this release reads.
+const JOURNAL_FORMAT: u32 = CONTEXT_FORMAT;
+/// What the journal names the flow before one is chosen.
+const NO_FLOW: &str = "default";
+/// The action that chooses the flow of a preset with named ones.
+const CHOOSE_FLOW: &str = "choose-flow";
 /// The columns in which a flow stands, in their order.
 const COLUMNS: [&str; 4] = ["todo", "plan", "implement", "done"];
 
@@ -87,12 +96,18 @@ pub struct StepsReport {
     pub attempts: BTreeMap<String, u32>,
     /// By step, its last result.
     pub results: BTreeMap<String, StepResult>,
+    /// The name of the task's flow, once it is chosen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow: Option<String>,
+    /// By review step, its verdicts over all visits.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub rounds: BTreeMap<String, ReviewRounds>,
 }
 
 impl StepsReport {
     /// What the journal of the flow program tells. One from before it kept results is unusable.
     pub fn from_journal(text: &str) -> Result<Self, Unusable> {
-        let mut journal = document(text)?;
+        let mut journal = document(text, JOURNAL_FORMAT)?;
         // `stop` has the end of a command's output beside the id; nothing but the id leaves the pod.
         let stopped = journal.pointer_mut("/stop/id").map(Value::take);
         journal["stopped"] = stopped.unwrap_or_default();
@@ -118,6 +133,7 @@ impl StepsReport {
     fn of(report: Value) -> Result<Self, Unusable> {
         let mut report: Self = serde_json::from_value(report)
             .map_err(|error| Unusable::Malformed(error.to_string()))?;
+        report.flow.take_if(|flow| flow == NO_FLOW);
         for result in report.results.values_mut() {
             result.cut |= cut(&mut result.reason) | cut(&mut result.value);
             for found in &mut result.found {
@@ -153,6 +169,31 @@ struct FlowStep {
     name: String,
     kind: String,
     part: StepPart,
+    #[serde(default)]
+    when: Condition,
+}
+
+#[derive(Default, Deserialize)]
+struct Condition {
+    #[serde(default)]
+    flow: Option<FlowNames>,
+}
+
+/// Why the flow of a task leaves a step out, under a preset with named flows: the step is for some of
+/// them, and the task's is another or not chosen yet.
+fn of_another_flow(
+    flows: &[String],
+    chosen: Option<&str>,
+    step: Option<FlowNames>,
+) -> Option<LeftOut> {
+    let named = FlowNames::of(step);
+    if flows.is_empty() || named.is_empty() {
+        return None;
+    }
+    match chosen {
+        None => Some(LeftOut::NoFlowYet),
+        Some(chosen) => (!named.iter().any(|one| one == chosen)).then_some(LeftOut::OtherFlow),
+    }
 }
 
 /// Every action and step of `flow` with its state (data-model.md, *State of a step*). An error is a flow
@@ -165,13 +206,21 @@ pub fn view(
     let actions = flow
         .actions
         .iter()
-        .map(|action| action_view(action, context, report))
+        .map(|action| action_view(&flow.flows, action, context, report))
         .collect::<Result<Vec<_>, _>>()?;
     let current = report.current.as_ref().map(|current| (&current.id, false));
     let standing = current
         .or(report.stopped.as_ref().map(|id| (id, true)))
         .and_then(|(id, stopped)| standing(&actions, id, stopped));
-    Ok(StepsView { standing, actions })
+    let chosen = report.flow.clone().filter(|_| !flow.flows.is_empty());
+    Ok(StepsView {
+        standing,
+        actions,
+        flow: chosen,
+        flows: !flow.flows.is_empty(),
+        rounds: report.rounds.clone(),
+        earlier: BTreeMap::new(),
+    })
 }
 
 fn standing(actions: &[ActionView], id: &str, stopped: bool) -> Option<Standing> {
@@ -187,26 +236,52 @@ fn standing(actions: &[ActionView], id: &str, stopped: bool) -> Option<Standing>
 }
 
 fn action_view(
+    flows: &[String],
     action: &FlowAction,
     context: &TaskContext,
     report: &StepsReport,
 ) -> Result<ActionView, Unusable> {
-    let steps = action
+    let mut steps = action
         .steps
         .iter()
         .map(FlowStep::deserialize)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| Unusable::Malformed(format!("a step of {}: {error}", action.action)))?;
     let left_out = left_out(action, context, report);
-    let replaced_by = steps.iter().find(|step| {
+    let of_the_flow: Vec<Option<LeftOut>> = steps
+        .iter_mut()
+        .map(|step| of_another_flow(flows, report.flow.as_deref(), step.when.flow.take()))
+        .collect();
+    let replaced_by = steps.iter().zip(&of_the_flow).find(|(step, other)| {
         let last = report.results.get(&step.id);
-        step.part == StepPart::Replace && last.is_some_and(|one| one.result == StepOutcome::Passed)
+        other.is_none()
+            && step.part == StepPart::Replace
+            && last.is_some_and(|one| one.result == StepOutcome::Passed)
     });
     let steps: Vec<StepView> = steps
         .iter()
-        .map(|step| {
-            let by = replaced_by.filter(|_| step.part == StepPart::Default);
-            step_view(step, by, left_out, report)
+        .zip(&of_the_flow)
+        .map(|(step, other)| {
+            let by = replaced_by
+                .filter(|_| step.part == StepPart::Default)
+                .map(|(by, _)| by);
+            let mut view = step_view(step, by, left_out, report);
+            if let Some(why) = *other {
+                view = StepView {
+                    state: StepState::LeftOut { why },
+                    at: None,
+                    code: None,
+                    value: None,
+                    reason: None,
+                    cut: false,
+                    commits: vec![],
+                    clean: false,
+                    found: vec![],
+                    attempts: 0,
+                    ..view
+                };
+            }
+            view
         })
         .collect();
     let gone_through = |step: &StepView| !matches!(step.state, StepState::LeftOut { .. });
@@ -215,8 +290,10 @@ fn action_view(
             reason: reason.clone(),
         },
         _ if steps.is_empty() => ActionState::NothingToDo,
-        (_, Some(why)) if !steps.iter().any(gone_through) => ActionState::LeftOut { why },
-        _ => ActionState::Runs,
+        _ if steps.iter().any(gone_through) => ActionState::Runs,
+        (_, why) => why
+            .or(of_the_flow.first().copied().flatten())
+            .map_or(ActionState::Runs, |why| ActionState::LeftOut { why }),
     };
     Ok(ActionView {
         action: action.action.clone(),
@@ -330,11 +407,26 @@ pub fn requires_steps(flow: &TaskFlow) -> bool {
 #[must_use]
 pub fn missing(view: &StepsView, repository: &str, commit: &str) -> Vec<MissingStep> {
     let checked = |action: &&ActionView| CHECKED.contains(&action.action.as_str());
-    view.actions
+    let required = view
+        .actions
         .iter()
         .filter(checked)
-        .flat_map(|action| missing_of(action, repository, commit))
-        .collect()
+        .flat_map(|action| missing_of(action, repository, commit));
+    // Without a flow no step of one is required, so the choice itself is.
+    let unchosen = view.flows && view.flow.is_none();
+    let choice = view
+        .actions
+        .iter()
+        .filter(|action| unchosen && action.action == CHOOSE_FLOW)
+        .flat_map(|action| {
+            action.steps.iter().map(|step| MissingStep {
+                action: action.action.clone(),
+                id: step.id.clone(),
+                name: step.name.clone(),
+                known: StepKnown::NeverRan,
+            })
+        });
+    choice.chain(required).collect()
 }
 
 fn missing_of(action: &ActionView, repository: &str, commit: &str) -> Vec<MissingStep> {
@@ -342,15 +434,17 @@ fn missing_of(action: &ActionView, repository: &str, commit: &str) -> Vec<Missin
         found_for(step, repository, commit)
             .is_some_and(|one| matches!(one.result, StepOutcome::Passed | StepOutcome::DidNotApply))
     };
+    let steps = || {
+        let of_the_task = |step: &&StepView| !step.state.of_no_flow_of_the_task();
+        action.steps.iter().filter(of_the_task)
+    };
     // Whether a step in the place of the default one passed, or has yet to say whether it applies.
-    let replaced = action.steps.iter().any(|step| {
+    let replaced = steps().any(|step| {
         step.part == StepPart::Replace
             && found_for(step, repository, commit)
                 .is_none_or(|one| one.result != StepOutcome::DidNotApply)
     });
-    action
-        .steps
-        .iter()
+    steps()
         .filter(|step| !found(step) && !(replaced && step.part == StepPart::Default))
         .map(|step| MissingStep {
             action: action.action.clone(),
