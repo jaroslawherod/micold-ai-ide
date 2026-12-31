@@ -19,8 +19,8 @@ use crate::ws_board_contract::seed_tasks;
 use crate::ws_coordinators::{audited, coordinators, create, made, register, set};
 use crate::ws_support::{fast, Api, Ws, ALLOWED};
 
-const A: &str = "remote:github.com/acme/a";
-const B: &str = "remote:github.com/acme/b";
+pub(super) const A: &str = "remote:github.com/acme/a";
+pub(super) const B: &str = "remote:github.com/acme/b";
 const C: &str = "remote:github.com/acme/c";
 
 /// Signs the token `owner` in as an owner and `operator` as an operator, two users at once.
@@ -69,20 +69,20 @@ impl Authenticator for Both {
 }
 
 /// An orchestrator with the projects `A`, `B` and `C` and a coordinator over `A`.
-struct Rig {
-    api: Api,
-    owner: Ws,
-    operator: Ws,
-    coordinator: String,
+pub(super) struct Rig {
+    pub(super) api: Api,
+    pub(super) owner: Ws,
+    pub(super) operator: Ws,
+    pub(super) coordinator: String,
 }
 
-async fn ask(ws: &mut Ws, mut request: Value) -> Value {
+pub(super) async fn ask(ws: &mut Ws, mut request: Value) -> Value {
     static ID: AtomicU64 = AtomicU64::new(1);
     request["id"] = json!(ID.fetch_add(1, Ordering::SeqCst));
     ws.ask(request).await
 }
 
-async fn rig() -> Rig {
+pub(super) async fn rig() -> Rig {
     let options = ApiOptions {
         authenticator: Some(Arc::new(Both(broadcast::channel(4).0))),
         ..fast()
@@ -323,7 +323,7 @@ async fn a_project_added_during_the_switch_never_ends_up_unconfirmed() {
 
 /// Tasks of the rig's coordinator in TODO of project `A`, each titled "task <id>", and those of
 /// them that `linked` names on one pull request.
-async fn tasks(data: &Path, coordinator: &str, ids: &[&str], linked: &[&str]) {
+pub(super) async fn tasks(data: &Path, coordinator: &str, ids: &[&str], linked: &[&str]) {
     let rows: Vec<Value> = ids
         .iter()
         .zip(0..)

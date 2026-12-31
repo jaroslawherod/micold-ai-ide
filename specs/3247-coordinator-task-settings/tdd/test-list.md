@@ -27,3 +27,14 @@ Tests in `crates/micold-core/tests/coordination_settings.rs`.
 | Automatic start follows the candidate's `auto_start` | FR-023 |
 | The wait in PLAN counts every coordinator's items, compared per candidate; a fast-path task is not held | FR-024 |
 | The reminder comes after the hours given | FR-025 |
+
+## M3 (US5, orchestrator)
+
+| Behaviour | Trace |
+|---|---|
+| Only the tasks of a coordinator with `auto_start` in force start by themselves, per project where it has no value | US5 1, 3, FR-023 |
+| The tasks of every coordinator that wait in PLAN count against the starting task's own limit; a fast-path task is not held | US5 2, 4, FR-024 |
+| A task and its coordinator limit the failed attempts; the question lists all of them; a lower limit asks at the next one | US5 5, FR-022 |
+| The reminder comes after the coordinator's hours, else the project's | US5 6, FR-025 |
+| `list_queue` and the client's rows carry the four values with their source; the project's rules stay its own | FR-008, FR-020 |
+| A value outside its range is refused; a change is pushed at once | FR-005, SC-006 |

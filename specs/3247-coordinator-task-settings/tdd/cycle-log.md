@@ -80,3 +80,6 @@
 ## T026/T028: the pace per coordinator (core)
 - Red: with stubs (`PaceInForce`, `parse`, the new fields unread, `is_due` capped at 24 hours), `cargo test -p micold-core --test main -- coordination_settings` -> `45 passed; 7 failed`; `--lib -- coordination::` -> `563 passed; 2 failed` (`auto_start_is_per_candidate`, `the_plan_wait_is_counted_...`). All assertion panics, one batch.
 - Green: `cargo test -p micold-core --lib --test main -- coordination:: coordination_settings capacity_look` -> `566 passed` and `62 passed`; then `cargo test -p micold-core --all-targets` and clippy `-D warnings` clean. The orchestrator does not compile until T029.
+
+## T027: the pace per coordinator (orchestrator)
+- Red: against the stubs of bb58dae38, `cargo test -p micold-orchestrator --test orchestrator settings::` -> `45 passed; 12 failed`, all of `settings::pace`, each an assertion (no automatic start, `bounce_limit` at the project's 3, no reminder at 4 hours, rows without the four values, `set_coordinator_setting` answering `malformed` for `max_ci_bounces`). The limit, wait and reminder scenarios passed with the same values set project-wide, so their setup holds.

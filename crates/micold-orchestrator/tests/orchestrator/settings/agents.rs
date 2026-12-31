@@ -212,7 +212,9 @@ fn list_queue_shows_the_approval_in_force_and_its_source() {
             let of = |list: &str, key: &str, value: &str| {
                 let rows = listed[list].as_array().unwrap();
                 let row = rows.iter().find(|r| r[key] == value);
-                row.map_or(Value::Null, |r| r["settings"].clone())
+                // The approval alone: the pace has its own test.
+                let approval = row.map(|r| &r["settings"]["approval"]);
+                approval.map_or(Value::Null, Value::clone)
             };
             [
                 of("boards", "project", "a"),
@@ -220,7 +222,8 @@ fn list_queue_shows_the_approval_in_force_and_its_source() {
                 of("tasks", "id", &task),
             ]
         };
-        let approval = |in_force: &str, source: Value| json!({"approval": {"in_force": in_force, "source": source}});
+        let approval =
+            |in_force: &str, source: Value| json!({"in_force": in_force, "source": source});
         let installation = approval("required", json!({"level": "installation"}));
         let project = approval("not_required", json!({"level": "project", "id": "a"}));
         let own = approval("required", json!({"level": "coordinator"}));

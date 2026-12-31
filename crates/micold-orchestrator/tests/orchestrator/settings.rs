@@ -1,11 +1,12 @@
 //! The settings of coordinators and tasks (#3247). Here the store: an upgrade changes no value in
 //! force, the values survive a restart, and the links of a task to its pull requests never end.
 //! `gate` is the merge gate, `requests` the client requests, `agents` what an agent reads and
-//! cannot write.
+//! cannot write, `pace` the four values of a coordinator's pace.
 
 mod agents;
 mod gate;
 mod overrides;
+mod pace;
 mod requests;
 
 use std::collections::BTreeSet;
