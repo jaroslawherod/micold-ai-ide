@@ -14,3 +14,10 @@ Light and dark, wide and phone width, by keyboard: a worker that waits (as opera
 ## C. By hand
 
 `mise run test-core`; `scripts/dev/build-lock.sh cargo test -p micold-orchestrator last_size`; the client's jest and `coordinator-workers.spec.ts`. One heavy run at a time.
+
+## Results (close, 2026-12-31)
+
+- **A**: `t10` runs in CI's kind jobs for the workers; all of them passed on #3347.
+- **B**: covered by the UI reviews of M2 and M3 (ledger, `reviews`); no separate pass at the close.
+- **C**: the core `worker_resize` tests (41 passed), the orchestrator `last_size` tests (16 passed) and jest
+  `proposalBody` (56 passed) ran at the close; the web client e2e job passed on #3347. No full `test-core` run.

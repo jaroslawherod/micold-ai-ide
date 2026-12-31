@@ -82,3 +82,18 @@ Hand-seeded, one at a time, each restored with `git checkout`; suites green afte
 - No workspace suite, no `cargo mutants`, no coverage.
 - The unit tests of `reconcile.rs`, `spec.rs` and `room.rs` were run and sampled, not graded line by line.
 - No remediation tasks were appended to `tasks.md`: only this file was to change.
+
+## Remediation (close, after the audit)
+
+The verdict above is the audit's. The close then added tests, with no source change:
+
+| Finding | Test added | Checked against |
+| --- | --- | --- |
+| F1 | the choice test asserts the audit entry's user, action, unit and both sizes | sizes removed: fails |
+| F2 | `a_wait_says_out_of_memory_only_after_a_kill_at_no_more_than_the_last_size` | comparison always true: fails |
+| F3 | a suspended instance, left alone by the played listener, with a lacking status | filter removed: fails |
+| F4 | `a_hold_or_a_park_before_the_worker_is_back_ends_the_choice` | passes; no fault seeded |
+| F5 | jest: `asks about room for a larger memory request too` | `memory_request` removed: fails |
+| F6 | a second, subscribed connection is pushed `stage: starting` | passes; no fault seeded |
+
+The 13 behaviors without a red-first record stay as history.
