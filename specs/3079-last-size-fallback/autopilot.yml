@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: task-1f5e7c99
 started: 2026-12-30
 phase: milestones
-next_step: "M2: T027-T031, review, PR"
+next_step: "M2: open the PR"
 prs:
   - pr: 3265
     purpose: design
@@ -118,10 +118,10 @@ tasks:
     gates:
       - gate: targeted jest, typecheck, orchestrator last_size tests
         status: run
-        result: pending
+        result: "green: jest coordination, i18n, platform (911), protocol (549), tsc, orchestrator last_size 15/15, role_prompt, cargo fmt; clippy left to CI"
       - gate: playwright coordinator-workers, ui lint, ui-review
         status: run
-        result: pending
+        result: "green: chromium 12/12 (firefox and webkit cannot launch here, CI), pnpm lint; ui-review CLEAN"
       - gate: full gate, sandbox runtime
         status: excluded
         reason: CI is the gate
@@ -343,14 +343,55 @@ reviews:
     snapshot: "c3892f3a2b0934ab27aeef930e9b11b222221062:366767bec7f3cf21ce45573db031ff3ca341bea6"
     head: 366767bec7f3cf21ce45573db031ff3ca341bea6
     verdict: CLEAN
+  - review: Review A
+    round: 1
+    scope: M2
+    snapshot: "161e3e6e5806c17d62681f0da9ddcc6c6e570658:2c410991af431abe0ca4b862aba72aed3534da30"
+    head: 2c410991af431abe0ca4b862aba72aed3534da30
+    verdict: "CHANGES: 1 MAJOR, 3 MINOR, all fixed"
+  - review: Review B
+    round: 1
+    scope: M2
+    snapshot: "161e3e6e5806c17d62681f0da9ddcc6c6e570658:2c410991af431abe0ca4b862aba72aed3534da30"
+    head: 2c410991af431abe0ca4b862aba72aed3534da30
+    verdict: "CHANGES: 2 MAJOR, 2 MINOR; 3 fixed, 1 declined"
+  - review: UI review
+    round: 1
+    scope: M2
+    snapshot: "161e3e6e5806c17d62681f0da9ddcc6c6e570658:2c410991af431abe0ca4b862aba72aed3534da30"
+    head: 2c410991af431abe0ca4b862aba72aed3534da30
+    verdict: "CLEAN: 1 MINOR declined"
+  - review: Review A
+    round: 2
+    scope: M2
+    snapshot: "8d594cda743dcaa7d6e8293083b1cbbbbd9a90cf:6ee16883dfe33ec4bbafd4777cfdff4bf13ab592"
+    head: f8584cccaa2136e6d894a6b79994da735677d83c
+    verdict: CLEAN
+  - review: Review B
+    round: 3
+    scope: M2
+    snapshot: "e2d6edc07c420d22bbcd0896e177a9b340adcfdc:f8584cccaa2136e6d894a6b79994da735677d83c"
+    head: f8584cccaa2136e6d894a6b79994da735677d83c
+    verdict: CLEAN
 declined:
   - milestone: M1
     review: Review A
     finding: "F2 MINOR: without a template the gate keeps a kept-stamped pod closed once the flag is dropped"
     why: "intended: the test without_a_template_the_gate_tells_a_kept_pod_from_the_larger_one asserts it; the values in force ask for the larger size"
 handover: |
-  Unit M2: branch merged with origin/main (M1 = ce79aa973). T026, T028 done (jest green, tsc green).
-  Next: T025 mockup (scratchpad), T027 e2e, T029-T031 docs/next text, review A/B, ui-review, PR.
+  Unit M2: T025-T031 done, reviews clean and recorded (heads f8584ccc), pushed. No PR yet. Left: only pr.md
+  (draft PR, title "feat(3079): show a waiting worker's sizes and let it go on at the last one (#3079)", body ends
+  "Refs #3079"), then set the M2 pr in the ledger (prs, milestones) and the tasks row M2 to done; return DONE.
+  Label visual-update if the look counts as changed. PR body must say: review A high 1 MAJOR + 3 MINOR fixed;
+  review B 2 MAJOR fixed (drift-M2.md, red table), second-window e2e pushes the feed by hand (mock lives in the
+  page; delivery to every window is M1's socket tests); ui-review CLEAN (R-BANNER-1 MINOR declined, AppBanner's own
+  wrapping), ran before the request-size fix, screenshots /tmp/claude-s3079/shots; rules R-TYPE-1/2/4, R-COLOR-2/4,
+  R-ICON-1/2, R-BTN-1/2, R-SPACE-1..3, R-DENS-1, R-STATE-2/3, R-BANNER-1.
+  T025 mockup (wide; narrow wraps the same rows):
+    [timer] Its worker waits for room for a pod of 4 GiB, 2 CPUs; its last one had 2 GiB, 2 CPUs
+    caption: It ran out of memory at 2 GiB, 2 CPUs.
+    caption: Going on starts it with its last size now; the larger size waits for its next pod.
+    [Go on with 2 GiB, 2 CPUs] [Discard]
 escalation: None.
 followups: []
 phase_times:
