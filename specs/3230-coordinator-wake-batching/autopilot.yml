@@ -302,6 +302,18 @@ reviews:
     snapshot: "45bda60a32c8d149ff609e29287b4c7772f6acd5:d8f5a085c647b7574af48452228f06bc4c97570a"
     head: d8f5a085c647b7574af48452228f06bc4c97570a
     verdict: "MINOR-ONLY: 1 MINOR, fixed"
+  - review: Review A
+    round: 1
+    scope: M2
+    snapshot: "981a46fb27e9d972b3ad881f2e6060e983e53aaa:c876852b4b4cd3e126927ed10cc29cc0fb38248a"
+    head: c876852b4b4cd3e126927ed10cc29cc0fb38248a
+    verdict: "CHANGES: 1 BLOCKER, 1 MAJOR, fixed"
+  - review: Review B
+    round: 1
+    scope: M2
+    snapshot: "ae7f4aca0bbd013b8f63a0dc30ef848279cc1757:7d37dbf2cb95fbef544f784a61755e23f165cc9e"
+    head: 7d37dbf2cb95fbef544f784a61755e23f165cc9e
+    verdict: "CHANGES: 1 BLOCKER, 2 MAJOR, fixed"
 declined:
   - milestone: M1
     review: speckit-analyze
@@ -311,9 +323,21 @@ declined:
     review: Review A
     finding: "F1 MINOR: record_parent_input stores its history row and acknowledges it in a second write, so a look between the two sees a due now event"
     why: "as on main in structure; the window is one write, the result one extra line, and the fix is a new method of the MessageStore trait; named in the PR"
+  - milestone: M2
+    review: Review A
+    finding: "F3 MINOR: a stuck withdrawn after park or restart is not sent again without new activity"
+    why: "FR-013: one stuck for one silence, and a silence lasts until the worker does something"
+  - milestone: M2
+    review: Review A
+    finding: "F4 MINOR: session end (orchestrator clock) is compared with the start of the silence (daemon clock)"
+    why: "cluster clocks are synchronised; the effect is one stuck less in a skew of the size of the last silence"
+  - milestone: M2
+    review: Review B
+    finding: "F4 MINOR (part): no case without pods for an acknowledgement while there is no room; F5 MINOR: the linked-daemon computation is untested"
+    why: "the rule is judge's, tested in capacity_look.rs; the computation is one expression whose effect waits_for_daemons tests cover"
 handover: |
-  M2 T017-T026 done (T023 e2e seen green with coordinator_wake and worker_pods::room, 31 tests).
-  Left: clippy of micold-core and micold-orchestrator, merge origin/main, reviews A and B, PR.
+  M2 T017-T026 done, reviews A and B round 1 fixed and committed (148 targeted tests and clippy of
+  both crates green). Left: round 2 of A and B, merge origin/main, PR.
 escalation: None.
 followups: []
 phase_times:
