@@ -380,7 +380,6 @@ fn full_quota_then_no_image(api: &Api, crew: &Crew<'_>, task: &str) {
 /// A worker at work, as the board and the cluster have it before something happens to its pod.
 pub(crate) struct AtWork {
     task: String,
-    pub(crate) unit: String,
     pub(crate) daemon: String,
     pub(crate) pod: String,
     pub(crate) conversation: String,
@@ -391,7 +390,7 @@ pub(crate) struct AtWork {
 /// Starts a worker with a conversation to go on with and a draft in its worktree.
 pub(crate) fn at_work(crew: &Crew<'_>) -> AtWork {
     let task = crew.enqueue("one");
-    let (unit, daemon) = crew.run_task(&task, STARTS);
+    let (_, daemon) = crew.run_task(&task, STARTS);
     let conversation = crew.conversation(&daemon);
     let made = crew.in_worktree(&daemon, DRAFT);
     assert!(made.contains("made"), "{made}");
@@ -404,7 +403,6 @@ pub(crate) fn at_work(crew: &Crew<'_>) -> AtWork {
     let pod = crew.pod(&daemon).expect("the worker's pod");
     AtWork {
         task,
-        unit,
         daemon,
         pod,
         conversation,

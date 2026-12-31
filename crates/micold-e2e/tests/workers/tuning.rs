@@ -601,7 +601,7 @@ fn t10_a_worker_that_waits_for_room_goes_on_at_its_last_size() {
     let _tuned = Tuned::with_largest(&api, &cluster, DOUBLE);
     let crew = Crew::start(&api, "e2e-t10");
     let AtWork {
-        unit,
+        child,
         daemon,
         pod,
         conversation,
@@ -651,7 +651,7 @@ fn t10_a_worker_that_waits_for_room_goes_on_at_its_last_size() {
     assert_ne!(keeps(), true);
 
     crew.read_all();
-    let choice = json!({"type": "continue_at_last_size", "unit": unit});
+    let choice = json!({"type": "continue_at_last_size", "unit": child["unit"]});
     let reply = api.connect().ask(choice).expect("the choice");
     eprintln!("t10 the choice: {reply}");
     assert_eq!(reply["type"], "ok", "{reply}\n{}", seen());
