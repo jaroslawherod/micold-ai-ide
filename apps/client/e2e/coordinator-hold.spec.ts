@@ -4,7 +4,7 @@
 // and right-to-left text, and both themes.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { boardColumn, boardTask, createCoordinator, enterTaskAction, openDeskPart, provisionMock, pushChange, signInToDesk, startInLocale, taskAction } from "./helpers";
+import { boardColumn, boardTask, createCoordinator, enterTaskAction, openDeskPart, provisionMock, pushChange, settled, signInToDesk, startInLocale, taskAction } from "./helpers";
 
 const RULES = ["color-contrast", "button-name", "label", "aria-allowed-attr", "aria-required-attr", "aria-valid-attr-value", "aria-valid-attr", "scrollable-region-focusable"];
 const PLAN_FULL = [
@@ -28,6 +28,7 @@ const seed = async (page: Page) => {
 };
 const dialog = (page: Page) => page.getByTestId("run-first-dialog");
 const violations = async (page: Page, within: string, rules = RULES) => {
+  await settled(page.getByTestId(within));
   const result = await new AxeBuilder({ page }).include(`[data-testid="${within}"]`).withRules(rules).analyze();
   return result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
 };
