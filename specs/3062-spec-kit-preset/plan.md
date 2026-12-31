@@ -239,7 +239,7 @@ spec asks what the owner sees. Each test is run once with its behaviour taken aw
 
 ## Milestones and pull requests
 
-**Two pull requests**, then the result page. The design ships with the first.
+The design has its own pull request; then **two pull requests** of code, then the result page.
 
 | Milestone | Delivers | Seen when done | Pull request |
 |---|---|---|---|

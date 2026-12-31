@@ -105,6 +105,6 @@ Windows checkouts without links would see a path as text; no run of the skill is
 
 ## R14. Pull requests (concern 9)
 
-**Decision**: two, and one of documents after the owner's runs. **Rejected**: *one*: FR-020. *The preset in several*: each is a full CI run; a preset without `design` sends features nowhere; rubrics may not exist twice. *The rows in PR 2*: the runs need it merged.
+**Decision**: after the design's own pull request, two of code, and one of documents after the owner's runs. **Rejected**: *one*: FR-020. *The preset in several*: each is a full CI run; a preset without `design` sends features nowhere; rubrics may not exist twice. *The rows in PR 2*: the runs need it merged.
 
 The switch needs no code that waits: a fixture with the same files is tested from M4, and M5 moves it to `.micold/flow/`.

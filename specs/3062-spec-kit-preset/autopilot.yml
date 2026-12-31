@@ -184,7 +184,7 @@ decisions:
   - id: D20
     phase: plan
     question: "How many pull requests?"
-    answer: "Two (all but the switch; the switch, which waits for the owner's install) and the page with the results"
+    answer: "The design has its own; then two (M1, all but the switch; M2, the switch, which waits for the owner's install) and the page with the results"
     by: agent-resolved
     evidence: "research.md R14; spec.md, FR-020; the owner's rule to bundle work"
   - id: D21
