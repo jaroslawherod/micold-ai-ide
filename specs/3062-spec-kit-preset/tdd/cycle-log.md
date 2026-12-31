@@ -24,3 +24,5 @@ Each row: the test seen failing for the right reason (red), then green.
 | review S1: A3 | `test_choose_flow_is_not_skipped_where_flows_have_names`: no mistake was named | `tests.test_presets` |
 | review S1: A4 | `test_a_stranger_uses_up_no_repeat_and_starts_none_anew` failed; the three tests of what still counts passed before, by design | `tests.test_rerun` |
 | review S1: B4 | with the line for a task without issue switched off, `hand_offs` unit test fails | `hand_offs` unit tests |
+| T026, T027: `of` | `tests.runner.test_documents` before `runner.py` changed: 6 failures and 1 error of 12 (no unchanged step passed over, no commit asked for, uncommitted files not named); the other 5 state behaviour that is there without the change | 12 tests of `tests.runner.test_documents` |
+| T026, T027: `milestones` | the module was written before `tests.test_milestones`, so no true red: shown afterwards, without the module the suite does not import (1 error), and with a part-ticked milestone counted as merged `test_some_tasks_ticked_is_part` fails | 11 tests of `tests.test_milestones` |

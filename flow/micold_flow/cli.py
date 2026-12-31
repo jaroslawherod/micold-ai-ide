@@ -75,6 +75,10 @@ def _options(arguments):
     whole.add_argument("--variables", type=Path, help="a file with the names a worker of the project has, one a line")
     whole.add_argument("--commit", help="the commit the files are from")
     whole.add_argument("--project", help="the project's name")
+    stages = command("milestones", _milestones, "print the milestones of an issue's task list and how far each is")
+    stages.add_argument("issue", type=int, help="the number of the issue")
+    stages.add_argument("--ref", help="where to read the list (the fetched default branch)")
+    stages.add_argument("--json", action="store_true", help="for a program")
     again = command("rerun", _rerun, "run a failed check of a pull request again, as often as its class allows")
     again.add_argument("pr", type=int, help="the number of the pull request")
     again.add_argument("--check", required=True, help="the name of the failed check")
@@ -98,6 +102,17 @@ def _repository(options):
     if not repo or not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
         raise NotRun("no repository on GitHub: give --repo <owner>/<name>")
     return repo
+
+
+def _milestones(options):
+    from . import milestones
+    from .worktrees import GitFailed
+    try:
+        return 0, milestones.answer(_root(options), options.issue, options.ref, options.json)
+    except milestones.Not as error:
+        return MISTAKES, str(error)
+    except GitFailed as error:
+        raise NotRun(error) from error
 
 
 def _rerun(options):

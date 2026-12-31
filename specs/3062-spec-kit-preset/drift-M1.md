@@ -96,6 +96,15 @@ Stage S1 (T001 to T025). Each path is changed by a task of the stage although it
 - scripts/ci/ci-plan-miss.sh
 - scripts/tests/ci-complete-verdict.test.sh
 
+## Stage S2 (T026 to T032)
+
+The runner tests for `of` of T026 in a file of their own, and what T027 needs of Git:
+
+- flow/tests/runner/test_documents.py
+- flow/micold_flow/worktrees.py
+- flow/micold_flow/cli.py
+- specs/3062-spec-kit-preset/contracts/runner.md
+
 ## Named by a task and unchanged
 
 - crates/micold-orchestrator/src/coordination/operations/read_project_flow.rs (T010): it hands on what the core's

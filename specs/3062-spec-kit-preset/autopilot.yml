@@ -86,6 +86,19 @@ tasks:
       - gate: client-e2e-firefox-webkit
         status: excluded
         reason: "T015 asks for three engines: the cloud thread has Chromium only; the PR gets the label run-e2e, with which CI runs Chromium, Firefox and WebKit (on a pull request without it: Chromium alone)"
+  - id: M1-S2
+    unit: Milestone M1 3062 stage S2
+    model: sonnet
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: targeted-tests
+        status: run
+        result: "T026, T027: flow/tests 311 green"
+      - gate: scoped-gate
+        status: excluded
+        reason: "cloud thread: targeted tests and touched crates only; CI on the PR is the gate"
 decisions:
   - id: D1
     phase: spec

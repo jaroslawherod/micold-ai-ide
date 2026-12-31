@@ -38,6 +38,30 @@ class Worktree:
     def head(self):
         return self._git("rev-parse", "HEAD").decode().strip()
 
+    def commit(self, ref):
+        """The commit that the ref leads to; None when it leads to none."""
+        try:
+            return self._git("rev-parse", "--verify", "--quiet", "--end-of-options", f"{ref}^{{commit}}").decode().strip()
+        except GitFailed:
+            return None
+
+    def names_at(self, ref, folder):
+        """The files below `folder` in the commit of `ref`."""
+        return self._names("ls-tree", "-r", "-z", "--name-only", "--full-tree", ref, "--", folder)
+
+    def show(self, ref, path):
+        """The text of a file in the commit of `ref`."""
+        return self._git("cat-file", "blob", f"{ref}:{path}").decode("utf-8", "replace")
+
+    def added(self, base, head):
+        """The path and blob of each file that is in `head` and is not as in `base`; a deleted one is in neither."""
+        parts = self._git("diff", "--no-ext-diff", "--no-renames", "--raw", "--no-abbrev", "-z", base, head).split(b"\0")
+        return [(os.fsdecode(name), said.split()[3].decode()) for said, name in zip(parts[::2], parts[1::2]) if said.split()[4] != b"D"]
+
+    def messages(self, base, head):
+        """The message of each commit of `head` that `base` has not."""
+        return self._git("log", "--format=%B%x00", f"{base}..{head}").decode("utf-8", "replace").split("\0")
+
     def merge_base(self):
         return self._git("merge-base", "HEAD", f"refs/remotes/origin/{self.base}").decode().strip()
 

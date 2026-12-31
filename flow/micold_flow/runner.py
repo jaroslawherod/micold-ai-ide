@@ -40,6 +40,8 @@ MOST_REASON = 1000
 MOST_FOUND = 8
 NOT_FOR_COMMANDS = ("MICOLD_FLOW_PROGRAM", "MICOLD_FLOW_DIR", "MICOLD_FLOW_CONTEXT", "MICOLD_FLOW_JOURNAL", "MICOLD_FLOW_LAUNCH")
 STOP = "stop: ask your coordinator"
+# The line of a commit's message that says a step about documents passed for them as they were (`of`).
+PASSED = "Micold-Flow-Passed:"
 
 clock = time.time
 
@@ -326,6 +328,11 @@ class _Runner:
         if self.journal["column"] == "implement":
             self._remember()
         chosen = f"Call `{self.program} flow <name>` with the flow that was chosen, unless you did. Then call" if action["action"] == "choose-flow" else "Call"
+        documents = step.get("of") and self._documents(step)
+        if documents:
+            chosen = (f"In {self.harness.path}, run `git commit --allow-empty -m \"flow: {step['name']} passed\" "
+                      f"-m \"{PASSED} {step['name']} {documents}\"`, so that it is not done again for the same documents. "
+                      f"Then call")
         return 0, f"passed: {step['id']}\n{chosen} `{self.program} next`."
 
     def _count(self, action, step, why, output="", seen=None):
@@ -464,7 +471,38 @@ class _Runner:
             if not any(one.fullmatch(name) for tree in self.trees for name in tree.changed(*self._branch(tree)) for one in patterns):
                 named = ", ".join(when["paths"])
                 return Why(f"no changed file matches {named}", "paths", named)
+        if step.get("of") and self._passed_before(action, step):
+            return Why("it passed before, and the documents are the same", "unchanged")
         return None
+
+    # What passed for documents that have not changed since
+
+    def _documents(self, step):
+        """A digest of the files that the step is about and the branch changed; None when there is no such file."""
+        patterns = [pattern(glob) for glob in step["of"]]
+        held = sorted((name, blob) for name, blob in self.harness.added(*self._branch(self.harness))
+                      if any(one.fullmatch(name) for one in patterns))
+        if not held:
+            return None
+        return "sha256:" + hashlib.sha256(json.dumps(held).encode()).hexdigest()
+
+    def _passed_before(self, action, step):
+        """Whether a commit of the branch says that the step, or a later one of its action about the same documents, passed
+        for them as they are now. A later step counts when it is one of this task's flow."""
+        digest_now = self._documents(step)
+        if not digest_now:
+            return False
+        later = action["steps"][action["steps"].index(step) + 1:]
+        names = [step["name"], *(one["name"] for one in later
+                                 if one.get("of") == step["of"] and self._not_for_the_task(one["when"]) is None)]
+        said = {f"{PASSED} {name} {digest_now}" for name in names}
+        return any(line.strip() in said for message in self.harness.messages(*self._branch(self.harness))
+                   for line in message.splitlines())
+
+    def _committed(self, step):
+        """Refuse to pass a step about documents while a file is not committed: its digest is of a commit."""
+        if step.get("of") and self._now()[1]:
+            raise Misuse(f"commit or remove these files first; {step['id']} passes only for a commit: {_some(self._now()[1])}")
 
     def _not_for_the_task(self, when):
         """Why the flow or the labels of the task do not let a step with these conditions run; None when they do."""
@@ -517,7 +555,7 @@ class _Runner:
                 lines.append(f"The flow begins here. When your task is past the column To do already, call `{self.program} at <column>` first."
                              + (f" When it is past To do, then also call `{self.program} flow <name>` with the flow that choose-flow chose."
                                 if self._unchosen() else ""))
-            if action["action"] in CHECKED and self._now()[1]:
+            if (action["action"] in CHECKED or step.get("of")) and self._now()[1]:
                 lines.append(f"Commit or remove these files first; it passes only for a commit: {_some(self._now()[1])}.")
             if action["action"] == "choose-flow":
                 lines.append(f"It chooses the flow: call `{self.program} flow <name>` with the one that was chosen, before the next step.")
@@ -630,7 +668,12 @@ class _Runner:
             raise Misuse(f"choose the flow first: call `{self.program} flow <name>` with one of {', '.join(self.flows)}")
 
     def verdict(self, name, found):
-        with self.opened(lambda: self._in_hand(name, ["review"])) as journal:
+        def check():
+            self._in_hand(name, ["review"])
+            if found == "clean":
+                self._committed(self.steps[name][1])
+
+        with self.opened(check) as journal:
             action, step = self.steps[name]
             if not journal["current"]["begun"]:
                 raise Misuse(f"no review of {name} began in this session: call `{self.program} begin {name}`")
@@ -647,6 +690,7 @@ class _Runner:
         def check():
             self._in_hand(name, ["prompt", "skill"])
             self._has_chosen(name)
+            self._committed(self.steps[name][1])
 
         with self.opened(check):
             self._in_time(*self.steps[name])
