@@ -956,7 +956,7 @@ jobs:
       && needs.classify.outputs.docs_only != 'true'
       && needs.classify.outputs.run_e2e == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60 # TEMPORARY (#3207), for the two compiles
+    timeout-minutes: 40
     # #3207: `actions: read` to find and download the binaries an earlier run compiled.
     permissions:
       contents: read
@@ -1000,17 +1000,11 @@ jobs:
           workspaces: ". -> target-e2e-images"
           # The binaries come from the builder image's rustc, not the runner's: key on that image.
           # And on the script: main saves an entry only under a new key, and what the script compiles is what the entry holds (#2845).
-          key: d15dd7a929bea33cff4ecfb2160c0bda6f84f3096fbe3d44da50ccff59f9648c # TEMPORARY, to measure (#3207)
+          key: ${{ hashFiles('packaging/orchestrator/Dockerfile', 'scripts/e2e/e2e-images.sh') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Compile the daemon (plain and with the e2e hook), the fakes and the e2e suites in the builder image
-        run: |
-          # TEMPORARY (#3207), so no `if: steps.reuse.outcome != 'success'`: the old sequential compile and the new one, on one runner, from the same target dir.
-          git fetch -q --depth=1 origin main && d=scripts/e2e; old="$d/ab-sequential.sh"; git show FETCH_HEAD:scripts/e2e/e2e-images.sh > "$old"
-          nproc; lscpu | grep -E 'Model name|Thread|Core'
-          [ ! -d target-e2e-images ] || cp -a target-e2e-images "$RUNNER_TEMP/target-before"
-          start=$(date +%s); bash "$old" compile; echo "AB sequential $(($(date +%s) - start))s"
-          sudo rm -rf target-e2e-images e2e-bin; mv "$RUNNER_TEMP/target-before" target-e2e-images
-          start=$(date +%s); scripts/e2e/e2e-images.sh compile; echo "AB parallel $(($(date +%s) - start))s"
+        if: steps.reuse.outcome != 'success'
+        run: scripts/e2e/e2e-images.sh compile
       - name: Pack the binaries for later runs
         if: steps.reuse.outcome != 'success'
         run: |
