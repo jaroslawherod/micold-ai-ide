@@ -25,7 +25,7 @@ before US2.
 - [x] T007 Implement them in `flow/micold_flow/runner.py` and `cli.py`; a format 1 flow keeps today's answers word for word
 - [X] T008 Tests in `crates/micold-core`: format 2 with `flows` and `given_up` is read and format 3 refused; a view and `missing` before and after the choice, `other_flow` and `no_flow_yet`, `for_client` drops them, `rounds` over an earlier journal or start (FR-014, FR-023; data-model.md)
 - [X] T009 Implement in `crates/micold-core/src/coordination/task_flow.rs` (`BUNDLE_FORMAT`, `CONTEXT_FORMAT`), `task_steps.rs`, `platform/client_api/task_steps.rs`, `project_flow.rs`; regenerate the client types
-- [X] T010 Orchestrator: tests for `rounds` kept over journals and `get_project_flow` equal to `show --json`, then `crates/micold-orchestrator/src/coordination/operations/record_steps.rs` and `read_project_flow.rs` (FR-012, FR-023)
+- [X] T010 Orchestrator: tests for `rounds` kept over journals and `get_project_flow` equal to `show --json`, then `crates/micold-orchestrator/src/coordination/operations/record_steps.rs`; `read_project_flow.rs` needs no change, it hands on what the core reads (FR-012, FR-023)
 
 ## Phase 3: US1, a bug, bugfix and chore through the board (P1) 🎯 MVP
 

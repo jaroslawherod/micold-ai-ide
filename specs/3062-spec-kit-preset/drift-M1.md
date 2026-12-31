@@ -95,3 +95,9 @@ Stage S1 (T001 to T025). Each path is changed by a task of the stage although it
 - scripts/ci/ci-complete-verdict.sh
 - scripts/ci/ci-plan-miss.sh
 - scripts/tests/ci-complete-verdict.test.sh
+
+## Named by a task and unchanged
+
+- crates/micold-orchestrator/src/coordination/operations/read_project_flow.rs (T010): it hands on what the core's
+  `project_flow.rs` reads, so `flows` reaches `get_project_flow` by the change of T009. Proved by
+  `flow["flows"] == show["flows"]` in `tests/orchestrator/project_flow.rs`.

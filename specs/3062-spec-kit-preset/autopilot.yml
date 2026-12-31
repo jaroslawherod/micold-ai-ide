@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-djknn9
 started: 2026-12-31
 phase: milestone
-next_step: "M1 stage S1 (T001-T025), then S2 (T026-T032), S3 (T033-T037), S4 (T038-T047)"
+next_step: "M1 stage S2 (T026-T032), then S3 (T033-T037), S4 (T038-T047)"
 prs:
   - pr: 3320
     purpose: "Design: spec, plan and tasks"
@@ -75,7 +75,7 @@ tasks:
     model: sonnet
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: targeted-tests
         status: run
@@ -83,6 +83,9 @@ tasks:
       - gate: scoped-gate
         status: excluded
         reason: "cloud thread: targeted tests and touched crates only; CI on the PR is the gate"
+      - gate: client-e2e-firefox-webkit
+        status: excluded
+        reason: "T015 asks for three engines: the cloud thread has Chromium only; the PR gets the label run-e2e, with which CI runs Chromium, Firefox and WebKit (on a pull request without it: Chromium alone)"
 decisions:
   - id: D1
     phase: spec
@@ -279,7 +282,7 @@ reviews:
     verdict: "CLEAN: 1 MINOR fixed, prose only"
 declined: []
 handover: |
-  Stage S1 (T001-T025) is done, ticked, committed and pushed; origin/main is merged in (#3159, HANDOFF phase). Next: reviews A and B and the UI review of S1 (prompts in /tmp/scratch-3062/s1-reviewA-prompt.txt, s1-reviewB-prompt.txt, s1-ui-prompt.txt), their fixes, then stage S2 (T026-T032). No PR until M1 is done.
+  Stage S1 (T001-T025) is done and reviewed (reviews A, B and UI; their findings are fixed), committed and pushed; origin/main is merged in (#3159, HANDOFF phase). Next: S2 (T026). No PR until M1 is done; give the PR the label run-e2e.
   Traps for later stages:
   - A step that gets `needs`: add the skill to SKILLS in orchestrator tests flow_named.rs, to the spec-kit case in project_flow.rs (build the path, a literal fails documentation_is_not_read), and to the list in the guide's "Install Spec Kit" section. The orchestrator reads them by FlowProgram::preset_needs.
   - S2/S3: `of` is parsed and checked only, behaviour is T027; helpers call GitHub through flow/micold_flow/github.py (api, pages, origin), its tests stand in for github._gh.
@@ -287,6 +290,7 @@ handover: |
   - The guide has bug, bugfix and chore only; T032 and T037 add the other flows.
   - In a red-check test a new failed run needs its own `url` and a later `started`, and the monitor reads again only every 20 s of real time (flow_named.rs, is_read).
   - stand-in gh: crates/micold-orchestrator/tests/support/gh.py, needs MICOLD_FAKE_GITHUB and GH_TOKEN=fake-good...
+  - `replace` takes all default steps of an action: a new flow with several steps in one action is covered by the test of the printed `copy` lines (test_presets).
   - Playwright here: installed chromium is older than the package wants; run with a temporary config in apps/client that spreads playwright.config.ts (or playwright.real.config.ts) and sets launchOptions.executablePath /opt/pw-browsers/chromium. Real e2e: also point orchestrator tests/orchestrator/ws_support.rs `-c` at it for the run, then `git checkout` it; `pnpm run web:export:e2e` first. Delete both afterwards.
   - test targets: orchestrator `--test orchestrator`, core `--test main`. client types: scripts/dev/api-types.sh.
   - As root, 4 permission tests of micold-core fail (settings_*, worktree_leftovers); scripts/tests/autopilot.test.sh "facts: caps the callers shown" fails now and then.
