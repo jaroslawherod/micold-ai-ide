@@ -103,6 +103,10 @@ whose use is not obvious from that:
 The first `mise run <task>` in a fresh worktree/clone requires trusting the repo's `mise.toml`
 once via `mise trust` (mise refuses untrusted configs by default).
 
+In a pod or cgroup limited to less than 6 GiB (`cat /sys/fs/cgroup/memory.max`), do not build or run tests:
+compiling `micold-core` runs out of memory (#3361), and `scripts/dev/build-lock.sh` refuses. Push and let CI test;
+`mise run check` is fine from 3 GiB on, below that only `cargo fmt --check`.
+
 If `cargo` is "not found" (the autopilot preflight says `missing tools: cargo`), it is installed through
 mise but not on the session's `PATH`. Do not install anything: run
 `export PATH="$HOME/.cargo/bin:$HOME/.local/share/mise/shims:$PATH"` in the shell, or prefix the
