@@ -155,6 +155,9 @@ async fn a_dialer_that_never_reads_welcome_frees_its_id() {
     let since = tokio::time::Instant::now();
 
     link.ends_timed_out(since).await;
+    let daemons = orchestrator.directory().list_daemon_details().await;
+    let daemons = daemons.expect("listed");
+    assert!(daemons.iter().all(|d| d.status != DaemonStatus::Online));
     id_is_free(&orchestrator).await;
     drop(framed);
 }
