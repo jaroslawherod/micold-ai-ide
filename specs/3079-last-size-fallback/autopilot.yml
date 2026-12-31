@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: task-1f5e7c99
 started: 2026-12-30
 phase: milestones
-next_step: "M3: handover, continue at T034 jest tests / T035"
+next_step: "M3: T036-T039 (the UI), then verify, review, PR"
 prs:
   - pr: 3265
     purpose: design
