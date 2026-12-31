@@ -98,7 +98,10 @@ async fn the_choice_brings_the_worker_back_once_and_says_so() {
     let events: Vec<_> = told.iter().map(|(event, _)| event.as_str()).collect();
     assert_eq!(events, ["worker_waiting_for_room", "worker_back"]);
     let next = told[0].1["next"].as_str().unwrap();
-    assert!(next.contains("a user can") && next.contains("in the app"), "{next}");
+    assert!(
+        next.contains("a user can") && next.contains("in the app"),
+        "{next}"
+    );
     let cause = told[1].1["cause"].as_str().unwrap();
     for word in ["4Gi", "a user chose", "8Gi", "next workspace"] {
         assert!(cause.contains(word), "{cause}");

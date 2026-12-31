@@ -75,13 +75,13 @@ see it back with the last size and the project's value unchanged; on kind, `t10`
 
 **Independent Test**: Playwright on the mock: a waiting worker shows both sizes; the button moves it to *starting*.
 
-- [ ] T025 [US1] Make the mockup of the waiting worker, wide and narrow, with the `ui-design` skill's rules (plan design 6), outside the repository; cite it in the pull request
-- [ ] T026 [US1] Write failing jest tests in `apps/client/tests/features/coordination/workerPod.test.tsx`: both sizes; the out-of-memory line; button "Go on with <size>" with an accessibility label that starts with it and names the project; viewer sees no button; no button without a known last size, with one muted line why; sending is loading and disabled; refused, failed and `not_stored` show the error banner and keep the button; "Starts with its last size"; *had room* announced politely
-- [ ] T027 [US1] Write failing cases in `apps/client/e2e/coordinator-workers.spec.ts`: the choice by keyboard and at phone width, in at most two actions from the list of workers (SC-001), and a second window that shows it without a reload, on three engines
-- [ ] T028 [US1] Implement in `client/WorkerPod.tsx` and `client/worker.ts`, with every text in `apps/client/src/i18n/en.json` and `pl.json` (dotted keys), and the mock states in `packages/protocol/src/mock/`
-- [ ] T029 [US1] Write a failing test in `orch-tests/last_size.rs`: the `next` text of `worker_waiting_for_room` says that a user can choose in the app
-- [ ] T030 [US1] Say it in `orch/coordination/worker_calls.rs`, and that only a user chooses, in the app, in `docs/user-guide/agent-tools.md` and `crates/micold-core/prompts/coordinator.md`
-- [ ] T031 [US1] Describe the wait, the choice, when the larger size applies again and that nothing falls back by itself in `docs/user-guide/coordinators.md`
+- [X] T025 [US1] Make the mockup of the waiting worker, wide and narrow, with the `ui-design` skill's rules (plan design 6), outside the repository; cite it in the pull request
+- [X] T026 [US1] Write failing jest tests in `apps/client/tests/features/coordination/workerPod.test.tsx`: both sizes; the out-of-memory line; button "Go on with <size>" with an accessibility label that starts with it and names the project; viewer sees no button; no button without a known last size, with one muted line why; sending is loading and disabled; refused, failed and `not_stored` show the error banner and keep the button; "Starts with its last size"; *had room* announced politely
+- [X] T027 [US1] Write failing cases in `apps/client/e2e/coordinator-workers.spec.ts`: the choice by keyboard and at phone width, in at most two actions from the list of workers (SC-001), and a second window that shows it without a reload, on three engines
+- [X] T028 [US1] Implement in `client/WorkerPod.tsx` and `client/worker.ts`, with every text in `apps/client/src/i18n/en.json` and `pl.json` (dotted keys), and the mock states in `packages/protocol/src/mock/`
+- [X] T029 [US1] Write a failing test in `orch-tests/last_size.rs`: the `next` text of `worker_waiting_for_room` says that a user can choose in the app
+- [X] T030 [US1] Say it in `orch/coordination/worker_calls.rs`, and that only a user chooses, in the app, in `docs/user-guide/agent-tools.md` and `crates/micold-core/prompts/coordinator.md`
+- [X] T031 [US1] Describe the wait, the choice, when the larger size applies again and that nothing falls back by itself in `docs/user-guide/coordinators.md`
 
 **Checkpoint**: US1 and US2 are usable in the app.
 
