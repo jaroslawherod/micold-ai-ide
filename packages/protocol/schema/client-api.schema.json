@@ -5334,6 +5334,61 @@
           "type": "object"
         },
         {
+          "description": "Choose one value for one open task before what its coordinator says, or take the choice back\n(#3247, FR-006); answered `task`, or `invalid_setting` or `confirmation_outdated` with\nnothing changed. A \"required\" holds for the tasks linked to it too (FR-038). The same choice\nsucceeds and is not audited. Owner and operator; the approval only an owner, refused\n`owner_only` (FR-011). Refused `not_found` or `task_finished`.",
+          "oneOf": [
+            {
+              "description": "Whether its merge needs the owner's approval. Text, so that another choice is answered\n`invalid_setting` with the choices.",
+              "properties": {
+                "setting": {
+                  "const": "approval",
+                  "type": "string"
+                },
+                "value": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/definitions/Approval"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "setting",
+                "value"
+              ],
+              "type": "object"
+            }
+          ],
+          "properties": {
+            "confirm": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/ApprovalConfirmation"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What the preview named, needed where the change lets merges go without approval or\nlifts a \"required\" of linked tasks."
+            },
+            "task": {
+              "description": "The task's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "set_task_setting",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "task"
+          ],
+          "type": "object"
+        },
+        {
           "description": "What a change of the approval reaches (#3247, FR-014); answered `approval_preview`.\nNothing is changed. Owner only.",
           "properties": {
             "change": {
@@ -19125,13 +19180,59 @@
       ],
       "type": "object"
     },
+    "TaskSettingRow": {
+      "description": "One setting of a task: what its control shows.",
+      "properties": {
+        "choice": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Approval"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The choice shown; absent is \"default\". A \"required\" of a linked task is shown here too."
+        },
+        "default": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/SettingInForce"
+            }
+          ],
+          "description": "What choosing \"default\" would put in force."
+        },
+        "in_force": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Approval"
+            }
+          ],
+          "description": "The value in force."
+        },
+        "source": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/SettingSource"
+            }
+          ],
+          "description": "Its level."
+        }
+      },
+      "required": [
+        "in_force",
+        "source",
+        "default"
+      ],
+      "type": "object"
+    },
     "TaskSettingsRow": {
       "description": "See [`TaskRow::settings`].",
       "properties": {
         "approval": {
           "allOf": [
             {
-              "$ref": "#/definitions/SettingInForce"
+              "$ref": "#/definitions/TaskSettingRow"
             }
           ],
           "description": "Whether its merge needs the owner's approval."

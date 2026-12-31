@@ -880,6 +880,7 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::SetCoordinatorChoices { .. }
         | RequestBody::SetCoordinatorAutoFix { .. }
         | RequestBody::SetCoordinatorSetting { .. }
+        | RequestBody::SetTaskSetting { .. }
         | RequestBody::PreviewApproval { .. }
         | RequestBody::SetDefaultModel { .. }
         | RequestBody::StartCoordinatorSession { .. }

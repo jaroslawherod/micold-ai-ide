@@ -991,12 +991,12 @@ mod approval {
 
 /// The requests, replies and rows of the settings (contracts/client-api.md).
 mod api {
-    use micold_core::coordination::settings::{Approval, CoordinatorSetting, Source};
+    use micold_core::coordination::settings::{Approval, CoordinatorSetting, Source, TaskSetting};
     use micold_core::platform::client_api::classify::{classify, Access};
     use micold_core::platform::client_api::messages::{
         ApprovalChange, ApprovalConfirmation, ApprovalPreview, ClientRequest, CoordinatorRow,
         CoordinatorSettingChange, OverriddenBy, RequestBody, ServerBody, SettingCoordinator,
-        SettingInForce, TaskSettingsRow,
+        SettingInForce, TaskSettingChange, TaskSettingRow, TaskSettingsRow,
     };
     use serde_json::{json, Value};
 
@@ -1105,6 +1105,49 @@ mod api {
         }
     }
 
+    fn task_setter(body: Value) -> (TaskSettingChange, Option<ApprovalConfirmation>) {
+        match request(body).body {
+            RequestBody::SetTaskSetting {
+                task,
+                change,
+                confirm,
+            } => {
+                assert_eq!(task, "t");
+                (change, confirm)
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_task_choice_is_set_and_removed_with_the_tasks_confirmed() {
+        let body = json!({"id": 1, "type": "set_task_setting", "task": "t", "setting": "approval",
+            "value": "not_required", "confirm": {"projects": ["a"], "tasks": ["t"]}});
+        let set = request(body.clone());
+        assert_eq!(classify(&set), Access::Write);
+        assert_eq!(set.body.daemon(), None);
+        let (change, confirm) = task_setter(body);
+        assert_eq!(
+            change.value(),
+            Ok(Some(TaskSetting::Approval(Approval::NotRequired)))
+        );
+        assert_eq!(change.name(), "approval");
+        assert_eq!(confirm.unwrap().tasks, ["t"]);
+
+        let removed = json!({"id": 1, "type": "set_task_setting", "task": "t",
+            "setting": "approval"});
+        let (change, confirm) = task_setter(removed);
+        assert_eq!((change.value(), confirm), (Ok(None), None));
+
+        let other = json!({"id": 1, "type": "set_task_setting", "task": "t",
+            "setting": "approval", "value": "maybe"});
+        let choices = Err(vec!["required", "not_required"]);
+        assert_eq!(task_setter(other).0.value(), choices);
+        let memory = json!({"id": 1, "type": "set_task_setting", "task": "t",
+            "setting": "memory", "value": "1Gi"});
+        assert!(serde_json::from_value::<ClientRequest>(memory).is_err());
+    }
+
     #[test]
     fn a_selection_carries_the_confirmation_and_an_older_client_none() {
         let mut body = json!({"id": 1, "type": "set_coordinator_projects", "coordinator": "c1",
@@ -1166,15 +1209,30 @@ mod api {
 
     #[test]
     fn the_rows_say_the_value_and_its_source() {
-        let task = TaskSettingsRow {
-            approval: SettingInForce {
+        let mut task = TaskSettingsRow {
+            approval: TaskSettingRow {
+                choice: None,
                 in_force: Approval::Required,
                 source: Source::Coordinator,
+                default: SettingInForce {
+                    in_force: Approval::Required,
+                    source: Source::Coordinator,
+                },
             },
         };
+        let coordinator = json!({"in_force": "required", "source": {"level": "coordinator"}});
+        assert_eq!(
+            serde_json::to_value(&task).unwrap(),
+            json!({"approval": {"in_force": "required", "source": {"level": "coordinator"},
+                "default": coordinator}})
+        );
+        task.approval.choice = Some(Approval::NotRequired);
+        task.approval.in_force = Approval::NotRequired;
+        task.approval.source = Source::Task;
         assert_eq!(
             serde_json::to_value(task).unwrap(),
-            json!({"approval": {"in_force": "required", "source": {"level": "coordinator"}}})
+            json!({"approval": {"choice": "not_required", "in_force": "not_required",
+                "source": {"level": "task"}, "default": coordinator}})
         );
 
         let overridden = OverriddenBy {

@@ -1658,6 +1658,21 @@ export type ClientRequest1 =
       coordinator: string;
       type: "set_coordinator_setting";
     })
+  | ({
+      setting: "approval";
+      value: Approval | null;
+    } & {
+      /**
+       * What the preview named, needed where the change lets merges go without approval or
+       * lifts a "required" of linked tasks.
+       */
+      confirm?: ApprovalConfirmation | null;
+      /**
+       * The task's id.
+       */
+      task: string;
+      type: "set_task_setting";
+    })
   | {
       /**
        * The change about to be made.
@@ -7219,7 +7234,28 @@ export interface TaskSettingsRow {
   /**
    * Whether its merge needs the owner's approval.
    */
-  approval: SettingInForce;
+  approval: TaskSettingRow;
+}
+/**
+ * One setting of a task: what its control shows.
+ */
+export interface TaskSettingRow {
+  /**
+   * The choice shown; absent is "default". A "required" of a linked task is shown here too.
+   */
+  choice?: Approval | null;
+  /**
+   * What choosing "default" would put in force.
+   */
+  default: SettingInForce;
+  /**
+   * The value in force.
+   */
+  in_force: Approval;
+  /**
+   * Its level.
+   */
+  source: SettingSource;
 }
 /**
  * A value in force and where it comes from (#3247, FR-019).
