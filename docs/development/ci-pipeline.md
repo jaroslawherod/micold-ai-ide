@@ -25,6 +25,17 @@ the client jobs, the shell suites and the e2e jobs for the changed paths. Pushes
 and merge groups are planned the same way; a push to `main` that only repeats a tested pull request run
 skips the covered jobs.
 
+### What narrows the selection
+
+Every doubt still selects everything. Each narrowing gives up something (#3205):
+
+| Change | Selects | Not run | Still catches it |
+|---|---|---|---|
+| a file under a crate's `tests/` or `benches/` | that crate and the crates that name its path; no kind job for it | the dependents' tests, which do not compile it | a path built from parts that the plan cannot read: the nightly |
+| a script, doc or `packages/protocol` file that crates name | the readers: a test's crate alone, a source's crate and dependents | other crates' tests | a path a crate builds from parts without the file name: the nightly |
+| a documentation path | readers of its full path only | a reader that joins the file name | `documentation_is_not_read.rs`, the nightly |
+| `scripts/ci/ci-kind-checks.txt` | every kind shard | the Rust workspace, Firefox, WebKit, `prod`, `policy`, `compose`, `local` | the push to `main` (e2e), the nightly |
+
 ## E2E by changed path
 
 `scripts/ci/ci-e2e-map.txt` maps paths to the kind jobs (`core`, `provisioning`, `auth2`, ...), `prod`,

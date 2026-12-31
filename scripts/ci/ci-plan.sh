@@ -183,19 +183,25 @@ notes=()
 unknown=()
 leaf_crates=()
 kind_checks=false
-declare -A test_only=() followed=()
+declare -A test_only=() followed=() refs_to=() refs_own=()
 
 add_suite() { suite_list+=("$1"); }
 # dir_of <crate>: its directory.
 dir_of() { local row name dir; for row in "${crate_rows[@]}"; do IFS=$'\t' read -r name dir _ <<<"$row"; [ "$name" != "$1" ] || printf '%s' "$dir"; done; }
 # is_test <path> <crate dir>: a file of the crate that only its test and bench targets compile.
 is_test() { case "$1" in "$2"/tests/* | "$2"/benches/*) return 0 ;; esac; return 1; }
-# grep_head <git grep args>: at the head, without the `<head>:` prefix. Fails when the grep itself fails (no match is no failure).
+# The greps below read crates/ of the head from a copy: `git grep <rev>` took half a second a call, and there is one or two
+# per path (#3205). head_tree makes it once; call it outside `$( )` so that its failure ends the plan.
+head_tree() {
+  [ ! -d "$work/head/crates" ] || return 0
+  mkdir -p "$work/head/crates" || full_plan "cannot copy crates/"
+  ! git cat-file -e "$head:crates" 2>/dev/null \
+    || git archive "$head" crates 2>/dev/null | tar -x -C "$work/head" 2>/dev/null || full_plan "cannot copy crates/"
+}
+# grep_head <grep args>: in that copy. Fails when the grep itself fails (no match is no failure).
 grep_head() {
-  local out rc
-  out="$(git grep "$@" 2>/dev/null)"; rc=$?
-  [ "$rc" -le 1 ] || return 1
-  [ -z "$out" ] || sed "s|^$head:||" <<<"$out"
+  (cd "$work/head" && grep -rI "$@")
+  [ "$?" -le 1 ]
 }
 # reads <file under crates/>: the file takes part in the change. A test brings its crate (and who names it), a source its crate
 # and the dependents (`built`), a file of no crate the workspace.
@@ -214,20 +220,29 @@ test_file() {
   [ -z "${followed[$1]:-}" ] || return 0
   followed[$1]=1
   leaf_crates+=("$2")
-  local dir base rel own hits line file ref
+  local dir base rel own hits="" line file ref
+  head_tree
   dir="$(dir_of "$2")"
   base="${dir##*/}"
   rel="$base/${1#"$dir"/}"
   own="${1#"$dir"/}"
-  hits="$(grep_head -oE -e "$base/(tests|benches)[A-Za-z0-9_./-]*" "$head" -- crates ":(exclude)$dir")" || full_plan "git grep failed"
+  # One grep per crate, however many of its test files changed.
+  if [ -z "${refs_to[$2]+set}" ]; then
+    refs_to[$2]="$(grep_head -oE -e "$base/(tests|benches)[A-Za-z0-9_./-]*" crates)" || full_plan "grep failed"
+    if [ -d "$work/head/$dir/src" ]; then
+      refs_own[$2]="$(grep_head -ohE -e '\.\./(tests|benches)/[A-Za-z0-9_./-]*' "$dir/src")" || full_plan "grep failed"
+    fi
+  fi
+  hits="${refs_to[$2]}"
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     file="${line%%:*}"; ref="${line##*:}"
+    [[ "$file" != "$dir"/* ]] || continue
     while [[ "$ref" == *[./] ]]; do ref="${ref%?}"; done
     case "$ref" in *.rs) ref="${ref%/*}" ;; esac
     [[ "$rel" != "$ref"* ]] || reads "$file"
   done <<<"$hits"
-  hits="$(grep_head -ohE -e '\.\./(tests|benches)/[A-Za-z0-9_./-]*' "$head" -- "$dir/src")" || full_plan "git grep failed"
+  hits="${refs_own[$2]:-}"
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     ref="${line##*../}"
@@ -241,9 +256,10 @@ crate_reads() {
   # Rust sources: a fixture or README that says "SKILL.md" reads nothing (#2570). Documentation counts by full
   # path alone (#3205): documentation_is_not_read.rs fails a source that reads it.
   local hits more="" file
-  hits="$(grep_head -lF -e "$1" "$head" -- crates)" || full_plan "git grep failed"
+  head_tree
+  hits="$(grep_head -lF -e "$1" crates)" || full_plan "grep failed"
   if ! is "$1" micold-docs; then
-    more="$(grep_head -lF -e "$(basename -- "$1")" "$head" -- 'crates/*.rs')" || full_plan "git grep failed"
+    more="$(grep_head -lF --include='*.rs' -e "${1##*/}" crates)" || full_plan "grep failed"
   fi
   while IFS= read -r file; do
     [ -n "$file" ] || continue
