@@ -542,6 +542,9 @@ class _Runner:
             how = f"Use the skill `{step['skill']}`."
         else:
             how = f"Read {self.folder / step['read']} and do what it says."
+        if step["skills"] and step["runs"] == "conversation" and step["kind"] == "prompt":
+            named = ", ".join(f"`task-flow:{skill}`" for skill in step["skills"])
+            how += f" The skills that it names are those of this task's flow: use {named}."
         return [f"{how} {minutes}", f"Then call `{me} done {name}`, or `{me} failed {name} <reason>`."]
 
     def _ask_for_flow(self):

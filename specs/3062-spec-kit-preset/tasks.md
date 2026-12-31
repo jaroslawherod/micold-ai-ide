@@ -42,8 +42,8 @@ before US2.
 
 **Goal**: one file of three lines and Spec Kit are enough. **Independent test**: a fixture project with published files only.
 
-- [ ] T017 [US3] Tests: no Spec Kit skill, one missing and all missing name every skill in one answer at the line of `preset` (`test_presets.py`); a start refused with the same text, and a project with only the preset runs a bug with its check command named (`flow_named.rs`, `flow_named_e2e.rs`); a project with one entry for `flow = "bug"` alone runs it in a `bug` task and not in a `chore` task (`flow_named.rs`; US3 scenario 3) (FR-011, SC-003)
-- [ ] T018 [US3] Implement `needs` in `flow/micold_flow/combine.py` and `runner.py`: frozen with the task as `task-flow:<skill>`, run in the conversation; state it in the steps that use a skill
+- [x] T017 [US3] Tests: no Spec Kit skill, one missing and all missing name every skill in one answer at the line of `preset` (`test_presets.py`); a start refused with the same text, and a project with only the preset runs a bug with its check command named (`flow_named.rs`, `flow_named_e2e.rs`); a project with one entry for `flow = "bug"` alone runs it in a `bug` task and not in a `chore` task (`flow_named.rs`; US3 scenario 3) (FR-011, SC-003)
+- [x] T018 [US3] Implement `needs` in `flow/micold_flow/combine.py` and `runner.py`: frozen with the task as `task-flow:<skill>`, run in the conversation; state it in the steps that use a skill
 - [ ] T019 [US3] Settings show each step's flows: cases in `apps/client/e2e/project-flow.spec.ts`, then `apps/client/src/features/workspaces/ProjectFlowGroup.tsx` and `i18n` (FR-015; design/screens.md)
 
 ## Phase 5: US7, red checks are triaged (P3, needed by stage 1)

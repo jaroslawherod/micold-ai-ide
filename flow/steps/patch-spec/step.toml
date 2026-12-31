@@ -1,4 +1,5 @@
 kind = "prompt"
 instructions = "instructions.md"
 harness.minutes = 120
+needs = ["speckit-bugfix-report", "speckit-bugfix-patch", "speckit-bugfix-verify"]
 of = ["specs/*/bugs/**", "specs/*/spec.md"]

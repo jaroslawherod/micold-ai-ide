@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use super::flow_start::{flow_of, FLOW};
+use super::flow_start::{flow_of, publish, FLOW};
 use super::flow_worker::{commits, names, put, Launched};
 use super::*;
 use crate::ws_support::Ws;
@@ -18,9 +18,9 @@ const SKILLS: [&str; 3] = [
     "speckit-bugfix-verify",
 ];
 
-/// The files of a project that states the preset and has Spec Kit installed.
-pub(super) fn spec_kit() -> Vec<(&'static str, String)> {
-    let mut files = vec![(FLOW, SPEC_KIT.to_owned())];
+/// The files of a project that states the preset, with `own` entries in its flow file, and has Spec Kit installed.
+pub(super) fn spec_kit(own: &str) -> Vec<(&'static str, String)> {
+    let mut files = vec![(FLOW, format!("{SPEC_KIT}{own}"))];
     for name in SKILLS {
         let path = Box::leak(format!(".claude/skills/{name}/SKILL.md").into_boxed_str());
         files.push((path, format!("---\nname: {name}\n---\nDo it.\n")));
@@ -44,8 +44,19 @@ impl Task {
         issue: u64,
         labels: &[&str],
     ) -> Self {
+        Self::with_flow(stand, office, issue, labels, "").await
+    }
+
+    /// [`Self::started`] with `own` entries in the project's flow file.
+    pub(super) async fn with_flow(
+        stand: &Stand,
+        office: &Office,
+        issue: u64,
+        labels: &[&str],
+        own: &str,
+    ) -> Self {
         stand.listener.github.label("acme/a", issue, labels);
-        let (row, _) = stand.by_flow(office, &spec_kit(), Some(issue)).await;
+        let (row, _) = stand.by_flow(office, &spec_kit(own), Some(issue)).await;
         let bin = tempfile::tempdir().unwrap();
         let gh = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/support/gh.py");
         std::os::unix::fs::symlink(gh, bin.path().join("gh")).unwrap();
@@ -131,7 +142,7 @@ impl Task {
     fn listed(&self, flow: &str) -> Vec<String> {
         // The files that the start read; the worktree is a clone of another repository and has none of them.
         let root = tempfile::tempdir().unwrap();
-        put(root.path(), &spec_kit());
+        put(root.path(), &spec_kit(""));
         let (shown, others) = self.launched.asks(&[
             "show",
             "--flow",
@@ -352,4 +363,49 @@ async fn a_review_with_faults_is_read_again_and_the_third_asks() {
     let flow = flow_of(stand.dir(), task.row.task.as_ref().unwrap()).await;
     assert!(flow.is_some());
     no_merge_was_asked(&stand, 0, 0);
+}
+
+/// US3, FR-011: a project without Spec Kit's skills is refused the start, with every one of them named.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_without_spec_kit_is_refused_its_start_naming_every_skill() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let flow = SPEC_KIT.to_owned();
+    publish(stand.listener.hub.path(), "acme/a", |root| {
+        put(root, &[(FLOW, flow)]);
+    });
+    let task = stand.enqueue(&office, "one").await;
+    let (error, _) = stand.refused(&office, &task).await;
+    for name in SKILLS {
+        let reason = format!(
+            ".micold/flow/flow.toml:2: the preset \"spec-kit\" needs the skill \"{name}\", which .claude/skills does not have"
+        );
+        assert!(error.message.contains(&reason), "{}", error.message);
+    }
+}
+
+/// US3 scenario 1 and 3: a project with only the preset runs a bug with its check command, and an entry for the flow
+/// `bug` alone runs in a `bug` task and not in a `chore` task.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_projects_entry_for_one_flow_runs_in_its_tasks_alone() {
+    let own = "[actions.check]\nafter = [{ run = \"echo checked\", flow = \"bug\" }]\n";
+    let mut listed = Vec::new();
+    for (issue, flow) in [(3108, "bug"), (3109, "chore")] {
+        let (stand, office) = Stand::with_clean_office(Turns::End).await;
+        let task = Task::with_flow(&stand, &office, issue, &[&format!("flow:{flow}")], own).await;
+        task.launched.asks(&["next"]);
+        task.chooses(&stand, flow, "label", &[]);
+        task.launched.walks(&["next"]);
+        task.hands_in_the_plan(&stand).await;
+        let at = stand.worktree(&task.row);
+        commits(&at, "blue.txt", "blue\n");
+        listed.push(all_names(&task.launched.walks(&["at", "implement"])));
+    }
+    let [bug, chore] = &listed[..] else {
+        panic!("{listed:?}");
+    };
+    assert!(bug.iter().any(|step| step == "echo checked"), "{bug:?}");
+    assert!(
+        !chore.iter().any(|step| step == "echo checked"),
+        "{chore:?}"
+    );
 }

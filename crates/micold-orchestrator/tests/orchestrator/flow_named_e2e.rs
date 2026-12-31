@@ -12,7 +12,8 @@ async fn a_labelled_bug_shows_its_flow_from_start_to_merge_in_the_browser() {
     const ISSUE: u64 = 3111;
     const PULL: u64 = 3211;
     let (stand, office) = Stand::with_clean_office(Turns::End).await;
-    let task = Task::started(&stand, &office, ISSUE, &["flow:bug"]).await;
+    let check = "[actions.check]\nafter = [{ run = \"echo checked\" }]\n";
+    let task = Task::with_flow(&stand, &office, ISSUE, &["flow:bug"], check).await;
     let shared = tempfile::tempdir().unwrap();
     let seen = shared.path().join("seen");
     let mut browser = stand.browser("named-flow");

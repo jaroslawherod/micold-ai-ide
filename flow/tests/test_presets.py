@@ -5,6 +5,7 @@ a change of the framework: a test that fails there means that a project of `ligh
 
 import io
 import json
+import shutil
 import os
 import subprocess
 import sys
@@ -18,8 +19,8 @@ from micold_flow.combine import combine
 from micold_flow.files import RELEASE
 
 from .runner.stand import Stand
-from .support import FLOW, HEAD, RUBRIC, WORKER, action, combined, project, step
-from .test_general import FIXTURES, speckit_project
+from .support import FLOW, HEAD, RUBRIC, WORKER, action, combined, project, step, write
+from .test_general import FIXTURES, SPEC_KIT, needed_skills, speckit_project
 
 FLOW_ROOT = Path(__file__).resolve().parent.parent
 ANSWERS = FLOW_ROOT / "tests" / "bundles" / "light-answers"
@@ -357,6 +358,62 @@ class SpecKit(unittest.TestCase):
         for line in table:
             with self.subTest(line=line):
                 self.assertIn(" ".join(line.split()), stated)
+
+class Needs(unittest.TestCase):
+    """US3, FR-011: the Spec Kit skills come from the project; a missing one refuses the start and the check."""
+
+    NAMES = ["speckit-bugfix-patch", "speckit-bugfix-report", "speckit-bugfix-verify"]
+
+    def of(self, missing):
+        files = speckit_project()
+        for name in missing:
+            del files[f".claude/skills/{name}/SKILL.md"]
+        return combine(project(self, files)).mistakes
+
+    @staticmethod
+    def reason(name):
+        return (f'the preset "spec-kit" needs the skill "{name}", which .claude/skills does not have: '
+                'see "Install Spec Kit" in docs/user-guide/project-flows.md')
+
+    def test_the_preset_needs_the_bugfix_skills(self):
+        self.assertEqual(needed_skills(), self.NAMES)
+
+    def test_each_missing_skill_is_named_at_the_line_of_preset(self):
+        for missing in [self.NAMES, self.NAMES[:1], self.NAMES[1:]]:
+            with self.subTest(missing=missing):
+                found = self.of(missing)
+                self.assertEqual(sorted((m.file, m.line, m.reason) for m in found), [(FLOW, 2, self.reason(name)) for name in missing])
+        self.assertEqual(self.of([]), [])
+
+    def test_no_skill_folder_at_all_names_every_skill_in_one_answer(self):
+        self.assertEqual(sorted(m.reason for m in combine(project(self, {FLOW: SPEC_KIT})).mistakes), [self.reason(n) for n in self.NAMES])
+
+    def test_a_copied_step_names_the_skill_at_its_own_file(self):
+        root = project(self, speckit_project())
+        printed(["copy", "patch-spec", "--root", str(root), "--as", "mine"])
+        write(root, {FLOW: SPEC_KIT + '[actions.build]\nreplace = { step = "mine", flow = "bugfix" }\n'})
+        shutil.rmtree(root / ".claude/skills/speckit-bugfix-report")
+        found = combine(root).mistakes
+        # The preset's step stays for every other flow, so it is named too.
+        own = [m.reason for m in found if m.file == ".micold/flow/steps/mine/step.toml"]
+        self.assertEqual([r.split(",")[0] for r in own], ['skill "speckit-bugfix-report" does not exist'])
+
+    def test_a_step_that_needs_skills_keeps_them_frozen_and_stays_in_the_conversation(self):
+        bundle = combined(self, speckit_project()).bundle
+        step = next(s for a in bundle["actions"] for s in a["steps"] if s["name"] == "patch-spec")
+        self.assertEqual((step["runs"], sorted(step["skills"])), ("conversation", self.NAMES))
+        for name in self.NAMES:
+            self.assertIn(f"skills/{name}/SKILL.md", bundle["files"])
+
+    def test_next_says_to_use_the_frozen_skills(self):
+        stand = Stand(self, speckit_project())
+        stand.commit()
+        stand.call("at", "plan")
+        stand.call("flow", "bugfix")
+        stand.call("at", "implement")
+        said = stand.call("next")[1]
+        self.assertIn("patch-spec", said)
+        self.assertIn("`task-flow:speckit-bugfix-report`", said)
 
 
 if __name__ == "__main__":

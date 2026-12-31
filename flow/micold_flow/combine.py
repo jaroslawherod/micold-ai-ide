@@ -221,6 +221,7 @@ class _Project:
         self.entries = {action: [] for action in COLUMNS}
         self.skipped = {}
         self.preset, self.below = "light", layers()
+        self.preset_line = 1
 
     def result(self, commit, project):
         form, worker = self.worker_prompt()
@@ -331,6 +332,7 @@ class _Project:
         else:
             self.preset = flow["preset"]
             self.below = layers(self.preset)
+            self.preset_line = lines.of("preset")
         self.known_keys(FLOW_FILE, lines, (), flow, ["framework", "preset", "actions"], "flow.toml")
         actions = flow.get("actions", {})
         if not isinstance(actions, dict):
@@ -517,6 +519,8 @@ class _Project:
                 continue
             setattr(step, key, list(dict.fromkeys(self.texts(step.toml, line, step.name, key, table[key]))))
         step.of_line = lines.of("of")
+        for name in step.needs:
+            self.needed(step, name, lines.of("needs"))
         self.step_content(step, table, lines)
         line = lines.of("env")
         for name in self.texts(step.toml, line, step.name, "env", table.get("env", [])):
@@ -596,7 +600,17 @@ class _Project:
         if "minutes" in step.harness and (type(minutes) is not int or not 1 <= minutes <= limit):
             self.add(step.toml, step.minutes_line, step.name, f"minutes must be a whole number from 1 to {limit}")
 
-    def skill(self, step, name, line):
+    def needed(self, step, name, line):
+        """A skill that a step's text uses. Of a step of the preset the project installs it (FR-011), so the mistake
+        names the preset, at its line."""
+        preset = None
+        if step.name.startswith(DEFAULT) and self.preset != "light":
+            preset = (FLOW_FILE, self.preset_line, "flow.toml",
+                      f'the preset "{self.preset}" needs the skill "{name}", which {SKILLS} does not have: '
+                      'see "Install Spec Kit" in docs/user-guide/project-flows.md')
+        self.skill(step, name, line, preset)
+
+    def skill(self, step, name, line, preset=None):
         if leaves_folder(name) or "/" in name:
             self.add(step.toml, line, step.name, f'"{name}" reaches outside the step\'s folder')
             return
@@ -615,7 +629,7 @@ class _Project:
             if refused and self.skills[name] is not None:
                 self.skills[name].setdefault("SKILL.md", None)
         if "SKILL.md" not in (self.skills[name] or {}):
-            self.add(step.toml, line, step.name, f'skill "{name}" does not exist{nearest(name, self.checkout.names(SKILLS))}')
+            self.add(*(preset or (step.toml, line, step.name, f'skill "{name}" does not exist{nearest(name, self.checkout.names(SKILLS))}')))
         elif name not in step.skills:
             step.skills.append(name)
 

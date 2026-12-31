@@ -90,7 +90,16 @@ async fn the_settings_show_what_the_command_shows_of_the_same_files() {
     let (stand, _office) = Stand::with_office().await;
     let mut ws = stand.api.client().await;
     let replaces = "<!-- micold: replace -->\nYou work on {{ task }}.\n";
-    let cases: [Case; 5] = [
+    const SPEC_KIT: &str = "framework = 1\npreset = \"spec-kit\"\n";
+    const SKILL: &str = "---\nname: x\n---\nDo it.\n";
+    let spec_kit = [
+        (FLOW, SPEC_KIT),
+        (".claude/skills/speckit-bugfix-report/SKILL.md", SKILL),
+        (".claude/skills/speckit-bugfix-patch/SKILL.md", SKILL),
+        (".claude/skills/speckit-bugfix-verify/SKILL.md", SKILL),
+    ];
+    let cases: [Case; 6] = [
+        (&spec_kit, true, "none"),
         (&[("src/main.rs", "fn main() {}\n")], false, "none"),
         (&[(FLOW, LIGHT)], true, "none"),
         (&[(FLOW, OWN)], true, "none"),
@@ -113,6 +122,7 @@ async fn the_settings_show_what_the_command_shows_of_the_same_files() {
         assert_eq!(flow["worker_prompt"], show["worker_prompt"], "{files:?}");
         assert_eq!(flow["warnings"], show["warnings"], "{files:?}");
         assert_eq!(flow["actions"], as_in_the_settings(&show), "{files:?}");
+        assert_eq!(flow["flows"], show["flows"], "{files:?}");
     }
     // The replacement leaves the hand-off alone.
     let flow = read_of(&mut ws, A).await;
