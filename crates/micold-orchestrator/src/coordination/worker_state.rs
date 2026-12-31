@@ -129,6 +129,10 @@ fn does(
         "interrupted": interrupted_at.is_some(),
         "interrupted_at": interrupted_at,
     });
+    // It is on its way back at its last size, which a user chose (#3079).
+    if pod.is_some_and(|row| row.choosing().is_some()) {
+        worker["last_size"] = json!(true);
+    }
     if let Some((row, away)) = &away {
         tell_away(&mut worker, row, away);
     }

@@ -12,7 +12,7 @@ Boolean, default false, left out when false. Worker only: `refusal()` and the CR
 | `out_of_memory: bool` | its last failure is a kill for want of memory under at most this size |
 | `choice: Option<Choice>` | the last choice made |
 
-`Choice`: `by` (user), `at` (Unix seconds), `size` (last size), `in_force` (size in force then), `counted` (limits that the refusing quota counted), `stage`, `flag_may_be_set: bool`.
+`Choice`: `by` (user), `at` (Unix seconds), `size` (last size), `in_force` (size in force then), `counted` (limits that the refusing quota counted), `stage`, `flag_may_be_set: bool`, `ended_at`.
 
 `Stage`:
 
@@ -24,7 +24,7 @@ Asked ──`Change::Back`: session up, pod of `size`──▶ Back
 ```
 
 - At most one is `Asked` per row. A new choice replaces an ended one.
-- `flag_may_be_set` is true from `Asked` until the flag is seen gone after the end.
+- `flag_may_be_set` is true from `Asked` until the flag is seen gone after the end, and at least 120 s after the end (a patch still on its way may land), unless the instance is gone.
 - The kill rule (FR-013) reads `at` and `in_force.memory_mib` of a choice in each stage but `NotStored`.
 - The app shows `Asked` and `HadRoom` until the worker is back, and `NotStored` while it waits; the others show nothing.
 - The row is deleted with the pod, and the choice with it.

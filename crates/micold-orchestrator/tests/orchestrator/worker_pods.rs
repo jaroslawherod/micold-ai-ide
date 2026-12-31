@@ -84,6 +84,7 @@ mod flow_steps_e2e;
 #[path = "flow_worker.rs"]
 mod flow_worker;
 mod hold;
+mod last_size;
 mod merged;
 #[path = "project_flow.rs"]
 mod project_flow;

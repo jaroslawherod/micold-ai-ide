@@ -6,8 +6,8 @@
 use std::path::{Path, PathBuf};
 
 use micold_core::fleet::daemon_instance::crd::{
-    instance_manifest, settings_manifest, template_manifest, IMMUTABLE_RULE, PARENT_RULE,
-    PROJECT_RULE, SETTINGS_REF_RULE,
+    instance_manifest, settings_manifest, template_manifest, IMMUTABLE_RULE, KEEP_LAST_SIZE_RULE,
+    PARENT_RULE, PROJECT_RULE, SETTINGS_REF_RULE,
 };
 use micold_core::fleet::daemon_instance::{DaemonInstanceSpec, Reason};
 use serde_json::{json, Value};
@@ -126,6 +126,7 @@ fn pod_fields_are_not_in_the_schema_and_are_pruned() {
         [
             "daemonId",
             "displayName",
+            "keepLastSize",
             "parent",
             "role",
             "suspended",
@@ -176,7 +177,15 @@ fn the_rejected_fixtures_are_rejected_by_the_schema_or_cel() {
         .iter()
         .map(|r| r["rule"].as_str().unwrap())
         .collect();
-    assert_eq!(rules, [PARENT_RULE, SETTINGS_REF_RULE, IMMUTABLE_RULE]);
+    assert_eq!(
+        rules,
+        [
+            PARENT_RULE,
+            SETTINGS_REF_RULE,
+            KEEP_LAST_SIZE_RULE,
+            IMMUTABLE_RULE
+        ]
+    );
     for name in [
         "rejected-worker-without-parent.yaml",
         "rejected-coordinator-with-parent.yaml",
@@ -188,15 +197,33 @@ fn the_rejected_fixtures_are_rejected_by_the_schema_or_cel() {
     }
 }
 
-/// Only `suspended` may change: the transition rule compares every other spec field.
+/// Only `suspended` and `keepLastSize` (#3079) may change: the transition rule compares every
+/// other spec field.
 #[test]
-fn the_immutability_rule_covers_every_field_but_suspended() {
+fn the_immutability_rule_covers_every_field_but_the_two_that_change() {
     let schema = instance_spec_schema();
     for field in schema["properties"].as_object().unwrap().keys() {
         let named = IMMUTABLE_RULE.contains(&format!("oldSelf.{field}"))
             || IMMUTABLE_RULE.contains(&format!("has(oldSelf.{field})"));
-        assert_eq!(named, field != "suspended", "{field}");
+        assert_eq!(
+            named,
+            field != "suspended" && field != "keepLastSize",
+            "{field}"
+        );
     }
+}
+
+/// #3079: a boolean, off unless set, and for a worker only.
+#[test]
+fn keep_last_size_is_a_boolean_that_is_off_unless_set() {
+    let schema = instance_spec_schema();
+    let field = &schema["properties"]["keepLastSize"];
+    assert_eq!(field["type"], "boolean");
+    assert_eq!(field["default"], false);
+    assert!(!schema["required"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("keepLastSize")));
 }
 
 /// FR-012: no reason message looks like a token or names one.

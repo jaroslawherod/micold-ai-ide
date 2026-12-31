@@ -425,6 +425,9 @@ pub struct DaemonInstanceSpec {
     /// Delete the pod and keep the volume.
     #[serde(default)]
     pub suspended: bool,
+    /// The next pod of a worker takes the sizes of `status.applied` (#3079).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_last_size: bool,
 }
 
 impl DaemonInstanceSpec {
@@ -445,6 +448,8 @@ impl DaemonInstanceSpec {
             Some("parent is required for a worker and forbidden for a coordinator")
         } else if self.role != Role::Worker && self.worker_settings_ref.is_some() {
             Some("workerSettingsRef is for a worker only")
+        } else if self.role != Role::Worker && self.keep_last_size {
+            Some("keepLastSize is for a worker only")
         } else {
             None
         }
@@ -743,6 +748,39 @@ mod tests {
             ..DaemonInstanceStatus::new(Phase::Ready)
         };
         assert!(ready.counts() && !ready.is_away());
+    }
+
+    /// #3079: only a worker may be told to keep its last size; left out it is not set.
+    #[test]
+    fn keep_last_size_is_for_a_worker_only_and_left_out_when_false() {
+        let worker: DaemonInstanceSpec = serde_json::from_value(json!({
+            "templateRef": {"name": "default"}, "role": "worker", "daemonId": "d1",
+            "displayName": "w", "parent": {"name": "coordinator-c1"}
+        }))
+        .unwrap();
+        assert!(!worker.keep_last_size);
+        assert_eq!(
+            serde_json::to_value(&worker).unwrap().get("keepLastSize"),
+            None
+        );
+        let kept = DaemonInstanceSpec {
+            keep_last_size: true,
+            ..worker
+        };
+        assert_eq!(
+            serde_json::to_value(&kept).unwrap()["keepLastSize"],
+            json!(true)
+        );
+        assert_eq!(kept.refusal(), None);
+        let coordinator = DaemonInstanceSpec {
+            role: Role::Coordinator,
+            parent: None,
+            ..kept
+        };
+        assert_eq!(
+            coordinator.refusal(),
+            Some("keepLastSize is for a worker only")
+        );
     }
 
     #[test]

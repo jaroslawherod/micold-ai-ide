@@ -28,6 +28,7 @@ pub mod hand_offs;
 pub mod hand_offs_store;
 pub mod holds;
 pub mod host_room;
+pub mod last_size;
 pub mod main_ci_store;
 pub mod main_ci_watch;
 pub mod merge_gate;

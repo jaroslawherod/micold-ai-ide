@@ -34,6 +34,18 @@ describe("mock orchestrator", () => {
     expect(api.orchestrator.caller.get()).toBe("owner");
   });
 
+  it("lets a waiting worker go on at its last size, and refuses otherwise (#3079)", async () => {
+    const { api, control } = createMockApi();
+    const go = () => api.orchestrator.continueAtLastSize("u1");
+    await expect(go()).rejects.toMatchObject({ reason: "not_waiting_for_room" });
+    control.seedWaitingWorker("u1");
+    control.setRole("viewer");
+    await expect(go()).rejects.toMatchObject({ code: "forbidden" });
+    control.setRole("owner");
+    await expect(go()).resolves.toBeUndefined();
+    await expect(go()).resolves.toBeUndefined();
+  });
+
   it("setRole changes the caller's role and notifies subscribers", () => {
     const { api, control } = createMockApi();
     const seen: string[] = [];

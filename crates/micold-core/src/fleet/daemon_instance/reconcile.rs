@@ -13,7 +13,9 @@ use super::spec::{
     DaemonTemplateSpec, Phase, Reason, Retention, Role,
 };
 use super::termination::{count, CountedPod, Termination};
-use super::worker_settings::{pod_values, source_hash, PodValues, WorkerSettingsSpec};
+use super::worker_settings::{
+    kept_pod_values, pod_source, pod_values, PodValues, WorkerSettingsSpec,
+};
 use super::workload::template_hash;
 pub use super::workload::Workload;
 use crate::fleet::provisioning::KubernetesSettings;
@@ -216,16 +218,19 @@ struct Made<'a> {
 
 impl<'a> Made<'a> {
     /// From a `template` that is no [`DaemonTemplateSpec::refusal`], and for a worker the
-    /// project's values.
+    /// project's values, with the sizes of `kept` when it keeps its last size (#3079).
     fn of(
         (template, generation): (&'a DaemonTemplateSpec, i64),
         role: Role,
         project: ProjectValues<'_>,
+        kept: Option<&AppliedSettings>,
     ) -> Self {
         let mut settings = settings_for(template, role);
         let hash = template_hash(&settings, &template.env);
         let values = match (role, project) {
-            (Role::Worker, ProjectValues::Known(values)) => pod_values(values, template),
+            (Role::Worker, ProjectValues::Known(values)) => kept
+                .and_then(|last| kept_pod_values(values, template, last))
+                .or_else(|| pod_values(values, template)),
             _ => None,
         };
         if let Some(values) = &values {
@@ -286,6 +291,15 @@ impl DaemonInstanceStatus {
         let counted = prev.and_then(|p| p.counted_pod.clone());
         (self.restarts, self.counted_pod) = count(prev.and_then(|p| p.restarts), counted, pod);
     }
+}
+
+/// The sizes that the next pod keeps (#3079): those of the last pod on a node, for a worker that
+/// is told to keep them.
+fn kept_size<'a>(
+    spec: &DaemonInstanceSpec,
+    status: &'a DaemonInstanceStatus,
+) -> Option<&'a AppliedSettings> {
+    status.applied.as_ref().filter(|_| spec.keep_last_size)
 }
 
 /// The actions for `spec` with last `status`, given `observed`.
@@ -416,7 +430,7 @@ pub fn plan(
     let made = observed
         .template
         .filter(|(t, _)| t.refusal().is_none())
-        .map(|t| Made::of(t, spec.role, observed.settings));
+        .map(|t| Made::of(t, spec.role, observed.settings, kept_size(spec, &prev)));
     if workload.replicas == 0 {
         // One that gave its place back needs one again (#2968).
         let full = observed
@@ -480,7 +494,8 @@ pub fn plan(
         (Some(made), _) => observed.pod_stamp.is(&made.hash, made.values.as_ref()),
         // No limits and no pod can be made out: it comes back only as it was (#2996 R3).
         (None, ProjectValues::Known(values)) => {
-            observed.pod_stamp.source == Some(source_hash(values).as_str())
+            let source = pod_source(values, kept_size(spec, &prev).is_some());
+            observed.pod_stamp.source == Some(source.as_str())
         }
     };
     if gated && made.is_none() && !unreadable && !right {
@@ -617,7 +632,8 @@ fn apply(
         set(out, unread(prev, phase));
         return out.push(Action::RequeueAfter(STARTING_POLL));
     }
-    let made = Made::of((template, generation), spec.role, observed.settings);
+    let kept = kept_size(spec, prev);
+    let made = Made::of((template, generation), spec.role, observed.settings, kept);
     let mut next = made.told(carry(prev, Phase::Creating, None));
     next.workload_name = Some(super::names::instance_name(&spec.daemon_id));
     out.push(Action::ApplyWorkload {
@@ -669,7 +685,7 @@ fn carry(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fleet::daemon_instance::spec::{ParentRef, TemplateRef};
+    use crate::fleet::daemon_instance::spec::{ParentRef, ResourceQuantities, TemplateRef};
     use crate::fleet::daemon_instance::termination::EndReason;
     use serde_json::json;
 
@@ -697,6 +713,7 @@ mod tests {
             display_name: "coord-1".into(),
             worker_settings_ref: None,
             suspended: false,
+            keep_last_size: false,
         }
     }
 
@@ -1974,5 +1991,184 @@ mod tests {
         let next = written(&a).unwrap();
         assert_eq!(next.last_termination.as_ref(), Some(&killed));
         assert_eq!(next.restarts, Some(2), "the replaced pod counts too");
+    }
+
+    // #3079: the pod of the last size.
+
+    fn kept() -> DaemonInstanceSpec {
+        DaemonInstanceSpec {
+            keep_last_size: true,
+            ..worker()
+        }
+    }
+
+    fn sizes(memory: &str, request: &str, cpu: &str) -> WorkerSettingsSpec {
+        serde_json::from_value(json!({"project": "p", "memory": {"value": memory},
+            "memoryRequest": {"value": request}, "cpu": {"value": cpu}}))
+        .unwrap()
+    }
+
+    /// A status whose last pod on a node had the sizes of `last` in `t`.
+    fn had(t: &DaemonTemplateSpec, last: &WorkerSettingsSpec) -> DaemonInstanceStatus {
+        DaemonInstanceStatus {
+            applied: Some(AppliedSettings::from(&pod_values(Some(last), t).unwrap())),
+            ..status(Phase::Starting)
+        }
+    }
+
+    fn numbers(v: &PodValues) -> (u64, u64, u32, u32) {
+        (
+            v.memory_bytes,
+            v.memory_request_bytes,
+            v.cpu_milli,
+            v.cpu_request_milli,
+        )
+    }
+
+    /// The values of the pod that replaces a waiting one, of a kept worker of `t` whose project
+    /// has the values `now` and whose last pod had `applied`.
+    fn remade(
+        t: &DaemonTemplateSpec,
+        now: Option<&WorkerSettingsSpec>,
+        applied: &WorkerSettingsSpec,
+        of: &DaemonTemplateSpec,
+    ) -> PodValues {
+        let marks = Marks::of(t, now);
+        let mut o = marks.seen(t, now, Place::Nowhere);
+        o.workload_settings = Some("another");
+        let a = plan(&kept(), Some(&had(of, applied)), &o);
+        replaced(&a).expect("a new pod template").1.clone()
+    }
+
+    #[test]
+    fn a_kept_pod_has_the_last_sizes_and_all_else_of_the_values_in_force() {
+        let t = template();
+        let last = sizes("4Gi", "2Gi", "1");
+        let mut now = sizes("10Gi", "8Gi", "2");
+        now.startup_script = Some(serde_json::from_value(json!({"value": "make"})).unwrap());
+        let in_force = Marks::of(&t, Some(&now));
+        let mut edited = template();
+        edited.image = "micold-daemon:2".into();
+        for running in [true, false] {
+            let mut o = in_force.seen(&edited, Some(&now), Place::Nowhere);
+            o.pod = PodState::Failing(Reason::Unschedulable);
+            if !running {
+                (o.workload, o.pod, o.pod_name) = (None, PodState::Absent, None);
+            }
+            let a = plan(&kept(), Some(&had(&t, &last)), &o);
+            let (settings, values) = a
+                .iter()
+                .find_map(|a| match a {
+                    Action::UpdateWorkload {
+                        settings,
+                        values: Some(values),
+                        ..
+                    }
+                    | Action::ApplyWorkload {
+                        settings,
+                        values: Some(values),
+                        ..
+                    } => Some((settings, values)),
+                    _ => None,
+                })
+                .expect("a pod template");
+            assert_eq!(numbers(values), (4 * GIB, 2 * GIB, 1000, 1000));
+            assert_eq!(settings.memory_bytes, 2 * GIB);
+            assert_eq!(settings.memory_limit_bytes, Some(4 * GIB));
+            assert_eq!(settings.cpu_milli, 1000);
+            assert_eq!(settings.image, "micold-daemon:2");
+            assert_eq!(values.file, in_force.values.file);
+            assert_ne!(values.settings_hash, in_force.values.settings_hash);
+            assert_ne!(values.source_hash, in_force.values.source_hash);
+            let wanted = written(&a).unwrap().wanted.clone().unwrap();
+            assert_eq!(wanted, AppliedSettings::from(values));
+        }
+    }
+
+    #[test]
+    fn a_limit_lowered_since_cuts_the_last_size_and_nothing_else_does() {
+        let mut lowered = template();
+        lowered.worker_limits = serde_json::from_value(json!({
+            "memory": {"min": "1Gi", "max": "4Gi"}, "cpu": {"min": "500m", "max": "1"}}))
+        .unwrap();
+        let t = template();
+        let values = remade(&lowered, None, &sizes("8Gi", "6Gi", "2"), &t);
+        assert_eq!(numbers(&values), (4 * GIB, 4 * GIB, 1000, 1000));
+
+        // A template size above the limits.
+        let mut large = template();
+        large.roles.worker.memory = ResourceQuantities::both("16Gi");
+        large.roles.worker.cpu = ResourceQuantities::both("10");
+        let of_large = DaemonInstanceStatus {
+            applied: Some(AppliedSettings::from(&pod_values(None, &large).unwrap())),
+            ..status(Phase::Starting)
+        };
+        let marks = Marks::of(&large, None);
+        let mut o = marks.seen(&large, None, Place::Nowhere);
+        o.workload_settings = Some("another");
+        let a = plan(&kept(), Some(&of_large), &o);
+        let (_, values, _) = replaced(&a).expect("a new pod template");
+        assert_eq!((values.memory_bytes, values.cpu_milli), (16 * GIB, 10_000));
+
+        // A confirmed value above the limits, and no more than it.
+        let confirmed: WorkerSettingsSpec = serde_json::from_value(json!({"project": "p",
+            "memory": {"value": "16Gi", "aboveLimit": "12Gi"}}))
+        .unwrap();
+        let above: WorkerSettingsSpec = serde_json::from_value(json!({"project": "p",
+            "memory": {"value": "20Gi", "aboveLimit": "12Gi"}}))
+        .unwrap();
+        for applied in [&confirmed, &above] {
+            let values = remade(&t, Some(&confirmed), applied, &t);
+            assert_eq!(values.memory_bytes, 16 * GIB);
+        }
+    }
+
+    #[test]
+    fn without_a_last_size_the_flag_does_nothing() {
+        let t = template();
+        let eight = memory("8Gi");
+        let marks = Marks::of(&t, Some(&eight));
+        for place in [Place::Gated, Place::Nowhere] {
+            let mut o = marks.seen(&t, Some(&eight), place);
+            o.workload_settings = Some("another");
+            let last = status(Phase::Starting);
+            assert_eq!(
+                plan(&kept(), Some(&last), &o),
+                plan(&worker(), Some(&last), &o)
+            );
+        }
+    }
+
+    #[test]
+    fn a_kept_worker_leaves_a_placed_pod() {
+        let t = template();
+        let eight = memory("8Gi");
+        let marks = Marks::of(&t, Some(&eight));
+        let o = marks.seen(&t, Some(&eight), Place::Bound);
+        let a = plan(&kept(), Some(&had(&t, &memory("2Gi"))), &o);
+        assert!(replaced(&a).is_none(), "{a:?}");
+    }
+
+    #[test]
+    fn without_a_template_the_gate_tells_a_kept_pod_from_the_larger_one() {
+        let t = template();
+        let (two, eight) = (memory("2Gi"), memory("8Gi"));
+        let larger = Marks::of(&t, Some(&eight));
+        let smaller = Marks {
+            template: larger.template.clone(),
+            values: remade(&t, Some(&eight), &two, &t),
+        };
+        let last = had(&t, &two);
+        for (marks, spec, open) in [
+            (&larger, worker(), true),
+            (&larger, kept(), false),
+            (&smaller, kept(), true),
+            (&smaller, worker(), false),
+        ] {
+            let mut o = marks.seen(&t, Some(&eight), Place::Gated);
+            o.template = None;
+            let a = plan(&spec, Some(&last), &o);
+            assert_eq!(opens(&a), open, "{spec:?} {a:?}");
+        }
     }
 }
