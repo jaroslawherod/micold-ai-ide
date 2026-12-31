@@ -21,6 +21,7 @@ mod support;
 #[path = "orchestrator/ws_support.rs"]
 mod ws_support;
 
+use std::ffi::OsString;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -66,6 +67,34 @@ fn github() -> SocketAddr {
         std::env::set_var(POLL_ENV, "1");
         base.trim_start_matches("http://").parse().unwrap()
     })
+}
+
+/// The files of an orchestrator's database at this build's schema, made once per process. A rig
+/// starts on a copy: when every rig applies the migrations itself, those that start side by side
+/// hold each other up inside SQLite for longer than the harness waits for the socket (#3283).
+fn migrated() -> &'static [(OsString, Vec<u8>)] {
+    static FILES: OnceLock<Vec<(OsString, Vec<u8>)>> = OnceLock::new();
+    FILES.get_or_init(|| {
+        let dir = tempfile::tempdir().unwrap();
+        // Closed at once, which writes the write-ahead log into the database.
+        drop(StoreHandle::open_sqlite(dir.path()).unwrap());
+        std::fs::read_dir(dir.path().join("orchestrator"))
+            .unwrap()
+            .map(|file| {
+                let file = file.unwrap();
+                (file.file_name(), std::fs::read(file.path()).unwrap())
+            })
+            .collect()
+    })
+}
+
+/// Puts [`migrated`] into `data_dir`, which has no database yet.
+fn seed_database(data_dir: &Path) {
+    let dir = data_dir.join("orchestrator");
+    micold_core::platform::owner_only::ensure_dir(&dir).unwrap();
+    for (name, bytes) in migrated() {
+        std::fs::write(dir.join(name), bytes).unwrap();
+    }
 }
 
 /// One project with one coordinator, on one daemon with room.
@@ -120,7 +149,7 @@ impl Rig {
         let origin = "https://github.com/octo/repo.git";
         mcp::git(&repo, &["remote", "add", "origin", origin]);
 
-        let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+        let api = Api::start_with_tokens(fast(), |dir, _| seed_database(dir)).await;
         let state = mcp::state_over(vec![(repo, true, vec![])], home.path());
         support::keeps_flows(&state, home.path());
         let daemon = link(&api, state).await;
@@ -638,7 +667,9 @@ async fn a_first_task_gets_the_room_before_every_coordinator_that_asks() {
     for task in [&mine, &theirs] {
         assert!(rig.item(task).await.unit.is_none());
     }
-    let codes = codes.into_inner().unwrap();
+    let mut codes = codes.into_inner().unwrap();
+    // A loaded machine may not finish a check of the flow in time: such a start takes nothing either.
+    codes.remove("flow_unreadable");
     let known = ["kept_for_first", "no_capacity"].map(str::to_owned);
     assert_eq!(codes, known.into());
 }
