@@ -12,8 +12,8 @@ model: opus
 supervised: false
 worktree_branch: task-1f5e7c99
 started: 2026-12-30
-phase: close
-next_step: "close: tdd-verify, drift, status, review, PR"
+phase: done
+next_step: handoff
 prs:
   - pr: 3265
     purpose: design
@@ -31,6 +31,9 @@ prs:
     purpose: M3
     state: merged
     sha: 99328fe4f
+  - pr: 3358
+    purpose: close
+    state: open
 milestones:
   - id: M1
     tasks: T001-T024
@@ -477,6 +480,18 @@ reviews:
     snapshot: "2806429638aa2a79192f41847461b15020a189d9:e15a21a1f2738a8ab98fa592f527b4c9c6c335dd"
     head: e15a21a1f2738a8ab98fa592f527b4c9c6c335dd
     verdict: CLEAN
+  - review: Review A
+    round: 1
+    scope: "3358"
+    snapshot: "a441d27c0593c5c900444222c87063d67631b7a6:45ef90f58a7a707bd770cb05d9cfd53db60825a0"
+    head: cef22c2daf62fc4e21d2ba4353078670327dbdec
+    verdict: "CHANGES: 1 MAJOR, 1 MINOR, both fixed"
+  - review: Review A
+    round: 2
+    scope: "3358"
+    snapshot: "4b2367011d1ca2b6650dad1ebcb7fa46494001e6:45ef90f58a7a707bd770cb05d9cfd53db60825a0"
+    head: cef22c2daf62fc4e21d2ba4353078670327dbdec
+    verdict: CLEAN
 declined:
   - milestone: M1
     review: Review A
@@ -514,6 +529,11 @@ phase_times:
     started_at: "2026-12-30T11:34:31Z"
     ended_at: "2026-12-30T11:44:06Z"
     wall_seconds: 575
+  - phase: milestones
+    kind: work
+    started_at: "2026-12-30T11:44:06Z"
+    ended_at: "2026-12-31T15:14:58Z"
+    wall_seconds: 99052
 tokens:
   - phase: spec
     kind: unit
@@ -1114,4 +1134,1009 @@ tokens:
     wall_s: 32046
     tool_calls: 128
     rebuilds: 3
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: self
+    input: 468
+    cache_read: 38485095
+    cache_write: 1237076
+    output: 99207
+    cost_eq: 6819164
+    wall_s: 99351
+    tool_calls: 270
+    rebuilds: 6
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3079 part 10 [a05c0a]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 36
+    cache_read: 699768
+    cache_write: 41389
+    output: 5661
+    cost_eq: 150054
+    wall_s: 24130
+    tool_calls: 18
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3079 part 3 [a0652b]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 118
+    cache_read: 5457277
+    cache_write: 151328
+    output: 35805
+    cost_eq: 914031
+    wall_s: 3596
+    tool_calls: 63
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "general-purpose [a09040]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 28
+    cache_read: 763845
+    cache_write: 72764
+    output: 9391
+    cost_eq: 214322
+    wall_s: 62796
+    tool_calls: 18
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review A+B M3 round 3 [a0ca97]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 10
+    cache_read: 91786
+    cache_write: 21818
+    output: 1509
+    cost_eq: 44006
+    wall_s: 31
+    tool_calls: 5
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review A M1 3079 r7 [a0dc79]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 10
+    cache_read: 91596
+    cache_write: 41478
+    output: 2779
+    cost_eq: 74912
+    wall_s: 295
+    tool_calls: 5
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review t10 wait fix [a1668a]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 28
+    cache_read: 759750
+    cache_write: 85357
+    output: 11803
+    cost_eq: 241714
+    wall_s: 55013
+    tool_calls: 19
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3079 part 4 [a19a35]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 50
+    cache_read: 2383868
+    cache_write: 134782
+    output: 29179
+    cost_eq: 552809
+    wall_s: 5337
+    tool_calls: 34
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review A close 3079 [a21fc5]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 18
+    cache_read: 335589
+    cache_write: 67205
+    output: 9717
+    cost_eq: 166168
+    wall_s: 3531
+    tool_calls: 14
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "TDD verify 3079 [a238ef]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 4
+    cache_read: 11660
+    cache_write: 27537
+    output: 1299
+    cost_eq: 42086
+    wall_s: 68690
+    tool_calls: 2
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M2 3079 [a27827]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 142
+    cache_read: 7010043
+    cache_write: 388473
+    output: 49160
+    cost_eq: 1432538
+    wall_s: 62927
+    tool_calls: 80
+    rebuilds: 2
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M2 3079 part 2 open PR [a2bc1b]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 20
+    cache_read: 359954
+    cache_write: 42194
+    output: 3935
+    cost_eq: 108433
+    wall_s: 62980
+    tool_calls: 10
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3079 part 2 [a3a72d]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 74
+    cache_read: 3700207
+    cache_write: 157138
+    output: 36605
+    cost_eq: 749542
+    wall_s: 8062
+    tool_calls: 50
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "general-purpose [a3dfdc]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 26
+    cache_read: 761571
+    cache_write: 95086
+    output: 20175
+    cost_eq: 295916
+    wall_s: 2128
+    tool_calls: 17
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "general-purpose [a3f323]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 32
+    cache_read: 1462018
+    cache_write: 156663
+    output: 32086
+    cost_eq: 502493
+    wall_s: 247
+    tool_calls: 28
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review merge resolution [a4116e]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 10
+    cache_read: 118268
+    cache_write: 42332
+    output: 3859
+    cost_eq: 84047
+    wall_s: 40733
+    tool_calls: 7
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3079 part 8 [a41aa5]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 26
+    cache_read: 627586
+    cache_write: 57800
+    output: 5490
+    cost_eq: 162485
+    wall_s: 14769
+    tool_calls: 17
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M3 3079 part 3 review and PR [a48914]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 44
+    cache_read: 1007213
+    cache_write: 53513
+    output: 9736
+    cost_eq: 216337
+    wall_s: 69859
+    tool_calls: 23
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Tasks 3079 part 2 [a4bf71]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 14
+    cache_read: 744083
+    cache_write: 8323
+    output: 2920
+    cost_eq: 99426
+    wall_s: 45
+    tool_calls: 7
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review flaky fix and merge [a4f6ba]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 16
+    cache_read: 181820
+    cache_write: 38072
+    output: 4143
+    cost_eq: 86503
+    wall_s: 51374
+    tool_calls: 11
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review A M1 3079 [a4fcd6]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 10
+    cache_read: 111730
+    cache_write: 52235
+    output: 4368
+    cost_eq: 98317
+    wall_s: 277
+    tool_calls: 7
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review A M1 3079 [a533c8]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 12
+    cache_read: 189331
+    cache_write: 75122
+    output: 5422
+    cost_eq: 139958
+    wall_s: 264
+    tool_calls: 11
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3079 part 11 verify and PR [a5eba1]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 42
+    cache_read: 1114482
+    cache_write: 86918
+    output: 16052
+    cost_eq: 300398
+    wall_s: 25438
+    tool_calls: 29
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "general-purpose [a608b5]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 28
+    cache_read: 908012
+    cache_write: 103930
+    output: 17082
+    cost_eq: 306152
+    wall_s: 2301
+    tool_calls: 21
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review A and B M3 3079 round 2 [a6171e]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 18
+    cache_read: 293924
+    cache_write: 43672
+    output: 4695
+    cost_eq: 107475
+    wall_s: 1219
+    tool_calls: 11
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M3 3079 [a6897f]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 78
+    cache_read: 4266104
+    cache_write: 145156
+    output: 33861
+    cost_eq: 777438
+    wall_s: 64402
+    tool_calls: 49
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Re-review close 3079 [a6990a]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 12
+    cache_read: 122735
+    cache_write: 23136
+    output: 1650
+    cost_eq: 49456
+    wall_s: 3564
+    tool_calls: 6
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3079 part 13 review B fixes and PR [a6c1ca]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 84
+    cache_read: 3193371
+    cache_write: 340269
+    output: 24309
+    cost_eq: 866302
+    wall_s: 32220
+    tool_calls: 47
+    rebuilds: 2
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review B M1 3079 r7 [a6c5f5]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 16
+    cache_read: 221963
+    cache_write: 37981
+    output: 4526
+    cost_eq: 92319
+    wall_s: 1250
+    tool_calls: 10
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "general-purpose [a73d83]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 30
+    cache_read: 1322159
+    cache_write: 159143
+    output: 27369
+    cost_eq: 468020
+    wall_s: 224
+    tool_calls: 32
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review B M1 3079 round 2 [a75c7a]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 12
+    cache_read: 195276
+    cache_write: 52436
+    output: 4037
+    cost_eq: 105270
+    wall_s: 897
+    tool_calls: 9
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Implement keepLastSize flag T001-T005 [a76e7d]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 34
+    cache_read: 1248649
+    cache_write: 117236
+    output: 20846
+    cost_eq: 375674
+    wall_s: 6305
+    tool_calls: 24
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3079 part 6 [a79ef9]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 92
+    cache_read: 4462706
+    cache_write: 158672
+    output: 33117
+    cost_eq: 810288
+    wall_s: 13695
+    tool_calls: 55
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review t10 id fix [a8114d]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 24
+    cache_read: 525315
+    cache_write: 72902
+    output: 8020
+    cost_eq: 183783
+    wall_s: 56379
+    tool_calls: 14
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "general-purpose [a8b84b]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 46
+    cache_read: 2693897
+    cache_write: 150935
+    output: 19342
+    cost_eq: 554814
+    wall_s: 68685
+    tool_calls: 32
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Re-review M1 fix diff [a8e945]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 22
+    cache_read: 380939
+    cache_write: 61336
+    output: 6187
+    cost_eq: 145721
+    wall_s: 36581
+    tool_calls: 17
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3079 part 12 verify and PR [a911c4]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 98
+    cache_read: 3494566
+    cache_write: 101370
+    output: 24821
+    cost_eq: 600372
+    wall_s: 30186
+    tool_calls: 54
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review B M2 3079 [a961a9]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 20
+    cache_read: 351741
+    cache_write: 57444
+    output: 6758
+    cost_eq: 140789
+    wall_s: 2763
+    tool_calls: 14
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review B M1 3079 [a995f2]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 28
+    cache_read: 776397
+    cache_write: 79977
+    output: 9906
+    cost_eq: 227169
+    wall_s: 3989
+    tool_calls: 22
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review A M2 3079 [a99abf]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 16
+    cache_read: 259982
+    cache_write: 52957
+    output: 5161
+    cost_eq: 118015
+    wall_s: 2340
+    tool_calls: 9
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review B M3 3079 [aaaeb9]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 22
+    cache_read: 555461
+    cache_write: 80086
+    output: 8315
+    cost_eq: 197251
+    wall_s: 2656
+    tool_calls: 20
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Re-review design 3079 [aae690]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 8
+    cache_read: 93520
+    cache_write: 50095
+    output: 3800
+    cost_eq: 90979
+    wall_s: 4131
+    tool_calls: 8
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3079 [ab28b4]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 12
+    cache_read: 239415
+    cache_write: 56738
+    output: 3847
+    cost_eq: 114111
+    wall_s: 5593
+    tool_calls: 9
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review A round 2 M1 3079 [ab3bdd]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 12
+    cache_read: 132512
+    cache_write: 30749
+    output: 3035
+    cost_eq: 66874
+    wall_s: 135
+    tool_calls: 6
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Seed faults for red evidence [ab897f]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 18
+    cache_read: 388365
+    cache_write: 75751
+    output: 8946
+    cost_eq: 178273
+    wall_s: 2313
+    tool_calls: 15
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M3 3079 part 4 review and PR [abd3e7]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 46
+    cache_read: 1096898
+    cache_write: 110828
+    output: 13855
+    cost_eq: 317546
+    wall_s: 63391
+    tool_calls: 27
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3079 part 5 [abd53b]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 56
+    cache_read: 1660690
+    cache_write: 71415
+    output: 13499
+    cost_eq: 322889
+    wall_s: 6999
+    tool_calls: 38
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Close 3079 [abea56]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 22
+    cache_read: 325906
+    cache_write: 107431
+    output: 6367
+    cost_eq: 198736
+    wall_s: 68954
+    tool_calls: 15
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Re-review B M2 3079 round 3 [aca1a5]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 6
+    cache_read: 43571
+    cache_write: 16771
+    output: 780
+    cost_eq: 29227
+    wall_s: 3348
+    tool_calls: 3
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Re-review A and B M2 3079 [acabfa]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 8
+    cache_read: 90980
+    cache_write: 48915
+    output: 3787
+    cost_eq: 89185
+    wall_s: 3324
+    tool_calls: 6
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3079 part 14 evidence and PR [acb33e]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 86
+    cache_read: 3167178
+    cache_write: 164872
+    output: 25486
+    cost_eq: 650324
+    wall_s: 36512
+    tool_calls: 54
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M3 3079 part 2 [adb0c2]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 102
+    cache_read: 4380662
+    cache_write: 400692
+    output: 36552
+    cost_eq: 1121793
+    wall_s: 68172
+    tool_calls: 59
+    rebuilds: 2
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "UI re-review M2 [adc063]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 16
+    cache_read: 213299
+    cache_write: 34729
+    output: 3716
+    cost_eq: 83337
+    wall_s: 63014
+    tool_calls: 9
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "general-purpose [add8c6]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 32
+    cache_read: 892281
+    cache_write: 77038
+    output: 9330
+    cost_eq: 232208
+    wall_s: 3003
+    tool_calls: 29
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Strengthen core tests F2 F4 [ae17c6]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 28
+    cache_read: 518366
+    cache_write: 45261
+    output: 7710
+    cost_eq: 146991
+    wall_s: 68953
+    tool_calls: 14
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Strengthen orchestrator tests F1 F3 [ae17cc]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 18
+    cache_read: 331823
+    cache_write: 44292
+    output: 4545
+    cost_eq: 111290
+    wall_s: 69223
+    tool_calls: 9
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Debug t10 refusal 3079 [ae4fc0]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 62
+    cache_read: 2836097
+    cache_write: 269091
+    output: 27548
+    cost_eq: 757775
+    wall_s: 59724
+    tool_calls: 40
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Implement T036-T039 room UI [ae5db9]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 86
+    cache_read: 3015081
+    cache_write: 202572
+    output: 27338
+    cost_eq: 691499
+    wall_s: 2831
+    tool_calls: 42
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3079 part 9 [ae7513]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 20
+    cache_read: 328355
+    cache_write: 37515
+    output: 2817
+    cost_eq: 93834
+    wall_s: 22450
+    tool_calls: 10
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review A+B M3 round 2 [aebffe]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 24
+    cache_read: 418779
+    cache_write: 45665
+    output: 5904
+    cost_eq: 128503
+    wall_s: 63044
+    tool_calls: 15
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review A M3 3079 [af7be4]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 6
+    cache_read: 37583
+    cache_write: 25743
+    output: 2086
+    cost_eq: 46373
+    wall_s: 2143
+    tool_calls: 3
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3079 part 7 [af9b6e]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 18
+    cache_read: 303172
+    cache_write: 35138
+    output: 3623
+    cost_eq: 92373
+    wall_s: 13979
+    tool_calls: 18
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Close 3079 part 2 [afffba]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 100
+    cache_read: 3276034
+    cache_write: 101517
+    output: 24185
+    cost_eq: 575525
+    wall_s: 72292
+    tool_calls: 54
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 3050
+    cache_read: 124554529
+    cache_write: 8397290
+    output: 1104082
+    cost_eq: 29458852
+    wall_s: 1743741
+    tool_calls: 1937
+    rebuilds: 26
+    review_rounds: "43"
+  - phase: milestones
+    kind: model
+    unit: "model:haiku-5-5"
+    model_name: haiku-5-5
+    effort_level: -
+    executes: -
+    input: 22
+    cache_read: 406442
+    cache_write: 55200
+    output: 11767
+    cost_eq: 168501
+    wall_s: 113
+    tool_calls: 12
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 132
+    cache_read: 4156119
+    cache_write: 730721
+    output: 108679
+    cost_eq: 1872541
+    wall_s: 16525
+    tool_calls: 123
+    rebuilds: 3
+    review_rounds: -
+  - phase: milestones
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 2896
+    cache_read: 119991968
+    cache_write: 7611369
+    output: 983636
+    cost_eq: 27417810
+    wall_s: 1727103
+    tool_calls: 1802
+    rebuilds: 23
     review_rounds: -
