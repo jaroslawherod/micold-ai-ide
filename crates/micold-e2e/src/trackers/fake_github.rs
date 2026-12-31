@@ -45,6 +45,10 @@
 //! over GraphQL (#2814 M3): `PUT /repos/{repo}/pulls/{number}/merge` merges it at exactly its head
 //! once, and refuses while it is a draft or `"review"` is `REVIEW_REQUIRED`.
 //!
+//! For `micold-flow rerun` (#3062), a scripted pull request is also read over REST, with the check
+//! runs of its head, and one of their jobs can be run again; see [`check_runs`]. A comment can be
+//! removed with `DELETE`.
+//!
 //! Scripted issues (#2814): `POST /__issue` with `{"repo":"octo/repo","number":7,"labels":["bug"]}`
 //! sets the labels `GET /repos/{repo}/issues/{number}` answers; an issue never scripted has none. The
 //! comments of every issue are kept as they are added and edited over REST, and `GET /__comments`
@@ -533,7 +537,7 @@ fn route(request: &Request, authorization: &str, repos: &Path, private_git: bool
     if let Some(reply) = file_issue(request).or_else(|| issue_request(request)) {
         return reply;
     }
-    if let Some(reply) = pull_write(request) {
+    if let Some(reply) = pull_write(request).or_else(|| check_runs(request)) {
         return reply;
     }
     if request.method != "GET" {
@@ -1154,6 +1158,15 @@ fn issue_request(request: &Request) -> Option<Reply> {
     if let Some(id) = rest.strip_prefix("comments/") {
         let id: u64 = id.parse().ok()?;
         let mut comments = lock(&COMMENTS);
+        if request.method == "DELETE" {
+            let before = comments.len();
+            comments.retain(|c| c["id"] != json!(id) || c["repo"] != json!(repo));
+            return Some(if comments.len() < before {
+                Reply::text(204, "")
+            } else {
+                missing()
+            });
+        }
         let found = comments
             .iter_mut()
             .find(|c| c["id"] == json!(id) && c["repo"] == json!(repo));
@@ -1164,6 +1177,9 @@ fn issue_request(request: &Request) -> Option<Reply> {
             }
             _ => missing(),
         });
+    }
+    if let Some(reply) = labels_request(request, repo, rest) {
+        return Some(reply);
     }
     let (number, comments) = match rest.strip_suffix("/comments") {
         Some(number) => (number, true),
@@ -1200,7 +1216,9 @@ fn issue_request(request: &Request) -> Option<Reply> {
         ("POST", true) => match text() {
             Some(body) => {
                 let mut comments = lock(&COMMENTS);
-                let id = comments.len() + 1;
+                // Past the highest there is, so that a removed comment's id is not given again.
+                let last = comments.iter().filter_map(|c| c["id"].as_u64()).max();
+                let id = last.unwrap_or(0) + 1;
                 let url = format!("https://github.com/{repo}/issues/{number}#issuecomment-{id}");
                 let comment = json!({"repo": repo, "number": number, "id": id, "body": body,
                     "user": {"login": VIEWER}, "created_at": "2026-12-01T10:00:00Z",
@@ -1212,6 +1230,41 @@ fn issue_request(request: &Request) -> Option<Reply> {
         },
         _ => missing(),
     })
+}
+
+/// `POST /issues/{n}/labels` adds labels and `DELETE /issues/{n}/labels/{name}` takes one away
+/// (#3062): the flow that a worker chose is written to its issue. `None` for any other request.
+fn labels_request(request: &Request, repo: &str, rest: &str) -> Option<Reply> {
+    let (number, name) = rest.split_once("/labels")?;
+    let number: u64 = number.parse().ok()?;
+    let mut labels = lock(&LABELS);
+    let held = labels.entry((repo.to_owned(), number)).or_default();
+    match (request.method.as_str(), name.strip_prefix('/')) {
+        ("POST", None) if name.is_empty() => {
+            let body: Value = serde_json::from_slice(&request.body).unwrap_or_default();
+            for added in body["labels"].as_array().into_iter().flatten() {
+                let added = added.as_str()?;
+                if !held.iter().any(|l| l == added) {
+                    held.push(added.to_owned());
+                }
+            }
+        }
+        ("DELETE", Some(name)) => {
+            // A name stands in a path as `%3A` and the like.
+            let name = super::fake_github_runs::asked(&format!("name={name}"), "name")?;
+            let before = held.len();
+            held.retain(|l| *l != name);
+            if held.len() == before {
+                return Some(Reply::json(
+                    404,
+                    &json!({"message": "Label does not exist"}),
+                ));
+            }
+        }
+        _ => return None,
+    }
+    let now: Vec<Value> = held.iter().map(|name| json!({ "name": name })).collect();
+    Some(Reply::json(200, &Value::Array(now)))
 }
 
 /// The scripted workflow runs; see [`super::fake_github_runs`].
@@ -1299,6 +1352,110 @@ fn pull_write(request: &Request) -> Option<Reply> {
     }
     script["state"] = json!("MERGED");
     Some(Reply::json(200, &json!({"merged": true})))
+}
+
+/// What `micold-flow rerun` asks for (#3062): a scripted pull request, the check runs of its head,
+/// and the repeat of one of their jobs. The runs are those of the script's `checks`; `"app"` names
+/// another app than GitHub Actions, `"rerun": "forbidden"` refuses the repeat with 403. A repeat is
+/// listed as a newer, queued run until the pull request is scripted again. `None` for any other
+/// request, and for a pull request that was never scripted.
+fn check_runs(request: &Request) -> Option<Reply> {
+    let rest = request.path().strip_prefix("/repos/")?;
+    let mut parts = rest.splitn(3, '/');
+    let repo = format!("{}/{}", parts.next()?, parts.next()?);
+    let rest = parts.next()?;
+    let mut scripted = lock(&SCRIPTED);
+    if let Some(number) = rest.strip_prefix("pulls/") {
+        let number: u64 = number.parse().ok()?;
+        let script = scripted
+            .get(&(repo, number))
+            .filter(|_| request.method == "GET")?;
+        let state = script["state"].as_str().unwrap_or("OPEN");
+        let head = script["head"].as_str().unwrap_or("h0");
+        let open = if state == "OPEN" { "open" } else { "closed" };
+        return Some(Reply::json(
+            200,
+            &json!({"number": number, "state": open, "merged": state == "MERGED",
+                "head": {"sha": head, "ref": script["branch"]}}),
+        ));
+    }
+    if let Some(sha) = rest
+        .strip_prefix("commits/")
+        .and_then(|r| r.strip_suffix("/check-runs"))
+    {
+        let name = super::fake_github_runs::asked(request.query(), "check_name");
+        let of_head = scripted
+            .iter()
+            .filter(|((of, _), script)| *of == repo && script["head"] == json!(sha));
+        let mut runs = Vec::new();
+        let mut known = false;
+        for ((_, number), script) in of_head {
+            known = true;
+            runs.extend(rows_of(*number, script));
+        }
+        if !known || request.method != "GET" {
+            return None;
+        }
+        runs.retain(|run| name.as_deref().is_none_or(|name| run["name"] == name));
+        return Some(Reply::json(
+            200,
+            &json!({"total_count": runs.len(), "check_runs": runs}),
+        ));
+    }
+    let job = rest
+        .strip_prefix("actions/jobs/")?
+        .strip_suffix("/rerun")?
+        .parse::<u64>()
+        .ok()
+        .filter(|_| request.method == "POST")?;
+    let found = scripted.iter_mut().filter(|((of, _), _)| *of == repo);
+    for ((_, number), script) in found {
+        let number = *number;
+        let Some(run) = rows_of(number, script)
+            .into_iter()
+            .find(|run| run["id"] == json!(job))
+        else {
+            continue;
+        };
+        let checks = script["checks"].as_array_mut()?;
+        let check = checks.iter().find(|c| c["name"] == run["name"])?;
+        if check["rerun"] == "forbidden" {
+            let message = "Resource not accessible by personal access token";
+            return Some(Reply::json(403, &json!({ "message": message })));
+        }
+        let again = script["again"].as_array().cloned().unwrap_or_default();
+        script["again"] = Value::Array([again, vec![run["name"].clone()]].concat());
+        return Some(Reply::json(201, &json!({})));
+    }
+    Some(Reply::json(404, &json!({"message": "Not Found"})))
+}
+
+/// The check runs of a scripted pull request as REST lists them: one for each of its checks, and a
+/// newer one for each repeat that was asked for.
+fn rows_of(number: u64, script: &Value) -> Vec<Value> {
+    let row = |id: u64, check: &Value, status: &str, conclusion: &Value| {
+        json!({"id": id, "name": check["name"], "status": status, "conclusion": conclusion,
+            "app": {"slug": check["app"].as_str().unwrap_or("github-actions")}})
+    };
+    let checks = script["checks"].as_array().cloned().unwrap_or_default();
+    let mut rows = Vec::new();
+    for (at, check) in (1..).zip(&checks) {
+        let status = check["status"].as_str().unwrap_or("COMPLETED");
+        let conclusion = check["conclusion"].as_str().map(str::to_lowercase);
+        rows.push(row(
+            number * 1000 + at,
+            check,
+            &status.to_lowercase(),
+            &json!(conclusion),
+        ));
+    }
+    let again = script["again"].as_array().cloned().unwrap_or_default();
+    for (at, name) in (1..).zip(&again) {
+        if let Some(check) = checks.iter().find(|c| c["name"] == *name) {
+            rows.push(row(number * 1000 + 500 + at, check, "queued", &Value::Null));
+        }
+    }
+    rows
 }
 
 /// The id and draft state of a scripted pull request, or its change to ready for review. `None` for
@@ -1695,6 +1852,65 @@ mod tests {
         assert_eq!(ask("PUT", merge, at("h0")).0, 409, "another head");
         assert_eq!(ask("PUT", merge, at("h1")).0, 200);
         assert_eq!(ask("PUT", merge, at("h1")).0, 405, "once");
+    }
+
+    /// #3062: a failed job of a scripted pull request is run again, and the flow label of an issue is
+    /// written.
+    #[test]
+    fn a_check_is_read_and_run_again_and_a_label_is_written() {
+        let ask = |method: &str, path: &str, body: Value| {
+            let request = Request {
+                method: method.to_owned(),
+                target: path.to_owned(),
+                headers: Vec::new(),
+                body: body.to_string().into_bytes(),
+            };
+            let reply = route(&request, "Bearer fake-good", Path::new("/nowhere"), false);
+            let answer: Value = serde_json::from_slice(&reply.body).unwrap_or_default();
+            (reply.status, answer)
+        };
+        let checks = json!([{"name": "a test", "conclusion": "FAILURE"},
+            {"name": "outside", "conclusion": "FAILURE", "app": "ci"},
+            {"name": "mine", "conclusion": "FAILURE", "rerun": "forbidden"}]);
+        let script = json!({"repo": "octo/again", "number": 3, "head": "c1", "checks": checks});
+        script_pr(script.to_string().as_bytes());
+        let (_, pull) = ask("GET", "/repos/octo/again/pulls/3", Value::Null);
+        assert_eq!(pull["head"]["sha"], "c1", "{pull}");
+        let runs = "/repos/octo/again/commits/c1/check-runs?check_name=a%20test";
+        let (_, before) = ask("GET", runs, Value::Null);
+        assert_eq!(before["total_count"], 1, "{before}");
+        assert_eq!(before["check_runs"][0]["conclusion"], "failure");
+        assert_eq!(before["check_runs"][0]["app"]["slug"], "github-actions");
+        let job = before["check_runs"][0]["id"].as_u64().unwrap();
+        let again = |job: u64| format!("/repos/octo/again/actions/jobs/{job}/rerun");
+        assert_eq!(ask("POST", &again(job), json!({})).0, 201);
+        let (_, after) = ask("GET", runs, Value::Null);
+        assert_eq!(after["total_count"], 2, "{after}");
+        assert!(after["check_runs"][1]["id"].as_u64() > Some(job), "{after}");
+        assert_eq!(after["check_runs"][1]["status"], "queued");
+        assert_eq!(
+            ask("POST", &again(job + 2), json!({})).0,
+            403,
+            "not allowed"
+        );
+        assert_eq!(ask("POST", &again(1), json!({})).0, 404, "no such job");
+
+        let labels = "/repos/octo/again/issues/9/labels";
+        ask(
+            "POST",
+            labels,
+            json!({"labels": ["flow:bug", "flow:chore"]}),
+        );
+        let dropped = format!("{labels}/flow%3Achore");
+        assert_eq!(ask("DELETE", &dropped, Value::Null).0, 200);
+        assert_eq!(ask("DELETE", &dropped, Value::Null).0, 404);
+        let (_, issue) = ask("GET", "/repos/octo/again/issues/9", Value::Null);
+        assert_eq!(issue["labels"], json!([{"name": "flow:bug"}]));
+        let comments = "/repos/octo/again/issues/9/comments";
+        let (_, comment) = ask("POST", comments, json!({"body": "one"}));
+        let removed = format!("/repos/octo/again/issues/comments/{}", comment["id"]);
+        assert_eq!(ask("DELETE", &removed, Value::Null).0, 204);
+        assert_eq!(ask("GET", comments, Value::Null).1, json!([]));
     }
 
     #[test]

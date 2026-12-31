@@ -125,7 +125,7 @@ fn rest_job(job: &Value) -> Value {
 }
 
 /// The value of `key` in `query`, percent-decoded.
-fn asked(query: &str, key: &str) -> Option<String> {
+pub(super) fn asked(query: &str, key: &str) -> Option<String> {
     let pairs = query.split('&').filter_map(|pair| pair.split_once('='));
     let (_, value) = pairs.into_iter().find(|(name, _)| *name == key)?;
     let mut bytes = Vec::new();
