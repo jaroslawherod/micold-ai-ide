@@ -192,7 +192,22 @@ reviews:
     snapshot: "0d5130b3bb77fad0e92027f008b8ce6a9f49accb:bf0dd6bdd34a5e958ea97066fc9cfa46b5f51ebe"
     head: bf0dd6bdd34a5e958ea97066fc9cfa46b5f51ebe
     verdict: "CLEAN: 3 MINOR, all fixed in the clarify unit"
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "84526b2bd0355e51d94abb2dea3963519771e93a:3ede7f96f77d0385fae6f0811855223016eb8bab"
+    head: 3ede7f96f77d0385fae6f0811855223016eb8bab
+    verdict: "pending: round 1 is not run yet"
 declined: []
-handover: None.
+handover: |
+  Done: plan, research, data model, contracts, screens and quickstart are written and committed.
+  Next: the orchestrator runs round 1 of the plan review (opus) with /tmp/scratch-3062/plan-prompt.txt; a plan unit
+  checks and fixes the findings, records the verdict, and sets next_step to tasks unit.
 escalation: None.
 followups: []
+phase_times:
+  - phase: spec
+    kind: work
+    started_at: "2026-12-31T07:57:09Z"
+    ended_at: "2026-12-31T08:21:11Z"
+    wall_seconds: 1442
