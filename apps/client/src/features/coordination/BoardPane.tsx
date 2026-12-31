@@ -11,7 +11,7 @@ import { ChoiceGroup } from "../../ui/ChoiceGroup";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
-import { approvalFor, approvalSourceId, boardOf, boardProjects, PHASE_KEY, reachedCap, type BoardColumnView, type ColumnId } from "./board";
+import { approvalFor, approvalSource, boardOf, boardProjects, PHASE_KEY, reachedCap, type BoardColumnView, type ColumnId } from "./board";
 import { BoardItem } from "./BoardItem";
 import { Mark } from "./Mark";
 import { projectLabel } from "./coordinatorCauseKey";
@@ -111,7 +111,7 @@ function ProjectBoardView({ project, coordinator, onOpenChild, onDecide, onRunFi
         <View>
           <Mark testID={`${id}-unapproved`} icon="shield-off-outline" text={t("board.mergesWithoutApproval")} />
           <AppText role="caption" tone="muted" testID={`${id}-unapproved-source`}>
-            {t(approvalSourceId(approval))}
+            {approvalSource(t, approval)}
           </AppText>
         </View>
       ) : null}
