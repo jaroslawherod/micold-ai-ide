@@ -109,6 +109,7 @@ test("against a real orchestrator: a labelled bug shows its flow from start to m
   await openSteps();
   await expect(summary(page)).toHaveText(/^Flow bug · 2 review rounds$/);
   await expect(dialog(page)).toContainText("choose-flow");
+  await expect(dialog(page)).toContainText("echo checked");
   for (const name of ["patch-spec", "review-patch", "review-chore"]) await expect(dialog(page)).not.toContainText(name);
   await expect(stepRow(page, "review/1")).toContainText("passed");
   await page.keyboard.press("Escape");
