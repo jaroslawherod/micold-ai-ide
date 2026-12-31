@@ -198,6 +198,12 @@ reviews:
     snapshot: "0d5130b3bb77fad0e92027f008b8ce6a9f49accb:bf0dd6bdd34a5e958ea97066fc9cfa46b5f51ebe"
     head: bf0dd6bdd34a5e958ea97066fc9cfa46b5f51ebe
     verdict: "CLEAN: 3 MINOR, all fixed in the clarify unit"
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "84526b2bd0355e51d94abb2dea3963519771e93a:3ede7f96f77d0385fae6f0811855223016eb8bab"
+    head: 41a79fc4ea7c73571c306f7161d0bd78a78edca6
+    verdict: "CHANGES: 1 BLOCKER, 5 MAJOR, 2 MINOR, all fixed"
 declined: []
 handover: |
   Done: round 1 of the plan review found 1 BLOCKER, 5 MAJOR and 2 MINOR; all are fixed in plan.md, research.md, data-model.md and contracts/.
