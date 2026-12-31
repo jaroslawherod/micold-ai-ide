@@ -3,6 +3,12 @@
 # restart) the `tokens` shard does not fit its time cap.
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
+# containerd reads the docker.io mirror the scripts write after the create (#3351,
+# kind_mirror_docker_hub in scripts/lib/container-runtime.sh); this node image does not by default.
+containerdConfigPatches:
+  - |-
+    [plugins."io.containerd.grpc.v1.cri".registry]
+      config_path = "/etc/containerd/certs.d"
 featureGates:
   KubeletCrashLoopBackOffMax: true
 kubeadmConfigPatches:

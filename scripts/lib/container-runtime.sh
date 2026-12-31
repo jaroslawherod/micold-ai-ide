@@ -10,6 +10,8 @@
 #                                       until the node's CRI lists it (MICOLD_KIND_LOAD_WAIT s, 60), else
 #                                       fails with kind_node_image_evidence
 #   kind_node_image_evidence <cluster> <image>   prints what tells the causes of a missing image apart
+#   kind_mirror_docker_hub <cluster>   right after `kind create cluster`, before anything is deployed:
+#                                       every node pulls docker.io images through mirror.gcr.io
 
 detect_container_runtime() {
   CONTAINER_RT="${MICOLD_CONTAINER_RUNTIME:-}"
@@ -109,4 +111,29 @@ kind_node_image_evidence() {
   { "$CONTAINER_RT" exec "$node" journalctl -u kubelet --no-pager -o cat 2>&1 |
     grep -iE "image garbage|imageGC|Removing image|disk ?pressure" | tail -n 10 || echo "(none)"; } | sed 's/^/   /'
   return 0
+}
+
+# kind_mirror_docker_hub <cluster> (#3351): a node pulls docker.io images anonymously, from an address
+# it shares with other CI runners, so Docker Hub answers 429 Too Many Requests and the pods never
+# start. containerd asks Google's pull-through cache of Docker Hub first, and Docker Hub only for what
+# the cache cannot serve. Fails when a node cannot take it.
+kind_mirror_docker_hub() {
+  local cluster="$1" nodes node
+  if ! nodes="$(kind get nodes --name "$cluster")" || [ -z "$nodes" ]; then
+    echo "docker.io mirror: kind names no node of cluster $cluster" >&2
+    return 1
+  fi
+  for node in $nodes; do
+    # containerd reads hosts.toml at each pull, so no restart; but only below its config_path.
+    "$CONTAINER_RT" exec "$node" sh -c 'containerd config dump | grep -q /etc/containerd/certs.d' || {
+      echo "docker.io mirror: containerd on $node does not read /etc/containerd/certs.d" >&2
+      return 1
+    }
+    "$CONTAINER_RT" exec -i "$node" sh -c 'mkdir -p /etc/containerd/certs.d/docker.io && cat >/etc/containerd/certs.d/docker.io/hosts.toml' <<'TOML' || return 1
+server = "https://registry-1.docker.io"
+
+[host."https://mirror.gcr.io"]
+  capabilities = ["pull", "resolve"]
+TOML
+  done
 }
