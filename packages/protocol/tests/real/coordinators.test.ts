@@ -209,6 +209,17 @@ describe("coordinators and repositories on the real client (#2778)", () => {
     }
   });
 
+  it("asks whether there is room for a proposal and passes on each answer and refusal (#3079)", async () => {
+    const { api, ask } = await connected();
+    const sent = { type: "get_proposal_room", proposal: "p1" };
+    for (const answer of ["room", "no_room", "unknown"]) {
+      expect(await ask(() => api.proposalRoom("p1"), sent, { type: "proposal_room", proposal: "p1", answer, at: 60 })).toEqual({ answer, at: 60 });
+    }
+    for (const reason of ["not_open", "not_a_larger_size"]) {
+      await expect(ask(() => api.proposalRoom("p1"), sent, { type: "error", code: "refused", reason, message: "no" })).rejects.toMatchObject({ code: "refused", reason });
+    }
+  });
+
   it.each<[string, (api: RealOrchestratorApi) => Promise<unknown>]>([
     ["listProjectWarnings", (api) => api.listProjectWarnings(P)],
     ["listCoordinators", (api) => api.listCoordinators()],

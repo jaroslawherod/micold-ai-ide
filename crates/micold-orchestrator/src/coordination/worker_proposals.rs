@@ -699,7 +699,7 @@ impl CoordinationService {
                 *workers = Some(self.worker_pods.list().map_err(internal)?);
             }
             let workers = workers.as_deref().unwrap_or_default();
-            affects = self.affected(&proposal, workers).map_err(internal)?;
+            affects = self.affected(&proposal, workers).map_err(internal)?.0;
         }
         let replaced = match &proposal.replaces {
             Some(id) => self.worker_proposals.get(id).map_err(internal)?,
@@ -714,12 +714,13 @@ impl CoordinationService {
         })
     }
 
-    /// The workers of `all` that `proposal` reaches.
-    fn affected(
+    /// The workers of `all` that `proposal` reaches, and the units of those that start again.
+    pub(super) fn affected(
         &self,
         proposal: &Proposal,
         all: &[WorkerRecord],
-    ) -> Result<ProposalAffects, StoreError> {
+    ) -> Result<(ProposalAffects, Vec<String>), StoreError> {
+        let mut restarting = Vec::new();
         let new = match proposal.setting {
             Setting::Memory => proposal.draft.new_value.as_deref().and_then(memory_mib_of),
             _ => None,
@@ -744,9 +745,10 @@ impl CoordinationService {
             let has = health.measurements.memory_limit_mib;
             if killed.is_some_and(|killed| restarts_for(killed, has, new)) {
                 affects.restarts += 1;
+                restarting.push(row.unit.clone());
             }
         }
-        Ok(affects)
+        Ok((affects, restarting))
     }
 }
 
