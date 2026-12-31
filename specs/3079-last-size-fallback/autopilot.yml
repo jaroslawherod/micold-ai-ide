@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: task-1f5e7c99
 started: 2026-12-30
 phase: milestones
-next_step: "M1: PR CI and merge"
+next_step: "M2: T027-T031, review, PR"
 prs:
   - pr: 3265
     purpose: design
@@ -21,19 +21,20 @@ prs:
     sha: 6d4704ac9
   - pr: 3310
     purpose: M1
-    state: open
+    state: merged
+    sha: ce79aa973
 milestones:
   - id: M1
     tasks: T001-T024
     tier: full
     deliverable: Go on at the last size, in the orchestrator and through the client API
-    state: open
+    state: merged
     pr: 3310
   - id: M2
     tasks: T025-T031
     tier: full
     deliverable: The app shows the wait with both sizes and takes the choice
-    state: queued
+    state: open
   - id: M3
     tasks: T032-T039
     tier: full
@@ -108,6 +109,22 @@ tasks:
       - gate: full gate, sandbox runtime, client-e2e, ui-review
         status: excluded
         reason: CI is the gate; no visual change in M1
+  - id: M2
+    unit: Milestone M2 3079
+    model: sonnet
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: targeted jest, typecheck, orchestrator last_size tests
+        status: run
+        result: pending
+      - gate: playwright coordinator-workers, ui lint, ui-review
+        status: run
+        result: pending
+      - gate: full gate, sandbox runtime
+        status: excluded
+        reason: CI is the gate
 decisions:
   - id: D1
     phase: spec
@@ -332,19 +349,8 @@ declined:
     finding: "F2 MINOR: without a template the gate keeps a kept-stamped pod closed once the flag is dropped"
     why: "intended: the test without_a_template_the_gate_tells_a_kept_pod_from_the_larger_one asserts it; the values in force ask for the larger size"
 handover: |
-  2026-12-31, orchestrator. M1 (T001-T024) is in PR #3310 (ready). Design PR #3265 merged. Merging is approved
-  (coordinator: "#3265 and the milestone PRs when green").
-  CI on d80bedf96 failed one test from main: orchestrator nobody_waives_a_missing_step_and_ci_and_the_approval_stay
-  (flaky on main's code too, 4 of 6). Fixed in flow_steps.rs (read head before CI); origin/main merged
-  (docs/user-guide/agent-tools.md resolved onto main's shortened guide). Left for M1: run that test repeatedly,
-  push, record review verdicts for the new head (record-verdict.sh Review A/B, scope M1), premerge-check,
-  report_pr 3310 more_follows, wait for CI, wait-merge.sh 3310. Then M2 (T025-T031), M3 (T032-T039), close, handoff,
-  report_done. Builds: CARGO_BUILD_JOBS=4 CARGO_INCREMENTAL=0, one at a time, each call under 600s.
-  Part 15 (kind run 52908091164, t10): choice refused not_waiting_for_room 20 s after the wait was shown.
-  Root cause NOT found, nothing reproduced: the artifact logs start after t10, and no listener status read in
-  the code explains it. Only diagnostics added (t10 asserts the wait is still shown after LEFT_ALONE, and prints
-  child row, instance status, value in force). On the next red kind run read that output: child state tells
-  a row flap (worker_resize waiting/worker_place) from asks_more_than (status.applied).
+  Unit M2: branch merged with origin/main (M1 = ce79aa973). T026, T028 done (jest green, tsc green).
+  Next: T025 mockup (scratchpad), T027 e2e, T029-T031 docs/next text, review A/B, ui-review, PR.
 escalation: None.
 followups: []
 phase_times:

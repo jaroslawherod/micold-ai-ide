@@ -1,7 +1,9 @@
 // A worker's pod in words (#2915, contracts/agent-tools.md *Cause keys*): the server's `worker.pod.not_online`
 // is `coordinator.worker.cause.notOnline`.
-import type { TaskRow, WorkerPodState, WorkerPodView } from "@micold/protocol";
+import type { PodSize, TaskRow, WorkerPodState, WorkerPodView } from "@micold/protocol";
 import type { MessageId } from "../../i18n/catalog";
+import type { Translator } from "../../i18n/translator";
+import { sizeText } from "./workerTuning";
 
 /** Its next pod asks for more than the last one, which the cluster has no room for (#2996 FR-030): it is not unreachable. */
 const WAITS_FOR_ROOM = "worker.pod.waiting_for_room";
@@ -73,4 +75,22 @@ export function podMark(pod: WorkerPodView): { icon: string; text: MessageId; va
   if (pod.state === "unreachable" && pod.cause === WAITS_FOR_ROOM) return { icon: "timer-sand", text: "coordinator.worker.waitingForRoom" };
   if (pod.state === "running" && pod.cause === NOT_RESUMED) return { icon: "alert-circle-outline", text: "coordinator.worker.notResumed" };
   return Object.hasOwn(STATES, pod.state) ? STATES[pod.state as keyof typeof STATES] : undefined;
+}
+
+/** The limits of a pod's `size` in words, such as `2 GiB, 2 CPUs` (#3079). */
+export const podSizeText = (t: Translator["t"], size: PodSize): string => [size.memory, size.cpu].map((q) => sizeText(t, q) ?? q).join(", ");
+
+/** What the last size of `pod` changes about its mark (#3079): what it waits for and had, or what it starts with. */
+export function lastSizeMark(t: Translator["t"], pod: WorkerPodView): { icon: string; text: string; saysWhy: boolean } | undefined {
+  const last = pod.last_size;
+  if (last?.stage === "waits" && last.waits_for) {
+    const larger = podSizeText(t, last.waits_for);
+    const text = last.size
+      ? t("coordinator.worker.lastSize.waitsBoth", { larger, size: podSizeText(t, last.size) })
+      : t("coordinator.worker.lastSize.waitsFor", { larger });
+    return { icon: "timer-sand", text, saysWhy: true };
+  }
+  if (last?.stage === "starting") return { icon: STATES.starting.icon, text: t("coordinator.worker.lastSize.starting"), saysWhy: false };
+  if (last?.stage === "had_room") return { icon: STATES.starting.icon, text: t("coordinator.worker.lastSize.hadRoom"), saysWhy: false };
+  return undefined;
 }
