@@ -27,6 +27,9 @@ prs:
     purpose: M2
     state: merged
     sha: 883fbb4c7
+  - pr: 3347
+    purpose: M3
+    state: open
 milestones:
   - id: M1
     tasks: T001-T024
@@ -45,6 +48,7 @@ milestones:
     tier: full
     deliverable: An open proposal for a larger size says that there is no room or that it is not known
     state: running
+    pr: 3347
 tasks:
   - id: spec
     unit: Spec 3079
