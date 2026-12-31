@@ -19,6 +19,7 @@ from micold_flow.files import RELEASE
 
 from .runner.stand import Stand
 from .support import FLOW, HEAD, RUBRIC, WORKER, action, combined, project, step
+from .test_general import FIXTURES, speckit_project
 
 FLOW_ROOT = Path(__file__).resolve().parent.parent
 ANSWERS = FLOW_ROOT / "tests" / "bundles" / "light-answers"
@@ -317,6 +318,45 @@ class Keys(unittest.TestCase):
     def test_the_value_of_each_is_a_list_of_texts(self):
         self.assertEqual(self.told('kind = "prompt"\ninstructions = "d.md"\nneeds = "a"\n', {"d.md": "d"}), ["needs must be a list of texts"])
         self.assertEqual(self.told('kind = "prompt"\ninstructions = "d.md"\nof = [1]\n', {"d.md": "d"}), ["of must be a list of texts"])
+
+
+class SpecKit(unittest.TestCase):
+    """The preset itself (contracts/preset.md, *Steps*)."""
+
+    EVERY = ["ready", "choose-flow", "plan-for-flow", "review-plan"]
+    AFTER = ["open-flow-pr", "on-red", "on-changes", "on-conflict", "hand-off"]
+    STEPS = {
+        "bug": [*EVERY, "fix", "review", *AFTER],
+        "bugfix": [*EVERY, "patch-spec", "review-patch", "fix", "review", *AFTER],
+        "chore": [*EVERY, "fix", "review-chore", *AFTER],
+    }
+
+    def test_each_flow_has_its_steps_in_their_order(self):
+        result = combined(self, speckit_project())
+        self.assertEqual(result.bundle["flows"], list(self.STEPS))
+        for flow, expected in self.STEPS.items():
+            with self.subTest(flow=flow):
+                names = [step["name"] for a in result.bundle["actions"] for step in a["steps"] if text.in_flow(step, flow)]
+                self.assertEqual(names, expected)
+
+    def test_reviews_run_as_fresh_agents_and_the_writing_in_the_conversation(self):
+        result = combined(self, speckit_project())
+        steps = [step for a in result.bundle["actions"] for step in a["steps"]]
+        for step in steps:
+            with self.subTest(step=step["name"]):
+                self.assertEqual(step["runs"], "agent" if step["kind"] == "review" else "conversation")
+        self.assertEqual([s["name"] for s in steps if s["kind"] == "review"], ["review-plan", "review-patch", "review", "review-chore"])
+        # No model is stated: a step runs with the worker's (research.md R5).
+        for agent in json.loads(result.bundle["agents"]).values():
+            self.assertNotIn("model", agent)
+
+    def test_every_label_and_contradiction_of_the_spec_is_in_choose_flow(self):
+        """FR-003; the fixture is a copy, because no test reads specs/**."""
+        table = (FIXTURES / "fr-003.md").read_text(encoding="utf-8").strip().split("\n")
+        stated = " ".join((FLOW_ROOT / "steps" / "choose-flow" / "instructions.md").read_text(encoding="utf-8").split())
+        for line in table:
+            with self.subTest(line=line):
+                self.assertIn(" ".join(line.split()), stated)
 
 
 if __name__ == "__main__":

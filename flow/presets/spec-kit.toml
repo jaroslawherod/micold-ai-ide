@@ -1,0 +1,23 @@
+# The Spec Kit preset: named flows, chosen by `choose-flow`, and the steps of each. A default is one entry or a list; an
+# entry has the step and the conditions of a project's entry (specs/3062-spec-kit-preset/contracts/preset.md).
+flows = ["bug", "bugfix", "chore"]
+
+[actions]
+ready.default = { step = "ready" }
+choose-flow.default = { step = "choose-flow" }
+write-plan.default = { step = "plan-for-flow" }
+review-plan.default = { step = "review-plan" }
+build.default = [
+  { step = "patch-spec", flow = "bugfix" },
+  { step = "review-patch", flow = "bugfix" },
+  { step = "fix", flow = ["bug", "bugfix", "chore"] },
+]
+review.default = [
+  { step = "review", flow = ["bug", "bugfix"] },
+  { step = "review-chore", flow = "chore" },
+]
+open-pr.default = { step = "open-flow-pr", flow = ["bug", "bugfix", "chore"] }
+on-red.default = { step = "on-red" }
+on-changes.default = { step = "on-changes" }
+on-conflict.default = { step = "on-conflict" }
+hand-off.default = { step = "hand-off" }
