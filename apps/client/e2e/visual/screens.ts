@@ -5,7 +5,7 @@
 // session and composer menus, changes of a worktree, the new-session, add-project and new-worktree
 // dialogs (both steps of new-session), project setup, the forget and end-session confirmations, a select field's
 // menu, Settings (each tab but Users); the
-// coordinator desk with its menu, a plan near its limit, its rail and its Edit dialog (#3030), a task with its steps (#3061). M5 adds a screen here
+// coordinator desk with its menu, a plan near its limit, its rail and its Edit dialog (#3030), a task with its steps and a project's flow (#3061). M5 adds a screen here
 // when an area adds one.
 import type { Page } from "@playwright/test";
 import { boardPr, boardTask, openDeskPart, openSettingsPage, pushChange, queueControl } from "../helpers";
@@ -186,6 +186,16 @@ export const screens: Screen[] = [
       await tid(page, "settings-section-projects").click();
       await tid(page, "project-token-use-remote:github.com/acme-org/app").click();
       await tid(page, "token-use-measures").waitFor();
+    },
+  },
+  {
+    name: "settings-project-flow",
+    query: "",
+    steps: async (page) => {
+      await openSettingsPage(page);
+      await tid(page, "settings-section-projects").click();
+      await tid(page, "project-flow-step-build/1").first().waitFor();
+      await tid(page, "project-group-flow-remote:github.com/acme-org/app").evaluate((el) => el.scrollIntoView());
     },
   },
   { name: "token-use-coordinator", query: "", desk: true, steps: async (page) => { await tid(page, "desk-menu").click(); await tid(page, "coordinator-token-use").click(); await tid(page, "token-use-measures").waitFor(); } },

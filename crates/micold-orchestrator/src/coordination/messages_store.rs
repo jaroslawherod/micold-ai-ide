@@ -19,7 +19,7 @@ use crate::platform::store::StoreHandle;
 const COLUMNS: &str = "m.id, m.kind, m.seq, m.created_at, m.coordinator_id, m.from_session, \
      m.to_session, m.unit_id, m.request_id, m.reply_to, m.subject, m.body, m.options, m.outcome, \
      m.prs, m.event_type, s.escalated_at, s.answered_by, s.answer_id, s.dismissed_at, \
-     s.asker_gone_at, s.acked_at, s.pointer_pending";
+     s.asker_gone_at, s.acked_at, s.pointer_pending, s.listed_at, s.withdrawn_at";
 
 /// The messages of one tenant.
 pub struct SqlMessageStore {
@@ -112,6 +112,8 @@ impl SqlMessageStore {
             asker_gone_at: row.try_get("asker_gone_at")?,
             acked_at: row.try_get("acked_at")?,
             pointer_pending: pointer.unwrap_or(0) != 0,
+            listed_at: row.try_get("listed_at")?,
+            withdrawn_at: row.try_get("withdrawn_at")?,
         };
         Ok(Some((message, state)))
     }
@@ -259,7 +261,7 @@ pub(super) async fn insert_in(
 }
 
 /// [`insert_in`], with its pointer still to type: that happens after the commit, and a boot types the
-/// one of a process that was stopped in between.
+/// one of a process that was stopped in between. A coordinator's is marked once it was typed.
 pub(super) async fn tell_in(
     conn: &mut AnyConnection,
     tenant: &str,
@@ -267,7 +269,8 @@ pub(super) async fn tell_in(
     now: i64,
 ) -> Result<Option<StoredMessage>, sqlx::Error> {
     let stored = insert_in(&mut *conn, tenant, message, now).await?;
-    if let Some(stored) = &stored {
+    let for_worker = |m: &&StoredMessage| m.message.to_session.is_some();
+    if let Some(stored) = stored.as_ref().filter(for_worker) {
         sqlx::query(
             "UPDATE message_state SET pointer_pending = 1 \
              WHERE tenant_id = $1 AND message_id = $2",
@@ -278,6 +281,38 @@ pub(super) async fn tell_in(
         .await?;
     }
     Ok(stored)
+}
+
+/// Applies `patch` to the state of message `id`; how many rows that changed.
+async fn patch_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+    id: &str,
+    patch: &StatePatch,
+) -> Result<u64, sqlx::Error> {
+    sqlx::query(
+        "UPDATE message_state SET \
+         escalated_at = COALESCE(escalated_at, $3), \
+         dismissed_at = COALESCE(dismissed_at, $4), \
+         asker_gone_at = COALESCE(asker_gone_at, $5), \
+         acked_at = COALESCE(acked_at, $6), \
+         pointer_pending = COALESCE($7, pointer_pending), \
+         listed_at = COALESCE($8, listed_at), \
+         withdrawn_at = COALESCE(withdrawn_at, $9) \
+         WHERE tenant_id = $1 AND message_id = $2",
+    )
+    .bind(tenant.to_owned())
+    .bind(id.to_owned())
+    .bind(patch.escalated_at)
+    .bind(patch.dismissed_at)
+    .bind(patch.asker_gone_at)
+    .bind(patch.acked_at)
+    .bind(patch.pointer_pending.map(i64::from))
+    .bind(patch.listed_at)
+    .bind(patch.withdrawn_at)
+    .execute(conn)
+    .await
+    .map(|r| r.rows_affected())
 }
 
 impl MessageStore for SqlMessageStore {
@@ -312,29 +347,25 @@ impl MessageStore for SqlMessageStore {
     }
 
     fn patch(&self, id: &str, patch: &StatePatch) -> Result<bool, StoreError> {
-        let pointer = patch.pointer_pending.map(i64::from);
         let changed = self.db.run(async {
-            sqlx::query(
-                "UPDATE message_state SET \
-                 escalated_at = COALESCE(escalated_at, $3), \
-                 dismissed_at = COALESCE(dismissed_at, $4), \
-                 asker_gone_at = COALESCE(asker_gone_at, $5), \
-                 acked_at = COALESCE(acked_at, $6), \
-                 pointer_pending = COALESCE($7, pointer_pending) \
-                 WHERE tenant_id = $1 AND message_id = $2",
-            )
-            .bind(self.tenant())
-            .bind(id.to_owned())
-            .bind(patch.escalated_at)
-            .bind(patch.dismissed_at)
-            .bind(patch.asker_gone_at)
-            .bind(patch.acked_at)
-            .bind(pointer)
-            .execute(self.db.pool())
-            .await
-            .map(|r| r.rows_affected())
+            let mut conn = self.db.pool().acquire().await?;
+            patch_in(&mut conn, self.tenant.as_str(), id, patch).await
         })?;
         Ok(changed == 1)
+    }
+
+    fn mark(&self, ids: &[String], patch: &StatePatch) -> Result<(), StoreError> {
+        // One order for every caller: on PostgreSQL two that mark the same rows wait for each other
+        // instead of ending in a deadlock.
+        let mut ids: Vec<&String> = ids.iter().collect();
+        ids.sort();
+        self.db.run(async {
+            let mut tx = self.db.begin_write().await?;
+            for id in &ids {
+                patch_in(&mut tx, self.tenant.as_str(), id, patch).await?;
+            }
+            tx.commit().await
+        })
     }
 
     fn claim_answer(&self, id: &str, by: &AnsweredBy, answer_id: &str) -> Result<bool, StoreError> {

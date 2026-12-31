@@ -137,7 +137,29 @@ EOF
   else
     fail "a remove after e2e_wait_state is done"
   fi
+
+  # #3300: the orchestrator drains a daemon before it answers a remove, so the helper waits longer than 3 s for the reply.
+  reply_wait() { (
+    e2e_client_call() { echo "${PROV_CALL_WAIT:-unset}" >"$work/wait"; echo '{"id": 11, "type": "removed"}'; }
+    [ -z "$1" ] || PROV_CALL_WAIT="$1"
+    e2e_remove_daemon d1 >/dev/null && cat "$work/wait"
+  ); }
+  got="$(unset PROV_CALL_WAIT; reply_wait "") $(reply_wait 0)"
+  [ "$got" = "10 0" ] && ok "e2e_remove_daemon waits 10 s for the reply unless PROV_CALL_WAIT says otherwise" || fail "the reply wait of a remove: $got"
 fi
+
+# #3300: in these checks every remove whose result is checked goes through e2e_remove_daemon, and one that follows a
+# stop waits for `stopped` first.
+for f in listener coordinator; do
+  got="$(grep -A1 'remove_provisioned_daemon' "$ROOT/scripts/e2e/e2e-kind-$f.sh" | grep -E "_fail .*[Rr]emove (request|during|with)")"
+  [ -z "$got" ] && ok "e2e-kind-$f.sh discards no checked remove's reply" || fail "e2e-kind-$f.sh discards a remove's reply: $got"
+done
+for pair in 'listener did' 'coordinator wd'; do
+  read -r f v <<<"$pair"
+  awk -v v="\"\$$v\"" 'index($0, "e2e_wait_state " v " stopped") { w = 1 } index($0, "e2e_remove_daemon " v) { if (w) found = 1; exit } END { exit !found }' \
+    "$ROOT/scripts/e2e/e2e-kind-$f.sh" && ok "e2e-kind-$f.sh waits for stopped before it removes \$$v" ||
+    fail "e2e-kind-$f.sh does not wait for stopped before it removes \$$v"
+done
 
 # check printing and the registry comparison (#2657 T013a, P8): a shard's printed `check:` lines must cover its rows.
 reg="$work/inventory.txt"

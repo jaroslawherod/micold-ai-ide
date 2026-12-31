@@ -1,19 +1,17 @@
 //! Implementation rules (#3160): the user's reads and changes of them, and who is told.
 
 use micold_core::coordination::unit::UnitState;
+use micold_core::coordination::wake::CoordinatorEvent;
 use micold_core::fleet::store::{CoordinatorStore as _, UnitStore as _};
 use micold_core::platform::client_api::messages::{ImplementationRules, MAX_RULES_BYTES};
 
-use super::messages::{store_event_for, MessageEnv, Pointer};
+use super::messages::{store_event_about, store_worker_event, MessageEnv, Pointer};
 use super::queue_store::StoredTask;
 use super::service::CoordinationService;
 use crate::trackers::tokens::TokenFailure;
 
 /// The audit action of a change.
 pub const RULES_SET: &str = "implementation_rules.set";
-
-/// The event a coordinator and a running worker get when the rules of a project change.
-pub const RULES_EVENT: &str = "rules_changed";
 
 impl CoordinationService {
     /// The rules of `project`. **Blocking.**
@@ -102,16 +100,27 @@ impl CoordinationService {
         let mut pointers = Vec::new();
         let mut tell = |coordinator: &str, session: Option<&str>, unit: Option<&str>| {
             let request = format!("{key}:{}", unit.unwrap_or(coordinator));
-            let stored = store_event_for(
-                &env,
-                coordinator,
-                session,
-                unit,
-                &request,
-                RULES_EVENT,
-                subject,
-                &body,
-            );
+            let stored = match session {
+                Some(session) => store_worker_event(
+                    &env,
+                    coordinator,
+                    session,
+                    unit,
+                    &request,
+                    CoordinatorEvent::RulesChanged.as_str(),
+                    subject,
+                    &body,
+                ),
+                None => store_event_about(
+                    &env,
+                    coordinator,
+                    unit,
+                    &request,
+                    CoordinatorEvent::RulesChanged,
+                    subject,
+                    &body,
+                ),
+            };
             match stored {
                 Ok((_, pointer)) => pointers.extend(pointer),
                 Err(error) => {

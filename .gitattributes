@@ -99,6 +99,10 @@ specs/**/*.png export-ignore
 # Read by a test, so a test input rather than documentation: `crates/micold-core/tests/client_routing_contract.rs` (#1726): every example frame in it must decode.
 /specs/orchestrator/contracts/client-routing.md -micold-docs
 
+# Read by a test, so a test input rather than documentation: `crates/micold-core/tests/coordinator_event_guide.rs` (#3230): its table of
+# what wakes a coordinator must name every event the runtime can send, with its class.
+/docs/user-guide/agent-tools.md -micold-docs
+
 # The packaging set (#952).
 #
 # `micold-packaging` marks paths that can change the shipped packages or how they are built. No

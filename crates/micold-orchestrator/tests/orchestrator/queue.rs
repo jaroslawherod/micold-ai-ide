@@ -168,10 +168,9 @@ fn positions_and_the_capacity_counter_persist_across_a_reopen() {
 
 mod service {
     use micold_core::coordination::message::{MessageKind, MessageStore, StatePatch};
-    use micold_core::coordination::queue::{
-        BlockedCause, TaskState, CAPACITY_FREE_EVENT, TASK_BLOCKED_EVENT,
-    };
+    use micold_core::coordination::queue::{BlockedCause, TaskState};
     use micold_core::coordination::unit::{CoordinatorId, NewUnit, UnitState};
+    use micold_core::coordination::wake::CoordinatorEvent;
     use micold_core::fleet::facts::DaemonFacts;
     use micold_core::fleet::record::TenantId;
     use micold_core::fleet::store::{MemoryUnitStore, UnitStore};
@@ -281,7 +280,7 @@ mod service {
         let running = vec!["c1".to_owned()];
         w.queue.mark_capacity_refused("c1", 1).unwrap();
         assert!(
-            events(&w, CAPACITY_FREE_EVENT).is_empty(),
+            events(&w, CoordinatorEvent::CapacityFree.as_str()).is_empty(),
             "an enqueue is not a capacity transition"
         );
         assert!(
@@ -291,7 +290,7 @@ mod service {
         emit_capacity_free(&env(&w), &running, true).unwrap();
         emit_capacity_free(&env(&w), &running, true).unwrap();
         assert_eq!(
-            events(&w, CAPACITY_FREE_EVENT),
+            events(&w, CoordinatorEvent::CapacityFree.as_str()),
             ["capacity_free:c1:v0"],
             "not doubled while undelivered"
         );
@@ -305,7 +304,7 @@ mod service {
         settle(&env(&w)).unwrap();
         emit_capacity_free(&env(&w), &running, true).unwrap();
         assert_eq!(
-            events(&w, CAPACITY_FREE_EVENT).len(),
+            events(&w, CoordinatorEvent::CapacityFree.as_str()).len(),
             1,
             "still undelivered: none added"
         );
@@ -320,7 +319,7 @@ mod service {
         emit_capacity_free(&env(&w), &running, true).unwrap();
         emit_capacity_free(&env(&w), &running, true).unwrap();
         assert_eq!(
-            events(&w, CAPACITY_FREE_EVENT),
+            events(&w, CoordinatorEvent::CapacityFree.as_str()),
             ["capacity_free:c1:v0", "capacity_free:c1:v1"],
             "the same version is replayed, not stored twice"
         );
@@ -333,7 +332,7 @@ mod service {
         let running = vec!["c1".to_owned()];
         emit_capacity_free(&env(&w), &running, true).unwrap();
         assert!(
-            events(&w, CAPACITY_FREE_EVENT).is_empty(),
+            events(&w, CoordinatorEvent::CapacityFree.as_str()).is_empty(),
             "never refused for capacity: not woken"
         );
         w.queue.mark_capacity_refused("c1", 1).unwrap();
@@ -343,7 +342,7 @@ mod service {
         let reopened = SqlQueueStore::new(handle, TenantId::default());
         assert_eq!(reopened.capacity_refused().unwrap(), ["c1"]);
         emit_capacity_free(&env(&w), &running, true).unwrap();
-        assert_eq!(events(&w, CAPACITY_FREE_EVENT).len(), 1);
+        assert_eq!(events(&w, CoordinatorEvent::CapacityFree.as_str()).len(), 1);
         assert!(
             w.queue.capacity_refused().unwrap().is_empty(),
             "told once: forgotten"
@@ -388,7 +387,7 @@ mod service {
         call(&w, "cancel_task", serde_json::json!({"task": c})).unwrap();
         assert_eq!(state(&b), TaskState::Blocked);
         assert_eq!(
-            events(&w, TASK_BLOCKED_EVENT).len(),
+            events(&w, CoordinatorEvent::ItemBlocked.as_str()).len(),
             2,
             "blocked twice, two events"
         );
@@ -424,7 +423,7 @@ mod service {
             (TaskState::Blocked, Some(BlockedCause::Dependency)),
             "enqueued after a cancelled task"
         );
-        assert_eq!(events(&w, TASK_BLOCKED_EVENT).len(), 1);
+        assert_eq!(events(&w, CoordinatorEvent::ItemBlocked.as_str()).len(), 1);
         let c = enqueue(&w, "c", None);
         call(
             &w,
@@ -437,7 +436,7 @@ mod service {
             (TaskState::Blocked, Some(BlockedCause::Dependency)),
             "an edge set to a cancelled task"
         );
-        assert_eq!(events(&w, TASK_BLOCKED_EVENT).len(), 2);
+        assert_eq!(events(&w, CoordinatorEvent::ItemBlocked.as_str()).len(), 2);
     }
 
     #[test]
@@ -494,12 +493,15 @@ mod service {
         }
         let running = vec!["c1".to_owned(), "c2".to_owned()];
         emit_capacity_free(&env(&w), &running, true).unwrap();
-        assert!(events(&w, CAPACITY_FREE_EVENT).is_empty(), "a has no room");
+        assert!(
+            events(&w, CoordinatorEvent::CapacityFree.as_str()).is_empty(),
+            "a has no room"
+        );
         assert_eq!(w.messages.list("c2").unwrap().len(), 1, "b has room");
         assert_eq!(w.queue.capacity_refused().unwrap(), ["c1"]);
         w.queue.saw(look(4000));
         emit_capacity_free(&env(&w), &running, true).unwrap();
-        assert_eq!(events(&w, CAPACITY_FREE_EVENT).len(), 1);
+        assert_eq!(events(&w, CoordinatorEvent::CapacityFree.as_str()).len(), 1);
     }
 
     #[test]
@@ -520,11 +522,11 @@ mod service {
         w.queue.mark_capacity_refused("c1", 1).unwrap();
         enqueue(&w, "two", None);
         emit_capacity_free(&env(&w), &running, true).unwrap();
-        assert_eq!(events(&w, CAPACITY_FREE_EVENT).len(), 1);
+        assert_eq!(events(&w, CoordinatorEvent::CapacityFree.as_str()).len(), 1);
         assert_eq!(w.queue.capacity_refused().unwrap(), ["c1"], "not told yet");
         w.queue.bump_capacity().unwrap();
         emit_capacity_free(&env(&w), &running, true).unwrap();
-        assert_eq!(events(&w, CAPACITY_FREE_EVENT).len(), 2);
+        assert_eq!(events(&w, CoordinatorEvent::CapacityFree.as_str()).len(), 2);
     }
 
     #[test]
@@ -539,9 +541,9 @@ mod service {
                 .is_empty(),
             "no daemon has room"
         );
-        assert!(events(&w, CAPACITY_FREE_EVENT).is_empty());
+        assert!(events(&w, CoordinatorEvent::CapacityFree.as_str()).is_empty());
         emit_capacity_free(&env(&w), &running, true).unwrap();
-        assert_eq!(events(&w, CAPACITY_FREE_EVENT).len(), 1);
+        assert_eq!(events(&w, CoordinatorEvent::CapacityFree.as_str()).len(), 1);
     }
 
     #[test]

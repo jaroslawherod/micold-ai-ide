@@ -135,6 +135,7 @@ pub const KINDS: &[&str] = &[
     "retry_merge",
     "get_task_plan",
     "get_task_steps",
+    "get_project_flow",
     "get_first_room",
     "answer_question",
     "answer_worker_proposal",
@@ -226,6 +227,8 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ListQueue { .. }
         | RequestBody::GetTaskPlan { .. }
         | RequestBody::GetTaskSteps { .. }
+        // What a project's flow combines to (#3061, FR-023): every role reads it.
+        | RequestBody::GetProjectFlow { .. }
         | RequestBody::GetFirstRoom { .. }
         | RequestBody::ListPrs { .. }
         | RequestBody::GetLabelMapping { .. }
@@ -516,6 +519,7 @@ pub fn changes_daemon(request: &RequestBody) -> Option<Changes<'_>> {
         | RequestBody::RetryMerge { .. }
         | RequestBody::GetTaskPlan { .. }
         | RequestBody::GetTaskSteps { .. }
+        | RequestBody::GetProjectFlow { .. }
         | RequestBody::GetFirstRoom { .. }
         | RequestBody::ListPrs { .. }
         | RequestBody::AnswerQuestion { .. }
@@ -666,7 +670,7 @@ pub fn sample(kind: &str) -> ClientRequest {
         "list_state_files" => r#","coordinator":"c""#,
         "read_state_file" => r#","coordinator":"c","path":"memory.md""#,
         "write_state_file" => r#","coordinator":"c","path":"memory.md","content":"x""#,
-        "get_implementation_rules" => r#","project":"remote:x/y""#,
+        "get_implementation_rules" | "get_project_flow" => r#","project":"remote:x/y""#,
         "set_implementation_rules" => r#","project":"remote:x/y","text":"x","base":"v""#,
         "dismiss_question" => r#","request_id":"q""#,
         "create_coordinator" => r#","name":"api","projects":["a"]"#,
@@ -860,6 +864,7 @@ mod tests {
             "list_children",
             "get_task_plan",
             "get_task_steps",
+            "get_project_flow",
             "get_first_room",
             "list_queue",
             "list_prs",
