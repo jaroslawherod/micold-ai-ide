@@ -76,3 +76,6 @@
 ## T024: end to end
 - No red run observed: `settings_e2e.rs` and `coordinator-settings.spec.ts` were written after the behaviour.
 - Green: `hold_and_first -- settings_e2e` 3 passed; the three Chromium specs 31 passed, 1 skipped; they found the lost focus of the auto-fix switch in the dialog, fixed.
+
+## T026/T028: the pace per coordinator (core)
+- Red: with stubs (`PaceInForce`, `parse`, the new fields unread, `is_due` capped at 24 hours), `cargo test -p micold-core --test main -- coordination_settings` -> `45 passed; 7 failed`; `--lib -- coordination::` -> `563 passed; 2 failed` (`auto_start_is_per_candidate`, `the_plan_wait_is_counted_...`). All assertion panics, one batch.

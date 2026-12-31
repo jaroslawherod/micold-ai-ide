@@ -136,7 +136,7 @@ fn a_task_setting_is_written_as_setting_and_value() {
     let wire = json!({"setting": "approval", "value": "required"});
     let read: TaskSetting = serde_json::from_value(wire.clone()).unwrap();
     assert_eq!(read, TaskSetting::Approval(Required));
-    assert_eq!((read.name(), read.value_text()), ("approval", "required"));
+    assert_eq!((read.name(), &*read.value_text()), ("approval", "required"));
     assert_eq!(serde_json::to_value(read).unwrap(), wire);
 }
 
@@ -1255,5 +1255,263 @@ mod api {
                     "source": {"level": "installation"}}]}}});
         let row: CoordinatorRow = serde_json::from_value(wire.clone()).unwrap();
         assert_eq!(serde_json::to_value(row).unwrap(), wire);
+    }
+}
+
+/// US5: the pace per coordinator, the limit of failed attempts also per task.
+mod pace {
+    use std::collections::BTreeSet;
+
+    use micold_core::coordination::board::{
+        settle, BlockCause, Board, Item, ItemState, MoveCause, Open, Phase, ReviewClock, Slot, Want,
+    };
+    use micold_core::coordination::kanban::{KanbanOverride, Pace};
+    use micold_core::coordination::settings::{
+        CoordinatorSetting, CoordinatorSettings, InForce, PaceInForce, Source, TaskSetting,
+        TaskSettings,
+    };
+    use serde_json::json;
+
+    use super::{from_project, PROJECT};
+
+    fn held<T>(value: T, source: Source) -> InForce<T> {
+        InForce { value, source }
+    }
+
+    fn project(rules: serde_json::Value) -> KanbanOverride {
+        serde_json::from_value(json!({ "rules": rules })).unwrap()
+    }
+
+    fn installation() -> Pace {
+        Pace {
+            max_ci_bounces: 4,
+            review_reminder_hours: 48,
+            auto_start: false,
+            max_waiting_in_plan: 2,
+        }
+    }
+
+    fn own() -> CoordinatorSettings {
+        CoordinatorSettings {
+            max_ci_bounces: Some(7),
+            auto_start: Some(false),
+            max_waiting_in_plan: Some(9),
+            review_reminder_hours: Some(5),
+            ..CoordinatorSettings::default()
+        }
+    }
+
+    fn set_by_project() -> KanbanOverride {
+        project(
+            json!({"max_ci_bounces": 6, "auto_start": true, "max_waiting_in_plan": 3,
+            "review_reminder_hours": 12}),
+        )
+    }
+
+    /// FR-002: the coordinator's value, else the project's with its identity, else the
+    /// installation's, for each of the four on its own.
+    #[test]
+    fn each_value_takes_the_first_level_that_is_present() {
+        let got = own().pace(PROJECT, Some(&set_by_project()), &installation());
+        assert_eq!(got.max_ci_bounces, held(7, Source::Coordinator));
+        assert_eq!(got.auto_start, held(false, Source::Coordinator));
+        assert_eq!(got.max_waiting_in_plan, held(9, Source::Coordinator));
+        assert_eq!(got.review_reminder_hours, held(5, Source::Coordinator));
+
+        let none = CoordinatorSettings::default();
+        let got = none.pace(PROJECT, Some(&set_by_project()), &installation());
+        assert_eq!(got.max_ci_bounces, held(6, from_project()));
+        assert_eq!(got.auto_start, held(true, from_project()));
+        assert_eq!(got.max_waiting_in_plan, held(3, from_project()));
+        assert_eq!(got.review_reminder_hours, held(12, from_project()));
+
+        for project_values in [None, Some(project(json!({})))] {
+            let got = none.pace(PROJECT, project_values.as_ref(), &installation());
+            assert_eq!(got.max_ci_bounces, held(4, Source::Installation));
+            assert_eq!(got.auto_start, held(false, Source::Installation));
+            assert_eq!(got.max_waiting_in_plan, held(2, Source::Installation));
+            assert_eq!(got.review_reminder_hours, held(48, Source::Installation));
+            assert_eq!(got.values(), installation());
+        }
+    }
+
+    #[test]
+    fn a_task_overrides_only_the_limit_of_failed_attempts() {
+        let coordinators = own().pace(PROJECT, None, &installation());
+        let task = TaskSettings {
+            max_ci_bounces: Some(2),
+            ..TaskSettings::default()
+        };
+        assert_eq!(
+            coordinators.clone().with_task(&task),
+            PaceInForce {
+                max_ci_bounces: held(2, Source::Task),
+                ..coordinators.clone()
+            }
+        );
+        assert_eq!(
+            coordinators.clone().with_task(&TaskSettings::default()),
+            coordinators
+        );
+    }
+
+    const RANGES: [(&str, u32, u32); 3] = [
+        ("max_ci_bounces", 1, 20),
+        ("max_waiting_in_plan", 1, 100),
+        ("review_reminder_hours", 1, 720),
+    ];
+
+    fn read_number(settings: &CoordinatorSettings, name: &str) -> Option<u32> {
+        match name {
+            "max_ci_bounces" => settings.max_ci_bounces,
+            "max_waiting_in_plan" => settings.max_waiting_in_plan,
+            _ => settings.review_reminder_hours,
+        }
+    }
+
+    #[test]
+    fn stored_rows_give_a_coordinators_pace_within_its_ranges() {
+        for (name, low, high) in RANGES {
+            for value in [low, high] {
+                let text = value.to_string();
+                let (settings, unreadable) =
+                    CoordinatorSettings::read([(name, text.as_str())], true);
+                assert_eq!(read_number(&settings, name), Some(value), "{name}={text}");
+                assert!(unreadable.is_empty(), "{name}={text}");
+            }
+            for text in [(low - 1).to_string(), (high + 1).to_string(), "many".into()] {
+                let (settings, unreadable) =
+                    CoordinatorSettings::read([(name, text.as_str())], true);
+                assert_eq!(settings, CoordinatorSettings::default(), "{name}={text}");
+                assert_eq!(unreadable, [name], "{name}={text}");
+            }
+        }
+        for (text, value) in [("on", true), ("off", false)] {
+            let (settings, unreadable) = CoordinatorSettings::read([("auto_start", text)], true);
+            assert_eq!(settings.auto_start, Some(value));
+            assert!(unreadable.is_empty());
+        }
+        let (settings, unreadable) = CoordinatorSettings::read([("auto_start", "true")], true);
+        assert_eq!(settings.auto_start, None);
+        assert_eq!(unreadable, ["auto_start"]);
+    }
+
+    #[test]
+    fn a_task_stores_the_limit_of_failed_attempts_and_no_other_value_of_the_pace() {
+        let (settings, unreadable) = TaskSettings::read([("max_ci_bounces", "5")]);
+        assert_eq!(settings.max_ci_bounces, Some(5));
+        assert!(unreadable.is_empty());
+        for row in [
+            ("max_ci_bounces", "21"),
+            ("auto_start", "on"),
+            ("max_waiting_in_plan", "2"),
+            ("review_reminder_hours", "2"),
+        ] {
+            let (settings, unreadable) = TaskSettings::read([row]);
+            assert_eq!(settings, TaskSettings::default(), "{row:?}");
+            assert_eq!(unreadable, [row.0]);
+        }
+    }
+
+    #[test]
+    fn a_value_of_the_pace_is_written_read_and_parsed() {
+        for (setting, name, text, value) in [
+            (
+                CoordinatorSetting::MaxCiBounces(5),
+                "max_ci_bounces",
+                "5",
+                json!(5),
+            ),
+            (
+                CoordinatorSetting::AutoStart(true),
+                "auto_start",
+                "on",
+                json!(true),
+            ),
+            (
+                CoordinatorSetting::AutoStart(false),
+                "auto_start",
+                "off",
+                json!(false),
+            ),
+            (
+                CoordinatorSetting::MaxWaitingInPlan(100),
+                "max_waiting_in_plan",
+                "100",
+                json!(100),
+            ),
+            (
+                CoordinatorSetting::ReviewReminderHours(720),
+                "review_reminder_hours",
+                "720",
+                json!(720),
+            ),
+        ] {
+            assert_eq!((setting.name(), &*setting.value_text()), (name, text));
+            assert_eq!(CoordinatorSetting::parse(name, text), Some(setting));
+            let wire = json!({"setting": name, "value": value});
+            assert_eq!(serde_json::to_value(setting).unwrap(), wire);
+        }
+        assert_eq!(CoordinatorSetting::parse("max_ci_bounces", "0"), None);
+        assert_eq!(CoordinatorSetting::parse("memory", "1"), None);
+
+        let task = TaskSetting::parse("max_ci_bounces", "20").unwrap();
+        assert_eq!(task, TaskSetting::MaxCiBounces(20));
+        assert_eq!((task.name(), &*task.value_text()), ("max_ci_bounces", "20"));
+        for name in ["auto_start", "max_waiting_in_plan", "review_reminder_hours"] {
+            assert_eq!(TaskSetting::parse(name, "1"), None, "{name}");
+        }
+    }
+
+    /// FR-022: each item is returned as often as its own limit says; the count stays.
+    #[test]
+    fn failed_checks_block_each_item_at_its_own_limit() {
+        let item = |id: &str, limit: u32| Item {
+            max_ci_bounces: limit,
+            ..Item::new(
+                id,
+                "c1",
+                "a",
+                ItemState::Open(Open {
+                    phase: Phase::Ci,
+                    since: 0,
+                    slot: Slot::Taken,
+                    want: Some(Want {
+                        to: Phase::Implement,
+                        cause: MoveCause::ChecksFailed,
+                        since: 0,
+                    }),
+                    blocks: BTreeSet::new(),
+                }),
+            )
+        };
+        let mut board = Board {
+            items: vec![item("strict", 1), item("patient", 2)],
+            global_cap: 8,
+            ..Board::default()
+        };
+        settle(&mut board, 1);
+        let asks = |id: &str| {
+            let open = board.item(id).unwrap().open().unwrap();
+            open.blocks.contains(&BlockCause::BounceLimit)
+        };
+        assert!(asks("strict"));
+        assert!(!asks("patient"));
+        assert_eq!(board.item("patient").unwrap().bounces, 1);
+    }
+
+    /// FR-025: after the hours in force, more or fewer than the built-in 24.
+    #[test]
+    fn the_reminder_comes_after_the_hours_given() {
+        const HOUR: i64 = 3600;
+        let clock = ReviewClock {
+            waited: 0,
+            since: Some(0),
+        };
+        for hours in [1, 100] {
+            let at = i64::from(hours) * HOUR;
+            assert!(!clock.is_due(false, hours, at - 1), "{hours}");
+            assert!(clock.is_due(false, hours, at), "{hours}");
+        }
     }
 }

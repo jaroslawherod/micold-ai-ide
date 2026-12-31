@@ -5,9 +5,14 @@
 pub mod approval;
 
 // Part of the platform, which carries them on the wire and may not import them from here.
-pub use crate::platform::setting_wire::{Approval, CoordinatorSetting, Source, TaskSetting};
+pub use crate::platform::setting_wire::{
+    Approval, CoordinatorSetting, Source, TaskSetting, MAX_CI_BOUNCES, MAX_WAITING_IN_PLAN,
+    REVIEW_REMINDER_HOURS,
+};
 
 use approval::Waiver;
+
+use super::kanban::{KanbanOverride, Pace};
 
 /// A value and where it comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,6 +53,40 @@ pub struct CoordinatorSettings {
     /// Whether its workers fix failed checks and conflicts themselves (#3072): `Some(false)` for
     /// off, `None` for on, which counts as the installation default (FR-019).
     pub auto_fix: Option<bool>,
+    /// See [`CoordinatorSetting::MaxCiBounces`].
+    pub max_ci_bounces: Option<u32>,
+    /// See [`CoordinatorSetting::AutoStart`].
+    pub auto_start: Option<bool>,
+    /// See [`CoordinatorSetting::MaxWaitingInPlan`].
+    pub max_waiting_in_plan: Option<u32>,
+    /// See [`CoordinatorSetting::ReviewReminderHours`].
+    pub review_reminder_hours: Option<u32>,
+}
+
+/// The pace in force for a coordinator's tasks of one project, or for one of its tasks, each value
+/// with where it comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaceInForce {
+    /// See [`Pace::max_ci_bounces`].
+    pub max_ci_bounces: InForce<u32>,
+    /// See [`Pace::auto_start`].
+    pub auto_start: InForce<bool>,
+    /// See [`Pace::max_waiting_in_plan`].
+    pub max_waiting_in_plan: InForce<u32>,
+    /// See [`Pace::review_reminder_hours`].
+    pub review_reminder_hours: InForce<u32>,
+}
+
+impl PaceInForce {
+    /// These values with the overrides of one task: only `max_ci_bounces` has that level.
+    pub fn with_task(self, _task: &TaskSettings) -> Self {
+        self
+    }
+
+    /// The values alone.
+    pub fn values(&self) -> Pace {
+        Pace::default()
+    }
 }
 
 impl CoordinatorSettings {
@@ -61,6 +100,7 @@ impl CoordinatorSettings {
         let mut settings = Self {
             approval: None,
             auto_fix: (!auto_fix).then_some(false),
+            ..Self::default()
         };
         let mut unreadable = Vec::new();
         for (setting, value) in rows {
@@ -76,6 +116,23 @@ impl CoordinatorSettings {
         }
         (settings, unreadable)
     }
+
+    /// The pace for its tasks of the project `identity`: its own value, else the one `project` sets,
+    /// else the `installation`'s.
+    pub fn pace(
+        &self,
+        _identity: &str,
+        _project: Option<&KanbanOverride>,
+        _installation: &Pace,
+    ) -> PaceInForce {
+        let of = Pace::default();
+        PaceInForce {
+            max_ci_bounces: resolve(None, None, None, of.max_ci_bounces),
+            auto_start: resolve(None, None, None, of.auto_start),
+            max_waiting_in_plan: resolve(None, None, None, of.max_waiting_in_plan),
+            review_reminder_hours: resolve(None, None, None, of.review_reminder_hours),
+        }
+    }
 }
 
 /// The `setting` of the row that says when the owner set "required" at a task.
@@ -90,6 +147,8 @@ pub struct TaskSettings {
     pub approval_required: Option<i64>,
     /// Its own "not required".
     pub approval_waived: Option<Waiver>,
+    /// See [`TaskSetting::MaxCiBounces`].
+    pub max_ci_bounces: Option<u32>,
 }
 
 impl TaskSettings {

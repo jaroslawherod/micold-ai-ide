@@ -2,8 +2,8 @@
 //! what its merge still waits for (FR-043, FR-044, the table of FR-049), and how long it waits.
 
 use super::{
-    latest, observe, BlockCause, Board, Checks, CiReason, Ending, Facts, Item, ItemState, Limits,
-    Phase, PrFacts, PrState, Slot,
+    latest, observe, BlockCause, Board, Checks, CiReason, Ending, Facts, Item, ItemState, Phase,
+    PrFacts, PrState, Slot,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -349,9 +349,7 @@ impl ReviewClock {
     }
 
     /// Whether the user is reminded now: once per stay, `reminded` says it was.
-    pub fn is_due(self, reminded: bool, limits: &Limits, now: i64) -> bool {
-        !reminded
-            && self.since.is_some()
-            && self.seconds(now) >= i64::from(limits.review_reminder_hours) * 3600
+    pub fn is_due(self, reminded: bool, hours: u32, now: i64) -> bool {
+        !reminded && self.since.is_some() && self.seconds(now) >= i64::from(hours.min(24)) * 3600
     }
 }

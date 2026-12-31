@@ -553,6 +553,11 @@ pub struct Candidate<'a> {
     /// Whether an earlier auto-start failed and the coordinator has not acted since: auto-start
     /// passes over it.
     pub passed_over: bool,
+    /// Whether its coordinator's tasks start by themselves in its project (#3247).
+    pub auto_start: bool,
+    /// The most items of the project waiting in PLAN for IMPLEMENT below which it starts by itself
+    /// (#3247).
+    pub max_waiting_in_plan: u32,
 }
 
 /// The task auto-start picks (#2910).
@@ -844,9 +849,76 @@ mod tests {
                 fast_path: false,
                 created_at: i64::try_from(i).unwrap(),
                 passed_over: held.contains(&t.id.as_str()),
+                auto_start: false,
+                max_waiting_in_plan: 1,
             })
             .collect();
         auto_start_pick(&sel(&["c1"]), board, &c).map(|p| p.task)
+    }
+
+    /// The candidates for `tasks`, each with the pace `pace` gives for its coordinator.
+    fn paced<'a>(
+        tasks: &'a [Task],
+        pace: impl Fn(&Task) -> (bool, u32),
+        fast_path: bool,
+    ) -> Vec<Candidate<'a>> {
+        tasks
+            .iter()
+            .map(|t| Candidate {
+                task: t,
+                fast_path,
+                created_at: 0,
+                passed_over: false,
+                auto_start: pace(t).0,
+                max_waiting_in_plan: pace(t).1,
+            })
+            .collect()
+    }
+
+    fn of_c2(mut t: Task) -> Task {
+        t.coordinator = "c2".to_owned();
+        t
+    }
+
+    /// FR-023: the board has no say; each candidate brings its coordinator's value.
+    #[test]
+    fn auto_start_is_per_candidate() {
+        let tasks = [
+            at(task("off", TaskState::Queued), 0),
+            of_c2(at(task("on", TaskState::Queued), 1)),
+        ];
+        let board = auto_board(&tasks, 0, Limits::default());
+        let running = sel(&["c1", "c2"]);
+        let c = paced(&tasks, |t| (t.coordinator == "c2", 1), false);
+        let got = auto_start_pick(&running, &board, &c).map(|p| p.task);
+        assert_eq!(got.as_deref(), Some("on"));
+        assert_eq!(auto_start_target(&running, &board, &c[0]), None);
+        assert_eq!(
+            auto_start_target(&running, &board, &c[1]),
+            Some(Phase::Plan)
+        );
+    }
+
+    /// FR-024: the items of every coordinator wait for the same room, and each candidate compares
+    /// their count with its own value. A fast-path task is not held by it.
+    #[test]
+    fn the_plan_wait_is_counted_over_all_coordinators_and_compared_per_candidate() {
+        let tasks = [
+            at(task("one", TaskState::Queued), 0),
+            of_c2(at(task("three", TaskState::Queued), 1)),
+        ];
+        let board = auto_board(&tasks, 2, Limits::default());
+        assert_eq!(waiting_in_plan(&board, "a"), 2, "both belong to c1");
+        let running = sel(&["c1", "c2"]);
+        let pace = |t: &Task| (true, if t.coordinator == "c2" { 3 } else { 1 });
+        let c = paced(&tasks, pace, false);
+        let got = auto_start_pick(&running, &board, &c).map(|p| p.task);
+        assert_eq!(got.as_deref(), Some("three"));
+        let fast = paced(&tasks, pace, true);
+        assert_eq!(
+            auto_start_target(&running, &board, &fast[0]),
+            Some(Phase::Implement)
+        );
     }
 
     #[test]
@@ -880,6 +952,8 @@ mod tests {
             fast_path: false,
             created_at: 0,
             passed_over: false,
+            auto_start: false,
+            max_waiting_in_plan: 1,
         }];
         assert_eq!(auto_start_pick(&sel(&["c2"]), &board, &c), None);
         assert_eq!(auto_start_pick(&[], &board, &c), None);
@@ -954,6 +1028,8 @@ mod tests {
             fast_path: true,
             created_at: 0,
             passed_over: false,
+            auto_start: false,
+            max_waiting_in_plan: 1,
         }];
         let got = auto_start_pick(&sel(&["c1"]), &board, &c).expect("a pick");
         assert_eq!((got.task.as_str(), got.target), ("t", Phase::Implement));

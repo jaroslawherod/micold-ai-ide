@@ -66,6 +66,31 @@ impl Default for Limits {
     }
 }
 
+/// How fast the tasks of one coordinator go in one project (#3247): the values a project sets for all
+/// of them and a coordinator may set for its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pace {
+    /// How often failed checks return an item before a user is asked.
+    pub max_ci_bounces: u32,
+    /// Hours in REVIEW/SHIP after which the user is reminded.
+    pub review_reminder_hours: u32,
+    /// Whether the daemon starts the next queued task when the board has room (#2910).
+    pub auto_start: bool,
+    /// The most items of a project that wait in PLAN for IMPLEMENT before auto-start stops.
+    pub max_waiting_in_plan: u32,
+}
+
+impl Default for Pace {
+    fn default() -> Self {
+        Self {
+            max_ci_bounces: 3,
+            review_reminder_hours: 24,
+            auto_start: false,
+            max_waiting_in_plan: 1,
+        }
+    }
+}
+
 impl Limits {
     /// The limit of `phase`; TODO and HANDOFF have none.
     pub fn of(&self, phase: Phase) -> Option<u32> {

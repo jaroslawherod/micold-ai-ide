@@ -382,20 +382,19 @@ fn an_item_whose_latest_pull_requests_the_runtime_merged_is_done_beside_an_older
 #[test]
 fn the_reminder_comes_once_per_stay_and_not_for_time_paused() {
     const HOUR: i64 = 3600;
-    let limits = Limits::default();
     let review = || item("t", Phase::ReviewShip);
     let clock = ReviewClock::default().tick(&review(), 0);
     assert_eq!(clock.tick(&review(), HOUR), clock, "it runs on");
-    assert!(!clock.is_due(false, &limits, 24 * HOUR - 1));
-    assert!(clock.is_due(false, &limits, 24 * HOUR));
-    assert!(!clock.is_due(true, &limits, 48 * HOUR));
+    assert!(!clock.is_due(false, 24, 24 * HOUR - 1));
+    assert!(clock.is_due(false, 24, 24 * HOUR));
+    assert!(!clock.is_due(true, 24, 48 * HOUR));
 
     let paused = clock.tick(&review().slotless(), 20 * HOUR);
     assert_eq!(paused.seconds(90 * HOUR), 20 * HOUR);
-    assert!(!paused.is_due(false, &limits, 90 * HOUR));
+    assert!(!paused.is_due(false, 24, 90 * HOUR));
     let on = paused.tick(&review(), 100 * HOUR);
-    assert!(!on.is_due(false, &limits, 103 * HOUR));
-    assert!(on.is_due(false, &limits, 104 * HOUR));
+    assert!(!on.is_due(false, 24, 103 * HOUR));
+    assert!(on.is_due(false, 24, 104 * HOUR));
 
     let left = on.tick(&item("t", Phase::Ci), 105 * HOUR);
     assert_eq!(left, ReviewClock::default());

@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-pub use super::kanban::Limits;
+pub use super::kanban::{Limits, Pace};
 use super::message::Outcome;
 use super::pr_monitor::{CheckLink, Ci, CiReason, PrState};
 
@@ -495,6 +495,8 @@ pub struct Item {
     pub position: u32,
     /// How often failed checks returned it since it was last green or a user answered (FR-035).
     pub bounces: u32,
+    /// The most such returns before a user is asked: the value in force for this task (#3247).
+    pub max_ci_bounces: u32,
     /// The user let its worker fix the failed checks of its pending return, which do not count as a
     /// bounce then (#3072 FR-020).
     pub uncounted: bool,
@@ -525,6 +527,7 @@ impl Item {
             after: None,
             position: 0,
             bounces: 0,
+            max_ci_bounces: Pace::default().max_ci_bounces,
             uncounted: false,
             fast_path: false,
             first: None,

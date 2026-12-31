@@ -14,3 +14,16 @@ Tests in `crates/micold-core/tests/coordination_settings.rs`.
 | The new requests parse; another choice is answered with the choices | FR-005, FR-001 |
 | Setter is a write, preview is owner only | FR-006, FR-011 |
 | Refusals and rows on the wire | FR-005, FR-014, FR-019, FR-020 |
+
+## M3 (US5, core)
+
+| Behaviour | Trace |
+|---|---|
+| Each of the four values is the coordinator's, else the project's with its identity, else the installation's | FR-002, FR-019 |
+| A task overrides only `max_ci_bounces` | FR-001, FR-022 |
+| Stored rows: in range is read, out of range or unreadable is absent and reported | FR-005, FR-015 |
+| A value of the pace is written, read and parsed; a task cannot name the other three | FR-001, FR-005 |
+| Each item is returned as often as its own limit says, the count stays | FR-022, FR-026 |
+| Automatic start follows the candidate's `auto_start` | FR-023 |
+| The wait in PLAN counts every coordinator's items, compared per candidate; a fast-path task is not held | FR-024 |
+| The reminder comes after the hours given | FR-025 |

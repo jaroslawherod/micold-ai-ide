@@ -1,8 +1,18 @@
 //! What the settings of a coordinator and of a task (#3247) say on the wire. The rules that use them
 //! are in [`crate::coordination::settings`].
 
+use std::borrow::Cow;
+use std::ops::RangeInclusive;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+
+/// The range of `max_ci_bounces`, at every level.
+pub const MAX_CI_BOUNCES: RangeInclusive<u32> = 1..=20;
+/// The range of `max_waiting_in_plan`, at every level.
+pub const MAX_WAITING_IN_PLAN: RangeInclusive<u32> = 1..=100;
+/// The range of `review_reminder_hours`, at every level.
+pub const REVIEW_REMINDER_HOURS: RangeInclusive<u32> = 1..=720;
 
 /// Where a value in force comes from (FR-019). On the wire `{ level, id?, name? }`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -88,6 +98,14 @@ impl Approval {
 pub enum CoordinatorSetting {
     /// Whether its tasks' merges need the owner's approval.
     Approval(Approval),
+    /// How often failed checks return one of its tasks before a user is asked.
+    MaxCiBounces(u32),
+    /// Whether its queued tasks start by themselves when the board has room.
+    AutoStart(bool),
+    /// The most items of a project that wait in PLAN for IMPLEMENT before its tasks stop starting.
+    MaxWaitingInPlan(u32),
+    /// Hours in REVIEW/SHIP after which the user is reminded of one of its tasks.
+    ReviewReminderHours(u32),
 }
 
 impl CoordinatorSetting {
@@ -95,13 +113,27 @@ impl CoordinatorSetting {
     pub fn name(self) -> &'static str {
         match self {
             Self::Approval(_) => "approval",
+            Self::MaxCiBounces(_) => "max_ci_bounces",
+            Self::AutoStart(_) => "auto_start",
+            Self::MaxWaitingInPlan(_) => "max_waiting_in_plan",
+            Self::ReviewReminderHours(_) => "review_reminder_hours",
         }
     }
 
     /// The value's text in the store and in the audit log.
-    pub fn value_text(self) -> &'static str {
+    pub fn value_text(self) -> Cow<'static, str> {
         match self {
-            Self::Approval(value) => value.as_str(),
+            Self::Approval(value) => value.as_str().into(),
+            _ => "".into(),
+        }
+    }
+
+    /// The value of the setting `name` that `text` names; none for another setting or a value
+    /// outside its range or choices.
+    pub fn parse(name: &str, text: &str) -> Option<Self> {
+        match name {
+            "approval" => Approval::parse(text).map(Self::Approval),
+            _ => None,
         }
     }
 }
@@ -113,6 +145,8 @@ impl CoordinatorSetting {
 pub enum TaskSetting {
     /// Whether its merge needs the owner's approval.
     Approval(Approval),
+    /// How often failed checks return it before a user is asked.
+    MaxCiBounces(u32),
 }
 
 impl TaskSetting {
@@ -120,13 +154,24 @@ impl TaskSetting {
     pub fn name(self) -> &'static str {
         match self {
             Self::Approval(_) => "approval",
+            Self::MaxCiBounces(_) => "max_ci_bounces",
         }
     }
 
     /// The value's text in the audit log.
-    pub fn value_text(self) -> &'static str {
+    pub fn value_text(self) -> Cow<'static, str> {
         match self {
-            Self::Approval(value) => value.as_str(),
+            Self::Approval(value) => value.as_str().into(),
+            Self::MaxCiBounces(_) => "".into(),
+        }
+    }
+
+    /// The value of the setting `name` that `text` names; none for a setting without this level
+    /// here or a value outside its range or choices.
+    pub fn parse(name: &str, text: &str) -> Option<Self> {
+        match name {
+            "approval" => Approval::parse(text).map(Self::Approval),
+            _ => None,
         }
     }
 }
