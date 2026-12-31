@@ -94,7 +94,7 @@ A push to `main` is therefore no longer a second run of what merged; the nightly
 commit has a skipped e2e job dispatches a full run first. A job skipped on `main` also does not refresh
 the caches it would have saved.
 
-`assertion freeze`, `docs check` and `mutants` are never skipped this way.
+`assertion freeze`, `docs check`, `client e2e real` and `mutants` are never skipped this way.
 
 ## Draft pull requests
 
