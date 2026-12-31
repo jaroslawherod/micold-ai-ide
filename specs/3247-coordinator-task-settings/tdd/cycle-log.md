@@ -63,3 +63,15 @@
 ## T018-T020: the task's override in the orchestrator store
 - Red: `cargo test -p micold-orchestrator --test orchestrator -- settings::overrides` with the `set_task_setting` stub -> `1 passed; 10 failed` (`not implemented: T020`; the 10,000-task budget passed). Run after the green step, by reverting `src`; one batch.
 - Green: `-- settings::` 43 passed; `merge_gate`, `board::`, `store_migrations::`, `ws_board_contract` 191 passed, 1 ignored. Whole crate: 2 timing failures (`sc005_a_view_of_a_large_history_is_shown_in_time`, `what_happens_to_workers_on_one_daemon_...`), both passed when run alone.
+
+## T021: the API of a task's setting
+- No red run observed: a node restart cut the unit between the code and its tests (57698c124).
+- Green: `-- settings::` 45 passed; `ws_board_contract` in the 274 targeted tests.
+
+## T022/T023: the task's settings dialog
+- Red: the 8 new tests of `settings.test.tsx` failed first (no Settings button, no `setTaskSetting`, no auto-fix mark).
+- Green: `jest features/coordination tests/i18n` 48 suites, 818 passed; the review fix (dialog held by the board) has its own test.
+
+## T024: end to end
+- No red run observed: `settings_e2e.rs` and `coordinator-settings.spec.ts` were written after the behaviour.
+- Green: `hold_and_first -- settings_e2e` 3 passed; the three Chromium specs 31 passed, 1 skipped; they found the lost focus of the auto-fix switch in the dialog, fixed.
