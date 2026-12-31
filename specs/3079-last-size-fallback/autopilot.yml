@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: task-1f5e7c99
 started: 2026-12-30
 phase: milestones
-next_step: "M2: PR #3328 open, wait for CI and merge"
+next_step: "M3: implement T032-T039"
 prs:
   - pr: 3265
     purpose: design
@@ -25,7 +25,8 @@ prs:
     sha: ce79aa973
   - pr: 3328
     purpose: M2
-    state: open
+    state: merged
+    sha: 883fbb4c7
 milestones:
   - id: M1
     tasks: T001-T024
@@ -37,13 +38,13 @@ milestones:
     tasks: T025-T031
     tier: full
     deliverable: The app shows the wait with both sizes and takes the choice
-    state: open
+    state: merged
     pr: 3328
   - id: M3
     tasks: T032-T039
     tier: full
     deliverable: An open proposal for a larger size says that there is no room or that it is not known
-    state: queued
+    state: running
 tasks:
   - id: spec
     unit: Spec 3079
@@ -129,6 +130,18 @@ tasks:
       - gate: full gate, sandbox runtime
         status: excluded
         reason: CI is the gate
+  - id: M3
+    unit: Milestone M3 3079
+    model: sonnet
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: targeted cargo tests, fmt, jest, typecheck, playwright coordinator-workers, ui lint, ui-review
+        status: run
+      - gate: scoped-gate, full gate, sandbox runtime
+        status: excluded
+        reason: scoped-gate runs workspace tests with core changed; CI is the gate
 decisions:
   - id: D1
     phase: spec
