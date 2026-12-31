@@ -3,7 +3,9 @@
 //! same change. All of it is stored with the items, or nothing.
 
 use micold_core::access::audit::{AuditEntry, NewAuditEntry};
+use micold_core::coordination::board::Phase;
 use micold_core::coordination::message::{NewMessage, StoredMessage};
+use micold_core::coordination::queue::Judged;
 use micold_core::coordination::unit::NewUnit;
 use micold_core::sessions::secret_mask::SecretMask;
 use sqlx::AnyConnection;
@@ -72,6 +74,11 @@ pub struct Beside {
     pub placed: bool,
     /// The messages. One that is stored already is not stored again.
     pub messages: Vec<NewMessage>,
+    /// What a look found out about the offers of room (#3230).
+    pub offers: Judged,
+    /// The offers of room among the messages, as (request id, tasks with their phase): written
+    /// with the message, when it is stored.
+    pub offered: Vec<(String, Vec<(String, Phase)>)>,
     /// The audit entries.
     pub audits: Vec<NewAuditEntry>,
 }
@@ -103,6 +110,7 @@ impl Beside {
             && !self.quiet
             && !self.placed
             && self.messages.is_empty()
+            && self.offers == Judged::default()
             && self.audits.is_empty()
     }
 
@@ -201,9 +209,24 @@ impl Beside {
         if self.placed {
             super::worker_pods_store::placed_in(&mut *conn, tenant).await?;
         }
+        super::capacity_offers_store::apply_in(&mut *conn, tenant, &self.offers, now).await?;
         let mut wrote = Wrote::default();
         for message in &self.messages {
             let stored = super::messages_store::tell_in(&mut *conn, tenant, message, now).await?;
+            let offered = self
+                .offered
+                .iter()
+                .find(|(request, _)| *request == message.request_id);
+            if let (Some(stored), Some((_, tasks))) = (&stored, offered) {
+                super::capacity_offers_store::add_in(
+                    &mut *conn,
+                    tenant,
+                    &stored.id,
+                    &message.coordinator,
+                    tasks,
+                )
+                .await?;
+            }
             wrote.messages.extend(stored);
         }
         for entry in &self.audits {

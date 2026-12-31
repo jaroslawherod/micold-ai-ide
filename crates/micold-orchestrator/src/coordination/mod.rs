@@ -8,6 +8,7 @@ pub mod board;
 pub mod board_sessions;
 pub mod board_sessions_store;
 pub mod board_store;
+pub mod capacity_offers_store;
 pub mod coordinator_calls;
 pub mod coordinator_hooks;
 pub mod coordinator_pods;
