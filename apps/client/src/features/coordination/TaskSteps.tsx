@@ -3,7 +3,7 @@
 // the row says that it changed, so every open window follows. It is what the worker says, and no proof.
 import React, { useCallback, useEffect } from "react";
 import { View } from "react-native";
-import type { ActionView, PrRow, StepView, TaskStepsRow } from "@micold/protocol";
+import type { ActionView, PrRow, StepsView, StepView, TaskStepsRow } from "@micold/protocol";
 import type { MessageId } from "../../i18n/catalog";
 import { useT, useTranslator } from "../../i18n/IntlProvider";
 import type { Translator } from "../../i18n/translator";
@@ -21,22 +21,34 @@ import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 import { Mark } from "./Mark";
 import { LEFT_OUT_KEY, MOST_ATTEMPTS, STEP_STATE, whyText, WithCommit } from "./stepTexts";
 
-/** Where the flow of the task `task` stands, on its card. */
+/** Where the flow of the task `task` stands, on its card; under a preset with named flows it names the flow. */
 export function StepsLine({ task, steps }: { task: string; steps: TaskStepsRow }) {
   const t = useT();
   const testID = `task-steps-line-${task}`;
   if (!steps.known) return <Mark testID={testID} icon="help-circle-outline" text={t("board.steps.unknown")} />;
   const at = steps.standing;
-  if (!at) return <Mark testID={testID} icon="format-list-checks" text={t("board.steps.count", { passed: steps.passed ?? 0, total: steps.total ?? 0 })} />;
+  const { flow } = steps;
+  if (!at) {
+    const count = { passed: steps.passed ?? 0, total: steps.total ?? 0 };
+    return <Mark testID={testID} icon="format-list-checks" text={flow ? t("board.steps.flow.count", { flow, ...count }) : t("board.steps.count", count)} />;
+  }
   const where = { action: at.action, name: at.name };
-  if (!at.stopped) return <Mark testID={testID} icon="progress-clock" text={t("board.steps.underWay", where)} />;
+  if (!at.stopped) return <Mark testID={testID} icon="progress-clock" text={flow ? t("board.steps.flow.underWay", { flow, ...where }) : t("board.steps.underWay", where)} />;
   const reason = whyText(t, at);
   return (
     <View testID={testID} style={{ gap: spacing.xs }}>
-      <Mark icon="pause-circle-outline" tone="danger" text={t("board.steps.stopped", where)} />
+      <Mark icon="pause-circle-outline" tone="danger" text={flow ? t("board.steps.flow.stopped", { flow, ...where }) : t("board.steps.stopped", where)} />
       {reason ? <AppText role="caption">{reason}</AppText> : null}
     </View>
   );
+}
+
+/** Under a preset with named flows: the flow and its review rounds, or that none is chosen yet. */
+function flowSummary(t: Translator["t"], { flow, flows, rounds }: StepsView): string | null {
+  if (!flows) return null;
+  if (!flow) return t("board.steps.flow.none");
+  const count = Object.values(rounds ?? {}).reduce((sum, { clean, changes }) => sum + clean + changes, 0);
+  return [t("board.steps.flow.name", { flow }), ...(count > 0 ? [t("board.steps.flow.rounds", { value: count })] : [])].join(" · ");
 }
 
 const COLUMN_KEY: Record<string, MessageId> = {
@@ -162,6 +174,7 @@ export function StepsDialog({ task: id, onDismiss }: { task: string; onDismiss()
   const named = new Set(all.flatMap((s) => s.commits.map((c) => c.repository))).size > 1;
   const heads = newestHeads(prs);
   const nameOf = (step: string) => all.find((s) => s.id === step)?.name ?? step;
+  const summary = view ? flowSummary(t, view) : null;
   return (
     <AppDialog visible onDismiss={onDismiss} title={t("board.steps.of", { title: task?.title ?? "" })} testID="task-steps-dialog" actions={<AppButton label={t("board.close")} onPress={onDismiss} />}>
       {known && read.failure ? (
@@ -172,6 +185,11 @@ export function StepsDialog({ task: id, onDismiss }: { task: string; onDismiss()
       {view ? (
         <AppDialogScroll tabStop maxHeight={420} testID="task-steps-list">
           <View style={{ gap: spacing.lg }}>
+            {summary ? (
+              <AppText role="caption" tone="muted" testID="task-steps-flow">
+                {summary}
+              </AppText>
+            ) : null}
             {byColumn(view.actions).map(({ column, actions }, at) => (
               <View key={at} style={{ gap: spacing.md }}>
                 <AppText role="bodyStrong" tone="muted" heading level={2}>

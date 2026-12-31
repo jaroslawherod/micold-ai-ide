@@ -45,6 +45,7 @@ const WHY_KEY: Record<string, MessageId> = {
   paths: "board.steps.why.paths",
   flow: "board.steps.why.flow",
   replaced: "board.steps.why.replaced",
+  unchanged: "board.steps.why.unchanged",
 };
 
 /** Why a step ended as it did: by its code, else in the words of the worker. */

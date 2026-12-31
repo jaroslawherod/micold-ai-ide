@@ -1,0 +1,87 @@
+// #3062 US1 (T015): under a preset with named flows the card of a task names its flow, and the dialog Steps says the
+// flow and its review rounds above the list, or that none is chosen yet. A task of `light`, which has no named flows,
+// looks as before (design/screens.md).
+import { expect, test } from "@playwright/test";
+import { startInLocale } from "./helpers";
+import { action, board, dialog, line, openSteps, readable, show, SIZES, step, stepRow, tell, toImplement, whole, type Row } from "./stepsBoard";
+
+const STEPS = [
+  action("build", "implement", [step("build/1", "fix", "passed")]),
+  action("review", "implement", [
+    step("review/1", "review", "did_not_apply", { code: "unchanged", reason: "the documents are the same" }),
+  ]),
+];
+const HEAD: Row = { known: true, version: "1.1", standing: null, passed: 5, total: 9, flow: "bug" };
+const ROUNDS = { "review/1": { clean: 1, changes: 1 }, "review-plan/1": { clean: 1, changes: 0 } };
+const summary = (page: Parameters<typeof dialog>[0]) => dialog(page).getByTestId("task-steps-flow");
+
+for (const [name, size] of SIZES) {
+  test(`${name}: the card names the flow, in each case`, async ({ page }) => {
+    await board(page, size);
+    await show(page, HEAD);
+    await toImplement(page);
+    await expect(line(page)).toContainText("Flow bug: 5 of 9 steps passed");
+    const at = { action: "review", step: "review/1", name: "review" };
+    await show(page, { ...HEAD, version: "1.2", standing: { ...at, stopped: false } });
+    await expect(line(page)).toContainText("Flow bug: step review, review, under way");
+    await show(page, { ...HEAD, version: "1.3", standing: { action: "build", step: "build/1", name: "fix", stopped: true, code: "changes", reason: "the reviewer asks for changes" } });
+    await expect(line(page)).toContainText("Flow bug: stopped at step fix, build");
+    await expect(line(page)).toContainText("The reviewer asks for changes.");
+    // A long name of a flow wraps.
+    await show(page, { ...HEAD, version: "1.4", flow: "a-flow-with-a-very-long-name-".repeat(3) });
+    await whole(page.getByTestId("task-a"));
+    await readable(page, "task-a");
+    // Before the choice, and with unknown steps, today's lines.
+    await show(page, { known: true, version: "1.5", standing: null, passed: 1, total: 9 });
+    await expect(line(page)).toContainText("Steps: 1 of 9 passed");
+    await show(page, { known: false, flow: "bug" });
+    await expect(line(page)).toContainText("Steps not known");
+    await expect(line(page)).not.toContainText("Flow");
+  });
+
+  test(`${name}: the dialog says the flow, its review rounds and a step that did not apply`, async ({ page }) => {
+    await board(page, size);
+    await tell(page, "1.1", STEPS, { flow: "bug", flows: true, rounds: ROUNDS });
+    await show(page, HEAD);
+    await toImplement(page);
+    await openSteps(page);
+    await expect(summary(page)).toHaveText("Flow bug · 3 review rounds");
+    await expect(stepRow(page, "review/1")).toContainText("did not apply");
+    await expect(stepRow(page, "review/1")).toContainText("It passed before, and the documents are the same.");
+    await whole(page.getByTestId("task-steps-list"));
+    await readable(page, "task-steps-dialog");
+
+    await tell(page, "1.2", STEPS, { flow: "chore", flows: true, rounds: { "review/1": { clean: 1, changes: 0 } } });
+    await show(page, { ...HEAD, version: "1.2" });
+    await expect(summary(page)).toHaveText("Flow chore · 1 review round");
+    await tell(page, "1.3", STEPS, { flow: "chore", flows: true });
+    await show(page, { ...HEAD, version: "1.3" });
+    await expect(summary(page)).toHaveText("Flow chore");
+    await tell(page, "1.4", STEPS, { flows: true });
+    await show(page, { ...HEAD, version: "1.4" });
+    await expect(summary(page)).toHaveText("No flow is chosen yet. Its steps follow.");
+  });
+}
+
+test("a task of a preset without named flows looks as before", async ({ page }) => {
+  await board(page);
+  await tell(page, "1.1", STEPS);
+  await show(page, { known: true, version: "1.1", standing: null, passed: 2, total: 2 });
+  await expect(line(page)).toContainText("Steps: 2 of 2 passed");
+  await openSteps(page);
+  await expect(stepRow(page, "build/1")).toBeVisible();
+  await expect(summary(page)).toHaveCount(0);
+});
+
+test("in Polish the card and the dialog name the flow", async ({ page }) => {
+  await startInLocale(page, "pl");
+  await board(page, SIZES[1][1]);
+  await tell(page, "1.1", STEPS, { flow: "bug", flows: true, rounds: ROUNDS });
+  await show(page, HEAD);
+  await toImplement(page);
+  await expect(line(page)).toContainText("Przepływ bug: zaliczone kroki: 5 z 9");
+  await openSteps(page);
+  await expect(summary(page)).toHaveText("Przepływ bug · 3 rundy przeglądu");
+  await expect(stepRow(page, "review/1")).toContainText("Przeszedł wcześniej, a dokumenty się nie zmieniły.");
+  await whole(page.getByTestId("task-steps-list"));
+});
