@@ -13,7 +13,7 @@ const BEFORE: &str = "As a user I want a cart.\n\n## Acceptance\n\n- A cart can 
 
 /// A plan section in the form of the framework, with these milestones: title, flow and dependencies. Each
 /// test has titles of its own: the played GitHub is one for all tests of a process.
-fn plan(epic: u64, milestones: &[(&str, &str, &str)]) -> String {
+pub(super) fn plan(epic: u64, milestones: &[(&str, &str, &str)]) -> String {
     let row = |(n, (title, flow, depends)): (usize, &(&str, &str, &str))| {
         format!("| M{n} | {title} {epic} | {flow}, default | {depends} | - |")
     };
@@ -37,7 +37,7 @@ fn plan(epic: u64, milestones: &[(&str, &str, &str)]) -> String {
     )
 }
 
-const TWO: [(&str, &str, &str); 2] = [("Cart", "chore", "-"), ("Payment", "chore", "M1")];
+pub(super) const TWO: [(&str, &str, &str); 2] = [("Cart", "chore", "-"), ("Payment", "chore", "M1")];
 
 /// What the worker of an epic's plan task does with GitHub.
 impl Task {
@@ -108,7 +108,7 @@ async fn an_epic_is_started(
 
 /// The plan of an epic in the issue, from the start of its task to the report without a pull request, with a
 /// review that finds no fault; `section` is the plan that is written.
-async fn a_plan_is_written(
+pub(super) async fn a_plan_is_written(
     stand: &Stand,
     office: &Office,
     epic: u64,

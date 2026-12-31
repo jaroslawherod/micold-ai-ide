@@ -3,7 +3,7 @@
 // looks as before (design/screens.md).
 import { appendFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
-import { dialRealOrchestrator, openDeskPart, REAL, startInLocale, taskAction } from "./helpers";
+import { dialRealOrchestrator, openDeskPart, openSettings, REAL, startInLocale, taskAction } from "./helpers";
 import { action, board, dialog, line, openSteps, readable, show, SIZES, step, stepRow, tell, toImplement, whole, type Row } from "./stepsBoard";
 
 const STEPS = [
@@ -147,5 +147,32 @@ test("against a real orchestrator: the three tasks of a feature show their flows
     for (const name of task.other) await expect(dialog(page)).not.toContainText(name);
     await page.keyboard.press("Escape");
     await expect(dialog(page)).toHaveCount(0);
+  }
+});
+
+// US8, FR-014, FR-015: the card and the dialog of a `plan` task name its flow and have the steps of an epic alone, and
+// the project's settings say which steps are for that flow.
+test("against a real orchestrator: the plan task of an epic shows its flow on the card and in the settings", async ({ page }) => {
+  const task = process.env.MICOLD_REAL_PLAN;
+  test.skip(!REAL || !task, "flow_named_e2e.rs runs this one");
+  test.setTimeout(120_000);
+  await dialRealOrchestrator(page, REAL!);
+  await page.setViewportSize(SIZES[0][1]);
+  await page.goto("/");
+  await openDeskPart(page, "kanban");
+  await expect(page.getByTestId(`task-steps-line-${task}`)).toContainText(/Flow plan: \d+ of \d+ steps passed/, { timeout: 60_000 });
+  await (await taskAction(page, task!, "steps")).click();
+  await expect(summary(page)).toHaveText(/^Flow plan · 2 review rounds$/);
+  for (const name of ["write-epic-plan", "review-epic", "seal-epic", "create-epic-issues"]) await expect(dialog(page)).toContainText(name);
+  for (const name of ["patch-spec", "review-chore", "implement-milestone", "update-epic"]) await expect(dialog(page)).not.toContainText(name);
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+
+  await openSettings(page, "projects");
+  const settings = page.getByTestId(`project-group-flow-${process.env.MICOLD_REAL_PROJECT}`);
+  await expect(settings).toContainText("Flows of the preset: bug, bugfix, design, milestone, chore, plan", { timeout: 20_000 });
+  for (const [action, name] of [["build", "write-epic-plan"], ["review", "review-epic"], ["review", "seal-epic"], ["hand-off", "create-epic-issues"]]) {
+    const step = settings.getByTestId(`project-flow-action-${action}`).getByTestId(/^project-flow-step-/).filter({ hasText: name });
+    await expect(step).toContainText("when the flow is plan");
   }
 });

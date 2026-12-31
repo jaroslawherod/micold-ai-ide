@@ -207,6 +207,11 @@ Steps of S1 and S2 that say what the flow `plan` asks of them:
 - flow/steps/plan-for-flow/instructions.md
 - flow/steps/hand-off-milestone/instructions.md
 
+The browser test of T037 is in the spec file of the other named flows, and uses the epic runs of T035:
+
+- apps/client/e2e/named-flow.spec.ts
+- crates/micold-orchestrator/tests/orchestrator/flow_epic.rs
+
 `update-epic` tells the coordinator of a line that does not hold with `ask_coordinator`: the hand-off report brings no
 message when the task's own issue is closed (`hand_offs.rs`, `left`), and the plan adds no rule for the coordinator
 (D18).

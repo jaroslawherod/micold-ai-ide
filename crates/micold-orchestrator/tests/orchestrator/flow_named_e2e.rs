@@ -1,5 +1,6 @@
 //! A task of the Spec Kit preset on the board of the web client, over the real protocol (#3062 US1, T016).
 
+use super::flow_epic::{a_plan_is_written, plan, TWO};
 use super::flow_feature::a_feature_is_built;
 use super::flow_named::Task;
 use super::flow_worker::{commits, Launched};
@@ -76,6 +77,25 @@ async fn a_feature_shows_the_flow_of_each_of_its_tasks_in_the_browser() {
         .collect();
     let mut browser = stand.browser("named-flow");
     browser.env("MICOLD_REAL_FEATURE", ids.join(","));
+    let ran = browser.spawn().expect("npx runs").wait().await.unwrap();
+    assert!(ran.success(), "the browser's part failed: {ran}");
+}
+
+/// US8, FR-014, FR-015: the card of a `plan` task names its flow, its dialog Steps has the steps of an epic alone,
+/// and the settings of the project say which steps are for the flow `plan`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a browser and the web export: mise run client-e2e-real"]
+async fn a_plan_task_shows_its_flow_on_the_card_and_in_the_settings_in_the_browser() {
+    const EPIC: u64 = 3166;
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (task, did) = a_plan_is_written(&stand, &office, EPIC, &plan(EPIC, &TWO)).await;
+    let mut listed = task.listed("plan");
+    assert_eq!(listed.pop().as_deref(), Some("open-flow-pr"));
+    assert_eq!(did, listed);
+    let mut browser = stand.browser("named-flow");
+    browser
+        .env("MICOLD_REAL_PLAN", task.row.task.as_ref().unwrap())
+        .env("MICOLD_REAL_PROJECT", A);
     let ran = browser.spawn().expect("npx runs").wait().await.unwrap();
     assert!(ran.success(), "the browser's part failed: {ran}");
 }

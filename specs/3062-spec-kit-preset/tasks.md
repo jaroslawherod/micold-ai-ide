@@ -77,7 +77,7 @@ before US2.
 - [X] T034 [US8] Implement `flow/micold_flow/epic.py` and its subcommand on `github.py`
 - [X] T035 [US8] Write `crates/micold-orchestrator/tests/orchestrator/flow_epic.rs`: a plan in the issue and as a file, a plan changed after its review reviewed again, no pull request and its hand-off run twice, two issues' tasks to the status line and the closed epic, one acceptance line that does not hold, an epic that is one deliverable (US8 scenarios 1 to 8)
 - [X] T036 [US8] Write the steps `write-epic-plan`, `review-epic`, `seal-epic`, `create-epic-issues`, `update-epic`, add `plan` to `spec-kit.toml`, move `rubrics/epic-plan.md` with a link (removed points to `rubrics/micold.md`), add its points to the fixture of T012, and add the epic to the guide
-- [ ] T037 [US8] Add the epic to `flow_named_e2e.rs` (card and settings of a `plan` task)
+- [X] T037 [US8] Add the epic to `flow_named_e2e.rs` (card and settings of a `plan` task)
 
 ## Phase 8: US5 and US6, the move and the comparison (P2, P3)
 
