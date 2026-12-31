@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/checks/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type CoordinatorChoicesWire, type QuestionRow, type ProposalOutcome, type WorkerChangeRow, type WorkerProposal, type WorkerSettingRow, type WorkerSettingsView, type ImplementationRules, type TaskRow, type FirstLacks, type FirstRoom, type RoomKind, type Taker, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PermissionResolution, type PendingConfirmation, type SessionInputView, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerPodView, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult, type TaskSteps, type ProjectFlow } from "../api";
+import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type CoordinatorChoicesWire, type QuestionRow, type ProposalOutcome, type RoomAnswer, type WorkerChangeRow, type WorkerProposal, type WorkerSettingRow, type WorkerSettingsView, type ImplementationRules, type TaskRow, type FirstLacks, type FirstRoom, type RoomKind, type Taker, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PermissionResolution, type PendingConfirmation, type SessionInputView, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerPodView, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult, type TaskSteps, type ProjectFlow } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Session, Snapshot } from "../types";
 import type { DecidedHead, ClaudeStateReport, MemorySnapshot, RepositoryView } from "../generated/client-api";
@@ -121,6 +121,8 @@ export interface MockControl {
   seedToolEdgeCases(session: SessionId): void;
   /** Adds a child whose worker waits for room for a larger pod, with its last size known (#3079). */
   seedWaitingWorker(unit: string): void;
+  /** Sets what `proposalRoom` answers for a proposal (#3079); `unavailable` fails the request. Unset, it is `unknown`. */
+  setProposalRoom(proposal: string, answer: RoomAnswer | "not_a_larger_size" | "unavailable"): void;
   /** Adds prompts to a session's transcript as another window sends them, with no reply (2376). */
   addPrompts(session: SessionId, texts: string[]): void;
   /** Empties a session's transcript, as that of a session nothing was sent to (2376). */
@@ -351,6 +353,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
   // How each project's workers run (#2996): the settings and changes that a confirmation or a revert left.
   const workerTuning = new Map<string, Pick<WorkerSettingsView, "settings" | "changes">>();
   let proposalFailure: string | null = null;
+  const proposalRooms = new Map<string, RoomAnswer | "not_a_larger_size" | "unavailable">();
   // A coordinator's state area and a project's rules (#3160). A version is the text's own, so it changes with it.
   const stateAreas = new Map<string, Map<string, string>>();
   const stateRules = new Map<string, string>();
@@ -2323,6 +2326,15 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (confirmed) changeWorkers(proposal.project, { setting: proposal.setting, new_value: proposal.new_value ?? null, reason: proposal.reason, coordinator: proposal.coordinator });
         return { outcome: { outcome: confirmed ? "confirmed" : "declined" }, question: structuredClone(closed) };
       },
+      async proposalRoom(id) {
+        const proposal = (snap.questions ?? []).find((q) => q.request_id === id)?.proposal;
+        if (proposal?.state !== "open") throw new ApiError("refused", "not_open");
+        const sized = ["memory", "memory_request", "cpu"].includes(proposal.setting);
+        const answer = sized ? (proposalRooms.get(id) ?? "unknown") : "not_a_larger_size";
+        if (answer === "unavailable") throw new ApiError("unavailable");
+        if (answer === "not_a_larger_size") throw new ApiError("refused", answer);
+        return { answer, at: Math.floor(Date.now() / 1000) };
+      },
       async workerSettings(project, before) {
         const { settings, changes } = workersOf(project);
         const from = before === undefined ? 0 : changes.findIndex((c) => c.id === before) + 1;
@@ -2505,6 +2517,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
     },
     failStateFiles: (reason) => {
       stateFailure = reason;
+    },
+    setProposalRoom: (proposal, answer) => {
+      proposalRooms.set(proposal, answer);
     },
     failWorkerChanges: (why) => {
       proposalFailure = why;

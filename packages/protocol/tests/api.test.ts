@@ -151,6 +151,7 @@ function stubApi(): Api {
     dismissQuestion: async () => { throw new Error("unused"); },
     answerWorkerProposal: async () => { throw new Error("unused"); },
     workerSettings: async () => { throw new Error("unused"); },
+    proposalRoom: async () => { throw new Error("unused"); },
     revertWorkerChange: async () => { throw new Error("unused"); },
     listStateFiles: async () => [],
     readStateFile: async () => { throw new Error("unused"); },
