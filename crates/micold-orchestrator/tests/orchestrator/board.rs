@@ -2230,6 +2230,8 @@ fn told_again_after(set_down: UnitState, end: impl Fn(&World, &str)) {
         settle(&w.env()).unwrap();
         let running = ["c1".to_owned()];
         let refused_and_emitted = || {
+            // As the coordinator's refused `start_task` does.
+            w.queue.forget_offers("c1").unwrap();
             w.queue.mark_capacity_refused("c1", w.now).unwrap();
             emit_capacity_free(&w.env(), &running, true).unwrap();
             w.events("capacity_free").len()

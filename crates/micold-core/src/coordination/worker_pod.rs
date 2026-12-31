@@ -7,6 +7,7 @@
 
 use super::coordinator::WorkerSession;
 use super::coordinator_pod::{text_enum, TemplateSeen};
+use super::last_size::{self, LastSize};
 use super::worker_place::{self, PodAt};
 use super::worker_resize::{self, HeldSeen, HoldSeen, Resize, SizesSeen};
 
@@ -231,6 +232,9 @@ pub struct WorkerRecord {
     pub resize_memory: Option<String>,
     /// Its processor.
     pub resize_cpu: Option<String>,
+    /// The last size of a worker that waits or waited for room, and the choice to go on at it
+    /// (#3079).
+    pub last_size: Option<LastSize>,
     /// Where its pod is (#2968). While it is not [`PodAt::Present`], `attempts` and `step` are
     /// those of its come-back.
     pub pod: PodAt,
@@ -300,6 +304,7 @@ impl WorkerRecord {
             resize: Resize::None,
             resize_memory: None,
             resize_cpu: None,
+            last_size: None,
             pod: PodAt::Present,
             away_since: None,
             active_at: None,
@@ -557,6 +562,8 @@ pub struct Seen {
     /// The limit, in MiB, under which it was killed for want of memory, when that is its last
     /// failure.
     pub killed_mib: Option<u64>,
+    /// When that kill was, in Unix seconds.
+    pub killed_at: Option<i64>,
     /// The answer to [`Effect::Hold`], just now.
     pub hold_answer: Option<HoldSeen>,
     /// The labels of the project's repositories, with [`CloneSeen::Listed`].
@@ -593,6 +600,7 @@ impl Seen {
             sizes: None,
             held: None,
             killed_mib: None,
+            killed_at: None,
             hold_answer: None,
             received: None,
             away: None,
@@ -682,6 +690,10 @@ pub enum Effect {
     Suspend,
     /// Take the suspension back: its next pod has the values in force.
     Unsuspend,
+    /// Have its next pod keep the last size (#3079).
+    KeepLastSize,
+    /// Take that back: its next pod has the values in force.
+    DropLastSize,
     /// Stop the instance: its pod goes, its volume stays, and nothing starts it by itself (#2968).
     GiveBack,
     /// Take a place for its pod, when there is one that nobody else goes first for.
@@ -785,6 +797,7 @@ pub fn step(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
     {
         stepped = worker_resize::released(stepped, record, seen);
     }
+    last_size::settle(&mut stepped, seen);
     if stepped.record != *record {
         stepped.record.updated_at = seen.now;
     }

@@ -49,6 +49,7 @@ const REASONS = [
   "needs_turn_end",
   "session_held",
   "send_now_outdated",
+  "turn_ended",
   "prompt_closed",
   "needs_terminal",
   "not_a_terminal",

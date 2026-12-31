@@ -1,6 +1,8 @@
 //! #2996 T060 to T062: whether a held daemon resumes in its pod, and every transition of a worker that
 //! gets a pod of another size (FR-028 to FR-030, research R4 and R5).
 
+use micold_core::coordination::last_size::{view, Stage, FLAG_SETTLES_SECS};
+use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{
     step, Accepted, Bounds, Change, Effect, Ended, InstanceSeen, Seen, SessionSeen, StartStep,
     Stepped, WorkerCause, WorkerRecord, WorkerState,
@@ -12,6 +14,7 @@ use micold_core::coordination::worker_resize::{
 use micold_core::fleet::daemon_instance::{
     AppliedSettings, DaemonInstanceStatus, EndReason, Phase, Reason, Termination,
 };
+use micold_core::platform::client_api::messages::LastSizeStage;
 
 const T0: i64 = 1_000;
 const SMALL: Size = size(4096, 2000);
@@ -72,6 +75,7 @@ fn killed(now: i64) -> Seen {
         linked: Some(true),
         session: Some(SessionSeen::Idle),
         killed_mib: Some(SMALL.memory_mib),
+        killed_at: Some(T0),
         sizes: Some(SizesSeen {
             in_force: Some(LARGE),
             applied: Some(SMALL),
@@ -1047,4 +1051,292 @@ fn a_raised_processor_limit_that_frees_the_templates_request_is_waited_for() {
         };
     });
     assert_eq!(run(&down, &seen).change, Some(Change::WaitingForRoom));
+}
+
+// #3079: a worker that waits for room goes on at its last size.
+
+/// A worker that waits for room, as [`run`] leaves it.
+fn waiting() -> WorkerRecord {
+    let down = WorkerRecord {
+        unlinked_since: Some(T0),
+        ..worker()
+    };
+    run(&down, &no_room(T0 + 180)).record
+}
+
+/// The waiting worker, with its last size chosen at `T0 + 500`.
+fn chosen() -> WorkerRecord {
+    waiting()
+        .chosen("ann", T0 + 500, LARGE, Counted::default())
+        .expect("it waits")
+}
+
+/// Its pod of `applied` is there, bound or not, and the instance has the flag or not.
+fn pod_of(now: i64, applied: Size, bound: bool, flag: bool) -> Seen {
+    with(unlinked(killed(now)), |s| {
+        (s.applied, s.bound, s.keeps_last) = (Some(applied), bound, Some(flag));
+        s.wanted = (!bound).then_some(applied);
+    })
+}
+
+fn up(now: i64, applied: Size, flag: bool) -> Seen {
+    Seen {
+        linked: Some(true),
+        session: Some(SessionSeen::Idle),
+        ..pod_of(now, applied, true, flag)
+    }
+}
+
+fn stage(row: &WorkerRecord) -> Stage {
+    row.last_size
+        .as_ref()
+        .unwrap()
+        .choice
+        .as_ref()
+        .unwrap()
+        .stage
+}
+
+#[test]
+fn a_wait_keeps_the_last_size_and_no_clock_chooses_it() {
+    let waits = waiting();
+    let last = waits.last_size.clone().unwrap();
+    assert_eq!((last.size, last.choice), (Some(SMALL), None));
+    assert!(last.out_of_memory);
+    let days = run(&waits, &no_room(T0 + 1_000_000));
+    assert!(days.record.waits_for_room());
+    assert_eq!(days.effects, []);
+    let unread = with(no_room(T0 + 600), |s| s.applied = None);
+    let now = run(&waits, &unread).record;
+    assert_eq!(now.last_size.as_ref().unwrap().size, None);
+    assert_eq!(now.chosen("ann", T0 + 700, LARGE, Counted::default()), None);
+}
+
+#[test]
+fn a_choice_asks_for_the_flag_and_is_unreachable_until_the_session_is_up() {
+    let row = chosen();
+    assert_eq!(
+        (row.state, row.resize),
+        (WorkerState::Running, Resize::Starting)
+    );
+    assert_eq!(row.cause, None);
+    assert_eq!(row.unlinked_since, Some(T0 + 500));
+    assert!(row.flag_may_be_set() && row.choosing().is_some());
+    assert_eq!(row.chosen("bob", T0 + 501, LARGE, Counted::default()), None);
+    // The larger pod still waits and the listener saw nothing yet.
+    let before = with(no_room(T0 + 501), |s| s.keeps_last = Some(false));
+    let asks = run(&row, &before);
+    assert_eq!(asks.effects, [Effect::KeepLastSize]);
+    let late = run(
+        &row,
+        &with(no_room(T0 + 680), |s| s.keeps_last = Some(true)),
+    );
+    assert_eq!(late.change, Some(Change::Unreachable));
+    assert_eq!(late.record.resize, Resize::Starting);
+    assert_eq!(stage(&late.record), Stage::Asked);
+    // Linked, the session not there yet: still asked.
+    let linked = Seen {
+        session: Some(SessionSeen::Ended),
+        ..up(T0 + 700, SMALL, true)
+    };
+    assert_eq!(stage(&run(&late.record, &linked).record), Stage::Asked);
+    // A pod that failed or was evicted ends nothing.
+    let failed = with(pod_of(T0 + 710, SMALL, false, true), |s| s.fails = true);
+    assert_eq!(stage(&run(&late.record, &failed).record), Stage::Asked);
+    let back = run(&late.record, &up(T0 + 720, SMALL, true));
+    assert_eq!(back.change, Some(Change::Back { resumed: true }));
+    assert_eq!(stage(&back.record), Stage::Back);
+    assert_eq!(back.effects, [Effect::DropLastSize]);
+    // A patch still on its way can set it again, so it is looked at for a while.
+    let soon = run(&back.record, &up(T0 + 730, SMALL, false));
+    assert!(soon.record.flag_may_be_set());
+    assert_eq!(soon.effects, []);
+    let lands = run(&soon.record, &up(T0 + 740, SMALL, true));
+    assert_eq!(lands.effects, [Effect::DropLastSize]);
+    let gone = run(
+        &lands.record,
+        &up(T0 + 720 + FLAG_SETTLES_SECS, SMALL, false),
+    );
+    assert!(!gone.record.flag_may_be_set());
+    assert_eq!(gone.effects, []);
+}
+
+#[test]
+fn a_larger_pod_on_a_node_is_had_room_also_when_it_is_linked_at_once() {
+    for seen in [
+        pod_of(T0 + 510, LARGE, true, true),
+        up(T0 + 510, LARGE, true),
+    ] {
+        let ends = run(&chosen(), &seen);
+        assert_eq!(stage(&ends.record), Stage::HadRoom);
+        assert!(ends.effects.contains(&Effect::DropLastSize));
+    }
+}
+
+#[test]
+fn a_choice_is_over_when_nothing_larger_is_in_force_or_the_worker_goes() {
+    let reverted = with(pod_of(T0 + 510, SMALL, false, true), |s| {
+        s.in_force = Some(SMALL)
+    });
+    assert_eq!(stage(&run(&chosen(), &reverted).record), Stage::Over);
+    for end in [Ended::Closed, Ended::Discarded { by: "ann".into() }] {
+        let ended = chosen().ended(end, T0 + 505).unwrap();
+        let after = run(&ended, &pod_of(T0 + 510, SMALL, false, true));
+        assert_eq!(stage(&after.record), Stage::Over);
+        assert!(after.effects.contains(&Effect::DropLastSize));
+    }
+}
+
+#[test]
+fn a_choice_that_was_not_stored_leaves_the_worker_waiting_and_can_be_made_again() {
+    let back = chosen().not_stored(T0 + 501).unwrap();
+    assert!(back.waits_for_room());
+    assert_eq!(stage(&back), Stage::NotStored);
+    assert_eq!(back.resize_memory.as_deref(), Some("8Gi"));
+    assert_eq!(back.not_stored(T0 + 502), None);
+    let again = run(
+        &back,
+        &with(no_room(T0 + 650), |s| s.keeps_last = Some(false)),
+    );
+    assert!(!again.record.flag_may_be_set());
+    assert!(again
+        .record
+        .chosen("ann", T0 + 700, LARGE, Counted::default())
+        .is_some());
+}
+
+#[test]
+fn a_refused_choice_does_not_undo_a_close_made_meanwhile() {
+    let closed = chosen().ended(Ended::Closed, T0 + 501).unwrap();
+    let back = closed.not_stored(T0 + 502).unwrap();
+    assert_eq!(stage(&back), Stage::NotStored);
+    assert_eq!(
+        (back.state, back.resize, back.over),
+        (closed.state, closed.resize, closed.over)
+    );
+    assert!(!back.waits_for_room());
+}
+
+#[test]
+fn a_new_wait_does_not_say_that_an_earlier_choice_was_not_stored() {
+    let mut last = chosen().not_stored(T0 + 501).unwrap().last_size.unwrap();
+    last.choice.as_mut().unwrap().flag_may_be_set = false;
+    let down = WorkerRecord {
+        unlinked_since: Some(T0 + 1000),
+        last_size: Some(last),
+        ..worker()
+    };
+    let waits = run(&down, &no_room(T0 + 1180)).record;
+    assert!(waits.waits_for_room());
+    assert_eq!(waits.last_size.unwrap().choice, None);
+}
+
+#[test]
+fn a_second_waiting_worker_is_not_touched_by_the_choice() {
+    let other = waiting();
+    let same = run(&other, &no_room(T0 + 600));
+    assert_eq!(same.record, other);
+    assert_eq!(same.effects, []);
+}
+
+#[test]
+fn the_view_offers_the_choice_in_the_wait_and_shows_it_until_it_is_back() {
+    let shown = view(&waiting()).expect("it waits");
+    assert_eq!(shown.stage, LastSizeStage::Waits);
+    assert_eq!(shown.size.as_ref().unwrap().memory, SMALL.memory());
+    assert_eq!(shown.waits_for.as_ref().unwrap().memory, LARGE.memory());
+    assert!(shown.can_choose && shown.out_of_memory && !shown.not_stored);
+    let starting = view(&chosen()).expect("chosen");
+    assert_eq!(
+        (starting.stage, starting.can_choose, starting.waits_for),
+        (LastSizeStage::Starting, false, None)
+    );
+    let refused = view(&chosen().not_stored(T0 + 501).unwrap()).unwrap();
+    assert_eq!(refused.stage, LastSizeStage::Waits);
+    assert!(refused.not_stored && refused.can_choose);
+    let had_room = run(&chosen(), &pod_of(T0 + 510, LARGE, true, true)).record;
+    assert_eq!(view(&had_room).unwrap().stage, LastSizeStage::HadRoom);
+    let back = run(&chosen(), &up(T0 + 720, SMALL, true)).record;
+    assert_eq!(view(&back), None);
+    let unread = with(no_room(T0 + 600), |s| s.applied = None);
+    let unknown = view(&run(&waiting(), &unread).record).unwrap();
+    assert_eq!((unknown.size, unknown.can_choose), (None, false));
+}
+
+#[test]
+fn a_kept_worker_still_has_its_flag_taken_back() {
+    let kept = WorkerRecord {
+        pod: PodAt::Away,
+        ..chosen()
+    };
+    let first = run(
+        &kept,
+        &with(killed(T0 + 510), |s| s.keeps_last = Some(true)),
+    );
+    assert_eq!(stage(&first.record), Stage::Over);
+    assert!(first.effects.contains(&Effect::DropLastSize));
+    // Refused: asked again on the next look, until the flag is seen gone.
+    let again = run(
+        &first.record,
+        &with(killed(T0 + 520), |s| s.keeps_last = Some(true)),
+    );
+    assert!(again.effects.contains(&Effect::DropLastSize));
+    let gone = run(
+        &again.record,
+        &with(killed(T0 + 510 + FLAG_SETTLES_SECS), |s| {
+            s.keeps_last = Some(false)
+        }),
+    );
+    assert!(!gone.record.flag_may_be_set());
+}
+
+/// The worker once it is back at its last size.
+fn back() -> WorkerRecord {
+    run(&chosen(), &up(T0 + 520, SMALL, true)).record
+}
+
+/// What `row` does when its pod is up at `SMALL` with `in_force` wanted and its last kill at `at`.
+fn after_kill(row: &WorkerRecord, in_force: Size, at: i64) -> Resize {
+    let seen = with(up(T0 + 900, SMALL, false), |s| s.in_force = Some(in_force));
+    let seen = Seen {
+        killed_at: Some(at),
+        ..seen
+    };
+    run(row, &seen).record.resize
+}
+
+#[test]
+fn a_kill_from_before_the_choice_starts_nothing_until_the_limit_is_raised_above_it() {
+    let row = back();
+    assert_eq!(after_kill(&row, LARGE, T0), Resize::None);
+    // Lowered since, and still above the last size.
+    assert_eq!(after_kill(&row, size(6144, 2000), T0), Resize::None);
+    // At the second of the choice.
+    assert_eq!(after_kill(&row, LARGE, T0 + 500), Resize::None);
+    assert_eq!(after_kill(&row, size(16384, 2000), T0), Resize::Holding);
+    assert_eq!(after_kill(&row, LARGE, T0 + 501), Resize::Holding);
+}
+
+#[test]
+fn a_choice_that_was_not_stored_spares_nothing() {
+    let row = chosen().not_stored(T0 + 510).unwrap();
+    let row = WorkerRecord {
+        state: WorkerState::Running,
+        resize: Resize::None,
+        unlinked_since: None,
+        ..row
+    };
+    assert_eq!(after_kill(&row, LARGE, T0), Resize::Holding);
+}
+
+#[test]
+fn the_next_pod_without_room_waits_again_and_offers_a_new_choice() {
+    let down = WorkerRecord {
+        unlinked_since: Some(T0 + 600),
+        ..back()
+    };
+    let waits = run(&down, &no_room(T0 + 800)).record;
+    assert!(waits.waits_for_room());
+    let offer = view(&waits).unwrap();
+    assert!(offer.can_choose, "{offer:?}");
 }

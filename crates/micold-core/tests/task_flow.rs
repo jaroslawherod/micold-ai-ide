@@ -123,6 +123,7 @@ fn a_refusal_names_every_mistake_and_reads_back_as_it_was_written() {
         (FlowUnread::NotFound, "not_found"),
         (FlowUnread::LabelsUnread, "labels_unread"),
         (FlowUnread::CheckFailed, "check_failed"),
+        (FlowUnread::StillBeingRead, "still_being_read"),
     ];
     let unreadable = reasons.map(|(reason, text)| {
         let refused = FlowRefusal::Unreadable {

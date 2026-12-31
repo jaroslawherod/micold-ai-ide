@@ -418,6 +418,7 @@ width, by keyboard and with a screen reader. An answer given in one window shows
   worker is back, the item MUST return to the phase it had, the coordinator is told once (FR-029), and no failed attempt is counted. A revert MUST apply
   to that worker at once. An owner or operator can discard its pod as #2915 FR-034 allows. A new pod that fails or stays away for another reason is reported as
   #2915 FR-034 has it.
+  A user may also let such a worker go on at its last size: specs/3079-last-size-fallback/spec.md, *What changes from earlier specs*.
 
 - **FR-037**: Confirmed configuration MUST reach workers only on the way that exists: the custom resources, which the listener turns into the
   pod and the pod's configuration. Model and effort are read from the custom resource and given with the session's start, as a coordinator's

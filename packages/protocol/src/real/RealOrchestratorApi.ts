@@ -11,7 +11,7 @@ import {
   type ChildRow,
   type CoordinatorRemoveResult,
   type WorkerDiscardResult,
-  type TaskPlan, type TaskSteps, type Period, type TokenSubject, type TokenUseView, type TokenRule, type MarkState,
+  type TaskPlan, type TaskSteps, type ProjectFlow, type Period, type TokenSubject, type TokenUseView, type TokenRule, type MarkState,
   type AutoFix, type DecidedHead, type TaskDecision, type TaskFeedback, type TaskRow, type FirstRoom,
   type PrRow,
   type CoordinatorChoicesWire,
@@ -153,6 +153,11 @@ const TAKE_QUEUED_TIMEOUT_MS = 35_000;
 /** GitHub reads have 30 s on the orchestrator (contracts/projects-ws.md); wait a little longer. */
 const GITHUB_READ_TIMEOUT_MS = 35_000;
 
+/** A project's flow is read from GitHub within 10 s on the orchestrator (#3061); wait a little longer. */
+const PROJECT_FLOW_TIMEOUT_MS = 15_000;
+/** How many flows are asked for at once: the orchestrator reads that many, and one asked beside them spends its 10 s waiting (#3061, SC-008). */
+const PROJECT_FLOWS_AT_ONCE = 2;
+
 /** One open terminal stream's listeners. */
 interface TerminalStream {
   session: string;
@@ -211,6 +216,8 @@ export class RealOrchestratorApi implements OrchestratorApi {
   private confirmations: PendingConfirmation[] = [];
   private waiters: { resolve(s: Snapshot): void; reject(e: ApiError): void }[] = [];
   private pending = new Map<number, Pending>();
+  private flowsAsked = 0;
+  private flowsWaiting: (() => void)[] = [];
   /** Open terminal streams by session id; one per session per socket. */
   private terminals = new Map<string, TerminalStream>();
   /** Fire-and-forget request ids whose refusal goes to a terminal stream. */
@@ -523,6 +530,10 @@ export class RealOrchestratorApi implements OrchestratorApi {
 
   sendNow(ref: TerminalRef, entries: number[]): Promise<void> {
     return this.drive(ref, { type: "send_now", entries });
+  }
+
+  interruptAndSend(ref: TerminalRef, turn: number, entry: number): Promise<void> {
+    return this.drive(ref, { type: "interrupt_and_send", turn, entry });
   }
 
   async takeQueued(ref: TerminalRef, entry: number): Promise<TakenMessage> {
@@ -1187,6 +1198,11 @@ export class RealOrchestratorApi implements OrchestratorApi {
     throw new ApiError("internal");
   }
 
+  async continueAtLastSize(unit: string): Promise<void> {
+    const reply = await this.request({ type: "continue_at_last_size", unit });
+    if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
   async startWorkerSession(unit: string): Promise<void> {
     const reply = await this.request({ type: "start_worker_session", unit });
     if (reply.type !== "ok") throw new ApiError("internal");
@@ -1237,6 +1253,21 @@ export class RealOrchestratorApi implements OrchestratorApi {
     const reply = await this.request({ type: "get_task_steps", task });
     if (reply.type !== "task_steps") throw new ApiError("internal");
     return { version: reply.version, steps: reply.steps };
+  }
+
+  async getProjectFlow(project: string): Promise<ProjectFlow> {
+    // Its turn first: a request's time runs from when it is sent.
+    if (this.flowsAsked < PROJECT_FLOWS_AT_ONCE) this.flowsAsked += 1;
+    else await new Promise<void>((turn) => this.flowsWaiting.push(turn));
+    try {
+      const reply = await this.request({ type: "get_project_flow", project }, PROJECT_FLOW_TIMEOUT_MS);
+      if (reply.type !== "project_flow") throw new ApiError("internal");
+      return reply.flow;
+    } finally {
+      const next = this.flowsWaiting.shift();
+      if (next) next();
+      else this.flowsAsked -= 1;
+    }
   }
 
   async reorderQueueTask(task: string, position: number): Promise<TaskRow> {

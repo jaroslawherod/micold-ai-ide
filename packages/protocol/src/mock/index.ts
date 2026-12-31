@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/checks/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type CoordinatorChoicesWire, type QuestionRow, type ProposalOutcome, type WorkerChangeRow, type WorkerProposal, type WorkerSettingRow, type WorkerSettingsView, type ImplementationRules, type TaskRow, type FirstLacks, type FirstRoom, type RoomKind, type Taker, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PermissionResolution, type PendingConfirmation, type SessionInputView, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult, type TaskSteps } from "../api";
+import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type CoordinatorChoicesWire, type QuestionRow, type ProposalOutcome, type WorkerChangeRow, type WorkerProposal, type WorkerSettingRow, type WorkerSettingsView, type ImplementationRules, type TaskRow, type FirstLacks, type FirstRoom, type RoomKind, type Taker, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PermissionResolution, type PendingConfirmation, type SessionInputView, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerPodView, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult, type TaskSteps, type ProjectFlow } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Session, Snapshot } from "../types";
 import type { DecidedHead, ClaudeStateReport, MemorySnapshot, RepositoryView } from "../generated/client-api";
@@ -119,6 +119,8 @@ export interface MockControl {
   endTranscript(session: SessionId): void;
   /** Gives a session the tool-card edge cases: a call that never gets a result, a result whose call is not in the history, a failed result, and a truncated one (2296 FR-003). */
   seedToolEdgeCases(session: SessionId): void;
+  /** Adds a child whose worker waits for room for a larger pod, with its last size known (#3079). */
+  seedWaitingWorker(unit: string): void;
   /** Adds prompts to a session's transcript as another window sends them, with no reply (2376). */
   addPrompts(session: SessionId, texts: string[]): void;
   /** Empties a session's transcript, as that of a session nothing was sent to (2376). */
@@ -141,8 +143,38 @@ export interface MockControl {
   setTaskPlan(task: string, plan: TaskPlan): void;
   /** Sets the steps `getTaskSteps` reads for a task (#3061), a promise for an answer that takes its time; those of any other task are not known. */
   setTaskSteps(task: string, steps: TaskSteps | Promise<TaskSteps>): void;
+  /** Sets what `getProjectFlow` answers for a project (#3061): the flow, a promise for an answer that takes its time, or a function for one that is made at each reading. A project without one has the light flow and no files of its own. */
+  setProjectFlow(project: string, flow: MockProjectFlow): void;
   /** The pull requests, by key, that wait for a review a rule of GitHub requires (#2814 FR-044). */
   setReviewRequired(prs: string[]): void;
+}
+
+/** What `getProjectFlow` of the mock answers for a project. */
+export type MockProjectFlow = ProjectFlow | Promise<ProjectFlow> | (() => Promise<ProjectFlow>);
+
+/** The light preset's flow, which a project without flow files has. */
+function lightFlow(repository: string): ProjectFlow {
+  const actions: [string, string, string?][] = [
+    ["ready", "todo", "prompt"],
+    ["write-plan", "plan", "prompt"],
+    ["build", "implement", "prompt"],
+    ["review", "implement", "review"],
+    ["open-pr", "implement", "prompt"],
+    ["hand-off", "done", "prompt"],
+  ];
+  return {
+    kind: "combined",
+    commit: "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d",
+    repository,
+    has_files: false,
+    worker_prompt: "none",
+    actions: actions.map(([action, column, kind = "prompt"]) => ({
+      action,
+      column,
+      steps: [{ id: `${action}/1`, name: action, kind, layer: "preset", part: "default", paths: [], labels: [] }],
+    })),
+    warnings: [],
+  };
 }
 
 const DEFAULT_PROVIDERS: AuthProvider[] = [
@@ -581,6 +613,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
   const reviewRequired = new Set<string>();
   const taskPlans = new Map<string, TaskPlan>();
   const taskSteps = new Map<string, TaskSteps | Promise<TaskSteps>>();
+  const projectFlows = new Map<string, MockProjectFlow>();
   const dropPlaced = (project: string) => {
     const at = placedAt.get(project);
     if (!at) return;
@@ -773,6 +806,22 @@ export function createMockApi(): { api: Api; control: MockControl } {
   const echoed = (id: SessionId, text: string) => [addEntry(id, "user", "text", text), addEntry(id, "assistant", "text", `Echo: ${text}`)];
   const tell = (id: SessionId, e: TranscriptEvent) => {
     for (const cb of [...(followers.get(id) ?? [])]) cb(e);
+  };
+  /** Stops turn `turn`; what was handed over is received once it has ended. */
+  const stop = (id: SessionId, turn: number) => {
+    const input = inputs.get(id);
+    if (input?.turn.phase !== "busy" || input.turn.turn !== turn) return;
+    setInput(id, { ...input, turn: { ...input.turn, stop: "asked" } });
+    if (stopsIgnored) return;
+    queueMicrotask(() => {
+      const now = inputs.get(id) ?? input;
+      const end = addEntry(id, "system", "status", "");
+      end.turn_end = true;
+      end.interrupted = true;
+      // The agent receives what was sent now after the turn that was stopped (#3218).
+      tell(id, { type: "entries", entries: [end, ...(now.handed ?? []).flatMap((h) => echoed(id, h.text))] });
+      setInput(id, { ...now, turn: { phase: "idle" }, hold: now.queue.length > 0, ...(now.handed ? { handed: [] } : {}) });
+    });
   };
   const setInput = (id: SessionId, input: SessionInputView) => {
     inputs.set(id, input);
@@ -1148,19 +1197,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         }
       },
       async stopTurn(ref, turn) {
-        const input = inputs.get(ref.session);
-        if (input?.turn.phase !== "busy" || input.turn.turn !== turn) return;
-        setInput(ref.session, { ...input, turn: { ...input.turn, stop: "asked" } });
-        if (stopsIgnored) return;
-        queueMicrotask(() => {
-          const now = inputs.get(ref.session) ?? input;
-          const end = addEntry(ref.session, "system", "status", "");
-          end.turn_end = true;
-          end.interrupted = true;
-          // The agent receives what was sent now after the turn that was stopped (#3218).
-          tell(ref.session, { type: "entries", entries: [end, ...(now.handed ?? []).flatMap((h) => echoed(ref.session, h.text))] });
-          setInput(ref.session, { turn: { phase: "idle" }, hold: now.queue.length > 0, queue: now.queue, ...(now.handed ? { handed: [] } : {}) });
-        });
+        stop(ref.session, turn);
       },
       async stopSession(ref) {
         const { queue: waiting = [], handed } = inputs.get(ref.session) ?? {};
@@ -1209,6 +1246,26 @@ export function createMockApi(): { api: Api; control: MockControl } {
         const said = busy ? [] : goes.flatMap((q) => echoed(ref.session, q.text));
         setInput(ref.session, { ...input, hold: input.hold && left.length > 0, queue: left, handed: [...handed, ...now] });
         if (said.length > 0) tell(ref.session, { type: "entries", entries: said });
+      },
+      async interruptAndSend(ref, turn, entry) {
+        const input = inputs.get(ref.session);
+        if (!input?.handed || !input.interrupt_and_send) throw new ApiError("refused", "send_now_outdated");
+        if (input.turn.phase === "not_running") throw new ApiError("refused", "session_not_running");
+        if (input.turn.phase !== "busy" || input.turn.turn !== turn) throw new ApiError("refused", "turn_ended");
+        const { queue, handed } = input;
+        const waiting = queue.find((q) => q.id === entry);
+        const sent = handed.find((h) => h.id === entry);
+        if (!waiting && !sent) throw new ApiError("refused", "queue_gone");
+        // Its own turn is open and it is not yet received: there is nothing to interrupt for it.
+        if (sent?.when === "next") return;
+        const left = queue.filter((q) => q.id !== entry);
+        let goes = handed;
+        if (waiting) {
+          const { between_turns: _, unsure: __, ...message } = waiting;
+          goes = [...handed, { ...message, when: "next_pause" }];
+        }
+        setInput(ref.session, { ...input, hold: left.length > 0, queue: left, handed: goes });
+        if (input.turn.stop === "none") stop(ref.session, turn);
       },
       async readPermissionInput(ref, id) {
         const prompt = (prompts.get(ref.session) ?? []).find((p) => p.id === id);
@@ -1934,6 +1991,16 @@ export function createMockApi(): { api: Api; control: MockControl } {
         pushBatch([{ kind: "upsert", entity: { type: "child", value: released } }]);
         return { outcome: "discarded" };
       },
+      async continueAtLastSize(unit) {
+        if (!isOwner || role === "viewer") throw new ApiError("forbidden");
+        const child = (snap.children ?? []).find((c) => c.unit === unit);
+        const last = child?.pod?.last_size;
+        if (child && last?.stage === "starting") return;
+        if (!child?.pod || last?.stage !== "waits") throw new ApiError("refused", "not_waiting_for_room");
+        if (!last.can_choose) throw new ApiError("refused", "last_size_unknown");
+        const starting = { stage: "starting" as const, size: last.size, out_of_memory: last.out_of_memory };
+        pushBatch([{ kind: "upsert", entity: { type: "child", value: { ...child, pod: { ...child.pod, state: "starting", cause: null, last_size: starting } } } }]);
+      },
       async startWorkerSession(unit) {
         if (!isOwner) throw new ApiError("forbidden");
         awake((t) => t.unit === unit);
@@ -2018,6 +2085,13 @@ export function createMockApi(): { api: Api; control: MockControl } {
         const steps = await taskSteps.get(task);
         if (!steps) throw new ApiError("refused", "not_found");
         return structuredClone(steps);
+      },
+      async getProjectFlow(project) {
+        const entry = registry.find((p) => p.identity === project);
+        if (!entry) throw new ApiError("refused", "not_found");
+        const set = projectFlows.get(project);
+        const flow = await (typeof set === "function" ? set() : (set ?? lightFlow(entry.name)));
+        return structuredClone(flow);
       },
       async reorderQueueTask(task, position) {
         if (!isOwner) throw new ApiError("forbidden");
@@ -2377,6 +2451,13 @@ export function createMockApi(): { api: Api; control: MockControl } {
         addEntry(session, "user", "tool_result", `check ${i} ok`, id);
       }
     },
+    seedWaitingWorker: (unit) => {
+      const size = { memory: "2Gi", memory_request: "2Gi", cpu: "2", cpu_request: "2" };
+      const larger = { ...size, memory: "4Gi", memory_request: "4Gi" };
+      const pod: WorkerPodView = { state: "unreachable", cause: "worker.pod.waiting_for_room", last_size: { stage: "waits", size, waits_for: larger, can_choose: true } };
+      const child: ChildRow = { unit, coordinator: "coord-1", project: "remote:github.com/acme-org/app", pod, state: "working", workspace: [], prs: [], ready_to_close: false, last_activity: 0 };
+      pushBatch([{ kind: "upsert", entity: { type: "child", value: child } }]);
+    },
     seedLargeDiff: (lines) => {
       largeDiffLines = lines;
     },
@@ -2492,6 +2573,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
     },
     setTaskSteps: (task, steps) => {
       taskSteps.set(task, steps);
+    },
+    setProjectFlow: (project, flow) => {
+      projectFlows.set(project, flow);
     },
     setProvisionerKinds: (kinds) => {
       provisionerKinds = kinds.map((k) => ({ ...k }));

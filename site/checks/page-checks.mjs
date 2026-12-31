@@ -78,7 +78,7 @@ const NOT_NAVIGABLE = new Set(['404.html', 'toc.html', 'print.html']);
 
 // Where the guide lives. Every page under it is a topic a reader arrives already knowing the name
 // of, which is exactly the query the search box has to answer with that page and not another.
-const GUIDE_PREFIX = 'user-guide/';
+const GUIDE_PREFIXES = ['user-guide/', 'admin-guide/'];
 
 function parseArgs(argv) {
   const args = { site: null, home: 'index.html' };
@@ -506,7 +506,7 @@ try {
   // A reader who searches for a topic of the guide has named the page they want. Anything but that
   // page at the top of the results is the search quietly sending them somewhere else -- which is
   // how a documentation search fails in practice: not with an error, with a plausible wrong answer.
-  const topics = navigable.filter((path) => path.startsWith(GUIDE_PREFIX));
+  const topics = navigable.filter((path) => GUIDE_PREFIXES.some((prefix) => path.startsWith(prefix)));
   if (topics.length > 0) {
     const context = await browser.newContext({ viewport: { width: VIEWPORTS[0].width, height: VIEWPORTS[0].height } });
     const page = await context.newPage();

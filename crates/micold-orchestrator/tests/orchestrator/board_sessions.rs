@@ -2203,6 +2203,7 @@ fn every_request_that_wakes_a_worker_names_it() {
     let guarded = [
         json!({"type": "send_prompt", "daemon": "d1", "session": "s", "text": "go", "images": []}),
         json!({"type": "send_now", "daemon": "d1", "session": "s", "entries": [1]}),
+        json!({"type": "interrupt_and_send", "daemon": "d1", "session": "s", "turn": 7, "entry": 1}),
         json!({"type": "restart_session", "daemon": "d1", "session": "s"}),
         json!({"type": "open_terminal", "daemon": "d1", "session": "s"}),
         json!({"type": "terminal_input", "session": "s", "serial": 1, "data": "eA=="}),

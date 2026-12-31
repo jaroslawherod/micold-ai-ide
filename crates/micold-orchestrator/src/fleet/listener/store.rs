@@ -120,6 +120,15 @@ impl MemoryStore {
         }
     }
 
+    /// Change `keepLastSize` (#3079), bumping the generation.
+    pub fn keep_last_size(&self, name: &str, keep: bool) {
+        let mut state = self.state.lock().unwrap();
+        if let Some(i) = state.0.get_mut(name) {
+            i.spec.keep_last_size = keep;
+            i.generation += 1;
+        }
+    }
+
     /// Delete: gone at once without a finalizer, else marked.
     pub fn delete(&self, name: &str) {
         let mut state = self.state.lock().unwrap();

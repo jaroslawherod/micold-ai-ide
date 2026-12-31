@@ -17,6 +17,9 @@ export const input = (turn: TurnView, hold = false, ...queue: QueuedView[]): Ses
 export const handing = (view: SessionInputView, ...handed: HandedView[]): SessionInputView => ({ ...view, handed });
 export const goes = (id: number, text: string, when: HandedView["when"] = "next_pause", ...names: string[]): HandedView => ({ ...waits(id, text, ...names), when });
 
+/** The same of a daemon that knows Interrupt and send now too (#3218). */
+export const interrupting = (view: SessionInputView, ...handed: HandedView[]): SessionInputView => ({ ...handing(view, ...handed), interrupt_and_send: true });
+
 /** One settled answer of a scripted request: it resolves, or is refused with this error. */
 interface Pending {
   resolve(value?: unknown): Promise<void>;
@@ -49,7 +52,7 @@ export function scriptedQueue(role: CallerRole = "owner", { coordinator = false 
       pending.push({ resolve: (v) => act(async () => resolve(v as never)), reject: (e) => act(async () => reject(e)) });
     });
   };
-  for (const name of ["stopTurn", "stopSession", "editQueued", "removeQueued", "takeQueued", "releaseQueue", "sendNow", "readPermissionInput"] as const) mock.api.orchestrator[name] = ask(name) as never;
+  for (const name of ["stopTurn", "stopSession", "editQueued", "removeQueued", "takeQueued", "releaseQueue", "sendNow", "interruptAndSend", "readPermissionInput"] as const) mock.api.orchestrator[name] = ask(name) as never;
   const send = (e: TranscriptEvent) => act(async () => [...listeners].forEach((cb) => cb(e)));
   let stream = 0;
   return {

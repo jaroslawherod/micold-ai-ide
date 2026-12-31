@@ -1,6 +1,6 @@
 // One project's card (#2277 US3, FR-013 to FR-015): the project's name and identity in its header,
 // and one titled group per setting it has: repository and branch, token, Git author, Jira, default prompt, worker settings, MCP servers,
-// environment allowlist and placements. Each group saves on its own, with its own busy state and failure, so a
+// environment allowlist and placements, with the project's combined flow, which is only read (#3061). Each group saves on its own, with its own busy state and failure, so a
 // refused save in one group leaves the unsaved edits of the others as they are (FR-014). The values
 // come from the registry entry as stored (FR-015). A project placed nowhere offers its deletion.
 import React, { useState } from "react";
@@ -18,6 +18,7 @@ import { useOpenTokenUse } from "../sessions/tokenUse/open";
 import { EnvAllowlistEditor } from "./EnvAllowlistEditor";
 import { GitAuthorEditor } from "./GitAuthorEditor";
 import { ProjectKanbanGroup } from "../coordination/ProjectKanbanGroup";
+import { ProjectFlowGroup } from "./ProjectFlowGroup";
 import { ProjectMcpGroup } from "./ProjectMcpGroup";
 import { ProjectPromptGroup } from "../sessions/ProjectPromptGroup";
 import { ProjectRepositories } from "./ProjectRepositories";
@@ -78,8 +79,11 @@ export function ProjectCard({ project: p, tokens, onTokens, beginSave, onDeleted
         <SettingsCard testID={group("prompt")} {...named(t("settings.project.prompt.title"))} description={t("settings.project.prompt.hint")}>
           <ProjectPromptGroup project={p} beginSave={beginSave} />
         </SettingsCard>
-        <SettingsCard weight={6} testID={group("kanban")} {...named(t("settings.project.kanban.title"))} description={t("settings.project.kanban.hint")}>
+        <SettingsCard weight={4} testID={group("kanban")} {...named(t("settings.project.kanban.title"))} description={t("settings.project.kanban.hint")}>
           <ProjectKanbanGroup project={p} beginSave={beginSave} />
+        </SettingsCard>
+        <SettingsCard weight={2} testID={group("flow")} {...named(t("settings.project.flow.title"))}>
+          <ProjectFlowGroup project={p} tokens={tokens} />
         </SettingsCard>
         <SettingsCard testID={group("workers")} {...named(t("workerSettings.title"))} description={t("workerSettings.hint")}>
           <WorkerSettingsGroup project={id} />

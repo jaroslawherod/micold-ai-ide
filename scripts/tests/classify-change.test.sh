@@ -386,7 +386,8 @@ rust_case "packaging image"              true  packaging/sandbox/Containerfile
 rust_case "protocol package"             true  packages/protocol/src/index.ts
 rust_case "CHANGELOG.md (nothing embeds it)" false CHANGELOG.md
 rust_case "doc read by a test"           true  docs/user-guide/reviewing-changes.md
-rust_case "user guide page a suite reads" true  docs/user-guide/web-client.md
+rust_case "user guide page a suite reads" true  docs/user-guide/agent-tools.md
+rust_case "admin guide page a suite reads" true docs/admin-guide/local.md
 rust_case "skill a suite reads"          true  .claude/skills/x/SKILL.md
 rust_case "site stage"                   true  site/stage.sh
 rust_case "autopilot eval"               true  evals/autopilot/x.json

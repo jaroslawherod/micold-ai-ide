@@ -466,7 +466,11 @@
 /// And 145 → 146 for #2740 M2a's controls (`DaemonMsg::AiCliAvailability.capabilities`: the
 /// `StructuredCapabilities` of every CLI; defaulted, so a 142 daemon's answer still decodes and
 /// reads as "unknown"; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
-pub const PROTOCOL_VERSION: u32 = 146;
+///
+/// And 146 → 147 for #3218's interrupt and send now: `ClientMsg::InterruptAndSend` (sent only to a
+/// daemon announcing `send-now/2`) and the defaulted `DaemonMsg::StructuredInput.interrupt_and_send`
+/// (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+pub const PROTOCOL_VERSION: u32 = 147;
 
 /// The first protocol version whose `SessionCreate` carries `model` (#1737 M2).
 pub const MODEL_AT_CREATE_PROTOCOL_VERSION: u32 = 129;

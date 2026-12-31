@@ -78,7 +78,7 @@ crates/micold-core/src/
 │   ├── user_message.rs                       # `uuid` in the line
 │   ├── receipt.rs                            # new: Receipt, from a `command_lifecycle` line
 │   └── saved_queue.rs                        # version 2
-├── platform/protocol/{messages,version}.rs   # SendNow, InterruptAndSend, StructuredInput.handed; protocol 142 (M1), 143 (M3)
+├── platform/protocol/{messages,version}.rs   # SendNow, InterruptAndSend, StructuredInput.handed; protocol 142 (M1), 147 (M3)
 └── platform/client_api/{session_input,messages,classify,content}.rs
 crates/micold-daemon/src/
 ├── sessions/structured/backend.rs            # `uuid` to encode_user_message; receipts in a line's outcome

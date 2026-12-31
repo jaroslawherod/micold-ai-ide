@@ -86,5 +86,10 @@ fn a_lone_ca_certificate_is_refused_not_replaced() {
     load_or_create(data.path(), "orch.example", lifetime(), NOW).unwrap();
     std::fs::remove_file(ca_dir(data.path()).join("ca.key")).unwrap();
     let error = load_or_create(data.path(), "orch.example", lifetime(), NOW).unwrap_err();
-    assert!(error.to_string().contains("orchestrator-ca.md"), "{error}");
+    assert!(
+        error
+            .to_string()
+            .contains("admin-guide/kubernetes-install.md"),
+        "{error}"
+    );
 }

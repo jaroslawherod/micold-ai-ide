@@ -128,7 +128,7 @@ pub const RUNTIME_RULE: &str = "runtime";
 pub fn unsupported_runtime(kind: Option<&str>) -> String {
     format!(
         "unsupported runtime \"{}\": Kubernetes is the only runtime (see \
-         docs/user-guide/kubernetes-daemons.md)",
+         docs/admin-guide/kubernetes-daemons.md)",
         kind.unwrap_or("<missing>")
     )
 }

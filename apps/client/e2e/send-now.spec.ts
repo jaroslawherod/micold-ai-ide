@@ -20,6 +20,17 @@ const waiting = (page: Page) => page.getByTestId("queue-row");
 const handed = (page: Page) => page.getByTestId("handed-row");
 const transcript = (page: Page) => page.getByTestId("transcript-scroll");
 
+/** The same, from a daemon that knows **Interrupt and send now** (US3). */
+const interruptible = (page: Page, turn: object, queue: object[], { handed = [] as object[] } = {}) => mock(page, "setSessionInput", SESSION, { turn, hold: false, queue, handed, interrupt_and_send: true });
+const warning = (page: Page) => page.getByTestId("queue-interrupt-dialog");
+/** Opens the warning from the menu of the message `name`, with the keyboard. */
+async function interruptFor(page: Page, name: string): Promise<void> {
+  await byKeyboard(page, `More actions: ${name}`);
+  const item = page.getByRole("menuitem", { name: "Interrupt and send now", exact: true });
+  await item.focus();
+  await page.keyboard.press("Enter");
+  await expect(warning(page)).toContainText("The command or subagent that runs now is cancelled, and its unfinished work may be lost.");
+}
 /** `running`: a command of the session has no result yet. */
 async function open(page: Page, { running = false } = {}): Promise<void> {
   await signIn(page);
@@ -109,6 +120,48 @@ for (const width of [1280, 390]) {
       await (await queueControl(page, "Remove message: better")).click();
       await button(page, "Remove").click();
       await expect(waiting(page)).toHaveText([/second/]);
+    });
+
+    test("US3: the warning comes first, cancelling it changes nothing, and confirming it sends the message", async ({ page }) => {
+      await open(page, { running: true });
+      await interruptible(page, BUSY, THREE);
+      await interruptFor(page, "second");
+      await button(page, "Cancel").click();
+      await expect(warning(page)).toHaveCount(0);
+      await expect(waiting(page)).toHaveText([/first/, /second/, /third/]);
+      await expect(button(page, "Stop")).toBeVisible();
+      await expect(button(page, "More actions: second")).toBeFocused();
+      await interruptFor(page, "second");
+      await button(page, "Interrupt and send").click();
+      await expect(warning(page)).toHaveCount(0);
+      await expect(transcript(page)).toContainText("The turn was stopped before it finished.");
+      await expect(transcript(page).getByText("second", { exact: true })).toHaveCount(1);
+      await expect(waiting(page)).toHaveText([/first/, /third/]);
+      await expect(page.getByText("On hold")).toBeVisible();
+    });
+
+    test("US3.4: a handed-over message offers it too, but not the one the turn was started for", async ({ page }) => {
+      await open(page, { running: true });
+      await interruptible(page, BUSY, [], { handed: [goes(1, "first", "next")] });
+      await expect(handed(page)).toHaveText(["first"]);
+      await expect(handed(page).getByRole("button")).toHaveCount(0);
+      await interruptible(page, BUSY, [], { handed: [goes(1, "first")] });
+      await interruptFor(page, "first");
+      await button(page, "Interrupt and send").click();
+      await expect(handed(page)).toHaveCount(0);
+      await expect(transcript(page).getByText("first", { exact: true })).toHaveCount(1);
+    });
+
+    test("US3.5: a turn that ended while the warning was open is not interrupted, nor the next one", async ({ page }) => {
+      await open(page);
+      await interruptible(page, BUSY, THREE);
+      await interruptFor(page, "second");
+      await interruptible(page, { ...BUSY, turn: 8 }, THREE);
+      await button(page, "Interrupt and send").click();
+      await expect(page.getByTestId("queue-notice")).toContainText("The turn had already ended. Nothing was interrupted.");
+      await expect(waiting(page)).toHaveText([/first/, /second/, /third/]);
+      await expect(button(page, "Stop")).toBeVisible();
+      await expect(page.getByText("On hold")).toHaveCount(0);
     });
 
     test("the focus stays with a message that is not removed after all", async ({ page }) => {

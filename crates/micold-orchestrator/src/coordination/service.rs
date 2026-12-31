@@ -49,6 +49,8 @@ pub struct CoordinationService {
     github_api: std::sync::OnceLock<String>,
     /// The trees and files of flows that starts have read (#3228).
     pub(crate) flow_objects: crate::coordination::flow_source::KeptObjects,
+    /// The turns of the readings of projects' flows for their settings (#3061).
+    pub(crate) flow_readings: Arc<tokio::sync::Semaphore>,
     /// The coordinators' task queues (#2778 M5, migration 0024).
     pub(crate) queue: Arc<crate::coordination::queue_store::SqlQueueStore>,
     /// The flow each task got at its start (#3060, migration 0047).
@@ -78,6 +80,8 @@ pub struct CoordinationService {
     pub(crate) go_ons: crate::coordination::go_on::GoOns,
     /// The PR monitors (#2778 M6, migration 0025).
     pub(crate) prs: Arc<crate::coordination::pr_monitors_store::SqlPrStore>,
+    /// The offers of room that still count (#3230, migration 0054).
+    pub(crate) offers: crate::coordination::capacity_offers_store::SqlOfferStore,
     /// CI on the default branches of the coordinators' repositories (#2905, migration 0052).
     pub(crate) main_ci: crate::coordination::main_ci_store::SqlMainCiStore,
     /// The approvals and unanswered drafts of the coordinators' issue writes (#2816, migration 0030).
@@ -158,6 +162,9 @@ impl CoordinationService {
             worker_service: std::sync::OnceLock::new(),
             github_api: std::sync::OnceLock::new(),
             flow_objects: Default::default(),
+            flow_readings: Arc::new(tokio::sync::Semaphore::new(
+                crate::coordination::operations::read_project_flow::AT_ONCE,
+            )),
             queue: Arc::new(crate::coordination::queue_store::SqlQueueStore::new(
                 Arc::clone(&db),
                 tenant.clone(),
@@ -187,6 +194,10 @@ impl CoordinationService {
                 Arc::clone(&db),
                 tenant.clone(),
             )),
+            offers: crate::coordination::capacity_offers_store::SqlOfferStore::new(
+                Arc::clone(&db),
+                tenant.clone(),
+            ),
             main_ci: crate::coordination::main_ci_store::SqlMainCiStore::new(
                 Arc::clone(&db),
                 tenant.clone(),

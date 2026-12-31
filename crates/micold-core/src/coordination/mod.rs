@@ -8,11 +8,14 @@ pub mod coordinator_permissions;
 pub mod coordinator_pod;
 pub mod hand_off;
 pub mod kanban;
+/// A worker that waits for room goes on at its last size (#3079).
+pub mod last_size;
 pub mod main_ci;
 pub mod message;
 pub mod placement;
 pub mod places;
 pub mod pr_monitor;
+pub mod project_flow;
 pub mod queue;
 pub mod role_prompt;
 pub mod task_flow;

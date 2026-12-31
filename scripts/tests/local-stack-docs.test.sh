@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# The web client guide documents the persistent local kind stack (#2071 US4 AC1, FR-012): the data
+# The admin guide's local-stack page documents the persistent local kind stack (#2071 US4 AC1, FR-012): the data
 # directory and ephemeral variables, and the down and reset commands; and the owner's file and the check of the daemon
 # pods' network policy (#3015, FR-015, FR-016).
 
 set -uo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-PAGE="${LOCAL_STACK_DOCS_PAGE:-$ROOT/docs/user-guide/web-client.md}"
+PAGE="${LOCAL_STACK_DOCS_PAGE:-$ROOT/docs/admin-guide/local.md}"
 
 failures=0
 for term in MICOLD_LOCAL_DATA_DIR MICOLD_LOCAL_EPHEMERAL local-stack-down local-stack-reset network-policy.yaml local-stack-policy \

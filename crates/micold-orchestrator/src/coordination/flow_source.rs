@@ -61,6 +61,15 @@ pub struct Files {
     pub entries: BTreeMap<String, Entry>,
 }
 
+impl Files {
+    /// Whether the project has flow files of its own: the flow file or a step folder. Its `worker.md`
+    /// and MCP servers are none.
+    pub fn has_flow_files(&self) -> bool {
+        let below = |path: &String| path.strip_prefix(FLOW).is_some();
+        self.entries.keys().any(below)
+    }
+}
+
 /// GitHub, for one repository with the token that reads it.
 pub struct Repository<'a> {
     /// The repository.
