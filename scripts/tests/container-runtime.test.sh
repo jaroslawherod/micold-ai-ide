@@ -171,5 +171,10 @@ for f in e2e/e2e-kind.sh e2e/e2e-kind-prod.sh e2e/e2e-kind-policy.sh local-stack
   if grep -q 'kind_mirror_docker_hub "\$' "$ROOT/scripts/$f"; then pass "$f mirrors docker.io"
   else fail "$f creates a cluster without the docker.io mirror"; fi
 done
+# The node image's containerd reads no hosts.toml unless the cluster's config says where.
+for f in "$ROOT"/deploy/kind/*.yaml; do
+  if grep -qxF '      config_path = "/etc/containerd/certs.d"' "$f"; then pass "${f#"$ROOT"/} lets containerd read the mirror"
+  else fail "${f#"$ROOT"/} sets no containerd config_path: the docker.io mirror step fails on it"; fi
+done
 
 exit "$failures"
