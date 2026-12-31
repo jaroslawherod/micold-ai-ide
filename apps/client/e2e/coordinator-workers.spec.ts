@@ -373,7 +373,7 @@ const larger = (id: string) => ({
 });
 
 for (const [answer, said, width] of [
-  ["no_room", "No room in the cluster for it now. This holds for now. You can still confirm: a worker would wait for room, and can go on at its last size.", 390],
+  ["no_room", "No room in the cluster for it now. This holds for now. You can still confirm. A worker that starts again for it would wait for room, and can go on at its last size.", 390],
   ["unknown", "Not known for now whether the cluster has room for it.", 1280],
 ] as const) {
   test(`a proposal says ${answer === "no_room" ? "that there is no room" : "that room is not known"}, and can still be confirmed (#3079)`, async ({ page }) => {

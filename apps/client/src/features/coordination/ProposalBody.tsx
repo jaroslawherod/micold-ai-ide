@@ -135,7 +135,7 @@ export function ProposalBody({ question: fed, proposal, request, onTry, onAnswer
           {affectsText(t, p)}
         </AppText>
       ) : null}
-      <ProposalRoom proposal={p} />
+      <ProposalRoom proposal={p} mayChange={mayChange} />
       {/* There before it has anything to say, so that a screen reader hears it. */}
       <View accessibilityLiveRegion="polite" style={said === undefined ? { position: "absolute" } : undefined}>
         {said === undefined ? null : <AppText testID={`proposal-outcome-${p.id}`}>{said}</AppText>}

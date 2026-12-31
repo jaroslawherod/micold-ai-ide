@@ -19,11 +19,11 @@ const SIZES: readonly WorkerProposal["setting"][] = ["memory", "memory_request",
 /** Refusals that mean there is nothing to say. */
 const SILENT: readonly string[] = ["not_a_larger_size", "not_open"];
 
-export function ProposalRoom({ proposal }: { proposal: WorkerProposal }) {
-  return proposal.state === "open" && SIZES.includes(proposal.setting) ? <Asked id={proposal.id} /> : null;
+export function ProposalRoom({ proposal, mayChange }: { proposal: WorkerProposal; mayChange: boolean }) {
+  return proposal.state === "open" && SIZES.includes(proposal.setting) ? <Asked id={proposal.id} restarts={proposal.affects.restarts > 0} mayChange={mayChange} /> : null;
 }
 
-function Asked({ id }: { id: string }) {
+function Asked({ id, restarts, mayChange }: { id: string; restarts: boolean; mayChange: boolean }) {
   const t = useT();
   const { orchestrator } = useApi();
   const shown = useShown();
@@ -48,10 +48,12 @@ function Asked({ id }: { id: string }) {
   }, [shown, reload, tick]);
   if (value === "silent") return null;
   const testID = `proposal-room-${id}`;
+  // Only a worker that starts again has a last size to go on at, and only who may change can confirm.
+  const noRoom = [t("proposal.room.noRoom"), ...(mayChange ? [t("proposal.room.confirm")] : []), t(restarts ? "proposal.room.restarts" : "proposal.room.waits")].join(" ");
   return (
     <>
       <ReadNote read={read} name={t("proposal.room.name")} testID={testID} onRetry={reload} />
-      {value === "no_room" ? <AppBanner tone="warning" testID={testID} text={t("proposal.room.noRoom")} /> : null}
+      {value === "no_room" ? <AppBanner tone="warning" testID={testID} text={noRoom} /> : null}
       {value === "room" ? <Mark testID={testID} icon="check-circle-outline" text={t("proposal.room.room")} /> : null}
       {value === "unknown" ? <Mark testID={testID} icon="help-circle-outline" text={t("proposal.room.unknown")} /> : null}
     </>

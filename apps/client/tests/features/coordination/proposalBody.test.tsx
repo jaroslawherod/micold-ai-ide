@@ -414,7 +414,9 @@ it("a viewer reads both values, in Polish too, and has no buttons", async () => 
 });
 
 // #3079 US3 (FR-018, FR-022): whether the cluster has room for a larger size.
-const NO_ROOM = "No room in the cluster for it now. This holds for now. You can still confirm: a worker would wait for room, and can go on at its last size.";
+const HOLDS = "No room in the cluster for it now. This holds for now.";
+const RESTARTS = "A worker that starts again for it would wait for room, and can go on at its last size.";
+const NO_ROOM = `${HOLDS} You can still confirm. ${RESTARTS}`;
 it.each([
   ["room", "There is room in the cluster for it, for now. Nothing is reserved."],
   ["unknown", "Not known for now whether the cluster has room for it."],
@@ -436,6 +438,23 @@ it("warns that there is no room for now, and that it can still be confirmed", as
   expect(screen.getByTestId("proposal-decline-p1")).toBeEnabled();
   await press("proposal-confirm-p1");
   expect(sent).toHaveBeenCalledWith("p1", "confirm", undefined);
+});
+
+it("says of no room only that a worker would wait, when none starts again for the proposal", async () => {
+  const { mock, propose } = await desk();
+  mock.control.setProposalRoom("p1", "no_room");
+  await propose("p1", { affects: { workers: 2, restarts: 0 } });
+  expect(card().getByTestId("proposal-room-p1")).toHaveTextContent(`${HOLDS} You can still confirm. A worker would wait for room.`, { exact: false });
+  expect(card().getByTestId("proposal-room-p1")).not.toHaveTextContent("last size", { exact: false });
+});
+
+it("does not tell a viewer of no room that it can be confirmed", async () => {
+  const { mock, propose } = await desk();
+  mock.control.setProposalRoom("p1", "no_room");
+  await propose("p1");
+  await act(async () => mock.control.setRole("viewer"));
+  expect(card().getByTestId("proposal-room-p1")).toHaveTextContent(`${HOLDS} ${RESTARTS}`, { exact: false });
+  expect(card().getByTestId("proposal-room-p1")).not.toHaveTextContent("confirm", { exact: false });
 });
 
 it("shows that it is asking about room, and takes either answer meanwhile", async () => {
@@ -498,5 +517,5 @@ it("says the answer about room in Polish", async () => {
   const { mock, propose } = await desk();
   mock.control.setProposalRoom("p1", "no_room");
   await propose("p1");
-  expect(card().getByTestId("proposal-room-p1")).toHaveTextContent(pl["proposal.room.noRoom"], { exact: false });
+  expect(card().getByTestId("proposal-room-p1")).toHaveTextContent([pl["proposal.room.noRoom"], pl["proposal.room.confirm"], pl["proposal.room.restarts"]].join(" "), { exact: false });
 });

@@ -55,4 +55,5 @@ engines.
 | T034, T035 orchestrator | `a_proposal_for_a_larger_size_says_whether_there_is_room` refused `not_built` | `last_size` 16 passed |
 | T034 client package | `proposalRoom is not a function`: 2 failed, 549 passed | 551 passed |
 | T036, T038 | `proposalBody.test.tsx`: 8 failed, 45 passed | 53 passed; full client jest 3793 passed |
-| T037 | none: the Playwright cases were written after the component | Chromium `coordinator-workers` and `worker-tuning`: 33 passed, 1 skipped |
+| T037 | `<ProposalRoom>` removed from `ProposalBody.tsx`, Chromium: both `#3079` cases failed, `expect(locator).toContainText(expected) failed` (`getByTestId('proposal-room-p1')`: element(s) not found) | restored: `coordinator-workers` 14 passed |
+| T036, T038 (review) | `proposalBody.test.tsx`, no room without a restart and for a viewer: 5 failed, 50 passed | 55 passed |

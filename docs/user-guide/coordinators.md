@@ -105,7 +105,7 @@ now. The answer is asked again every minute, reserves nothing, and never stops y
 | The card says | It means |
 |---|---|
 | There is room | The nodes and every quota that applies are known to have room, for now. With the rights the installation has today this answer does not appear. |
-| No room | A worker would wait for room after you confirm, and can go on at its last size. |
+| No room | A worker would wait for room after you confirm. The card says when a worker starts again for the proposal; that one can go on at its last size. |
 | Not known | What the installation may read does not show it either way. |
 
 When workers would start again for the proposal, the answer is about all of them together; otherwise it is about one
