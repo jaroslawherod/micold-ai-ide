@@ -389,6 +389,12 @@ reviews:
     snapshot: "e3e54e25eb91f5e1fcd8b80575cb60544e8249b1:312ddfe74feccf6d40d39c0e2cf27f21fcd240f7"
     head: 312ddfe74feccf6d40d39c0e2cf27f21fcd240f7
     verdict: CLEAN
+  - review: Close review
+    round: 2
+    scope: "3326"
+    snapshot: "e3e54e25eb91f5e1fcd8b80575cb60544e8249b1:312ddfe74feccf6d40d39c0e2cf27f21fcd240f7"
+    head: 312ddfe74feccf6d40d39c0e2cf27f21fcd240f7
+    verdict: CLEAN
 declined:
   - milestone: M1
     review: speckit-analyze
