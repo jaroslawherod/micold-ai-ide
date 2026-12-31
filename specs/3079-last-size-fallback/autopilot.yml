@@ -302,6 +302,18 @@ reviews:
     snapshot: "b30cfe46e69af674f1a80674ed22eb9b704ae657:22ee1306c77ecf7093244f9efb458cbabec49702"
     head: 22ee1306c77ecf7093244f9efb458cbabec49702
     verdict: CLEAN
+  - review: Review A
+    round: 7
+    scope: M1
+    snapshot: "bc6dc4ec7eedfe7307d46954e97f33da26749b30:5e25f0f008bb08b40b229fe414c6c93c45dbec3a"
+    head: d61af026a9e8fd097b83101dbf56a3e2ae2d138e
+    verdict: "MINOR-ONLY: 1 minor, fixed"
+  - review: Review B
+    round: 7
+    scope: M1
+    snapshot: "bc6dc4ec7eedfe7307d46954e97f33da26749b30:5e25f0f008bb08b40b229fe414c6c93c45dbec3a"
+    head: d61af026a9e8fd097b83101dbf56a3e2ae2d138e
+    verdict: "MINOR-ONLY: 1 minor, fixed"
 declined:
   - milestone: M1
     review: Review A
@@ -318,6 +330,11 @@ handover: |
   report_done. Builds: CARGO_BUILD_JOBS=4 CARGO_INCREMENTAL=0, one at a time, each call under 600s.
 escalation: None.
 followups: []
+  Part 15 (kind run 52908091164, t10): choice refused not_waiting_for_room 20 s after the wait was shown.
+  Root cause NOT found, nothing reproduced: the artifact logs start after t10, and no listener status read in
+  the code explains it. Only diagnostics added (t10 asserts the wait is still shown after LEFT_ALONE, and prints
+  child row, instance status, value in force). On the next red kind run read that output: child state tells
+  a row flap (worker_resize waiting/worker_place) from asks_more_than (status.applied).
 phase_times:
   - phase: spec
     kind: work
