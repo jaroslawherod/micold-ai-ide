@@ -412,3 +412,80 @@ async fn an_earlier_kill_counts_only_above_the_limit_of_the_choice() {
     let waits = stand.resizes(&row, Resize::WaitingForRoom).await;
     assert_eq!(waits.choosing(), None);
 }
+
+impl Stand {
+    /// The open proposal of `value` for the workers' memory, made by `office`.
+    async fn proposal_of(&self, office: &Office, value: &str) -> String {
+        let args = json!({"project": A, "setting": "memory", "value": value,
+            "reason": "its tests ran out", "evidence": ["e1"]});
+        let made = self
+            .call(office, "propose_worker_setting", args)
+            .await
+            .unwrap();
+        made["proposal"].as_str().unwrap().to_owned()
+    }
+
+    async fn room_of(&self, proposal: &str) -> Value {
+        let request = json!({"id": 3, "type": "get_proposal_room", "proposal": proposal});
+        self.api.client().await.ask(request).await
+    }
+}
+
+fn answered(answer: &Value, room: &str) {
+    assert_eq!(answer["type"], "proposal_room", "{answer}");
+    assert_eq!(answer["answer"], room, "{answer}");
+    assert!(answer["at"].as_i64().is_some_and(|at| at > 0), "{answer}");
+}
+
+/// FR-018 to FR-022: an open proposal for a larger size is told apart by what the waiting pod shows
+/// and by what the workers that would start again give back; it is read, not stored.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_proposal_for_a_larger_size_says_whether_there_is_room() {
+    let (stand, office, row, _) = waiting().await;
+    let message = "0/1 nodes are available: 1 Insufficient memory.";
+    stand.says(
+        &row,
+        DaemonInstanceStatus {
+            message: Some(message.into()),
+            ..without_room("8Gi", Reason::Unschedulable)
+        },
+    );
+    // Its kill starts it again for a larger limit, and its old pod gives back 4Gi.
+    stand
+        .sql(
+            "UPDATE worker_pods SET failure = '{\"kind\":\"out_of_memory\",\"at\":5,\
+             \"limit\":\"4Gi\",\"source\":\"s\",\"attempt\":0,\"told\":true}', measurements = \
+             '{\"at\":99999999999,\"memory_mib\":1,\"memory_limit_mib\":4096}'",
+        )
+        .await;
+    stand.ran_out("e1", stand.now() - 10).await;
+    stand
+        .sql("UPDATE worker_evidence SET value_in_force = '8Gi'")
+        .await;
+
+    let small = stand.proposal_of(&office, "10Gi").await;
+    answered(&stand.room_of(&small).await, "unknown");
+    let large = stand.proposal_of(&office, "12Gi").await;
+    answered(&stand.room_of(&large).await, "no_room");
+    refused(&stand.room_of(&small).await, "not_open");
+    refused(&stand.room_of("no-such-proposal").await, "not_open");
+
+    stand.listener.instances.set_down(true);
+    answered(&stand.room_of(&large).await, "unknown");
+    stand.listener.instances.set_down(false);
+
+    // A list that is late: the answer is unknown, and the proposal is confirmed meanwhile.
+    stand.listener.instances.set_silent(true);
+    let (room, confirmed) = tokio::join!(stand.room_of(&large), async {
+        let request = json!({"id": 4, "type": "answer_worker_proposal", "proposal": large,
+            "answer": "confirm"});
+        stand.api.client().await.ask(request).await
+    });
+    stand.listener.instances.set_silent(false);
+    answered(&room, "unknown");
+    assert_eq!(confirmed["outcome"]["outcome"], "confirmed", "{confirmed}");
+    refused(&stand.room_of(&large).await, "not_open");
+
+    let less = stand.proposal_of(&office, "2Gi").await;
+    refused(&stand.room_of(&less).await, "not_a_larger_size");
+}

@@ -1144,6 +1144,12 @@ pub enum RequestBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         note: Option<String>,
     },
+    /// Whether the cluster has room now for the larger size of an open proposal (#3079 FR-018);
+    /// answered `proposal_room`. Refused `not_open` or `not_a_larger_size`. Every role.
+    GetProposalRoom {
+        /// The proposal's id.
+        proposal: String,
+    },
     /// How the workers of a project run: its values, the open proposals and the changes (#2996
     /// FR-031); answered `worker_settings`. Refused `not_found`. Every role.
     WorkerSettings {
@@ -2298,6 +2304,7 @@ impl RequestBody {
             | Self::AnswerQuestion { .. }
             | Self::AnswerWorkerProposal { .. }
             | Self::WorkerSettings { .. }
+            | Self::GetProposalRoom { .. }
             | Self::RevertWorkerChange { .. }
             | Self::ListStateFiles { .. }
             | Self::ReadStateFile { .. }
@@ -2991,6 +2998,15 @@ pub enum ServerBody {
         outcome: ProposalOutcome,
         /// The proposal's question as stored now.
         question: QuestionRow,
+    },
+    /// The answer to `get_proposal_room` (#3079).
+    ProposalRoom {
+        /// The proposal's id.
+        proposal: String,
+        /// Whether there is room now. It reserves nothing.
+        answer: RoomAnswer,
+        /// When that was, Unix seconds.
+        at: i64,
     },
     /// The answer to `worker_settings` (#2996).
     WorkerSettings {

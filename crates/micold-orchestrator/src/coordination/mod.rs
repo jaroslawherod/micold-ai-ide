@@ -41,6 +41,7 @@ pub mod plan_comment;
 mod pod_ports;
 pub mod pr_monitors_store;
 pub mod pr_watch;
+pub mod proposal_room;
 mod project_flow;
 pub mod queue;
 pub mod queue_store;

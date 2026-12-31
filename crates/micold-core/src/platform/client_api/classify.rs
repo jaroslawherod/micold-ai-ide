@@ -140,6 +140,7 @@ pub const KINDS: &[&str] = &[
     "answer_question",
     "answer_worker_proposal",
     "worker_settings",
+    "get_proposal_room",
     "revert_worker_change",
     "list_state_files",
     "read_state_file",
@@ -236,6 +237,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::GetProjectSetup { .. }
         // How a project's workers run (#2996, FR-031): every role reads it.
         | RequestBody::WorkerSettings { .. }
+        | RequestBody::GetProposalRoom { .. }
         | RequestBody::GetCoordinatorRuntime { .. }
         // A coordinator's state area and a project's rules (#3160): every role reads them.
         | RequestBody::ListStateFiles { .. }
@@ -527,6 +529,7 @@ pub fn changes_daemon(request: &RequestBody) -> Option<Changes<'_>> {
         | RequestBody::AnswerQuestion { .. }
         | RequestBody::AnswerWorkerProposal { .. }
         | RequestBody::WorkerSettings { .. }
+        | RequestBody::GetProposalRoom { .. }
         | RequestBody::ListStateFiles { .. }
         | RequestBody::ReadStateFile { .. }
         | RequestBody::WriteStateFile { .. }
@@ -669,6 +672,7 @@ pub fn sample(kind: &str) -> ClientRequest {
         "answer_question" => r#","request_id":"q","text":"yes""#,
         "answer_worker_proposal" => r#","proposal":"p","answer":"decline""#,
         "worker_settings" => r#","project":"remote:x/y""#,
+        "get_proposal_room" => r#","proposal":"p""#,
         "revert_worker_change" => r#","change":"h1""#,
         "list_state_files" => r#","coordinator":"c""#,
         "read_state_file" => r#","coordinator":"c","path":"memory.md""#,
@@ -876,6 +880,7 @@ mod tests {
             "list_provisioned_daemons",
             "get_coordinator_runtime",
             "worker_settings",
+            "get_proposal_room",
         ];
         const SETTINGS: &[&str] = &[
             "add_github_token",
@@ -982,6 +987,7 @@ mod tests {
         for kind in [
             "list_questions",
             "worker_settings",
+            "get_proposal_room",
             "list_state_files",
             "read_state_file",
             "get_implementation_rules",
