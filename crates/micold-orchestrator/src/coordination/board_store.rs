@@ -14,7 +14,9 @@ use micold_core::coordination::board::{
     Open, Phase, PrFacts, PrTrouble, ReviewClock, Slot, StartState, Trouble, TroubleRecord, Want,
     Worker,
 };
-use micold_core::coordination::kanban::{KanbanDefaults, KanbanOverride, NO_CHECKS_AFTER_SECS};
+use micold_core::coordination::kanban::{
+    KanbanDefaults, KanbanOverride, Pace, NO_CHECKS_AFTER_SECS,
+};
 use micold_core::coordination::message::{
     NewMessage, Outcome, PrRef, StoredMessage, RUNTIME_SENDER,
 };
@@ -177,6 +179,8 @@ pub struct Loaded {
     pub plans: BTreeMap<String, PlanInfo>,
     /// The projects with a limit or rule of their own.
     pub overrides: BTreeMap<String, KanbanOverride>,
+    /// The pace where neither a coordinator nor the project says another (#3247).
+    installation: Pace,
     pub(crate) facts: BTreeMap<String, Facts>,
     /// The values of each coordinator, auto fix (#3072) among them.
     pub settings: BTreeMap<String, CoordinatorSettings>,
@@ -510,10 +514,16 @@ impl Loaded {
         self.block_since.get(&key).copied().unwrap_or(0)
     }
 
-    /// The limits and rules of the project of `t`.
-    pub fn limits_of(&self, t: &StoredTask) -> micold_core::coordination::board::Limits {
-        let limits = self.board.limits.get(&t.task.project);
-        limits.cloned().unwrap_or_default()
+    /// The pace `project` sets for itself, else the installation's (#3247).
+    pub fn project_pace(&self, project: &str) -> Pace {
+        let own = CoordinatorSettings::default();
+        own.pace(project, self.overrides.get(project), &self.installation)
+            .values()
+    }
+
+    /// The pace in force for `t` (#3247).
+    pub fn pace_of(&self, t: &StoredTask) -> Pace {
+        self.project_pace(&t.task.project)
     }
 
     pub(crate) fn item_mut(&mut self, id: &str) -> Option<&mut Item> {
@@ -871,11 +881,8 @@ impl Loaded {
     fn moved(&mut self, id: &str, to: Phase, cause: MoveCause, evidence: Evidence, given: Given) {
         let failing = self.reports(id).iter().filter(|r| r.failing);
         let failing: Vec<Failure> = failing.map(|r| r.failure.clone()).collect();
-        let max = self
-            .board
-            .item(id)
-            .and_then(|i| self.board.limits.get(&i.project))
-            .map_or(0, |l| usize::try_from(l.max_ci_bounces).unwrap_or(0));
+        let max = self.board.item(id).map_or(0, |i| i.max_ci_bounces);
+        let max = usize::try_from(max).unwrap_or(0);
         let note = self.decision(id).and_then(|d| d.note.clone());
         let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == id) else {
             return;
@@ -914,7 +921,9 @@ impl Loaded {
     /// Takes the board's items back into the stored tasks; the ids that changed against `before`.
     fn write_back(&mut self, before: &[StoredTask], now: i64) -> Vec<String> {
         let mut changed = Vec::new();
-        for (t, old) in self.tasks.iter_mut().zip(before) {
+        let hours = |t: &StoredTask| self.pace_of(t).review_reminder_hours;
+        let hours: Vec<u32> = self.tasks.iter().map(hours).collect();
+        for ((t, old), hours) in self.tasks.iter_mut().zip(before).zip(hours) {
             let id = t.task.id.clone();
             if let Some(item) = self.board.item(&id) {
                 if item.state != t.place {
@@ -941,9 +950,8 @@ impl Loaded {
                     t.failure_log.clear();
                 }
             }
-            let limits = self.board.limits.get(&t.task.project);
             let reminded = t.review_reminded_at.is_some();
-            if limits.is_some_and(|l| t.review.is_due(reminded, l, now)) {
+            if t.review.is_due(reminded, hours, now) {
                 t.review_reminded_at = Some(now);
             }
             // What a person has to look at waits for the resume (#2956 FR-008).
@@ -1088,7 +1096,7 @@ pub(crate) fn place(row: &AnyRow, blocks: BTreeSet<BlockCause>) -> Result<ItemSt
 }
 
 /// `t` as the board's rules read it. `quiet_until` is set while no pod is tried.
-fn item_of(t: &StoredTask, quiet_until: Option<i64>) -> Item {
+fn item_of(t: &StoredTask, quiet_until: Option<i64>, max_ci_bounces: u32) -> Item {
     let no_space = quiet_until.filter(|_| t.last_start == Some(LastStart::NoRoom));
     let start = if t.held || t.last_start == Some(LastStart::Failed) {
         StartState::Failed
@@ -1101,6 +1109,7 @@ fn item_of(t: &StoredTask, quiet_until: Option<i64>) -> Item {
         after: t.task.after.clone(),
         position: t.task.position,
         bounces: t.bounces,
+        max_ci_bounces,
         fast_path: t.fast_path,
         first: t.first.as_ref().map(|f| FirstMark { order: f.order }),
         start,
@@ -1494,7 +1503,14 @@ impl SqlQueueStore {
                 .await?
                 .flatten();
         let quiet_until = quiet_until.filter(|until| *until > now);
-        let items: Vec<_> = tasks.iter().map(|t| item_of(t, quiet_until)).collect();
+        let mut read = Loaded {
+            settings,
+            overrides,
+            installation: self.kanban().pace,
+            ..Loaded::default()
+        };
+        let item = |t| item_of(t, quiet_until, read.pace_of(t).max_ci_bounces);
+        let items: Vec<_> = tasks.iter().map(item).collect();
         let rooms = self
             .rooms_in(&mut *conn, &tasks, &items, reads, now, quiet_until)
             .await?;
@@ -1527,7 +1543,6 @@ impl SqlQueueStore {
             workers: workers.unwrap_or_default(),
             approval,
             prs,
-            settings,
             handing_off,
             let_go,
             block_since,
@@ -1539,11 +1554,10 @@ impl SqlQueueStore {
             },
             tasks,
             plans,
-            overrides,
             facts,
             reports,
             decisions,
-            ..Loaded::default()
+            ..std::mem::take(&mut read)
         };
         loaded.refresh_facts(now);
         loaded.refresh_approvals();
@@ -1608,7 +1622,7 @@ impl SqlQueueStore {
         ),
         sqlx::Error,
     > {
-        let defaults = self.kanban().limits;
+        let defaults = self.kanban().clone();
         let (mut limits, mut overrides) = (BTreeMap::new(), BTreeMap::new());
         let mut projects = Vec::new();
         for row in
@@ -1635,12 +1649,14 @@ impl SqlQueueStore {
                 .and_then(|text| serde_json::from_str::<KanbanOverride>(&text).ok())
                 .and_then(|own| Some((own.resolve(&defaults).ok()?, own)));
             match own {
-                Some((resolved, own)) => {
+                Some(((resolved, _), own)) => {
                     limits.insert(identity.clone(), resolved);
                     overrides.insert(identity, own);
                 }
                 None => {
-                    limits.entry(identity).or_insert_with(|| defaults.clone());
+                    limits
+                        .entry(identity)
+                        .or_insert_with(|| defaults.limits.clone());
                 }
             }
         }

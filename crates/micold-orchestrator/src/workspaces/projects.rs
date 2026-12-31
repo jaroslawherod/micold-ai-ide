@@ -668,7 +668,7 @@ impl Services {
         // #2814 (FR-012): checked against the install's defaults before anything is written.
         let kanban = match &patch.kanban {
             Some(own) => {
-                own.resolve(&self.coordination.queue.kanban().limits)
+                own.resolve(&self.coordination.queue.kanban())
                     .map_err(TokenFailure::Kanban)?;
                 let text =
                     serde_json::to_string(own).map_err(|e| TokenFailure::Store(e.to_string()))?;

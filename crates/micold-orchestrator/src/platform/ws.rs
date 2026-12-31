@@ -2180,7 +2180,10 @@ impl Connection {
                 match change.value() {
                     Err(choices) => invalid_setting(change.name(), choices),
                     Ok(value) => {
-                        let value = value.map(|CoordinatorSetting::Approval(value)| value);
+                        let value = value.and_then(|value| match value {
+                            CoordinatorSetting::Approval(value) => Some(value),
+                            _ => None,
+                        });
                         let actor = self.decider().0;
                         self.token_store(id, move |s| {
                             s.coordination
@@ -2207,7 +2210,10 @@ impl Connection {
                 match change.value() {
                     Err(choices) => invalid_setting(change.name(), choices),
                     Ok(value) => {
-                        let value = value.map(|TaskSetting::Approval(value)| value);
+                        let value = value.and_then(|value| match value {
+                            TaskSetting::Approval(value) => Some(value),
+                            TaskSetting::MaxCiBounces(_) => None,
+                        });
                         let actor = self.decider().0;
                         self.messages(id, move |c| {
                             c.told(|s| {

@@ -337,7 +337,7 @@ fn list_queue_shows_the_auto_start_rules_with_their_defaults() {
 
 fn auto(plan_wait: u32) -> KanbanDefaults {
     let mut d = KanbanDefaults::default();
-    (d.limits.auto_start, d.limits.max_waiting_in_plan) = (true, plan_wait);
+    (d.pace.auto_start, d.pace.max_waiting_in_plan) = (true, plan_wait);
     d
 }
 

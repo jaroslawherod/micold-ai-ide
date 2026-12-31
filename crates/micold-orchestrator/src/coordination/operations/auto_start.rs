@@ -35,7 +35,7 @@ pub fn auto_start_next(
         .tasks
         .iter()
         .filter(|t| t.task.state == TaskState::Queued)
-        .map(candidate)
+        .map(|t| candidate(&loaded, t))
         .collect();
     Ok(auto_start_pick(running, &loaded.board, &candidates))
 }

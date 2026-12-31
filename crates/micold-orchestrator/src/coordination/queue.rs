@@ -391,17 +391,18 @@ pub(super) fn board_value(coordinator: &str, project: &str, loaded: &Loaded) -> 
         .get(project)
         .cloned()
         .unwrap_or_default();
+    let pace = loaded.project_pace(project);
     json!({
         "project": project,
         "phases": phases,
         "rules": {
-            "max_ci_bounces": rules.max_ci_bounces,
+            "max_ci_bounces": pace.max_ci_bounces,
             "return_overflow": rules.return_overflow,
-            "review_reminder_hours": rules.review_reminder_hours,
+            "review_reminder_hours": pace.review_reminder_hours,
             "fast_path_label": rules.fast_path_label,
             "no_checks_green": rules.no_checks_green,
-            "auto_start": rules.auto_start,
-            "max_waiting_in_plan": rules.max_waiting_in_plan,
+            "auto_start": pace.auto_start,
+            "max_waiting_in_plan": pace.max_waiting_in_plan,
         },
         "require_approval": !loaded.approval_off().contains(project),
         "settings": { "approval": in_force(loaded.approval.in_force(coordinator, project)) },
@@ -783,8 +784,11 @@ pub fn emit_capacity_free(
 }
 
 /// `t` as the auto-start selector reads it.
-pub(super) fn candidate(t: &StoredTask) -> Candidate<'_> {
+pub(super) fn candidate<'a>(loaded: &Loaded, t: &'a StoredTask) -> Candidate<'a> {
+    let pace = loaded.pace_of(t);
     Candidate {
+        auto_start: pace.auto_start,
+        max_waiting_in_plan: pace.max_waiting_in_plan,
         task: &t.task,
         fast_path: t.fast_path,
         created_at: t.created_at,
@@ -1601,6 +1605,7 @@ impl crate::coordination::service::CoordinationService {
                     .get(&row.identity)
                     .cloned()
                     .unwrap_or_default();
+                let pace = loaded.project_pace(&row.identity);
                 ProjectBoard {
                     limits: BoardLimits {
                         plan: l.plan,
@@ -1609,13 +1614,13 @@ impl crate::coordination::service::CoordinationService {
                         review_ship: l.review_ship,
                     },
                     rules: BoardRules {
-                        max_ci_bounces: l.max_ci_bounces,
+                        max_ci_bounces: pace.max_ci_bounces,
                         return_overflow: l.return_overflow,
-                        review_reminder_hours: l.review_reminder_hours,
+                        review_reminder_hours: pace.review_reminder_hours,
                         fast_path_label: l.fast_path_label,
                         no_checks_green: l.no_checks_green,
-                        auto_start: l.auto_start,
-                        max_waiting_in_plan: l.max_waiting_in_plan,
+                        auto_start: pace.auto_start,
+                        max_waiting_in_plan: pace.max_waiting_in_plan,
                     },
                     own: loaded
                         .overrides

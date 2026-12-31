@@ -196,7 +196,7 @@ fn announce(
             task: &t.task,
             fast_path: t.fast_path,
             failed: t.held || t.last_start == Some(LastStart::Failed),
-            auto: auto_start_target(&running, &loaded.board, &candidate(t)).is_some(),
+            auto: auto_start_target(&running, &loaded.board, &candidate(&loaded, t)).is_some(),
             told: t.told_at.is_some(),
         })
         .collect();

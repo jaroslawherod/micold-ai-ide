@@ -556,7 +556,7 @@ fn returned_body(
         "go_ahead": given.by.as_ref().map(|_| json!({ "by": "user" })),
         "rule": board.fix_rule(task),
         "bounces": task.bounces,
-        "max_ci_bounces": board.limits_of(task).max_ci_bounces,
+        "max_ci_bounces": board.pace_of(task).max_ci_bounces,
     }))
 }
 
