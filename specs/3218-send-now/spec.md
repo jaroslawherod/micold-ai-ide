@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-29
 
-**Status**: Closed 2026-12-31 — shipped in PRs #3222, #3241, #3256, #3278
+**Status**: Closed 2026-12-31 — shipped in PRs #3222, #3241, #3256, #3278 and the close PR
 
 **Input**: Issue #3218 '"Send now" for messages pending to a busy worker'. "A message sent to a worker that is
 busy with another activity stays pending and often is not received for a long time. Messages pile up. Wanted: a
