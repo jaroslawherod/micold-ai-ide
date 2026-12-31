@@ -374,6 +374,18 @@ reviews:
     snapshot: "57103b188e50f21d5026da25fedbdf3c416f7a1d:407b0fc7c1ca1b1cde7eeb10c8c1c131317d49ba"
     head: 407b0fc7c1ca1b1cde7eeb10c8c1c131317d49ba
     verdict: CLEAN
+  - review: Close review
+    round: 1
+    scope: close
+    snapshot: "c504ee7e1dcf4b55bb53a4e671509138a73a74b1:71eb21f6c51fb1cd85490e4dcd0056248d1d5206"
+    head: 71eb21f6c51fb1cd85490e4dcd0056248d1d5206
+    verdict: "CHANGES: 1 BLOCKER (ledger YAML), 1 MINOR, both fixed"
+  - review: Close review
+    round: 2
+    scope: close
+    snapshot: "e3e54e25eb91f5e1fcd8b80575cb60544e8249b1:312ddfe74feccf6d40d39c0e2cf27f21fcd240f7"
+    head: 312ddfe74feccf6d40d39c0e2cf27f21fcd240f7
+    verdict: CLEAN
 declined:
   - milestone: M1
     review: speckit-analyze
