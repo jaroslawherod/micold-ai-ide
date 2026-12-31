@@ -10,8 +10,9 @@ use micold_core::access::audit::NewAuditEntry;
 use micold_core::coordination::board::{
     absorb, answer_resumes, asks_for_pod, lacks_pod_only, merged_without_approval, needs_worker,
     observe, settle, wants_session, AutoFix, BlockCause, Board, Change, Checks, Ending, Evidence,
-    Facts, FirstMark, Follow, Given, HoldEnd, Item, ItemState, Judged, Machine, MoveCause, Open,
-    Phase, PrFacts, PrTrouble, ReviewClock, Slot, StartState, Trouble, TroubleRecord, Want, Worker,
+    Facts, FirstMark, Follow, Given, Handoff, HoldEnd, Item, ItemState, Judged, Machine, MoveCause,
+    Open, Phase, PrFacts, PrTrouble, ReviewClock, Slot, StartState, Trouble, TroubleRecord, Want,
+    Worker,
 };
 use micold_core::coordination::kanban::{KanbanDefaults, KanbanOverride, NO_CHECKS_AFTER_SECS};
 use micold_core::coordination::message::{
@@ -38,7 +39,7 @@ use super::go_ahead_store::GivenAnswer;
 use super::holds::HoldNote;
 use super::messages::BOUNCE_QUESTION;
 use super::pr_watch::CALL_LIMIT;
-use super::queue_store::{json_of, Failure, SqlQueueStore, StoredTask, COLUMNS};
+use super::queue_store::{json_of, Failure, HandoffGiven, SqlQueueStore, StoredTask, COLUMNS};
 use super::settings_store::{set_in, Of};
 use super::task_flows_store::FixedFlow;
 use super::task_steps_store::{
@@ -380,7 +381,7 @@ impl Loaded {
             let judged = observe(&self.board, item, &facts)
                 .map_or_else(|| self.judged(id), |seen| seen.judged);
             wants_session(item, judged)
-        })
+        }) || self.hands_off(id)
     }
 
     /// Whether an unread answer resumes the parked worker of the item `id` (#2899).
@@ -540,6 +541,17 @@ impl Loaded {
     /// Records that the pull requests of the item `id` were reported at `at` (Unix milliseconds).
     /// Refused with what is still wrong when the reads made since show only what its worker knows
     /// (FR-018); the item keeps the report it had.
+    /// Keeps the handoff report of the worker of the open item `id`, given in the phase it is in.
+    pub fn hand_off(&mut self, id: &str, report: Handoff) {
+        let Some(phase) = self.board.item(id).and_then(Item::phase) else {
+            return;
+        };
+        self.facts.entry(id.to_owned()).or_default().handoff = Some(report.clone());
+        if let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == id) {
+            t.handoff = Some(HandoffGiven { phase, report });
+        }
+    }
+
     pub fn report(&mut self, id: &str, at: i64) -> Result<(), Trouble> {
         let held = self.facts.get(id).and_then(|f| f.reported_at);
         self.set_reported(id, Some(at));
@@ -723,7 +735,13 @@ impl Loaded {
                     self.hand_part(id, &seen.part, reads.now);
                 }
                 found.insert(id.clone(), (seen.evidence.clone(), seen.given.clone()));
-                changes.extend(absorb(&mut self.board, id, &seen, reads.now));
+                let change = absorb(&mut self.board, id, &seen, reads.now);
+                // HANDOFF is entered at once, not by `settle` (#3159).
+                if let Some(Change::Moved { to, cause, .. }) = &change {
+                    let (evidence, given) = found.remove(id).unwrap_or_default();
+                    self.moved(id, *to, *cause, evidence, given);
+                }
+                changes.extend(change);
             }
         }
         let settled = settle(&mut self.board, reads.now);
@@ -821,6 +839,14 @@ impl Loaded {
             return;
         }
         t.evidence.add(evidence);
+        // Each HANDOFF asks anew.
+        if to == Phase::Handoff {
+            t.handoff = None;
+        }
+        // The success it reported before says nothing of the work that is left.
+        if cause == MoveCause::WorkLeft {
+            t.follow.done_void = true;
+        }
         // The user knows of what it went on for (#3072 FR-020).
         if cause == MoveCause::ChecksFailed && counted {
             t.failure_log.extend(failing);
@@ -1060,6 +1086,7 @@ fn starts_anew(t: &mut StoredTask) {
     t.evidence = Evidence::default();
     t.follow = Follow::default();
     (t.reported_at, t.unit, t.hold_note) = (None, None, None);
+    t.handoff = None;
 }
 
 /// Whether `t`, which was `old`, goes on after a hold; one that ended leaves its worker alone.
@@ -1380,7 +1407,7 @@ impl SqlQueueStore {
         let approval = self.approval_in(&mut *conn, &settings, &limits).await?;
         let handing_off = super::hand_offs_store::open_in(&mut *conn, &self.tenant()).await?;
         let (mut facts, reports) = self
-            .facts_in(&mut *conn, &tasks, &plans, &approval, reads)
+            .facts_in(&mut *conn, &tasks, &plans, &approval, &handing_off, reads)
             .await?;
         let decisions = self.decisions_in(&mut *conn).await?;
         for d in &decisions {
@@ -1564,6 +1591,7 @@ impl SqlQueueStore {
         tasks: &[StoredTask],
         plans: &BTreeMap<String, PlanInfo>,
         approval: &ApprovalValues,
+        handing_off: &BTreeSet<String>,
         reads: Reads<'_>,
     ) -> Result<(BTreeMap<String, Facts>, BTreeMap<String, Vec<PrReport>>), sqlx::Error> {
         let questions: BTreeSet<String> = sqlx::query(
@@ -1683,6 +1711,14 @@ impl SqlQueueStore {
                 .or_default()
                 .insert((pr.repository.clone(), pr.number), pr);
         }
+        // Only a task with a flow has a hand-off (#3060).
+        let with_flow: BTreeSet<String> =
+            sqlx::query_scalar("SELECT task_id FROM task_flows WHERE tenant_id = $1")
+                .bind(self.tenant())
+                .fetch_all(&mut *conn)
+                .await?
+                .into_iter()
+                .collect();
         let (mut facts, mut of_task) = (BTreeMap::new(), BTreeMap::new());
         for t in tasks.iter().filter(|t| t.is_open()) {
             let selection = reads.selections.get(&t.task.coordinator);
@@ -1697,6 +1733,13 @@ impl SqlQueueStore {
                     == Approval::NotRequired,
                 reported_at: t.reported_at,
                 evidence: t.evidence.clone(),
+                handoff: t
+                    .handoff
+                    .as_ref()
+                    .filter(|given| t.place_in(given.phase))
+                    .map(|given| given.report.clone()),
+                hands_off: with_flow.contains(&t.task.id),
+                handoff_over: !handing_off.contains(&t.task.id),
                 trouble: t.trouble.clone(),
                 plan_invalid: t.plan_invalid.is_some(),
                 more_follows: t.follow.more,
@@ -2285,7 +2328,7 @@ impl SqlQueueStore {
              auto_start_held = COALESCE($41, auto_start_held), \
              trouble = $42, auto_fix = $43, follow = $45, \
              flow_refusal = CASE WHEN $30 = 1 THEN COALESCE($44, flow_refusal) ELSE NULL END, \
-             dead_since = $46, slot_released = $47 \
+             handoff = $46, dead_since = $47, slot_released = $48 \
              WHERE tenant_id = $1 AND id = $2",
         )
         .bind(self.tenant())
@@ -2349,6 +2392,7 @@ impl SqlQueueStore {
                 .filter(|_| t.flow_refusal != old.flow_refusal),
         )?)
         .bind(json_text(&t.follow, t.follow == Follow::default())?)
+        .bind(some_json(t.handoff.as_ref())?)
         .bind(t.dead_since)
         .bind(i64::from(t.released()))
         .execute(&mut *conn)

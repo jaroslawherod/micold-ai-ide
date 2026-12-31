@@ -522,7 +522,7 @@ fn an_item_goes_through_every_phase_to_done_and_each_move_is_kept() {
         w.read(&monitor, PrState::Open, Ci::Passing);
         assert_eq!(w.phase(&task), "review_ship");
         w.read(&monitor, PrState::Merged, Ci::Passing);
-        assert_eq!(w.phase(&task), "done");
+        assert_eq!(w.phase(&task), "handoff");
         for (phase, entered) in [(Phase::Implement, 0), (Phase::ReviewShip, 0)] {
             assert_eq!(w.queue.entered(phase).unwrap().len(), entered, "it left");
         }
@@ -543,7 +543,7 @@ fn an_item_goes_through_every_phase_to_done_and_each_move_is_kept() {
             ("plan", "implement", "planned"),
             ("implement", "ci", "reported"),
             ("ci", "review_ship", "green"),
-            ("review_ship", "done", "merged"),
+            ("review_ship", "handoff", "merged"),
         ];
         let path =
             path.map(|(from, to, cause)| [&*task, from, to, cause, "1000"].map(str::to_owned));
@@ -580,7 +580,7 @@ fn a_merge_read_in_ci_ends_the_item_and_it_waits_for_nothing() {
         let monitor = w.report(&task, 12);
         assert_eq!(w.phase(&task), "ci");
         w.read(&monitor, PrState::Merged, Ci::Pending);
-        assert_eq!(w.phase(&task), "done");
+        assert_eq!(w.phase(&task), "handoff");
         assert_eq!(w.row(&task)["waiting"], Value::Null);
     });
 }
@@ -887,7 +887,7 @@ fn a_dependent_waits_without_a_place_until_its_dependency_is_in_review() {
         w.read(&one, PrState::Merged, Ci::Passing);
         assert_eq!(
             (w.phase(&first), w.phase(&second)),
-            ("done".into(), "review_ship".into())
+            ("handoff".into(), "review_ship".into())
         );
     });
 }
@@ -902,7 +902,7 @@ fn an_item_ends_by_its_workers_done_its_unit_and_its_coordinator() {
         let done = w.start(&ids[0]);
         w.message(MessageKind::Done, &done, Some(Outcome::Succeeded), vec![]);
         w.advance();
-        assert_eq!(w.phase(&ids[0]), "done", "no pull request to wait for");
+        assert_eq!(w.phase(&ids[0]), "handoff", "no pull request to wait for");
         let linking = w.start(&ids[1]);
         let pr = PrRef {
             project: "a".to_owned(),
@@ -1668,7 +1668,7 @@ fn a_done_whose_pull_request_was_not_linked_ends_the_item() {
         // Linking ran, and another coordinator watches that pull request.
         reported(&w.env(), &unit, wall_ms()).unwrap();
         w.advance();
-        assert_eq!(w.phase(&task), "done");
+        assert_eq!(w.phase(&task), "handoff");
     });
 }
 
@@ -2466,12 +2466,12 @@ fn the_answer_to_a_report_of_merged_work_says_that_the_item_is_over() {
         // Merged on GitHub: the read made for the report ends the item.
         w.read_at(&monitor, "h3", "t1", PrState::Merged, Ci::Failing);
         reported(&w.env(), &unit, report_ms()).unwrap();
-        assert_eq!(w.phase(&task), "done");
+        assert_eq!(w.phase(&task), "handoff");
         let answer = w.answered(&unit);
-        assert_eq!(answer["phase"], "done");
+        assert_eq!(answer["phase"], "handoff");
         assert_eq!(answer["blocks"], json!([]));
         let next = answer["next"].as_str().unwrap();
-        assert!(next.contains("the item is over (done)"), "{next}");
+        assert!(next.contains("asks you for the hand-off"), "{next}");
         assert_eq!(w.events("bounce_question_closed").len(), 1);
     });
 }

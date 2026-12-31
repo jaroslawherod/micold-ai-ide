@@ -1843,9 +1843,9 @@ impl Stand {
     async fn hands_off(&self, row: &WorkerRecord) {
         self.is_asked(row, 1).await;
         let (daemon, session) = (row.instance.as_ref().unwrap(), self.session(row).await);
-        let report = json!({"outcome": "finished", "body": "each line holds"});
+        let report = json!({"prs_merged": true, "issue": "closed", "body": "each line holds"});
         let said = self.call_from(daemon, &session, "report_hand_off", report);
-        assert_eq!(said.await.unwrap()["hand_off"], "ended");
+        assert!(said.await.unwrap()["task"].is_string());
     }
 
     /// GitHub answers no more reads of pull requests: what a test writes of one into the store stands.

@@ -597,7 +597,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
   const firstOrder = (): string[] => (snap.tasks ?? []).filter((t) => t.first).sort((a, b) => a.first!.place - b.first!.place).map((t) => t.id);
   const phaseLimit = (row: TaskRow): number => {
     const board = snap.projectBoards?.find((b) => b.project === row.project) ?? mockBoard(row.project, {});
-    return row.phase === "todo" || ended(row) ? Infinity : board.limits[row.phase as Exclude<Phase, "todo">];
+    return row.phase === "todo" || row.phase === "handoff" || ended(row) ? Infinity : board.limits[row.phase as Exclude<Phase, "todo" | "handoff">];
   };
   // For IMPLEMENT at the end of the line of its project: no rule here orders it.
   const phaseWait = (project: string, phase: Phase): TaskRow["waiting"] => {

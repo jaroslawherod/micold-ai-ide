@@ -4162,7 +4162,9 @@ pub enum TaskPhase {
     Ci,
     /// Green; waits for a review and its merge.
     ReviewShip,
-    /// Merged, or done without a pull request.
+    /// Merged; its worker says whether the task is complete (#3159).
+    Handoff,
+    /// Merged and handed off, or done without a pull request.
     Done,
     /// Its worker failed or stopped, or it was closed without its work being merged.
     Failed,
@@ -4302,6 +4304,12 @@ pub struct TaskRow {
     /// The values in force for this task and their sources (#3247); absent once it ended.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<Box<TaskSettingsRow>>,
+    /// What its worker last reported after the merge (#3159).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handoff: Option<Box<Handoff>>,
+    /// It is done, and its worker gave no handoff report after the merge (#3159).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub handoff_missing: bool,
     /// How far the steps of its flow are (#3061); absent while it never started. `get_task_steps` has each.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub steps: Option<Box<TaskStepsRow>>,
@@ -4340,6 +4348,34 @@ pub struct RefusedReport {
     pub commit: String,
     /// The steps that did not pass for it.
     pub missing: Vec<crate::platform::client_api::task_steps::MissingStep>,
+}
+
+/// What the worker says of the task's issue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum IssueAnswer {
+    /// The worker closed it: the task is complete.
+    Closed,
+    /// It stays open, or closing it is only recommended: `remaining` says why.
+    Open,
+    /// The task has no issue.
+    None,
+}
+
+/// The three answers of a handoff report, with what is left.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Handoff {
+    /// Whether all of its pull requests are merged.
+    pub prs_merged: bool,
+    /// Changes of the task's own scope that are still needed; they send it back to IMPLEMENT.
+    #[serde(default)]
+    pub changes_needed: Vec<String>,
+    /// The issue: closed, open or none.
+    pub issue: IssueAnswer,
+    /// What else is left: follow-up issues, why the issue stays open.
+    #[serde(default)]
+    pub remaining: Vec<String>,
 }
 
 /// A failing check and its page.

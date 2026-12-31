@@ -468,7 +468,7 @@ async fn two_pull_requests_in_a_row_end_the_task_after_the_second() {
     stand.reports_part(&row, 8, None).await;
     stand.phase_is(&office, &task, "ci").await;
     github_says(&stand, 8, MERGED).await;
-    stand.phase_is(&office, &task, "done").await;
+    stand.phase_is(&office, &task, "handoff").await;
     assert_eq!(stand.parts_told(&office).await.len(), 1);
 }
 
@@ -545,7 +545,7 @@ async fn done_with_success_ends_a_task_with_all_its_parts_merged() {
     let (stand, office) = Stand::with_clean_office(Turns::End).await;
     let (row, task) = stand.after_the_first_part(&office).await;
     stand.worker_calls(&row, "report_done", done.clone()).await;
-    stand.phase_is(&office, &task, "done").await;
+    stand.phase_is(&office, &task, "handoff").await;
 
     let (stand, office) = Stand::with_clean_office(Turns::End).await;
     let (row, task) = stand.with_pull_request(&office).await;
@@ -553,7 +553,7 @@ async fn done_with_success_ends_a_task_with_all_its_parts_merged() {
     stand.worker_calls(&row, "report_done", done).await;
     assert_eq!(stand.task(&office, &task).await["phase"], "ci");
     github_says(&stand, 7, MERGED).await;
-    stand.phase_is(&office, &task, "done").await;
+    stand.phase_is(&office, &task, "handoff").await;
 }
 
 /// FR-039: a unit closed before the last part ends the task failed.

@@ -78,6 +78,14 @@ holds, and where nobody set one, approval is required. The view and the board sa
   GitHub; a merge you approved still goes out.
 - No agent can change it.
 
+## After the merge
+
+A merged task is not **Done** yet. It waits in **Handoff**, taking no place in a column, while its worker checks
+the result, closes the issue and reports. The card shows whether all pull requests are merged, whether changes
+are still needed and whether the issue is closed. With changes needed the task goes back to **Implement**. A task
+whose worker could not report is **Done**, *without a handoff report*. A task without a pull request passes
+through Handoff too.
+
 ## Models and settings
 
 | What | Where |

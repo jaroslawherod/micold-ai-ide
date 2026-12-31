@@ -349,7 +349,7 @@ impl Stand {
         let said = ws.ask(approve).await;
         assert_ne!(said["type"], "error", "{said}");
         until("it is merged", async || {
-            self.task(office, task).await["phase"] == "done"
+            self.task(office, task).await["phase"] == "handoff"
         })
         .await;
         let merge = format!("/repos/acme/a/pulls/{number}/merge");

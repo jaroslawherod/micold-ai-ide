@@ -251,6 +251,19 @@ describe("the board pane (#2814 US2)", () => {
     expect(screen.getByTestId("task-plan-body")).toHaveTextContent("Read the parser, then change it.");
   });
 
+  it("shows a handoff's changes and what is left on the card, and a missing report (#3159)", async () => {
+    const { task, push } = await mounted();
+    await push(
+      task("a", "handoff", 0, { handoff: { prs_merged: true, changes_needed: ["Fix the docs"], issue: "open", remaining: ["Second milestone"] } }),
+      task("b", "done", 1, { handoff_missing: true }),
+    );
+    expect(screen.getByTestId("task-handoff-a")).toBeTruthy();
+    expect(screen.getByTestId("task-handoff-change-a-0")).toHaveTextContent(/Fix the docs$/);
+    expect(screen.getByTestId("task-handoff-left-a-0")).toHaveTextContent(/Second milestone$/);
+    await act(async () => void fireEvent.press(screen.getByLabelText("Show Done")));
+    expect(screen.getByTestId("task-handoff-missing-b")).toBeTruthy();
+  });
+
   // M2 review A4: the chip says the number, the state and CI; the repository is named where it differs.
   it.each([
     ["one repository", ["app"], false],
@@ -389,7 +402,7 @@ describe("the board pane (#2814 US2)", () => {
   it("shares the width among its columns, down to a smallest one (3069 FR-204)", async () => {
     const { task, push } = await mounted();
     await push(task("a", "todo", 0));
-    for (const column of ["todo", "plan", "implement", "ci", "review_ship", "done"]) {
+    for (const column of ["todo", "plan", "implement", "ci", "review_ship", "handoff", "done"]) {
       const style = StyleSheet.flatten(screen.getByTestId(`${BOARD}-${column}`).props.style);
       expect(style).toMatchObject({ flexGrow: 1, flexBasis: 0, minWidth: BOARD_COLUMN_MIN_WIDTH });
       expect(style.width).toBeUndefined();
