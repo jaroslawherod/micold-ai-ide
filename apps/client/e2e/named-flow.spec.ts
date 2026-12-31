@@ -110,7 +110,8 @@ test("against a real orchestrator: a labelled bug shows its flow from start to m
   goOn();
   await expect(onCard).toContainText(/Flow bug: \d+ of \d+ steps passed/, { timeout: 60_000 });
   await openSteps();
-  await expect(summary(page)).toHaveText(/^Flow bug · 2 review rounds$/);
+  // The harness may still be on its way there; it waits there until the next `goOn`.
+  await expect(summary(page)).toHaveText(/^Flow bug · 2 review rounds$/, { timeout: 60_000 });
   await expect(dialog(page)).toContainText("choose-flow");
   await expect(dialog(page)).toContainText("echo checked");
   for (const name of ["patch-spec", "review-patch", "review-chore"]) await expect(dialog(page)).not.toContainText(name);
