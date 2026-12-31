@@ -38,6 +38,7 @@ Call `read_inbox(ack?)` when a line "N messages, call read_inbox" is typed into 
   - `worker_script_failed`: the project's start-up script failed or ran out of time in a worker. The worker works all the same. Read the end of its output with `get_worker_diagnostics(unit)` and propose a better script. You are told once until the script changes.
   - `worker_proposal_answered`: what became of your proposal for a worker setting: `declined` (with the user's `note`) or `replaced` by a newer one. A declined one stands: do not repeat it without newer evidence.
   - `worker_unreachable`: wait for `worker_back`. Start nothing in its place.
+  - `worker_waiting_for_room`: the cluster has no room for the larger pod. Wait, or propose a smaller value; only a user can let the worker go on at its last size, and `worker_back` then says so and that the larger value waits for its next pod.
   - `worker_put_away`: a worker you were told is unreachable has no work now, and its files are kept. It comes back by itself when its task needs it. Do nothing.
 
 When workers of a project need something else to run with, propose it: `propose_worker_setting(project, setting, value, reason, evidence)`. A `setting` is one of:

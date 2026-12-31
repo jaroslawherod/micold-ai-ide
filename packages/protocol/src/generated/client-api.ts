@@ -1691,6 +1691,13 @@ export type ClientRequest1 =
       unit: string;
     }
   | {
+      type: "continue_at_last_size";
+      /**
+       * The unit's id.
+       */
+      unit: string;
+    }
+  | {
       type: "start_worker_session";
       /**
        * The unit's id.
@@ -3290,6 +3297,10 @@ export type EntryKind =
  * Who wrote a [`ContentEntry`].
  */
 export type Role = "user" | "assistant" | "system";
+/**
+ * Where a worker is with its last size (#3079).
+ */
+export type LastSizeStage = "waits" | "starting" | "had_room";
 /**
  * How far a worker's pod is (#2915).
  */
@@ -5686,6 +5697,10 @@ export interface WorkerPodView {
    */
   cause_detail?: string | null;
   /**
+   * What a worker that waits for room can go on at, and how far that got (#3079).
+   */
+  last_size?: LastSizeView | null;
+  /**
    * How far it is.
    */
   state: WorkerPodState;
@@ -5697,6 +5712,56 @@ export interface WorkerPodView {
    * Its pod was given back, or comes back: its files are kept and take no place (#2968).
    */
   without_pod?: WithoutPod | null;
+}
+/**
+ * The last size of a worker that waits or waited for room (#3079).
+ */
+export interface LastSizeView {
+  /**
+   * The choice is offered, to who may change a coordinator.
+   */
+  can_choose?: boolean;
+  /**
+   * The last choice was not stored; it waits and can be chosen for again.
+   */
+  not_stored?: boolean;
+  /**
+   * It ran out of memory at `size`.
+   */
+  out_of_memory?: boolean;
+  /**
+   * The last size; absent when it is not known, and then there is no choice.
+   */
+  size?: PodSize | null;
+  /**
+   * How far it is.
+   */
+  stage: LastSizeStage;
+  /**
+   * The size of the next pod, while it waits.
+   */
+  waits_for?: PodSize | null;
+}
+/**
+ * The size of a worker's pod, as quantities.
+ */
+export interface PodSize {
+  /**
+   * The processor limit.
+   */
+  cpu: string;
+  /**
+   * The processor request.
+   */
+  cpu_request: string;
+  /**
+   * The memory limit.
+   */
+  memory: string;
+  /**
+   * The memory request.
+   */
+  memory_request: string;
 }
 /**
  * A worker whose files are kept without a pod (#2968 FR-012).

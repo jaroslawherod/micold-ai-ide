@@ -31,7 +31,7 @@ const COLUMNS: &str = "unit_id, coordinator, project, branch, worktree, task_id,
      step, instance, attempts, cause, cause_detail, online_at, briefed, running_since, \
      on_node, unlinked_since, over, over_at, confirmed_by, unsaved, checked_at, model, effort, \
      terminal, model_of_project, effort_of_project, resize, resize_memory, resize_cpu, pod, \
-     away_since, active_at, wanted_since, by_hand, received, created_at, updated_at";
+     away_since, active_at, wanted_since, by_hand, received, last_size, created_at, updated_at";
 
 /// The minutes without an announcement after a start that found no room, by step (research R7).
 const QUIET_MINUTES: [i64; 5] = [5, 10, 20, 40, 60];
@@ -221,7 +221,7 @@ impl SqlWorkerPodStore {
             if let Err(refused) = book.judge(Asks::Worker { first }) {
                 return Ok(Inserted::NoPlace(refused));
             }
-            let places: Vec<String> = (1..=40).map(|n| format!("${n}")).collect();
+            let places: Vec<String> = (1..=41).map(|n| format!("${n}")).collect();
             let sql = format!(
                 "INSERT INTO worker_pods (tenant_id, {COLUMNS}) VALUES ({})",
                 places.join(", ")
@@ -513,7 +513,7 @@ pub(super) async fn write_in(
             let sets: Vec<String> = COLUMNS
                 .split(", ")
                 .skip(1)
-                .take(36)
+                .take(37)
                 .zip(3..)
                 .map(|(column, n)| format!("{} = ${n}", column.trim()))
                 .collect();
@@ -521,11 +521,11 @@ pub(super) async fn write_in(
             let kept = (row.pod != PodAt::Away).then_some(row.instance.as_deref());
             node_free_in(&mut *conn, tenant, &row.unit, kept).await?;
             let sql = format!(
-                "UPDATE worker_pods SET {}, updated_at = $39 \
-                 WHERE tenant_id = $1 AND unit_id = $2 AND state = $40 \
-                 AND COALESCE(instance, '') = $41 AND pod = $42 \
-                 AND COALESCE(wanted_since, -1) = $43 AND by_hand = $44 \
-                 AND COALESCE(active_at, -1) = $45",
+                "UPDATE worker_pods SET {}, updated_at = $40 \
+                 WHERE tenant_id = $1 AND unit_id = $2 AND state = $41 \
+                 AND COALESCE(instance, '') = $42 AND pod = $43 \
+                 AND COALESCE(wanted_since, -1) = $44 AND by_hand = $45 \
+                 AND COALESCE(active_at, -1) = $46",
                 sets.join(", ")
             );
             let done = bound(sqlx::query(&sql), tenant, row)
@@ -617,7 +617,7 @@ pub(super) async fn placed_in(conn: &mut AnyConnection, tenant: &str) -> Result<
         .map(|_| ())
 }
 
-/// `query` with the tenant and the fields of `row` as `$1` to `$38`: [`COLUMNS`] without the two
+/// `query` with the tenant and the fields of `row` as `$1` to `$39`: [`COLUMNS`] without the two
 /// times of the row itself.
 fn bound<'q>(
     query: sqlx::query::Query<'q, sqlx::Any, sqlx::any::AnyArguments<'q>>,
@@ -668,6 +668,11 @@ fn bound<'q>(
                 .as_ref()
                 .map(|r| serde_json::json!(r).to_string()),
         )
+        .bind(
+            row.last_size
+                .as_ref()
+                .map(|last| serde_json::json!(last).to_string()),
+        )
 }
 
 fn decode(row: &AnyRow) -> Result<WorkerRecord, sqlx::Error> {
@@ -716,6 +721,9 @@ fn decode(row: &AnyRow) -> Result<WorkerRecord, sqlx::Error> {
         resize: known(Some(row.try_get("resize")?), Resize::parse)?.unwrap_or_default(),
         resize_memory: row.try_get("resize_memory")?,
         resize_cpu: row.try_get("resize_cpu")?,
+        last_size: row
+            .try_get::<Option<String>, _>("last_size")?
+            .and_then(|last| serde_json::from_str(&last).ok()),
         pod: known(Some(row.try_get("pod")?), PodAt::parse)?.unwrap_or_default(),
         away_since: row.try_get("away_since")?,
         active_at: row.try_get("active_at")?,
