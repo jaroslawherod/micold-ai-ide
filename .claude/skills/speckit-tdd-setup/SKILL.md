@@ -7,6 +7,7 @@ compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
   author: d0whc3r
   source: extension:tdd
+  version: 1.1.2
 user-invocable: true
 disable-model-invocation: false
 ---

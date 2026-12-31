@@ -126,6 +126,7 @@ pub const KINDS: &[&str] = &[
     "remove_task_dependency",
     "hold_task",
     "set_task_auto_fix",
+    "set_task_setting",
     "resume_task",
     "run_task_first",
     "clear_task_first",
@@ -140,6 +141,7 @@ pub const KINDS: &[&str] = &[
     "answer_question",
     "answer_worker_proposal",
     "worker_settings",
+    "get_proposal_room",
     "revert_worker_change",
     "list_state_files",
     "read_state_file",
@@ -238,6 +240,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::GetProjectSetup { .. }
         // How a project's workers run (#2996, FR-031): every role reads it.
         | RequestBody::WorkerSettings { .. }
+        | RequestBody::GetProposalRoom { .. }
         | RequestBody::GetCoordinatorRuntime { .. }
         // A coordinator's state area and a project's rules (#3160): every role reads them.
         | RequestBody::ListStateFiles { .. }
@@ -315,6 +318,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::SetCoordinatorAutoFix { .. }
         // #3247: an operator's write; the handler refuses the approval to all but an owner.
         | RequestBody::SetCoordinatorSetting { .. }
+        | RequestBody::SetTaskSetting { .. }
         | RequestBody::SetDefaultModel { .. }
         // The coordinator runtime (#2460): starting a session and removing are user-only writes.
         | RequestBody::StartCoordinatorSession { .. }
@@ -533,6 +537,7 @@ pub fn changes_daemon(request: &RequestBody) -> Option<Changes<'_>> {
         | RequestBody::AnswerQuestion { .. }
         | RequestBody::AnswerWorkerProposal { .. }
         | RequestBody::WorkerSettings { .. }
+        | RequestBody::GetProposalRoom { .. }
         | RequestBody::ListStateFiles { .. }
         | RequestBody::ReadStateFile { .. }
         | RequestBody::WriteStateFile { .. }
@@ -547,6 +552,7 @@ pub fn changes_daemon(request: &RequestBody) -> Option<Changes<'_>> {
         | RequestBody::SetCoordinatorChoices { .. }
         | RequestBody::SetCoordinatorAutoFix { .. }
         | RequestBody::SetCoordinatorSetting { .. }
+        | RequestBody::SetTaskSetting { .. }
         | RequestBody::PreviewApproval { .. }
         | RequestBody::SetDefaultModel { .. }
         | RequestBody::StartCoordinator { .. }
@@ -677,6 +683,7 @@ pub fn sample(kind: &str) -> ClientRequest {
         "answer_question" => r#","request_id":"q","text":"yes""#,
         "answer_worker_proposal" => r#","proposal":"p","answer":"decline""#,
         "worker_settings" => r#","project":"remote:x/y""#,
+        "get_proposal_room" => r#","proposal":"p""#,
         "revert_worker_change" => r#","change":"h1""#,
         "list_state_files" => r#","coordinator":"c""#,
         "read_state_file" => r#","coordinator":"c","path":"memory.md""#,
@@ -690,6 +697,7 @@ pub fn sample(kind: &str) -> ClientRequest {
         "set_coordinator_setting" => r#","coordinator":"c1","setting":"approval""#,
         "preview_approval" => r#","change":{"kind":"project","project":"a","required":false}"#,
         "set_task_auto_fix" => r#","task":"t","value":"off""#,
+        "set_task_setting" => r#","task":"t","setting":"approval""#,
         "set_default_model" => r#","role":"worker","model":"haiku""#,
         "set_coordinator_projects" => r#","coordinator":"c","projects":["a"]"#,
         "start_coordinator_session" => r#","coordinator":"c","daemon":"d""#,
@@ -886,6 +894,7 @@ mod tests {
             "list_provisioned_daemons",
             "get_coordinator_runtime",
             "worker_settings",
+            "get_proposal_room",
         ];
         const SETTINGS: &[&str] = &[
             // #3247: the preview of an approval change is the owner's read.
@@ -980,6 +989,7 @@ mod tests {
             "remove_task_dependency",
             "hold_task",
             "set_task_auto_fix",
+            "set_task_setting",
             "resume_task",
             "run_task_first",
             "clear_task_first",
@@ -994,6 +1004,7 @@ mod tests {
         for kind in [
             "list_questions",
             "worker_settings",
+            "get_proposal_room",
             "list_state_files",
             "read_state_file",
             "get_implementation_rules",

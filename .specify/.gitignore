@@ -5,6 +5,11 @@
 # switch features, so it is per-checkout state rather than something to share.
 feature.json
 
+# Executable adapter packages and their per-checkout provenance registry.
+# Execution consent is stored separately in the user's local trust registry.
+integrations/packages/
+integrations/packages.json
+
 # Per-machine extension config overrides.
 extensions/*/local-config.yml
 

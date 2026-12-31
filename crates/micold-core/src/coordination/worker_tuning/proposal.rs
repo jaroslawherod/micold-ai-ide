@@ -12,6 +12,7 @@ pub use crate::platform::client_api::worker_tuning::{
 
 use super::{EvidenceKind, EvidenceRecord};
 use crate::access::credential_shape::holds_credential;
+use crate::coordination::worker_resize::Size;
 use crate::coordination::worker_settings_view::{Setting, Unfit};
 use crate::fleet::daemon_instance::spec::parse_cpu_milli;
 use crate::fleet::daemon_instance::worker_settings::{
@@ -648,17 +649,52 @@ pub fn memory_change(
     spec: Option<&WorkerSettingsSpec>,
     template: &DaemonTemplateSpec,
 ) -> Option<PodMemoryChange> {
-    let (setting, draft) = (&proposal.setting, &proposal.draft);
-    if !matches!(setting, Setting::Memory | Setting::MemoryRequest) {
+    if !matches!(proposal.setting, Setting::Memory | Setting::MemoryRequest) {
         return None;
     }
-    let above = recheck(proposal, spec, template).ok()?;
-    let value = draft.new_value.as_deref();
-    let next = applied(spec, setting, value, above.as_deref(), &proposal.id);
+    let next = next_spec(proposal, spec, template)?;
     Some(PodMemoryChange {
         now: pod_memory(spec, template)?,
         next: pod_memory(Some(&next), template)?,
     })
+}
+
+/// The size of the next pods without `proposal` and with it (#3079), of one for a size that
+/// still holds.
+#[must_use]
+pub fn size_change(
+    proposal: &Proposal,
+    spec: Option<&WorkerSettingsSpec>,
+    template: &DaemonTemplateSpec,
+) -> Option<(Size, Size)> {
+    if !matches!(
+        proposal.setting,
+        Setting::Memory | Setting::MemoryRequest | Setting::Cpu
+    ) {
+        return None;
+    }
+    let next = next_spec(proposal, spec, template)?;
+    Some((
+        Size::in_force(spec, template)?,
+        Size::in_force(Some(&next), template)?,
+    ))
+}
+
+/// The project's values once `proposal` is confirmed; `None` for one that no longer holds.
+fn next_spec(
+    proposal: &Proposal,
+    spec: Option<&WorkerSettingsSpec>,
+    template: &DaemonTemplateSpec,
+) -> Option<WorkerSettingsSpec> {
+    let above = recheck(proposal, spec, template).ok()?;
+    let value = proposal.draft.new_value.as_deref();
+    Some(applied(
+        spec,
+        &proposal.setting,
+        value,
+        above.as_deref(),
+        &proposal.id,
+    ))
 }
 
 /// The memory of a pod made now.

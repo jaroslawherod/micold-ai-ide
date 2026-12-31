@@ -9,7 +9,7 @@ import {
   type ApiErrorCode,
   type BranchRow,
   type ChildRow,
-  type CoordinatorRemoveResult, type CoordinatorSaveResult, type CoordinatorSettingChange, type ApprovalChange, type ApprovalConfirmation, type ApprovalPreview,
+  type CoordinatorRemoveResult, type CoordinatorSaveResult, type CoordinatorSettingChange, type TaskSaveResult, type TaskSettingChange, type ApprovalChange, type ApprovalConfirmation, type ApprovalPreview,
   type WorkerDiscardResult,
   type TaskPlan, type TaskSteps, type ProjectFlow, type Period, type TokenSubject, type TokenUseView, type TokenRule, type MarkState,
   type AutoFix, type DecidedHead, type TaskDecision, type TaskFeedback, type TaskRow, type FirstRoom,
@@ -17,7 +17,7 @@ import {
   type CoordinatorChoicesWire,
   type DefaultModelRole, CoordinatorRow,
   type ProposalAnswer,
-  type ProposalOutcome,
+  type ProposalOutcome, type RoomAnswer,
   type QuestionAnswer,
   type QuestionRow,
   type RevertOutcome,
@@ -1180,6 +1180,13 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return this.coordinatorSave({ type: "set_coordinator_setting", coordinator, ...change, ...(confirm ? { confirm } : {}) });
   }
 
+  async setTaskSetting(task: string, change: TaskSettingChange, confirm?: ApprovalConfirmation): Promise<TaskSaveResult> {
+    const reply = await this.request({ type: "set_task_setting", task, ...change, ...(confirm ? { confirm } : {}) });
+    if (reply.type === "confirmation_outdated") return { outcome: "confirmation_outdated", preview: reply.preview };
+    if (reply.type !== "task") throw new ApiError("internal");
+    return { outcome: "saved", row: reply.task };
+  }
+
   async previewApproval(change: ApprovalChange): Promise<ApprovalPreview> {
     const reply = await this.request({ type: "preview_approval", change });
     if (reply.type !== "approval_preview") throw new ApiError("internal");
@@ -1360,6 +1367,12 @@ export class RealOrchestratorApi implements OrchestratorApi {
     const reply = await this.request({ type: "answer_worker_proposal", proposal, answer, ...(note === undefined ? {} : { note }) });
     if (reply.type !== "worker_proposal_answered") throw new ApiError("internal");
     return { outcome: reply.outcome, question: reply.question };
+  }
+
+  async proposalRoom(proposal: string): Promise<{ answer: RoomAnswer; at: number }> {
+    const reply = await this.request({ type: "get_proposal_room", proposal });
+    if (reply.type !== "proposal_room") throw new ApiError("internal");
+    return { answer: reply.answer, at: reply.at };
   }
 
   async workerSettings(project: string, before?: string): Promise<WorkerSettingsView> {

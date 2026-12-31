@@ -865,6 +865,7 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::AnswerQuestion { .. }
         | RequestBody::AnswerWorkerProposal { .. }
         | RequestBody::WorkerSettings { .. }
+        | RequestBody::GetProposalRoom { .. }
         | RequestBody::RevertWorkerChange { .. }
         | RequestBody::ListStateFiles { .. }
         | RequestBody::ReadStateFile { .. }
@@ -880,6 +881,7 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::SetCoordinatorChoices { .. }
         | RequestBody::SetCoordinatorAutoFix { .. }
         | RequestBody::SetCoordinatorSetting { .. }
+        | RequestBody::SetTaskSetting { .. }
         | RequestBody::PreviewApproval { .. }
         | RequestBody::SetDefaultModel { .. }
         | RequestBody::StartCoordinatorSession { .. }

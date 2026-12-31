@@ -115,22 +115,58 @@ pub(crate) async fn set_in(
     .map(drop)
 }
 
+/// The `(setting, value)` rows of each owner, by id.
+pub(crate) type RowsById = BTreeMap<String, Vec<(String, String)>>;
+
+fn by_id(rows: Vec<(String, String, String)>) -> RowsById {
+    let mut by_id = RowsById::new();
+    for (id, setting, value) in rows {
+        by_id.entry(id).or_default().push((setting, value));
+    }
+    by_id
+}
+
+/// The rows of every task that has an override.
+pub(crate) async fn task_rows_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+) -> Result<RowsById, sqlx::Error> {
+    sqlx::query_as("SELECT task, setting, value FROM task_settings WHERE tenant_id = $1")
+        .bind(tenant)
+        .fetch_all(conn)
+        .await
+        .map(by_id)
+}
+
+/// The linked pull requests of every task, by task.
+pub(crate) async fn task_prs_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+) -> Result<BTreeMap<String, BTreeSet<String>>, sqlx::Error> {
+    let rows: Vec<(String, String)> =
+        sqlx::query_as("SELECT task, pr FROM task_prs WHERE tenant_id = $1")
+            .bind(tenant)
+            .fetch_all(conn)
+            .await?;
+    let mut by_task: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (task, pr) in rows {
+        by_task.entry(task).or_default().insert(pr);
+    }
+    Ok(by_task)
+}
+
 /// The rows of every coordinator, by id.
 pub(crate) async fn coordinator_rows_in(
     conn: &mut AnyConnection,
     tenant: &str,
-) -> Result<BTreeMap<String, Vec<(String, String)>>, sqlx::Error> {
-    let rows: Vec<(String, String, String)> = sqlx::query_as(
+) -> Result<RowsById, sqlx::Error> {
+    sqlx::query_as(
         "SELECT coordinator, setting, value FROM coordinator_settings WHERE tenant_id = $1",
     )
     .bind(tenant)
     .fetch_all(conn)
-    .await?;
-    let mut by_id: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
-    for (coordinator, setting, value) in rows {
-        by_id.entry(coordinator).or_default().push((setting, value));
-    }
-    Ok(by_id)
+    .await
+    .map(by_id)
 }
 
 /// Links the pull request `pr` to the task whose worker is `unit`, if it is a task's.

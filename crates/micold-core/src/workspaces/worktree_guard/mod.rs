@@ -126,8 +126,122 @@ pub enum GuardVerdict {
     },
 }
 
-/// Decide one tool call (FR-002, FR-007, FR-009, FR-011).
+/// Decide one tool call (FR-002, FR-007, FR-009, FR-011, FR-015).
 pub fn decide(input: &GuardInput, facts: &dyn PathFacts) -> GuardVerdict {
+    let verdict = decide_call(input, facts);
+    let GuardVerdict::Deny { message, target } = verdict else {
+        return verdict;
+    };
+    let Some(own) = stuck_outside(input, facts) else {
+        return GuardVerdict::Deny { message, target };
+    };
+    if matches!(&input.tool, ToolCall::Bash { command } if recovers(input, own, facts, command)) {
+        return GuardVerdict::Allow;
+    }
+    let message = match quoted(own) {
+        Some(own) => format!(
+            "{message} Your shell is in another worktree: run `cd {own}` to return to your own."
+        ),
+        None => message,
+    };
+    GuardVerdict::Deny { message, target }
+}
+
+/// The session's own worktree, when the shell's working directory is one it may not use.
+fn stuck_outside<'a>(input: &'a GuardInput, facts: &dyn PathFacts) -> Option<&'a Path> {
+    let (SessionBinding::Worktree(own) | SessionBinding::Default(own)) = &input.binding else {
+        return None;
+    };
+    let cwd = judge(input, own, facts, "Bash", &input.session_cwd);
+    (!input.worktrees.is_empty() && matches!(cwd, GuardVerdict::Deny { .. }))
+        .then_some(own.as_path())
+}
+
+/// `path` as one shell word, or `None` when it cannot be quoted simply.
+fn quoted(path: &Path) -> Option<String> {
+    let text = path.to_str()?;
+    let plain = |c: char| c.is_alphanumeric() || "/._-+:@%,=".contains(c);
+    if text.chars().all(plain) {
+        Some(text.to_owned())
+    } else if !text.contains('\'') {
+        Some(format!("'{text}'"))
+    } else if !text.contains(['"', '$', '`', '\\']) {
+        Some(format!("\"{text}\""))
+    } else {
+        None
+    }
+}
+
+/// Whether `command` takes the shell back to `own` and stays there (FR-015): `cd <own>`, then only
+/// `&&`-chained commands whose every word resolves inside `own`.
+fn recovers(input: &GuardInput, own: &Path, facts: &dyn PathFacts, command: &str) -> bool {
+    if shell::adds_worktree(command) {
+        return false;
+    }
+    let Some(chain) = shell::and_chain(command) else {
+        return false;
+    };
+    let Some((first, rest)) = chain.split_first() else {
+        return false;
+    };
+    let [cd, dir] = first.as_slice() else {
+        return false;
+    };
+    let home = resolve(facts, own);
+    // Absolute only: a relative `cd` starts in the other worktree and may follow `CDPATH`.
+    if cd != "cd" || !has_root(Path::new(dir)) || resolve(facts, Path::new(dir)) != home {
+        return false;
+    }
+    // A word's most specific worktree must be `own` itself, not one nested in it.
+    let nested: Vec<ResolvedPath> = input
+        .worktrees
+        .iter()
+        .map(|worktree| resolve(facts, worktree))
+        .filter(|worktree| *worktree != home && home.contains(worktree))
+        .collect();
+    let inside = |path: &Path| {
+        let path = resolve(facts, path);
+        home.contains(&path) && !nested.iter().any(|worktree| worktree.contains(&path))
+    };
+    let mut running = own.to_path_buf();
+    rest.iter().all(|words| {
+        let changes = matches!(words[0].as_str(), "cd" | "pushd");
+        // `-` and `popd` go back to the directory the shell is being recovered from; a `cd` behind a
+        // wrapper (`builtin cd`) moves unseen; a word with a space or a shell character may be a
+        // script (`bash -c '…'`), which is never read.
+        if words.iter().any(|word| {
+            word == "-"
+                || word == "popd"
+                || word.contains([' ', '\t', '\n', ';', '&', '|', '$', '`'])
+        }) || words[1..]
+            .iter()
+            .any(|word| word == "cd" || word == "pushd")
+            || (changes && (words.len() != 2 || words[1].starts_with('-')))
+        {
+            return false;
+        }
+        let contained = words.iter().all(|word| {
+            let (name, value) = match word.split_once('=') {
+                Some((name, value)) => (name, Some(value)),
+                None => (word.as_str(), None),
+            };
+            let value_inside = value.is_none_or(|value| inside(&running.join(value)));
+            if name.starts_with('-') {
+                // A path attached to an option (`-C../b`) cannot be told from the option.
+                !name.contains('/') && !name.contains("..") && value_inside
+            } else {
+                value_inside && inside(&running.join(word))
+            }
+        });
+        if changes {
+            running = running.join(&words[1]);
+        }
+        contained
+    })
+}
+
+/// The verdict on the call itself, before the recovery rule.
+fn decide_call(input: &GuardInput, facts: &dyn PathFacts) -> GuardVerdict {
     // Syntactic: needs neither the binding nor the worktree list, so it holds when they are unknown.
     if matches!(&input.tool, ToolCall::Bash { command } if shell::adds_worktree(command)) {
         return GuardVerdict::Deny {
@@ -465,6 +579,147 @@ mod tests {
             bash(default_session(), ROOT, "cd src && ls"),
             GuardVerdict::Allow
         );
+    }
+
+    fn message(v: GuardVerdict) -> String {
+        match v {
+            GuardVerdict::Deny { message, .. } => message,
+            v => panic!("expected a deny, got {v:?}"),
+        }
+    }
+
+    #[test]
+    fn a_cd_back_to_the_own_worktree_is_allowed_from_another_worktree() {
+        for command in [
+            format!("cd {A}"),
+            format!("cd '{A}/'"),
+            format!("  cd \"{A}\"\n"),
+        ] {
+            assert_eq!(bash(in_a(), B, &command), GuardVerdict::Allow, "{command}");
+        }
+        // A Default session's own worktree is the project root.
+        assert_eq!(
+            bash(default_session(), B, &format!("cd {ROOT}")),
+            GuardVerdict::Allow
+        );
+    }
+
+    #[test]
+    fn commands_chained_into_the_own_worktree_are_allowed_with_the_recovery_cd() {
+        for tail in [
+            "git status",
+            "cd src && make test",
+            "git log --format=%h origin/main",
+            "cat ./src/x.rs && ls src/..",
+        ] {
+            let command = format!("cd {A} && {tail}");
+            assert_eq!(bash(in_a(), B, &command), GuardVerdict::Allow, "{command}");
+        }
+    }
+
+    #[test]
+    fn every_other_call_from_another_worktree_stays_denied_and_names_the_recovery_cd() {
+        let mut commands: Vec<String> = [
+            "ls",
+            "pwd",
+            "cd",
+            "cd -",
+            "cd ../a",
+            "cd $OLDPWD",
+            &format!("cd {B}"),
+            &format!("cd {A}/src"),
+            &format!("cd -P {A}"),
+            &format!("pushd {A}"),
+            &format!("ls && cd {A}"),
+            &format!("X=1 cd {A}"),
+        ]
+        .map(String::from)
+        .into();
+        // Anything after the `cd` that could run, or reach, outside the own worktree.
+        for tail in [
+            "; rm x",
+            "|| rm x",
+            "| tee x",
+            "& rm x",
+            "\nrm x",
+            "&& cd - && rm x",
+            "&& cd && rm x",
+            "&& popd",
+            "&& builtin cd",
+            "&& command cd /",
+            "&& bash -c 'rm ../b/x'",
+            "&& sh -c 'popd;rm'",
+            "&& cd ..",
+            "&& cd .. && rm x",
+            "&& cat ../b/x",
+            "&& cat src/../../b/x",
+            &format!("&& cat {B}/x"),
+            "&& cat /etc/hosts",
+            "&& cat $F",
+            "&& echo x > f",
+            "&& git -C ../b status",
+            "&& make -C../b",
+            "&& git --git-dir=../b/.git log",
+            "&& X=../b ./run",
+            "&& git worktree add x",
+        ] {
+            commands.push(format!("cd {A} {tail}"));
+        }
+        for command in commands {
+            let message = message(bash(in_a(), B, &command));
+            assert!(
+                message.contains(&format!("`cd {A}`")),
+                "{command}: {message}"
+            );
+            assert!(message.contains("create_session"), "{message}");
+        }
+    }
+
+    #[test]
+    fn the_recovery_reaches_no_nested_worktree_and_no_link_out() {
+        let mut i = input(in_a(), "");
+        i.session_cwd = B.into();
+        i.worktrees.push(format!("{A}/nested").into());
+        i.tool = ToolCall::Bash {
+            command: format!("cd {A} && ls nested"),
+        };
+        assert!(denied(&verdict(&i)));
+        i.tool = ToolCall::Bash {
+            command: format!("cd {A} && ls link"),
+        };
+        let facts = FakeFacts {
+            links: vec![("/p/proj/.claude/worktrees/a/link", B)],
+            ..Default::default()
+        };
+        assert!(denied(&decide(&i, &facts)));
+    }
+
+    #[test]
+    fn a_denial_from_the_own_worktree_names_no_recovery_cd() {
+        let message = message(bash(in_a(), A, &format!("cat {B}/x")));
+        assert!(!message.contains("`cd "), "{message}");
+    }
+
+    #[test]
+    fn an_edit_denied_while_the_shell_is_stuck_names_the_recovery_cd() {
+        let mut i = input(in_a(), &format!("{B}/x"));
+        i.session_cwd = B.into();
+        assert!(message(verdict(&i)).contains(&format!("`cd {A}`")));
+    }
+
+    #[test]
+    fn the_named_cd_is_quoted_and_accepted() {
+        let own = "/p/my proj/.claude/worktrees/it's";
+        let mut i = input(SessionBinding::Worktree(own.into()), "");
+        i.session_cwd = B.into();
+        i.tool = ToolCall::Bash {
+            command: "ls".into(),
+        };
+        let text = message(verdict(&i));
+        let cd = text.split('`').nth(1).expect("a quoted command");
+        assert_eq!(cd, format!("cd \"{own}\""));
+        i.tool = ToolCall::Bash { command: cd.into() };
+        assert_eq!(verdict(&i), GuardVerdict::Allow);
     }
 
     #[test]

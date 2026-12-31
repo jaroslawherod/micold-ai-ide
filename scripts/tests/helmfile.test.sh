@@ -155,6 +155,15 @@ print(json.dumps([p[0]["metadata"]["namespace"]] + [r for r in p[0]["spec"]["egr
   render e2e-workers --state-values-set namespace=n1,sessionsNamespace=s1
   check "the workers release limits its daemon pods, with the fake GitHub as the one exception" '[ "$rc" = 0 ] && [ "$(daemon_policy)" = "[\"s1\", $(fake_rule n1)]" ]'
   check "and its client API is on a node port, so that pods can try it" 'grep -q "nodePort: 30730" <<<"$out"'
+  # #3303: a node port that Kubernetes picks can be the one a later Service of the install asks for. Every release, not only micold.
+  out="$(helmfile -q -f "$HELMFILE" -e e2e-workers --state-values-set capabilityChecks=false template 2>"$work/err")"
+  rc=$?
+  picked="$(python3 -Ic 'import sys, yaml
+s = [d for d in yaml.safe_load_all(sys.stdin) if d and d["kind"] == "Service"]
+assert any(p.get("nodePort") == 30730 for d in s for p in d["spec"].get("ports", []))
+print(*[d["metadata"]["name"] for d in s if d["spec"].get("type") in ("NodePort", "LoadBalancer")
+        and not all(p.get("nodePort") for p in d["spec"]["ports"])])' <<<"$out")" || picked="not read"
+  check "no Service of the workers stack gets a node port that Kubernetes picks${picked:+: $picked}" '[ "$rc" = 0 ] && [ -z "$picked" ]'
   render policy
   check "the policy release limits the pods of a sessions namespace of its own, with no exception" '[ "$rc" = 0 ] && [ "$(daemon_policy)" = "[\"micold-e2e-sessions\"]" ]'
   for e in e2e-tokens e2e-listener e2e-coordinator e2e-provisioner prod; do

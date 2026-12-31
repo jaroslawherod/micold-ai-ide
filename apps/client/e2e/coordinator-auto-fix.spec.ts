@@ -30,6 +30,8 @@ const goAheadQuestion = {
 };
 
 const taskSwitch = (page: Page) => page.getByRole("switch", { name: /^Fix automatically: task a\./ });
+/** The task's switch is in the dialog of its card's Settings button. */
+const openTaskSettings = (page: Page) => page.getByRole("button", { name: "Settings: task a", exact: true }).click();
 
 async function desk(page: Page, size = WIDE) {
   await page.setViewportSize(size);
@@ -60,15 +62,18 @@ test("the switch is set with the keyboard in two presses, and the tasks that fol
     await expect(toggle).not.toBeChecked();
   });
   await openDeskPart(page, "kanban");
+  await openTaskSettings(page);
   const own = taskSwitch(page);
   await expect(own).not.toBeChecked();
   await expect(own).toHaveAccessibleName("Fix automatically: task a. Follows the coordinator");
 });
 
-test("a task's own value is one press on its card, and back again, with the keyboard", async ({ page }) => {
+test("a task's own value is set in its settings, and back again, with the keyboard", async ({ page }) => {
   await desk(page);
   await pushChange(page, boardTask("a", "ci", 0));
   await openDeskPart(page, "kanban");
+  await page.getByRole("button", { name: "Settings: task a", exact: true }).focus();
+  await page.keyboard.press("Enter");
   const own = taskSwitch(page);
   await own.focus();
   await page.keyboard.press("Space");
@@ -104,6 +109,7 @@ test("a viewer reads the question and the values, and changes none", async ({ pa
   await expect(card.getByRole("button", { name: "Answer Leave it" })).toHaveCount(0);
   await withCoordinatorSettings(page, () => expect(page.getByRole("switch", { name: "Fix failed checks and conflicts automatically" })).toBeDisabled());
   await openDeskPart(page, "kanban");
+  await openTaskSettings(page);
   await expect(taskSwitch(page)).toBeDisabled();
 });
 
@@ -126,13 +132,14 @@ test.describe("on a touch phone", () => {
   });
 
   // The Board is two presses from the chat (menu, Board). On a phone it shows one column, TODO first, so a
-  // task in a later phase takes one press for its column before the value (SC-004's three holds in TODO).
+  // task in a later phase takes one press for its column, then one for its settings (#3247).
   test("a task's own value is set on a phone", async ({ page }) => {
     await desk(page, PHONE);
     await pushChange(page, boardTask("a", "ci", 0));
     await page.getByTestId("desk-menu").tap();
     await page.getByTestId("desk-open-board").tap();
     await page.locator('[data-testid$="-show-ci"]').tap();
+    await page.getByTestId("task-settings-a").tap();
     await taskSwitch(page).tap();
     await expect(taskSwitch(page)).not.toBeChecked();
     await page.getByTestId("task-auto-fix-a-reset").tap();

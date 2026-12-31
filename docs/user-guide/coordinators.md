@@ -77,6 +77,13 @@ holds, and where nobody set one, approval is required. The view and the board sa
 - It holds from the next merge. Switching back to **Required** also stops an automatic merge not yet sent to
   GitHub; a merge you approved still goes out.
 - No agent can change it.
+- **Settings** on a task's card sets **Required**, **Not required** or **Default** for that task, before the
+  coordinator's and the project's value.
+- **Not required** holds for that task only. If the task later reports a pull request that a task needing approval
+  also reported, it shows **Required** again until an owner chooses **Not required** once more.
+- **Required** set on a task also holds for linked tasks (same issue or a common pull request), even after it ends.
+  An owner lifts it with **Default** at any task that shows it. A new task that names neither the issue nor an earlier
+  task's pull request is not linked; **Required** on the coordinator covers that.
 
 ## After the merge
 
@@ -90,10 +97,10 @@ through Handoff too.
 
 | What | Where |
 |---|---|
-| Approval before a merge, for one coordinator | **⋮ → Coordinator settings** |
+| Approval before a merge, for one coordinator | **⋮ → Coordinator settings**; per task, **Settings** on its card |
 | Model and effort of this coordinator and its new workers | **⋮ → Edit projects and models**; the workers' two also in **Coordinator settings** |
 | Default models for all | **Settings › Coordinators** |
-| Fix failed checks and conflicts without asking | **⋮ → Coordinator settings**; per task, **Fix automatically** on its card |
+| Fix failed checks and conflicts without asking | **⋮ → Coordinator settings**; per task, **Settings** on its card |
 | Memory, CPU, start-up script, extra instructions of a project's workers | Ask the coordinator, or see **Worker settings** in the project's settings, where you can **Revert** a change |
 | Board limits, and a project's approval | **Settings › Projects** |
 
@@ -105,6 +112,20 @@ worker waits, and its row in **Workers** shows the size it waits for and the one
 **Go on with …** on that row starts it now with its last size. The larger value stays and applies to its next pod.
 Only an owner or operator can choose this, not a viewer; nothing falls back to the smaller size by itself. The choice is not offered when the last
 size is not known.
+
+### Before you confirm a larger size
+
+An open proposal that raises the memory or processor of a project's workers says whether the cluster has room for it
+now. The answer is asked again every minute, reserves nothing, and never stops you from confirming or declining.
+
+| The card says | It means |
+|---|---|
+| There is room | The nodes and every quota that applies are known to have room, for now. With the rights the installation has today this answer does not appear. |
+| No room | A worker would wait for room after you confirm. The card says when a worker starts again for the proposal; that one can go on at its last size. |
+| Not known | What the installation may read does not show it either way. |
+
+When workers would start again for the proposal, the answer is about all of them together; otherwise it is about one
+more worker.
 
 ## Its memory
 

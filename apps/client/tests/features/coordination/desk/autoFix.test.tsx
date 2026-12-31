@@ -82,6 +82,7 @@ describe("a task's override", () => {
     const d = await desk();
     await press("coordinator-tab-kanban");
     await d.task(over);
+    if (!["done", "failed", "cancelled", "rejected"].includes(over.phase ?? "")) await press("task-settings-t1");
     return d;
   }
 
@@ -120,7 +121,9 @@ describe("a task's override", () => {
 
   it("is not on a task that ended", async () => {
     await board({ phase: "done", holds_slot: false });
-    expect(screen.queryByTestId(ID)).toBeNull();
+    await act(async () => void fireEvent.press(screen.getByLabelText("Show Done")));
+    expect(screen.getByTestId("task-t1")).toBeTruthy();
+    expect(screen.queryByTestId("task-settings-t1")).toBeNull();
   });
 
   it("a viewer reads it and cannot set it", async () => {

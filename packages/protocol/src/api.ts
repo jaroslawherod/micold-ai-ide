@@ -2,7 +2,7 @@
 // an `Api` only from its `ApiProvider`; the mock and the real client (#1732, #1733) both implement it.
 import type { ChecksState, ClaudeMethod, ClaudeSignIn, ClaudeStateReport, ClaudeUnknownReason, ContentEntry, ErrorCode, HandedView, PermissionChoice, ProjectTracker, PermissionPrompt, MemorySnapshot, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, QueuedView, ReviewDecision, SessionInputView, TakenMessage, TurnUsage, TurnView } from "./generated/client-api";
 import type { FailureRecord, FieldError, KindSettings, ProvisionedSummary, ProvisionerKind, Step } from "./generated/client-api";
-import type { MarkState, TokenRule, Period, Subject as TokenSubject, TokenUseView, AutoFix, DefaultModelRole, CoordinatorChoicesWire, ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskRow, BlockCause, BoardLimits, BoardRules, KanbanOverride, Phase, ProjectBoard, TaskBlock, TaskDecision, TaskDecisionRow, TaskHold, TaskFirst, FirstLacks, FirstRoom, FullRoom, RoomKind, Outside, Taker, TaskName, OrderedBy, DecidedHead, TaskPhase, AccessRefusal, FlowRefusal, FlowUnread, MissingItem, TokenReason, WaitCause, PrRow, PrState, CiState, CiReason, PrReview, RepositoryUnsaved, StartEnd, UnsavedWork, WorkerLoss, WorkerPodState, WorkerPodView, LastSizeView, PodSize, WithoutPod, ComingBack, Cited, EvidenceKind, ProposalAnswer, ProposalOutcome, ProposalState, RevertOutcome, WorkerChangeRow, WorkerProposal, WorkerSettingRow, WorkerSettingsView, AreaFile, StateFileWrite, ImplementationRules, StepsView, ProjectFlow, Approval, ApprovalChange, ApprovalConfirmation, ApprovalPreview, CoordinatorSettingsRow, CoordinatorSettingRow, SettingCoordinator, SettingInForce, SettingSource, TaskSettingsRow } from "./generated/client-api";
+import type { MarkState, TokenRule, Period, Subject as TokenSubject, TokenUseView, AutoFix, DefaultModelRole, CoordinatorChoicesWire, ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskRow, BlockCause, BoardLimits, BoardRules, KanbanOverride, Phase, ProjectBoard, TaskBlock, TaskDecision, TaskDecisionRow, TaskHold, TaskFirst, FirstLacks, FirstRoom, FullRoom, RoomKind, Outside, Taker, TaskName, OrderedBy, DecidedHead, TaskPhase, AccessRefusal, FlowRefusal, FlowUnread, MissingItem, TokenReason, WaitCause, PrRow, PrState, CiState, CiReason, PrReview, RepositoryUnsaved, StartEnd, UnsavedWork, WorkerLoss, WorkerPodState, WorkerPodView, LastSizeView, PodSize, WithoutPod, ComingBack, Cited, EvidenceKind, ProposalAnswer, ProposalOutcome, ProposalState, RoomAnswer, RevertOutcome, WorkerChangeRow, WorkerProposal, WorkerSettingRow, WorkerSettingsView, AreaFile, StateFileWrite, ImplementationRules, StepsView, ProjectFlow, Approval, ApprovalChange, ApprovalConfirmation, ApprovalPreview, CoordinatorSettingsRow, CoordinatorSettingRow, TaskSettingRow, SettingCoordinator, SettingInForce, SettingSource, TaskSettingsRow } from "./generated/client-api";
 import type { AuthProvider, Change, ConnectionState, DaemonId, DefaultModels, DaemonStatus, LocationId, PermissionMode, ProjectId, SessionId, Snapshot } from "./types";
 
 export type Unsubscribe = () => void;
@@ -305,6 +305,8 @@ export interface OrchestratorApi {
   setCoordinatorSetting(coordinator: string, change: CoordinatorSettingChange, confirm?: ApprovalConfirmation): Promise<CoordinatorSaveResult>;
   /** What a change of the approval reaches (#3247, FR-014); changes nothing. Owner only: `forbidden` otherwise. */
   previewApproval(change: ApprovalChange): Promise<ApprovalPreview>;
+  /** Sets one value of a task, `value: null` for "default" (#3247, FR-005). The approval is the owner's (`owner_only`); `confirm` names what the preview named where merges would go without it or a "required" of linked tasks is lifted. Refused for a task that ended; `forbidden` for a viewer. */
+  setTaskSetting(task: string, change: TaskSettingChange, confirm?: ApprovalConfirmation): Promise<TaskSaveResult>;
   /** Starts a coordinator's session (its state arrives by the feed); with no daemon the orchestrator chooses one, refused `no_capacity` when none is eligible (#2778, R5). */
   startCoordinatorSession(coordinator: string, daemon?: string): Promise<void>;
   /** Starts a `failed` coordinator again (#2460). */
@@ -371,6 +373,8 @@ export interface OrchestratorApi {
   dismissQuestion(requestId: string): Promise<QuestionRow>;
   /** Confirms or declines a coordinator's proposal (#2996 FR-010); `note` goes only with a decline. Every outcome but `confirmed` and `declined` changed nothing. Refused `not_found`, `invalid_answer`. */
   answerWorkerProposal(proposal: string, answer: ProposalAnswer, note?: string): Promise<{ outcome: ProposalOutcome; question: QuestionRow }>;
+  /** Whether the cluster has room now for the larger size that an open proposal asks for (#3079), and when that was read, Unix seconds; viewers too. Refused `not_open` or `not_a_larger_size`. */
+  proposalRoom(proposal: string): Promise<{ answer: RoomAnswer; at: number }>;
   /** How the workers of `project` run, and its changes, the newest first (#2996 FR-031); `before`: the changes older than that one. Refused `not_found`. */
   workerSettings(project: string, before?: string): Promise<WorkerSettingsView>;
   /** Takes a change back whose value is still in force (#2996 FR-032). Refused `not_found`. */
@@ -508,7 +512,7 @@ export interface RepositoryEntry {
   harness: boolean;
 }
 
-export type { AutoFix, DefaultModelRole, CoordinatorChoicesWire, ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskDecision, TaskDecisionRow, TaskHold, TaskFirst, FirstLacks, FirstRoom, FullRoom, RoomKind, Outside, Taker, TaskName, OrderedBy, DecidedHead, TaskRow, BlockCause, BoardLimits, BoardRules, KanbanOverride, Phase, ProjectBoard, TaskBlock, TaskPhase, AccessRefusal, FlowRefusal, FlowUnread, MissingItem, TokenReason, WaitCause, PrRow, PrState, CiState, CiReason, PrReview, RepositoryUnsaved, StartEnd, UnsavedWork, WorkerLoss, WorkerPodState, WorkerPodView, LastSizeView, PodSize, WithoutPod, ComingBack, Cited, EvidenceKind, ProposalAnswer, ProposalOutcome, ProposalState, RevertOutcome, WorkerChangeRow, WorkerProposal, WorkerSettingRow, WorkerSettingsView, AreaFile, StateFileWrite, ImplementationRules, Approval, ApprovalChange, ApprovalConfirmation, ApprovalPreview, CoordinatorSettingsRow, CoordinatorSettingRow, SettingCoordinator, SettingInForce, SettingSource, TaskSettingsRow };
+export type { AutoFix, DefaultModelRole, CoordinatorChoicesWire, ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskDecision, TaskDecisionRow, TaskHold, TaskFirst, FirstLacks, FirstRoom, FullRoom, RoomKind, Outside, Taker, TaskName, OrderedBy, DecidedHead, TaskRow, BlockCause, BoardLimits, BoardRules, KanbanOverride, Phase, ProjectBoard, TaskBlock, TaskPhase, AccessRefusal, FlowRefusal, FlowUnread, MissingItem, TokenReason, WaitCause, PrRow, PrState, CiState, CiReason, PrReview, RepositoryUnsaved, StartEnd, UnsavedWork, WorkerLoss, WorkerPodState, WorkerPodView, LastSizeView, PodSize, WithoutPod, ComingBack, Cited, EvidenceKind, ProposalAnswer, ProposalOutcome, ProposalState, RoomAnswer, RevertOutcome, WorkerChangeRow, WorkerProposal, WorkerSettingRow, WorkerSettingsView, AreaFile, StateFileWrite, ImplementationRules, Approval, ApprovalChange, ApprovalConfirmation, ApprovalPreview, CoordinatorSettingsRow, CoordinatorSettingRow, TaskSettingRow, SettingCoordinator, SettingInForce, SettingSource, TaskSettingsRow };
 
 /** One file of a coordinator's state area as read; no `content` when it is too large or not text. */
 export interface StateFileContent {
@@ -954,6 +958,12 @@ export type CoordinatorSaveResult = { outcome: "saved"; row: CoordinatorRow } | 
 
 /** One value of a coordinator (#3247): `null` removes it. */
 export type CoordinatorSettingChange = { setting: "approval"; value: Approval | null };
+
+/** As [`CoordinatorSaveResult`], for one value of a task (#3247). */
+export type TaskSaveResult = { outcome: "saved"; row: TaskRow } | { outcome: "confirmation_outdated"; preview: ApprovalPreview };
+
+/** One value of a task (#3247): `null` is "default". */
+export type TaskSettingChange = { setting: "approval"; value: Approval | null };
 
 export type CoordinatorRemoveResult = { outcome: "removed" } | { outcome: "loss"; workers: WorkerLoss[] };
 

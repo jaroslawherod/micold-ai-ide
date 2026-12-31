@@ -284,6 +284,35 @@
       "description": "A change of the approval that an owner is about to make.",
       "oneOf": [
         {
+          "description": "Choose for one task.",
+          "properties": {
+            "kind": {
+              "const": "task",
+              "type": "string"
+            },
+            "task": {
+              "description": "Its id.",
+              "type": "string"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/Approval"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The choice; absent is \"default\"."
+            }
+          },
+          "required": [
+            "kind",
+            "task"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Set or remove a coordinator's value.",
           "properties": {
             "coordinator": {
@@ -388,6 +417,10 @@
     "ApprovalPreview": {
       "description": "What an [`ApprovalChange`] reaches (FR-014). Every list is sorted.",
       "properties": {
+        "lift": {
+          "description": "Whether it lifts a \"required\" of linked tasks: the confirmation then counts `tasks` too.",
+          "type": "boolean"
+        },
         "needs_confirm": {
           "description": "Whether the change needs the owner's confirmation.",
           "type": "boolean"
@@ -407,7 +440,7 @@
           "type": "array"
         },
         "tasks": {
-          "description": "The ids of the open tasks in REVIEW/SHIP that would no longer need the approval.",
+          "description": "The ids of the open tasks in REVIEW/SHIP that would no longer need the approval; for a\nlift, of all open tasks that would no longer need it, in any phase.",
           "items": {
             "type": "string"
           },
@@ -4972,6 +5005,24 @@
           "type": "object"
         },
         {
+          "description": "Whether the cluster has room now for the larger size of an open proposal (#3079 FR-018);\nanswered `proposal_room`. Refused `not_open` or `not_a_larger_size`. Every role.",
+          "properties": {
+            "proposal": {
+              "description": "The proposal's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "get_proposal_room",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "proposal"
+          ],
+          "type": "object"
+        },
+        {
           "description": "How the workers of a project run: its values, the open proposals and the changes (#2996\nFR-031); answered `worker_settings`. Refused `not_found`. Every role.",
           "properties": {
             "before": {
@@ -5297,6 +5348,61 @@
           "required": [
             "type",
             "coordinator"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Choose one value for one open task before what its coordinator says, or take the choice back\n(#3247, FR-006); answered `task`, or `invalid_setting` or `confirmation_outdated` with\nnothing changed. A \"required\" holds for the tasks linked to it too (FR-038). The same choice\nsucceeds and is not audited. Owner and operator; the approval only an owner, refused\n`owner_only` (FR-011). Refused `not_found` or `task_finished`.",
+          "oneOf": [
+            {
+              "description": "Whether its merge needs the owner's approval. Text, so that another choice is answered\n`invalid_setting` with the choices.",
+              "properties": {
+                "setting": {
+                  "const": "approval",
+                  "type": "string"
+                },
+                "value": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/definitions/Approval"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "setting",
+                "value"
+              ],
+              "type": "object"
+            }
+          ],
+          "properties": {
+            "confirm": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/ApprovalConfirmation"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What the preview named, needed where the change lets merges go without approval or\nlifts a \"required\" of linked tasks."
+            },
+            "task": {
+              "description": "The task's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "set_task_setting",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "task"
           ],
           "type": "object"
         },
@@ -13385,6 +13491,26 @@
         }
       ]
     },
+    "RoomAnswer": {
+      "description": "Whether the cluster has room for a proposed larger size now (#3079 FR-018).",
+      "oneOf": [
+        {
+          "const": "room",
+          "description": "There is room. No version answers this yet (FR-021).",
+          "type": "string"
+        },
+        {
+          "const": "no_room",
+          "description": "There is none.",
+          "type": "string"
+        },
+        {
+          "const": "unknown",
+          "description": "It is not known.",
+          "type": "string"
+        }
+      ]
+    },
     "RoomKind": {
       "description": "A kind of room (#2956).",
       "oneOf": [
@@ -15664,6 +15790,39 @@
             "type",
             "outcome",
             "question"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `get_proposal_room` (#3079).",
+          "properties": {
+            "answer": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/RoomAnswer"
+                }
+              ],
+              "description": "Whether there is room now. It reserves nothing."
+            },
+            "at": {
+              "description": "When that was, Unix seconds.",
+              "format": "int64",
+              "type": "integer"
+            },
+            "proposal": {
+              "description": "The proposal's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "proposal_room",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "proposal",
+            "answer",
+            "at"
           ],
           "type": "object"
         },
@@ -19149,13 +19308,59 @@
       ],
       "type": "object"
     },
+    "TaskSettingRow": {
+      "description": "One setting of a task: what its control shows.",
+      "properties": {
+        "choice": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Approval"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The choice shown; absent is \"default\". A \"required\" of a linked task is shown here too."
+        },
+        "default": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/SettingInForce"
+            }
+          ],
+          "description": "What choosing \"default\" would put in force."
+        },
+        "in_force": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Approval"
+            }
+          ],
+          "description": "The value in force."
+        },
+        "source": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/SettingSource"
+            }
+          ],
+          "description": "Its level."
+        }
+      },
+      "required": [
+        "in_force",
+        "source",
+        "default"
+      ],
+      "type": "object"
+    },
     "TaskSettingsRow": {
       "description": "See [`TaskRow::settings`].",
       "properties": {
         "approval": {
           "allOf": [
             {
-              "$ref": "#/definitions/SettingInForce"
+              "$ref": "#/definitions/TaskSettingRow"
             }
           ],
           "description": "Whether its merge needs the owner's approval."

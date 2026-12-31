@@ -1529,6 +1529,13 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * The proposal's id.
+       */
+      proposal: string;
+      type: "get_proposal_room";
+    }
+  | {
+      /**
        * The id of the last change that is shown already: the changes before it.
        */
       before?: string | null;
@@ -1657,6 +1664,21 @@ export type ClientRequest1 =
        */
       coordinator: string;
       type: "set_coordinator_setting";
+    })
+  | ({
+      setting: "approval";
+      value: Approval | null;
+    } & {
+      /**
+       * What the preview named, needed where the change lets merges go without approval or
+       * lifts a "required" of linked tasks.
+       */
+      confirm?: ApprovalConfirmation | null;
+      /**
+       * The task's id.
+       */
+      task: string;
+      type: "set_task_setting";
     })
   | {
       /**
@@ -2170,6 +2192,17 @@ export type Approval = "required" | "not_required";
  * A change of the approval that an owner is about to make.
  */
 export type ApprovalChange =
+  | {
+      kind: "task";
+      /**
+       * Its id.
+       */
+      task: string;
+      /**
+       * The choice; absent is "default".
+       */
+      value?: Approval | null;
+    }
   | {
       /**
        * Its id.
@@ -3066,6 +3099,21 @@ export type ServerMessage1 =
        */
       question: QuestionRow;
       type: "worker_proposal_answered";
+    }
+  | {
+      /**
+       * Whether there is room now. It reserves nothing.
+       */
+      answer: RoomAnswer;
+      /**
+       * When that was, Unix seconds.
+       */
+      at: number;
+      /**
+       * The proposal's id.
+       */
+      proposal: string;
+      type: "proposal_room";
     }
   | {
       /**
@@ -4376,6 +4424,10 @@ export type ProposalOutcome =
   | {
       outcome: "settling";
     };
+/**
+ * Whether the cluster has room for a proposed larger size now (#3079 FR-018).
+ */
+export type RoomAnswer = "room" | "no_room" | "unknown";
 /**
  * How the project's value stands to what is allowed.
  */
@@ -7212,7 +7264,28 @@ export interface TaskSettingsRow {
   /**
    * Whether its merge needs the owner's approval.
    */
-  approval: SettingInForce;
+  approval: TaskSettingRow;
+}
+/**
+ * One setting of a task: what its control shows.
+ */
+export interface TaskSettingRow {
+  /**
+   * The choice shown; absent is "default". A "required" of a linked task is shown here too.
+   */
+  choice?: Approval | null;
+  /**
+   * What choosing "default" would put in force.
+   */
+  default: SettingInForce;
+  /**
+   * The value in force.
+   */
+  in_force: Approval;
+  /**
+   * Its level.
+   */
+  source: SettingSource;
 }
 /**
  * A value in force and where it comes from (#3247, FR-019).
@@ -8734,6 +8807,10 @@ export interface CoordinatorRow {
  */
 export interface ApprovalPreview {
   /**
+   * Whether it lifts a "required" of linked tasks: the confirmation then counts `tasks` too.
+   */
+  lift?: boolean;
+  /**
    * Whether the change needs the owner's confirmation.
    */
   needs_confirm: boolean;
@@ -8746,7 +8823,8 @@ export interface ApprovalPreview {
    */
   projects: string[];
   /**
-   * The ids of the open tasks in REVIEW/SHIP that would no longer need the approval.
+   * The ids of the open tasks in REVIEW/SHIP that would no longer need the approval; for a
+   * lift, of all open tasks that would no longer need it, in any phase.
    */
   tasks: string[];
 }

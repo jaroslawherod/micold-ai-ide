@@ -56,14 +56,16 @@ use crate::trackers::tokens::TokenFailure;
 use crate::workspaces::setup::SetupHandle;
 use micold_core::access::auth::{Role, UserId};
 use micold_core::platform::client_api::attach::prompt_images;
-use micold_core::platform::client_api::messages::{CoordinatorRow, CoordinatorSettingChange};
+use micold_core::platform::client_api::messages::{
+    CoordinatorRow, CoordinatorSettingChange, TaskSettingChange,
+};
 use micold_core::platform::client_api::messages::{
     GithubTokenRow, RegistryProject, UpstreamCredentialRow,
 };
 use micold_core::platform::limits::{KeyedLimiter, Limit, TokenBucket};
 use micold_core::platform::metrics::{Channel, Direction, Gauge, Metrics, RefusalKind};
 use micold_core::platform::ratelimit::{Limited, RateLimiter};
-use micold_core::platform::setting_wire::{ApprovalPreview, CoordinatorSetting};
+use micold_core::platform::setting_wire::{ApprovalPreview, CoordinatorSetting, TaskSetting};
 use micold_core::sessions::session::SessionId;
 
 use crate::access::auth_http::{self, AuthHttp};
@@ -2172,16 +2174,11 @@ impl Connection {
                 change,
                 confirm,
             } => {
-                let approval = matches!(change, CoordinatorSettingChange::Approval(_));
-                if approval && !authz::may_approve(self.role()) {
-                    let why = "only the owner changes whether a merge needs an approval";
-                    return Err(Box::new(ServerMessage::refused(id, "owner_only", why)));
+                if matches!(change, CoordinatorSettingChange::Approval(_)) {
+                    self.owners_approval(id)?;
                 }
                 match change.value() {
-                    Err(choices) => ServerBody::InvalidSetting {
-                        setting: change.name().to_owned(),
-                        choices: choices.into_iter().map(str::to_owned).collect(),
-                    },
+                    Err(choices) => invalid_setting(change.name(), choices),
                     Ok(value) => {
                         let value = value.map(|CoordinatorSetting::Approval(value)| value);
                         let actor = self.decider().0;
@@ -2194,6 +2191,29 @@ impl Connection {
                                     confirm.as_ref(),
                                 )
                                 .map(coordinator_or_outdated)
+                        })
+                        .await?
+                    }
+                }
+            }
+            RequestBody::SetTaskSetting {
+                task,
+                change,
+                confirm,
+            } => {
+                if matches!(change, TaskSettingChange::Approval(_)) {
+                    self.owners_approval(id)?;
+                }
+                match change.value() {
+                    Err(choices) => invalid_setting(change.name(), choices),
+                    Ok(value) => {
+                        let value = value.map(|TaskSetting::Approval(value)| value);
+                        let actor = self.decider().0;
+                        self.messages(id, move |c| {
+                            c.told(|s| {
+                                s.set_task_setting(&actor, &task, value, confirm.as_ref())
+                                    .map(task_or_outdated)
+                            })
                         })
                         .await?
                     }
@@ -2287,6 +2307,11 @@ impl Connection {
             RequestBody::ContinueAtLastSize { unit } => self
                 .coordinating(id)?
                 .continue_at_last_size(self.actor(), unit)
+                .await
+                .map_err(|e| Box::new(e.to_message(id)))?,
+            RequestBody::GetProposalRoom { proposal } => self
+                .coordinating(id)?
+                .proposal_room(proposal)
                 .await
                 .map_err(|e| Box::new(e.to_message(id)))?,
             RequestBody::StartWorkerSession { unit } => self
@@ -2685,6 +2710,15 @@ impl Connection {
         }
     }
 
+    /// Refuses request `id`, a change of an approval, to all but an owner (#3247, FR-011).
+    fn owners_approval(&self, id: u64) -> Result<(), Box<ServerMessage>> {
+        if authz::may_approve(self.role()) {
+            return Ok(());
+        }
+        let why = "only the owner changes whether a merge needs an approval";
+        Err(Box::new(ServerMessage::refused(id, "owner_only", why)))
+    }
+
     /// Who the audit trail names for this connection's changes: its role, until sign-in names a
     /// user (#2126, FR-016).
     fn actor(&self) -> String {
@@ -2919,6 +2953,30 @@ fn coordinator_or_outdated(changed: Result<CoordinatorRow, ApprovalPreview>) -> 
     match changed {
         Ok(coordinator) => ServerBody::Coordinator { coordinator },
         Err(preview) => ServerBody::ConfirmationOutdated { preview },
+    }
+}
+
+/// The answer to a choice that a setting does not have (#3247, FR-005).
+fn invalid_setting(setting: &str, choices: Vec<&str>) -> ServerBody {
+    ServerBody::InvalidSetting {
+        setting: setting.to_owned(),
+        choices: choices.into_iter().map(str::to_owned).collect(),
+    }
+}
+
+/// The answer to a `set_task_setting`, and what is to be told of the change.
+fn task_or_outdated<P>(
+    made: Result<
+        (
+            micold_core::platform::client_api::messages::TaskRow,
+            Option<P>,
+        ),
+        ApprovalPreview,
+    >,
+) -> (ServerBody, Option<P>) {
+    match made {
+        Ok((task, pointer)) => (ServerBody::Task { task }, pointer),
+        Err(preview) => (ServerBody::ConfirmationOutdated { preview }, None),
     }
 }
 

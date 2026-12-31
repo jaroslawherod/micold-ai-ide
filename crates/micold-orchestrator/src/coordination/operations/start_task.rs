@@ -478,12 +478,14 @@ pub fn admit(
             Err(Refused { error, flow }) => {
                 access(Some(&error))?;
                 if let Some(flow) = flow {
-                    flow_refused = true;
+                    flow_refused = !flow.unfinished_check();
                     // Its files do not change by trying again: auto-start and a mark that it runs first
                     // leave it until its coordinator acts (FR-013's rule, FR-022).
                     let kept = env.queue.set_flow_refusal(task, Some(&flow));
                     kept.map_err(internal)?;
-                    env.queue.set_held(task, true).map_err(internal)?;
+                    if flow_refused {
+                        env.queue.set_held(task, true).map_err(internal)?;
+                    }
                 }
                 Err(error)
             }

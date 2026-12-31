@@ -30,7 +30,8 @@ EOF
 }
 stub docker 'case "$1" in run) exit "${STUB_RUN_RC:-0}" ;; image) [ -z "${STUB_IMAGE_MISSING:-}" ] || exit 1 ;; esac
 exit 0'
-stub kind 'exit 0'
+stub kind 'case "$*" in "get nodes"*) echo node-1 ;; esac
+exit 0'
 # The helmfile stub records the seeded breakage in force (the state file) and fails an install the way
 # STUB_HELM_RC says; the cargo stub fails while a breakage is in force with STUB_BREAK_CARGO_RC
 # (default 1: the suites catch it), else with STUB_CARGO_RC.
@@ -70,7 +71,8 @@ only_probes() { [ -z "$(grep -vxE 'docker --version|uname -[sm]' "$1")" ]; }
 check "missing tool: no cluster work" 'only_probes "$calls"'
 printf 'docker --version\nkubectl get pods\n' >"$work/probe-check"
 check "only_probes rejects a kubectl call" '! only_probes "$work/probe-check"'
-stub kind 'exit 0'
+stub kind 'case "$*" in "get nodes"*) echo node-1 ;; esac
+exit 0'
 
 run STUB_OS=Darwin STUB_ARCH=arm64
 check "not Linux amd64 exits 0 with a skip line" '[ "$rc" -eq 0 ] && grep -qi "skip" <<<"$out"'
@@ -81,6 +83,8 @@ check "a passing run exits 0" '[ "$rc" -eq 0 ]'
 check "cluster deleted before create (default name)" \
   '[ "$(grep -n "^kind delete cluster --name micold-e2e" "$calls" | head -1 | cut -d: -f1)" -lt "$(grep -n "^kind create cluster --name micold-e2e" "$calls" | cut -d: -f1)" ]'
 check "image built and loaded" 'grep -q "^docker build -f .*packaging/orchestrator/Dockerfile" "$calls" && grep -q "^docker save -o .* ghcr.io/.*micold-orchestrator:e2e" "$calls" && grep -q "^kind load image-archive --name micold-e2e " "$calls"'
+check "the node pulls docker.io through the mirror, set before anything is installed (#3351)" \
+  '[ "$(grep -n "^docker exec -i node-1 .*certs.d/docker.io/hosts.toml" "$calls" | cut -d: -f1)" -lt "$(grep -n "^helmfile " "$calls" | head -1 | cut -d: -f1)" ]'
 check "chart installed by the helmfile's e2e environment into this cluster and namespace" 'grep -q "^helmfile .*deploy/helmfile.yaml.gotmpl -e e2e --state-values-set context=kind-micold-e2e,namespace=micold-e2e sync --state-values-set imageTag=e2e" "$calls"'
 check "nothing is installed but through the helmfile (#2913)" '! grep -q "^helm upgrade\|^helm install\|^kubectl .*apply .*-f [^-]" "$calls"'
 check "suites run with MICOLD_E2E=1 and REQUIRED=1" 'grep -q "^cargo test -p micold-e2e --test ops" "$calls" && grep -q "MICOLD_E2E=1 REQUIRED=1 NS=micold-e2e" "$calls"'

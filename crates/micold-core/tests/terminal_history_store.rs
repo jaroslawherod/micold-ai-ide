@@ -443,7 +443,9 @@ mod unix {
 
         store.save(session(), &snapshot(&["private"])).unwrap();
 
-        assert_eq!(mode(store.dir()), 0o700);
+        // Permission bits only: under a setgid temporary directory (a worker pod's, #3260) a new
+        // directory inherits that bit, which gives nobody access.
+        assert_eq!(mode(store.dir()) & 0o777, 0o700);
         assert_eq!(mode(&store.dir().join(SESSION_FILE)), 0o600);
     }
 }

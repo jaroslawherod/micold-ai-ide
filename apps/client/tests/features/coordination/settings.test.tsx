@@ -238,3 +238,118 @@ describe("adding a project to a coordinator that merges without approval", () =>
     expect(await selected(mock)).not.toContain(other);
   });
 });
+
+// T022: the settings of one task, opened from its card.
+describe("a task's settings", () => {
+  const ISSUE = { repository: "acme-org/app", number: 7 };
+  const choice = (value: string) => screen.getByTestId(`task-setting-approval-${value}`);
+  const chosen = () => ["default", "required", "not_required"].find((v) => choice(v).props.accessibilityState.checked);
+  const open = (task: string) => press(`task-settings-${task}`);
+  const save = (mock: Mock, task: string, value: "required" | "not_required", tasks: string[] = []) =>
+    act(async () => void (await mock.api.orchestrator.setTaskSetting(task, { setting: "approval", value }, { projects: [PROJECT], tasks })));
+
+  /** The board of coordinator "alpha" with tasks `a` and `b` of one issue. */
+  async function board(role: CallerRole = "owner") {
+    const { mock, ids } = await withCoordinators("alpha");
+    const id = ids.alpha!;
+    mock.control.setRole(role);
+    await openDesk(mock, { id });
+    await press("coordinator-tab-kanban");
+    await push(mock, { type: "task", value: taskRow(id, "a", { issue: ISSUE }) });
+    await push(mock, { type: "task", value: taskRow(id, "b", { issue: ISSUE, position: 2 }) });
+    return { mock, id };
+  }
+  const loosened = async (mock: Mock, id: string) => {
+    const confirm = confirmationOf(await mock.api.orchestrator.previewApproval({ kind: "coordinator", coordinator: id, value: "not_required" }));
+    await act(async () => void (await mock.api.orchestrator.setCoordinatorSetting(id, { setting: "approval", value: "not_required" }, confirm)));
+  };
+
+  it("opens from the card's Settings button, also for a queued task, and closes again", async () => {
+    await board();
+    expect(screen.queryByTestId("task-settings-dialog")).toBeNull();
+    await open("a");
+    expect(screen.getByTestId("task-settings-dialog")).toBeTruthy();
+    expect(chosen()).toBe("default");
+    expect(choice("default")).toHaveTextContent("Default (Required)");
+    expect(screen.getByTestId("task-setting-approval-source")).toHaveTextContent(en["coordinatorSettings.source.project"]);
+    expect(screen.getByTestId("task-auto-fix-a").props.value).toBe(true);
+    await press("task-settings-close");
+    expect(screen.queryByTestId("task-settings-dialog")).toBeNull();
+  });
+
+  it("stays open when the task's card moves to another column, and goes once the task ended", async () => {
+    const { mock, id } = await board();
+    await open("a");
+    await push(mock, { type: "task", value: taskRow(id, "a", { issue: ISSUE, phase: "implement" }) });
+    expect(screen.getByTestId("task-settings-dialog")).toBeTruthy();
+    await push(mock, { type: "task", value: taskRow(id, "a", { issue: ISSUE, phase: "done" }) });
+    expect(screen.queryByTestId("task-settings-dialog")).toBeNull();
+  });
+
+  it("is not offered on a task that ended, whose card says that it merged without approval", async () => {
+    const { mock, id } = await board();
+    await push(mock, { type: "task", value: taskRow(id, "c", { phase: "done", merged_without_approval: true }) });
+    await act(async () => void fireEvent.press(screen.getByLabelText("Show Done")));
+    expect(screen.queryByTestId("task-settings-c")).toBeNull();
+    expect(screen.getByTestId("task-unapproved-c")).toHaveTextContent(en["board.mergedWithoutApproval"], { exact: false });
+  });
+
+  it("shows a linked required as required, with the task it comes from", async () => {
+    const { mock } = await board();
+    await save(mock, "a", "required");
+    await open("b");
+    expect(chosen()).toBe("required");
+    expect(screen.getByTestId("task-setting-approval-source")).toHaveTextContent(en["task.settings.source.linkedTask"].replace("{name}", "task a"));
+  });
+
+  it("saves a choice that needs no confirmation at once", async () => {
+    const { mock } = await board();
+    const sent = jest.spyOn(mock.api.orchestrator, "setTaskSetting");
+    await open("a");
+    await press("task-setting-approval-required");
+    expect(sent).toHaveBeenCalledWith("a", { setting: "approval", value: "required" }, undefined);
+    expect(screen.queryByTestId("approval-confirm")).toBeNull();
+    expect(chosen()).toBe("required");
+  });
+
+  it("asks before a required is lifted, naming the linked tasks and saying that later ones are not bound", async () => {
+    const { mock, id } = await board();
+    await loosened(mock, id);
+    await save(mock, "a", "required");
+    const sent = jest.spyOn(mock.api.orchestrator, "setTaskSetting");
+    await open("b");
+    await press("task-setting-approval-default");
+    expect(screen.getByTestId("approval-confirm-body")).toHaveTextContent(en["task.settings.lift.body"]);
+    expect(en["task.settings.lift.body"]).toMatch(/linked later are no longer bound/);
+    expect(screen.getByTestId("approval-confirm-tasks")).toHaveTextContent("task a", { exact: false });
+    expect(screen.getByTestId("approval-confirm-tasks")).toHaveTextContent("task b", { exact: false });
+    expect(sent).not.toHaveBeenCalled();
+    await press("approval-confirm-confirm");
+    expect(sent).toHaveBeenCalledWith("b", { setting: "approval", value: null }, { projects: [PROJECT], tasks: ["a", "b"] });
+    expect(screen.queryByTestId("approval-confirm")).toBeNull();
+    expect(chosen()).toBe("default");
+  });
+
+  it("is disabled for an operator, who is told why", async () => {
+    await board("operator");
+    await open("a");
+    for (const value of ["default", "required", "not_required"]) expect(choice(value).props.accessibilityState.disabled).toBe(true);
+    expect(screen.getByTestId("task-setting-approval-reason")).toHaveTextContent(en["refusal.coordinator.ownerOnly"]);
+    expect(screen.getByTestId("task-auto-fix-a").props.disabled).toBe(false);
+  });
+
+  it("marks on the card an approval that differs from the board's, with its source", async () => {
+    const { mock } = await board();
+    expect(screen.queryByTestId("task-approval-a")).toBeNull();
+    await save(mock, "a", "not_required");
+    expect(screen.getByTestId("task-approval-a")).toHaveTextContent(`${en["board.mergesWithoutApproval"]}. ${en["task.settings.source.task"]}`, { exact: false });
+    expect(screen.queryByTestId("task-approval-b")).toBeNull();
+  });
+
+  it("marks on the card an auto-fix that differs from the coordinator's", async () => {
+    const { mock, id } = await board();
+    expect(screen.queryByTestId("task-auto-fix-mark-a")).toBeNull();
+    await push(mock, { type: "task", value: taskRow(id, "a", { auto_fix: { value: "off", in_force: false } }) });
+    expect(screen.getByTestId("task-auto-fix-mark-a")).toHaveTextContent(en["task.settings.autoFix.off"], { exact: false });
+  });
+});

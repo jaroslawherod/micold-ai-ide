@@ -17,6 +17,7 @@ use micold_core::coordination::pr_monitor::CheckLink;
 use micold_core::coordination::queue::{
     enqueue_check, BlockedCause, Enqueue, EnqueueRefusal, Task, TaskState,
 };
+use micold_core::coordination::settings::TaskSettings;
 use micold_core::coordination::unit::UnitId;
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::StoreError;
@@ -141,6 +142,8 @@ pub struct StoredTask {
     pub handoff: Option<HandoffGiven>,
     /// How many holds, resumes and changes of the mark it had.
     pub orders: i64,
+    /// Its own overrides (#3247); the board's load fills them.
+    pub settings: TaskSettings,
 }
 
 impl StoredTask {
@@ -171,8 +174,23 @@ impl StoredTask {
     }
 
     /// What a change of raises its version.
-    pub(crate) fn shown(&self) -> (&'static str, BTreeSet<BlockCause>, i64, AutoFix) {
-        (self.phase_text(), self.blocks(), self.orders, self.auto_fix)
+    pub(crate) fn shown(
+        &self,
+    ) -> (
+        &'static str,
+        BTreeSet<BlockCause>,
+        i64,
+        AutoFix,
+        &TaskSettings,
+    ) {
+        let (blocks, settings) = (self.blocks(), &self.settings);
+        (
+            self.phase_text(),
+            blocks,
+            self.orders,
+            self.auto_fix,
+            settings,
+        )
     }
 
     /// Whether a person put it on hold.
@@ -477,6 +495,7 @@ impl SqlQueueStore {
             handoff: row
                 .try_get::<Option<String>, _>("handoff")?
                 .and_then(|text| serde_json::from_str(&text).ok()),
+            settings: TaskSettings::default(),
         };
         stored.derive_state();
         Ok(stored)
