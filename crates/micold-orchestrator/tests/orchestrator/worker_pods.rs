@@ -73,6 +73,8 @@ mod dead_worker_e2e;
 mod done;
 #[path = "flow_hand_off.rs"]
 mod flow_hand_off;
+#[path = "flow_named.rs"]
+mod flow_named;
 #[path = "flow_refusal_e2e.rs"]
 mod flow_refusal_e2e;
 #[path = "flow_start.rs"]
