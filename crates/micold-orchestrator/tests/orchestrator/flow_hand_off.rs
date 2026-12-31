@@ -44,7 +44,7 @@ impl Stand {
 
     /// Waits until the ends of the hand-offs are settled: their issues are read and the coordinator is told
     /// what there is to tell. The board does that on its own, also after the pod of the worker is gone.
-    async fn is_settled(&self) {
+    pub(super) async fn is_settled(&self) {
         until("its end is settled", async || {
             let left = read(self.dir(), |db| {
                 SqlHandOffsStore::new(db, TenantId::default()).unsettled()

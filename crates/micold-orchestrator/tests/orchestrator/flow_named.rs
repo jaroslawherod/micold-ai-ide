@@ -59,6 +59,11 @@ impl Task {
     ) -> Self {
         stand.listener.github.label("acme/a", issue, labels);
         let (row, _) = stand.by_flow(office, &spec_kit(own), Some(issue)).await;
+        Self::at_work(stand, row, issue)
+    }
+
+    /// The worker `row` of a task of `issue` that has just started.
+    pub(super) fn at_work(stand: &Stand, row: WorkerRecord, issue: u64) -> Self {
         let bin = tempfile::tempdir().unwrap();
         let gh = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/support/gh.py");
         std::os::unix::fs::symlink(gh, bin.path().join("gh")).unwrap();
@@ -226,9 +231,21 @@ impl Task {
     /// The worker goes to the step of `choose-flow`, chooses `flow` by `why`, writes the flow label in place of
     /// `others` and ends the step.
     pub(super) fn chooses(&self, stand: &Stand, flow: &str, why: &str, others: &[&str]) {
+        self.chooses_as(stand, flow, why, flow, others);
+    }
+
+    /// [`Self::chooses`] for a flow whose label has another name: a design and a milestone are a feature.
+    pub(super) fn chooses_as(
+        &self,
+        stand: &Stand,
+        flow: &str,
+        why: &str,
+        label: &str,
+        others: &[&str],
+    ) {
         self.launched.walks_to("choose-flow/1");
         self.launched.asks(&["flow", flow, why]);
-        self.writes_the_label(stand, flow, others);
+        self.writes_the_label(stand, label, others);
         self.launched.asks(&["done", "choose-flow/1"]);
     }
 

@@ -71,6 +71,8 @@ mod coordinator_wake;
 #[path = "dead_worker_e2e.rs"]
 mod dead_worker_e2e;
 mod done;
+#[path = "flow_feature.rs"]
+mod flow_feature;
 #[path = "flow_hand_off.rs"]
 mod flow_hand_off;
 #[path = "flow_named.rs"]

@@ -183,7 +183,7 @@ impl Launched {
     }
 
     /// The step `id` passes; what a command printed.
-    fn does(&self, id: &str, kind: &str) -> String {
+    pub(super) fn does(&self, id: &str, kind: &str) -> String {
         match kind {
             "command" => return self.asks(&["run", id]).1,
             "review" => {
@@ -197,16 +197,18 @@ impl Launched {
         String::new()
     }
 
-    /// The worker does what the flow gives it until the step `stop` is next, which it leaves.
-    pub(super) fn walks_to(&self, stop: &str) {
+    /// The worker does what the flow gives it until the step `stop`, by its id or name, is next, which it
+    /// leaves: the id.
+    pub(super) fn walks_to(&self, stop: &str) -> String {
         for _ in 0..20 {
             let (first, _) = self.asks(&["next"]);
             let step = first.strip_prefix("step ").and_then(|s| s.split_once(" ("));
             let (id, rest) = step.unwrap_or_else(|| panic!("before {stop}: {first}"));
-            if id == stop {
-                return;
+            let (kind, name) = rest.split_once("): ").unwrap();
+            if id == stop || name == stop {
+                return id.to_owned();
             }
-            self.does(id, rest.split_once("): ").unwrap().0);
+            self.does(id, kind);
         }
         panic!("{stop} does not come");
     }
@@ -214,6 +216,15 @@ impl Launched {
     /// The worker does what the flow gives it from `from` on, until it has to wait: the name of each step
     /// and what a command printed.
     pub(super) fn walks(&self, from: &[&str]) -> Vec<(String, String)> {
+        self.walks_doing(from, |_| ())
+    }
+
+    /// [`Self::walks`], with the work of each step done by `work` before the step ends.
+    pub(super) fn walks_doing(
+        &self,
+        from: &[&str],
+        mut work: impl FnMut(&str),
+    ) -> Vec<(String, String)> {
         self.asks(from);
         let mut did = Vec::new();
         loop {
@@ -230,6 +241,7 @@ impl Launched {
                 return did;
             };
             let (kind, name) = rest.split_once("): ").unwrap();
+            work(name);
             did.push((name.to_owned(), self.does(id, kind)));
             assert!(did.len() < 20, "{did:?}");
         }
