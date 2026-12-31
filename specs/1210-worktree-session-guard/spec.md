@@ -38,6 +38,10 @@ edit inside the session's own worktree is allowed.
 5. **Given** a session in a worktree, **When** it targets a path under the project root (main
    checkout) outside the allowlist, **Then** the call is denied; and **Given** a Default session,
    **When** it targets a path in any worktree, **Then** the call is denied.
+6. **Given** a session whose shell working directory is in another worktree, **When** it runs `cd
+   <own worktree>`, alone or followed by `&&`-chained commands that target only its own worktree,
+   **Then** the call is allowed; every other shell command stays denied, and the denial names that
+   `cd` (#2726).
 
 ---
 
@@ -182,6 +186,14 @@ call is allowed. Turn it on again; new sessions are guarded.
 - **FR-014**: The decision for a given logical layout MUST be identical on Linux, macOS and
   Windows, including symlinked, differently cased (on case-insensitive filesystems) and
   drive-lettered paths.
+- **FR-015** (recovery, #2726): while the shell's working directory is one the session may not use,
+  the guard MUST allow a shell command that is an absolute `cd <own worktree>`, alone or followed by
+  commands joined only by `&&` whose every word resolves inside the own worktree (not a worktree
+  nested in it). Anything the guard cannot read literally (expansion, substitution, globs, `~`,
+  redirection, groups, escapes), any other separator, `cd -`, `popd`, a `cd` behind a wrapper, a
+  quoted word that could be a script (a space or a shell character) and a path attached to an
+  option MUST stay denied, as MUST `git worktree add`. Every denial made from that directory MUST
+  name `cd <own worktree>` (omitted only for a path no simple shell quoting can spell).
 
 ### Key Entities
 
