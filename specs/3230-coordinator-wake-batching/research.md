@@ -73,7 +73,7 @@ A first line (R4) wins over a repetition in the same look, and is the only one t
 
 ## R8: When a `stuck` is out of date
 
-**Decision**: the look withdraws an unacknowledged `stuck` before it judges lines, by a pure rule over the start of the silence (from the request id) and what `UnitSupervisor` knows: the unit does not run or is parked, or its session ended or was restarted after that, or its last activity is later. `Row` of the supervisor gets `active_at` and `ended_at`. A new `stuck` is not told while an earlier one of the unit began at or after the worker's last activity.
+**Decision**: the look withdraws an unacknowledged `stuck` before it judges lines, by a pure rule over the start of the silence (from the request id) and what `UnitSupervisor` knows: the unit does not run or is parked, or its session ended or was restarted after that, or its last activity is later by more than a second (#3349: a daemon reports one instant of activity as one second or the next). `Row` of the supervisor gets `active_at` and `ended_at`. A new `stuck` is not told while an earlier one of the unit began at or after the worker's last activity, within the same second of tolerance.
 
 **Rationale**: a look compares states, so it also withdraws after a restart of the orchestrator, as soon as the daemon reports. The second rule covers a later report that names an earlier last activity than the one told of. `stuck_sent_at` is set as today, so the restart of a stuck worker stays the same (FR-019).
 

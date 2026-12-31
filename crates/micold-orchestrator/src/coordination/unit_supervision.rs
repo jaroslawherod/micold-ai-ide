@@ -37,8 +37,9 @@ use super::messages::{asks, pointer_again, store_event_about, turn_end_unseen, M
 use super::outbox::Outbox;
 use super::worker_evidence::name_failure;
 use micold_core::coordination::unit_ladder::{
-    assess, check_reset, ladder_step, refuse_restart_while_alive, stable, ActivityReport,
-    ActivityVerdict, Ladder, LadderCause, LadderStep, ResetFacts, BREAKER, STUCK_AFTER_SECS,
+    active_after, assess, check_reset, ladder_step, refuse_restart_while_alive, stable,
+    ActivityReport, ActivityVerdict, Ladder, LadderCause, LadderStep, ResetFacts, BREAKER,
+    STUCK_AFTER_SECS,
 };
 use micold_core::sessions::agent_run::AgentRunState;
 use serde_json::json;
@@ -977,7 +978,7 @@ pub(super) fn silence_of(message: &NewMessage) -> Option<(&str, i64)> {
     Some((unit, since.parse().ok()?))
 }
 
-/// Whether the coordinator of `unit` has a `stuck` of a silence that began at or after `last`, its
+/// Whether the coordinator of `unit` has a `stuck` of a silence that no activity followed up to `last`, its
 /// last activity: the worker did nothing since. What cannot be read is not told of.
 fn told_silence(env: &MessageEnv<'_>, unit: &StoredUnit, last: i64) -> bool {
     let id = unit.record.id.as_str();
@@ -985,7 +986,7 @@ fn told_silence(env: &MessageEnv<'_>, unit: &StoredUnit, last: i64) -> bool {
     all.is_ok_and(|all| {
         all.iter()
             .filter_map(|(m, _)| silence_of(&m.message))
-            .any(|(of, since)| of == id && since >= last)
+            .any(|(of, since)| of == id && !active_after(last, since))
     })
 }
 
@@ -1473,6 +1474,16 @@ mod tests {
             assert!(matches!(silent_since(&r, 100, 161), UnitAction::Emit(_)));
             r.sup = UnitSupervisor::new(BREAKER, 60);
             assert_eq!(silent_since(&r, 0, 200), UnitAction::None);
+            assert_eq!(stucks(&r), 1);
+        }
+
+        /// #3349: the daemon reads one instant of activity as one second or the next.
+        #[test]
+        fn a_second_of_jitter_in_the_last_activity_is_no_new_silence() {
+            let mut r = rig();
+            assert!(matches!(silent_since(&r, 100, 161), UnitAction::Emit(_)));
+            r.sup = UnitSupervisor::new(BREAKER, 60);
+            assert_eq!(silent_since(&r, 101, 200), UnitAction::None);
             assert_eq!(stucks(&r), 1);
         }
 
