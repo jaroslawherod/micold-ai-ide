@@ -35,7 +35,8 @@ fn agent(jobs: &Path) -> String {
         r#"#!/bin/sh
 jobs='{}'/$(basename "$PWD")
 mkdir -p "$jobs"
-printf '%s\n' "$@" > "$jobs/arguments"
+printf '%s\n' "$@" > "$jobs/arguments.tmp"
+mv "$jobs/arguments.tmp" "$jobs/arguments"
 while :; do
     for job in "$jobs"/*.job; do
         [ -f "$job" ] || continue
