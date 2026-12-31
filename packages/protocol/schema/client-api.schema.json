@@ -4815,6 +4815,24 @@
           "type": "object"
         },
         {
+          "description": "Whether the cluster has room now for the larger size of an open proposal (#3079 FR-018);\nanswered `proposal_room`. Refused `not_open` or `not_a_larger_size`. Every role.",
+          "properties": {
+            "proposal": {
+              "description": "The proposal's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "get_proposal_room",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "proposal"
+          ],
+          "type": "object"
+        },
+        {
           "description": "How the workers of a project run: its values, the open proposals and the changes (#2996\nFR-031); answered `worker_settings`. Refused `not_found`. Every role.",
           "properties": {
             "before": {
@@ -12982,6 +13000,26 @@
         }
       ]
     },
+    "RoomAnswer": {
+      "description": "Whether the cluster has room for a proposed larger size now (#3079 FR-018).",
+      "oneOf": [
+        {
+          "const": "room",
+          "description": "There is room. No version answers this yet (FR-021).",
+          "type": "string"
+        },
+        {
+          "const": "no_room",
+          "description": "There is none.",
+          "type": "string"
+        },
+        {
+          "const": "unknown",
+          "description": "It is not known.",
+          "type": "string"
+        }
+      ]
+    },
     "RoomKind": {
       "description": "A kind of room (#2956).",
       "oneOf": [
@@ -15191,6 +15229,39 @@
             "type",
             "outcome",
             "question"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `get_proposal_room` (#3079).",
+          "properties": {
+            "answer": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/RoomAnswer"
+                }
+              ],
+              "description": "Whether there is room now. It reserves nothing."
+            },
+            "at": {
+              "description": "When that was, Unix seconds.",
+              "format": "int64",
+              "type": "integer"
+            },
+            "proposal": {
+              "description": "The proposal's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "proposal_room",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "proposal",
+            "answer",
+            "at"
           ],
           "type": "object"
         },
