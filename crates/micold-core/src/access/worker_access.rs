@@ -10,7 +10,7 @@ use crate::workspaces::project_registry::GitIdentity;
 
 /// Where the user guide says how a daemon gets a git author of its own.
 pub const DAEMON_AUTHOR_GUIDE: &str =
-    "https://jaroslawherod.github.io/micold-ai-ide/user-guide/daemon-configuration.html#git-author-of-a-session";
+    "https://jaroslawherod.github.io/micold-ai-ide/admin-guide/daemon-configuration.html#git-author-of-a-session";
 
 /// What is known of one thing a start needs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

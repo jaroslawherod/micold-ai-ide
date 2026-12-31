@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-29
 
-**Status**: Draft
+**Status**: Closed 2026-12-31 — shipped in PRs #3246, #3308
 
 **Input**: Issue #3061, "M2: The owner sees each step" (parent epic #3059), quoted in full in `autopilot.yml`.
 It builds on #3060 (`specs/3060-project-flows/`) and #2900 (`specs/2900-attach-unreported-pr/`), both merged.
