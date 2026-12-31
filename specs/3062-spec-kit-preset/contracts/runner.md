@@ -10,16 +10,30 @@ today's answers word for word.
 | `flow <name> [brief\|label\|text\|answer]` | keeps flow and reason | a name that `flows` lacks; outside `choose-flow`, unless no flow is known |
 | `done choose-flow/<n>` | as today | before `flow` was called |
 | `choose` | in Plan: forgets the flow, gives `choose-flow` again, then `write-plan`; the column stays Plan | in another column (`report the plan as invalid first`); while a step runs |
+| `answered` | as today; also without a stop, when a prompt or skill step is in hand: the coordinator's answer has come, the step gets its whole time again, no attempt is counted | for a command or a review in hand, or nothing in hand |
 | `at plan` | as today; the answer adds: when the flow itself does not fit, call `choose` | |
 
 ## Answers
 
 | When | Answer |
 |---|---|
-| Implement is through and a step of `open-pr` applied | `wait: report the pull request`, as today |
-| Implement is through and none did | `wait: report that the work is done`: call the tool `report_done` with `succeeded` and what was done, without a pull request; then end the turn |
+| Implement is through and *no pull request* (below) holds | `wait: report that the work is done`: call the tool `report_done` with `succeeded` and what was done, without a pull request; then end the turn |
+| Implement is through in every other case | `wait: report the pull request`, as today; after a return with `again` |
 | a step with `of` is given and files are uncommitted | the line that `check` and `review` have today |
 | `done` or `verdict clean` of a step with `of` | refused while files are uncommitted; else passed, and the commit to make now: `git commit --allow-empty` with the trailer `Micold-Flow-Passed: <step> <digest>` |
+
+**No pull request** holds when all of these do:
+
+1. `returned` in the journal is null: a task that came back has a pull request, whatever steps this visit gave.
+2. Each step of `open-pr` with part `default` fails its condition for `flow` or for `labels`. A condition for `paths` does not count: a pull request without such a file is still one.
+3. No step of `open-pr` with part `replace` passed in this visit.
+
+A project's `before` and `after` do not count. An unconditional `replace` and a `skip` of `open-pr` would take the default steps out of the bundle, and with them what 2 reads, so the
+check refuses both for a preset with named flows ([preset.md](preset.md)). `returned merged` begins a new visit with `returned` null; its flow has a step of `open-pr` that applies, so the pull
+request is asked for.
+
+**An answer that comes late.** A step that asks (`choose-flow`, `clarify`, `triage-red` and others) tells in its text: when the answer has come, call `answered`, then `next`, and go on with the step where it
+was. A new session gives the step its time anyway, as today. A worker that called `done` too late and was stopped has its answer already: it calls `answered`, `next` and `done`, and does not ask again.
 
 ## Work that is already there
 

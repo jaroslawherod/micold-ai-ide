@@ -10,12 +10,13 @@ Adds to [#3060's flow-files.md](../../3060-project-flows/contracts/flow-files.md
 - `step.toml` of a `prompt` or `skill` step may have
   - `needs = ["<skill>"]`: skills of the project that its text uses. Frozen with the task as `task-flow:<skill>`. It does not make the step an agent.
   - `of = ["specs/*/spec.md"]`, also on a `review`: the documents the step is about, globs in the harness repository. Only on steps of `write-plan`, `review-plan` and `build`.
-- `skip` and an unconditional `replace` take the place of every default step of the action; a `replace` with conditions only where they match.
+- `skip` and an unconditional `replace` take the place of every default step of the action, but are refused for `open-pr` (below); a `replace` with conditions only where they match.
 
 | Mistake | Reason text |
 |---|---|
 | skill that a step of the preset needs is not there | `the preset "spec-kit" needs the skill "<name>", which .claude/skills does not have: see "Install Spec Kit" in docs/user-guide/project-flows.md`, at the line of `preset`, one for each |
 | the same for a project's own or copied step | `skill "<name>" does not exist` at its `step.toml`, as before |
+| `open-pr` with `skip`, or a `replace` without conditions, under a preset with named flows | `open-pr cannot be skipped or replaced for every flow: name the flows in replace.flow` |
 | `needs` on a command or review, `of` on a command or in another action | `a <kind> cannot state <key>` / `of has no use in <action>` |
 
 A project's file of a flow that uses a list or one of the two keys gives a bundle of format 2.
@@ -45,44 +46,44 @@ As [bundle.md](../../3060-project-flows/contracts/bundle.md) with: `format` 2; `
 
 ## Steps
 
-*Kind*: p prompt in the conversation, r review by a fresh agent, c command. *From*: where today's text or rule comes from. Steps without a new name are those of `light`.
+*Kind*: p prompt in the conversation, r review by a fresh agent. *Min*: `harness.minutes`, stated in each `step.toml` (at most 120, and 30 in `hand-off`). *From*: where today's text or rule comes from. Steps without a new name are those of `light`.
 
-| Action | Step | Flows | Kind | Does | From |
-|---|---|---|---|---|---|
-| ready | `ready` | all | p | | |
-| choose-flow | `choose-flow` | all | p | *Labels* below; asks, or calls `flow <name> <why>` and writes the one flow label | flows/choose.md, issue.sh |
-| prepare | - | | | | |
-| write-plan | `plan-for-flow` | all | p | the plan that the flow asks for; for `milestone` from `milestones`; for a flow that does not fit: `choose` | flows/*.md, tasks/bug.md |
-| review-plan | `review-plan` | all | r | does the plan fit issue and flow, does each acceptance line have a test | new |
-| build | `specify` | design | p, of spec | `speckit-specify`; the folder is `specs/<issue>-<name>` | tasks/spec.md |
-| | `clarify` | design | p, of spec | `speckit-clarify`; answers itself what the repository settles, asks the rest at once | tasks/clarify.md |
-| | `review-spec` | design | r, of spec | rubric spec | rubrics/spec.md |
-| | `design-plan` | design | p, of plan | `speckit-plan` | tasks/plan.md |
-| | `review-design` | design | r, of plan | rubric plan | rubrics/plan.md |
-| | `design-tasks` | design | p, of tasks | `speckit-tasks`, `speckit-tdd-plan`, `speckit-analyze`; milestones, few and large | tasks/tasks.md, milestones.md, milestone-format.md |
-| | `review-tasks` | design | r, of tasks | rubric tasks | rubrics/tasks.md |
-| | `patch-spec` | bugfix | p, of record and spec | reproduce; `speckit-bugfix-report`, `-patch`, `-verify` | tasks/bugfix.md |
-| | `review-patch` | bugfix | r, of record and spec | rubric bug | rubrics/bug.md |
-| | `fix` | bug, bugfix, chore | p | reproduce, failing test first, least fix, limits of size | tasks/bug.md, chore.md |
-| | `implement-milestone` | milestone | p | `speckit-implement`, `speckit-tdd-run`; this milestone only; ticks its tasks | tasks/implement.md, verify.md |
-| | `close-spec` | milestone | p | asks `milestones` whether it is the closing one; then `speckit-converge`, `speckit-tdd-verify`, status Closed; else it is done | tasks/close.md |
-| | `write-epic-plan` | plan | p | the plan in the epic, or in `specs/<epic>-<name>/plan.md` with `plan:file`; ends with `epic check` | tasks/plan-epic.md, split-milestones.md |
-| check | - | | | nothing until the project names its command | |
-| review | `review` | bug, bugfix, milestone | r | correctness | code review of today |
-| | `review-chore` | chore | r | correctness; for documents alone truth and completeness | tasks/docs-only.md |
-| | `review-milestone` | milestone | r | conformance to the milestone, its documents and the constitution | rubrics/conformance.md |
-| | `review-documents` | design | r | the documents together: truth, completeness, no product code | tasks/close.md, 4 |
-| | `review-epic` | plan | r | rubric epic-plan, read where the plan stands | rubrics/epic-plan.md |
-| | `seal-epic` | plan | c | `epic seal` | new |
-| open-pr | `open-flow-pr` | all but plan | p | title and text; asks `milestones` once more in `milestone` | tasks/pr.md |
-| | `open-flow-pr` | plan, label `plan:file` | p | the same | |
-| on-red | `triage-red` | all | p | class first, then code, `rerun` or the coordinator | tasks/red-ci.md, ci.md |
-| on-changes, on-conflict | of `light` | all | p | | |
-| hand-off | `hand-off` | bug, bugfix, chore | p | | |
-| | `hand-off-design` | design | p | leaves the issue open, reports every milestone and the one to queue | tasks/handoff.md |
-| | `hand-off-milestone` | milestone | p | not the closing one: the next to queue; the closing one: `hand-off`'s way | tasks/handoff.md |
-| | `create-epic-issues` | plan | p | `epic issues` | tasks/create-tasks.md |
-| | `update-epic` | bug, bugfix, chore, milestone | p | `epic progress`, when the hand-off closed the issue | issue.sh |
+| Action | Step | Flows | Kind | Min | Does | From |
+|---|---|---|---|---|---|---|
+| ready | `ready` | all | p | 30 | | |
+| choose-flow | `choose-flow` | all | p | 30 | *Labels* below; asks, and goes on by `answered` when the answer has come; calls `flow <name> <why>` and writes the one flow label | flows/choose.md, issue.sh |
+| prepare | - | | | | | |
+| write-plan | `plan-for-flow` | all | p | 60 | the plan that the flow asks for; for `milestone` from `milestones`; for a flow that does not fit: `choose` | flows/*.md, tasks/bug.md |
+| review-plan | `review-plan` | all | r | 30 | does the plan fit issue and flow, does each acceptance line have a test | new |
+| build | `specify` | design | p, of spec | 60 | `speckit-specify`; the folder is `specs/<issue>-<name>` | tasks/spec.md |
+| | `clarify` | design | p, of spec | 60 | `speckit-clarify`; answers itself what the repository settles, asks the rest at once, works on what does not depend on it, and goes on by `answered` when the answer has come | tasks/clarify.md |
+| | `review-spec` | design | r, of spec | 60 | rubric spec | rubrics/spec.md |
+| | `design-plan` | design | p, of plan | 120 | `speckit-plan` | tasks/plan.md |
+| | `review-design` | design | r, of plan | 60 | rubric plan | rubrics/plan.md |
+| | `design-tasks` | design | p, of tasks | 120 | `speckit-tasks`, `speckit-tdd-plan`, `speckit-analyze`; milestones, few and large | tasks/tasks.md, milestones.md, milestone-format.md |
+| | `review-tasks` | design | r, of tasks | 60 | rubric tasks | rubrics/tasks.md |
+| | `patch-spec` | bugfix | p, of record and spec | 120 | reproduce; `speckit-bugfix-report`, `-patch`, `-verify` | tasks/bugfix.md |
+| | `review-patch` | bugfix | r, of record and spec | 60 | rubric bug | rubrics/bug.md |
+| | `fix` | bug, bugfix, chore | p | 120 | reproduce, failing test first, least fix, limits of size | tasks/bug.md, chore.md |
+| | `implement-milestone` | milestone | p | 120 | `speckit-implement`, `speckit-tdd-run`; this milestone only; ticks its tasks, one commit for each, so a step given again goes on there | tasks/implement.md, verify.md |
+| | `close-spec` | milestone | p | 120 | asks `milestones` whether it is the closing one; then `speckit-converge`, `speckit-tdd-verify`, status Closed; else it is done | tasks/close.md |
+| | `write-epic-plan` | plan | p | 120 | the plan in the epic, or in `specs/<epic>-<name>/plan.md` with `plan:file`; ends with `epic check` | tasks/plan-epic.md, split-milestones.md |
+| check | - | | | | nothing until the project names its command | |
+| review | `review` | bug, bugfix, milestone | r | 30 | correctness | code review of today |
+| | `review-chore` | chore | r | 60 | correctness; for documents alone truth and completeness | tasks/docs-only.md |
+| | `review-milestone` | milestone | r | 60 | conformance to the milestone, its documents and the constitution | rubrics/conformance.md |
+| | `review-documents` | design | r | 60 | the documents together: truth, completeness, no product code | tasks/close.md, 4 |
+| | `review-epic` | plan | r | 60 | rubric epic-plan, read where the plan stands. With `$MICOLD_FLOW_PROGRAM` set it reads by `epic read <n>` and ends its answer with `Read: <digest>` | rubrics/epic-plan.md |
+| | `seal-epic` | plan | p | 30 | `epic seal <n> --reviewed <digest>` with the digest that the reviewer named. Refused because the text is another one: `failed`, then `git commit --allow-empty` and `next`, which gives `review-epic` again | new |
+| open-pr | `open-flow-pr` | all but plan | p | 30 | title and text; asks `milestones` once more in `milestone` | tasks/pr.md |
+| | `open-flow-pr` | plan, label `plan:file` | p | 30 | the same | |
+| on-red | `triage-red` | all | p | 120 | class first, by the verdict of a project's step before it when there is one; then code, `rerun` or the coordinator | tasks/red-ci.md, ci.md |
+| on-changes, on-conflict | of `light` | all | p | 120 | | |
+| hand-off | `hand-off` | bug, bugfix, chore | p | 30 | | |
+| | `hand-off-design` | design | p | 30 | leaves the issue open, reports every milestone and the one to queue | tasks/handoff.md |
+| | `hand-off-milestone` | milestone | p | 30 | not the closing one: the next to queue; the closing one: `hand-off`'s way | tasks/handoff.md |
+| | `create-epic-issues` | plan | p | 30 | `epic issues` | tasks/create-tasks.md |
+| | `update-epic` | bug, bugfix, chore, milestone | p | 30 | `epic progress`, when the hand-off closed the issue; for the last one the acceptance lines, then `epic close` or `epic left` | issue.sh |
 
 `of` is: spec `specs/*/spec.md`; plan `specs/*/plan.md`, `research.md`, `data-model.md`, `contracts/**`; tasks `specs/*/tasks.md`; record and spec `specs/*/bugs/**`, `specs/*/spec.md`. Only
 files that the branch changed count.

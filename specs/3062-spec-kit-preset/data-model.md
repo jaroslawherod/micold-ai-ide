@@ -10,7 +10,7 @@ No table and no migration. All of it is JSON that exists today, with keys that a
 | Review rounds | the journal: `rounds`; `StepsReport.rounds`, `StepsView.rounds` | by step `{clean, changes}`; a round is one verdict; a task's number is their sum |
 | Passed work of a document | trailers of the branch's commits | step and digest; [contracts/runner.md](contracts/runner.md) |
 | Milestone list | `specs/<issue>-*/tasks.md` on the default branch | today's section; state from the ticks |
-| Epic's plan, list, status, seal, claim | the epic on GitHub | today's markers, and `plan:reviewed`, `epic-closing`; [contracts/helpers.md](contracts/helpers.md) |
+| Epic's plan, list, status, seal, claim | the epic on GitHub | today's markers, and `plan:reviewed`, `epic-closing`, `epic-left`, `epic-result`; [contracts/helpers.md](contracts/helpers.md) |
 | Repeat of a check | comments of the pull request | marker with check, commit and class |
 | List of moved files | `.claude/skills/speckit-autopilot/moved.toml` | `[[file]]`: `path`, `kind` (`moved`, `own-step`, `boardless`, `dropped`), `now` (for `moved` and `own-step`), `reason` (for `boardless` that has a counterpart in `flow/`, and for `dropped`) |
 | Comparison row | `comparison.md`, its input in `comparison/*.json` | run or task, flow, input, cache write, cache read, output, review rounds, source |

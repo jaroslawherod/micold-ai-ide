@@ -16,8 +16,8 @@ all*: SC-006, and every old daemon would refuse `light` too.
 
 ## R3. A flow without a pull request (concern 2)
 
-**Decision**: no step of `open-pr` applies, so the program asks for `report_done`. **Why**: `board.rs`, `MoveCause::DoneWithoutPr`: a success without a pull request ends the task and its hand-off follows. **Rejected**: *a key `pull_request = false` of a flow*: the steps
-say it already, and `plan:file` would need the opposite.
+**Decision**: when the task did not come back and flow and labels leave out every default step of `open-pr`, the program asks for `report_done`. **Why**: `board.rs`, `MoveCause::DoneWithoutPr`: a success without a pull request ends the task and its hand-off follows. **Rejected**: *a key `pull_request = false` of a flow*: the steps
+say it already, and `plan:file` would need the opposite. *No step of `open-pr` applied in this visit*: true after every return too, since `_stage` gives `on-red`, `check` and `review` alone, so a repaired bug would end as done with its pull request open.
 
 The board does not check that the reviews of such a task passed, as it has no commit to check them for. The program gives the report only after them, and `epic issues` refuses a plan that is not sealed.
 
@@ -52,17 +52,23 @@ The two cases that a list cannot tell are answered by its ticks: a milestone tha
 
 ## R9. Helpers as code
 
-**Decision**: `epic`, `milestones` and `rerun` in the program. **Why**: *never twice*, *counted for each commit* and *only this line changes* are not kept by a text; today they are scripts too. Only `gh api`, so that a stand-in is small and today's cloud threads, whose `gh` has REST alone, can use it. **Rejected**: *scripts in step
+**Decision**: `epic`, `milestones` and `rerun` in the program. **Why**: *never twice*, *counted for each commit* and *only this line changes* are not kept by a text; today they are scripts too. Only `gh api`, so that a stand-in is small. **Rejected**: *scripts in step
 folders*: five steps would need copies, and the boardless skill a path into them. *The orchestrator does it*: the board would learn epics (out of scope).
 
 **Claim by a comment**: GitHub has no lock and no conditional edit of an issue; comment ids are in one order for all readers. A label or the status line is written by both and tells neither who was first.
 
-**The seal**: in the issue there is no commit to hold a verdict, so a text changed after its review would be used. A digest in the epic closes that, for boardless runs too.
+**The seal**: in the issue there is no commit to hold a verdict, so a text changed after its review would be used. A digest in the epic closes that, when it is the digest of what the reviewer read: one taken at the time of the seal would bless a text changed between the two. So the reviewer names it, and sealing is a prompt step, as a command step has a
+fixed call and cannot be told the digest. **Rejected**: *the reviewer seals*: a review writes nothing.
+
+**Stops between two writes**: GitHub has no transaction, so each write has a marker or a state that tells it is there, and the claim ends last. **Rejected**: *the claim alone*: after the rest was filed the total has risen, and a second run would neither find its claim nor
+file, comment or count the same.
 
 ## R10. Reading moved files in a boardless run (concern 6)
 
-**Decision**: relative links in the old places, and wrappers with today's arguments for the two scripts. **Why**: the skill, prompts already written and running threads name old paths; one copy stays. A checkout has skill and links from the same commit. **Rejected**: *new paths in the skill*: a run under way read the old
-text. *A file that says where the new one is*: one more read in every review, and a subagent that gets it as rubric reviews by nothing. *Copies with a check of equality*: the issue forbids them.
+**Decision**: relative links in the old places for the rubrics; the scripts and texts for an epic stay, as a listed exception. **Why**: the skill, prompts already written and running threads name old paths; one copy stays. A checkout has skill and links from the same commit. **Rejected**: *new paths in the skill*: a run under way read the old
+text. *A file that says where the new one is*: one more read in every review, and a subagent that gets it as rubric reviews by nothing. *Copies with a check of equality*: the issue forbids them. *`plan-tasks.sh` and `issue.sh` as calls of `micold-flow epic`*: other input (YAML), a dry run, Jira with
+exit 3, no seal, and one call that closes issue and epic where the framework has two with a judgement between them. All of it would have to go into the framework, or the skill's plan flow be rewritten for its last weeks. The spec allows
+the exception where a boardless run needs another text (FR-018), and the issue where cloud threads need it.
 
 `Checkout` in `files.py` refuses links below a skill or step that a flow uses. No flow uses `speckit-autopilot`, and `flow/` itself gets no link.
 

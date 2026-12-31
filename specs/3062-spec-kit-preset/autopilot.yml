@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-ituxf5
 started: 2026-12-31
 phase: plan
-next_step: "Round 1 of the plan review (prompt in the scratchpad, plan-prompt.txt), then its fixes, then the tasks unit"
+next_step: "Round 2 of the plan review, scoped (prompt in the scratchpad, plan-review-2-prompt.txt), then the tasks unit"
 prs: []
 milestones: []
 tasks:
@@ -158,7 +158,7 @@ decisions:
   - id: D19
     phase: plan
     question: "How do boardless runs read what moved?"
-    answer: "Through relative links in the old places, wrappers for two scripts, one list with a test"
+    answer: "Through relative links in the old places; the scripts and texts for an epic stay as a listed exception; one list with a test"
     by: agent-resolved
     evidence: "research.md R10"
   - id: D20
@@ -173,6 +173,12 @@ decisions:
     answer: "A new job for three files of client-e2e-real; they run by hand only today"
     by: agent-resolved
     evidence: "research.md R13; mise.toml, client-e2e-real"
+  - id: D22
+    phase: plan
+    question: "Do plan-tasks.sh and the epic part of issue.sh become calls of micold-flow epic?"
+    answer: "No, they stay boardless exceptions until M4 of #3059; both kinds of runs share the markers, held by a test"
+    by: agent-resolved
+    evidence: "spec.md, FR-018; plan review round 1, F4; research.md R10"
 reviews:
   - review: Spec review
     round: 1
@@ -192,17 +198,11 @@ reviews:
     snapshot: "0d5130b3bb77fad0e92027f008b8ce6a9f49accb:bf0dd6bdd34a5e958ea97066fc9cfa46b5f51ebe"
     head: bf0dd6bdd34a5e958ea97066fc9cfa46b5f51ebe
     verdict: "CLEAN: 3 MINOR, all fixed in the clarify unit"
-  - review: Plan review
-    round: 1
-    scope: design
-    snapshot: "84526b2bd0355e51d94abb2dea3963519771e93a:3ede7f96f77d0385fae6f0811855223016eb8bab"
-    head: 3ede7f96f77d0385fae6f0811855223016eb8bab
-    verdict: "pending: round 1 is not run yet"
 declined: []
 handover: |
-  Done: plan, research, data model, contracts, screens and quickstart are written and committed.
-  Next: the orchestrator runs round 1 of the plan review (opus) with /tmp/scratch-3062/plan-prompt.txt; a plan unit
-  checks and fixes the findings, records the verdict, and sets next_step to tasks unit.
+  Done: round 1 of the plan review found 1 BLOCKER, 5 MAJOR and 2 MINOR; all are fixed in plan.md, research.md, data-model.md and contracts/.
+  Next: the orchestrator runs round 2, scoped, with /tmp/scratch-3062/plan-review-2-prompt.txt (sonnet); a unit records the verdict,
+  fixes what it finds, and sets next_step to tasks unit.
 escalation: None.
 followups: []
 phase_times:

@@ -102,9 +102,14 @@ What a rubric or a rule loses or what the board does instead is listed in [resea
 - `flow <name> [<why>]` takes only the preset's names; `done` of `choose-flow` is refused before it. The reason is `brief`, `label`, `text` or `answer`.
 - **Changed choice** (concern 3): in Plan, also after a plan was reported invalid, `choose` gives `choose-flow` again and then Plan's steps. The board
   needs nothing: the task is in Plan already. The answer to `at plan` names the call, so the worker's instructions do not change.
-- **No pull request** (concern 2): when no step of `open-pr` applied in this visit, the end of Implement says `wait: report that the work is done`
-  and names `report_done` with `succeeded`. The board already ends such a task as `DoneWithoutPr` and runs its hand-off. For `plan` the steps of
-  `open-pr` have the condition `labels = ["plan:file"]`, so the two places of the plan are one flow.
+- **No pull request** (concern 2): the end of Implement says `wait: report that the work is done` and names `report_done` with `succeeded` only when the task did
+  not come back (`returned` is null) and each default step of `open-pr` fails its condition for flow or labels. It is read from flow and conditions, not from what ran:
+  after a return no step of `open-pr` is given out in any flow, so *none applied* would end a red pull request as done. After `returned red`, `changes` or
+  `conflict` the answer is always `wait: report the pull request again`, as today. The board already ends a task without a pull request as `DoneWithoutPr` and runs
+  its hand-off. For `plan` the default step has the condition `labels = ["plan:file"]`, so the two places of the plan are one flow. The exact rule, also for a
+  project's own steps of `open-pr`: [contracts/runner.md](contracts/runner.md), *Answers*.
+- **An answer that comes late**: `answered` also gives the prompt step in hand its time anew (today it is refused without a stop), so a question asked in `choose-flow` or
+  `clarify` costs no attempt and no second question.
 - Steps of other flows are passed over as conditions are today, so an older reader of the journal understands them.
 
 ### 4. What the board shows and requires (FR-014, FR-015, FR-023; concern 7)
@@ -141,12 +146,17 @@ colour for a flow; **R-CARD-1** (`#cards`), **R-ICON-1**, **R-ICON-2** (`#iconog
 ### 6. Work on GitHub that must happen once (FR-009, FR-026, FR-027)
 
 New modules `flow/micold_flow/github.py` (calls `gh api`), `epic.py`, `milestones.py` and `rerun.py`, called as `micold-flow epic …`, `milestones …` and `rerun …`. Not tied to a
-journal, so today's skill calls them too. Contract: [contracts/helpers.md](contracts/helpers.md).
+journal. Today's skill keeps its own scripts for an epic until M4 of #3059 (7); the markers in the epic are the same. Contract: [contracts/helpers.md](contracts/helpers.md).
 
-- `epic check|seal|issues|progress`: form and limits of the plan (today's text form, so epics planned before the move stay usable), the digest of the
+- `epic check|read|seal|issues|progress|close|left`: form and limits of the plan (today's text form, so epics planned before the move stay usable), the digest of the
   reviewed text, one issue for each milestone, the status line and the end of the epic. Issues are found again by today's marker in a list, not in GitHub's
-  search, which lags. `seal` runs as a command step behind the review, and `issues` refuses a plan whose text is no longer the sealed one.
+  search, which lags.
+- **The seal is of what was reviewed.** `epic read` gives the reviewer the plan and its digest from one reading; the reviewer names the digest in its answer; `epic seal <n>
+  --reviewed <digest>` refuses when the epic has another text by then, and writes that digest, not a new one. `issues` refuses a plan whose text is no longer the sealed
+  one. A refused seal brings the review back (step `seal-epic`: `failed`, an empty commit, `next`), since a review counts for one commit.
 - **Two hand-offs at once** see all issues closed: each writes a claim as a comment, and only the one with the lowest number goes on.
+- **A hand-off that stops half way** of the end of an epic: the issue for what is left, the result and the claim have markers, each write is looked for before it is made, and the claim
+  ends last. So the next run finds how far it came, does the rest, and stays with the outcome that was begun.
 - `rerun <check> --class ci|flaky --evidence <line>` counts the repeats of a check for a commit by its own comments on the pull request, refuses one too many, writes
   class and evidence, asks for the repeat and returns once GitHub lists the new run. The runtime then reads the checks as today.
 - **A project's own verdict** (FR-009) is a step `before` of `on-red`; `triage-red` says that it wins over the worker's own reading.
@@ -156,17 +166,33 @@ journal, so today's skill calls them too. Contract: [contracts/helpers.md](contr
 - The six rubrics become `rubric.md` of the preset's review steps, without what names this repository; the constitution, which each of them asks for, has
   most of that already. In their old place stands a **relative link** to the new file. So the skill, its prompts and a run whose texts were read before the move
   find them, and there is one copy. A branch from before the move has its own old files, and gets links with its next merge of `main`.
-- `plan-tasks.sh` and the epic part of `issue.sh` become calls of `micold-flow epic` with today's arguments and output. `brief.py` keeps what reads ledgers, and
-  takes milestones from `milestones.py`.
+- **What an epic needs stays in the skill as a listed exception** (FR-018): `plan-tasks.sh`, the epic part of `issue.sh` (`plan`, and what `done` does to the epic),
+  `render_plan` of `schema.py`, `schemas/plan.yml`, `tasks/plan-epic.md`, `tasks/create-tasks.md` and `flows/plan.md` do not change and have kind `boardless` in the list below. The reason stands there: a boardless
+  run starts from a YAML template with a dry run, knows Jira (exit 3), has no step that seals, and closes the epic in the one call that closes the issue (`EPIC_CLOSED`), without the check of
+  its acceptance lines. As calls of `micold-flow epic` they would need all of this in the framework, for a skill that M4 of #3059 removes. Only the rubric is shared.
+- **The two kinds of runs meet in one epic**: section, markers, list and status line are the same, and what only the framework writes (seal, claim, result) leaves the scripts' parsing alone. A test holds this both
+  ways: issues made by `epic issues` are `exists` for `plan-tasks.sh`, and the reverse; `issue.sh done` and `epic progress` count the same. An epic closed by a boardless run is closed for `epic progress`: it changes nothing.
+  A plan from a boardless run has no seal, so a `plan` task on the board reviews it before it adds issues.
+- `brief.py` keeps what reads ledgers, and takes milestones from `milestones.py`.
 - `.claude/skills/speckit-autopilot/moved.toml` lists every file of the skill, of `scripts/autopilot/` and of `autopilot-issue` once, with its kind.
   `scripts/tests/autopilot-moved.test.sh` holds: the list is complete; each old path that the skill named before the move still leads to a file; nothing
   outside `flow/` repeats a passage of a moved file (6 lines in a row), but for the listed exceptions, each with its reason.
 
 ### 8. This repository as a user (FR-016, FR-020, FR-021; stories 4 and 5)
 
-`.micold/flow/flow.toml` states `spec-kit` and has: `check` (replace) `scripts/autopilot/scoped-gate.sh`, then for `docs/**` the documentation check; `review` (after) the visual review
-with the paths of `visual-change.sh`; `on-red` (before) `scripts/ci/ci-triage.sh`; `open-pr` (before) the title rules. `.micold/prompts/worker.md` is removed: all it says is
-in the runtime's instructions or the preset. `flow.test.sh` runs `micold-flow check` on it with `flow/` of the same commit.
+`.micold/flow/flow.toml` states `spec-kit` and has these own steps. A command step ends with 1 for *no* and anything else but 0 for *could not run*, which stops the flow, so the
+scripts are not called bare; each wrapper is `run.sh` in its step's folder, and the scripts stay as they are.
+
+| Action | Step | Kind | Does |
+|---|---|---|---|
+| `check` (replace) | `scoped-gate` | command, 120 minutes | first asks Git for the merge base with `origin/main`: none ends with 2. Then `scripts/autopilot/scoped-gate.sh`: 0 stays 0; 126, 127 and 128 or more (a tool is missing, a signal) become 2; every other end (`cargo fmt` 1, clippy and tests 101, a suite's own number) becomes 1 |
+| `check` (after), `paths` `docs/**`, `specs/**`, `.claude/**` | `docs-check` | command, 5 minutes | `scripts/checks/check-doc-set-complete.sh origin/main HEAD`: its 0, 1 and 2 mean the same already |
+| `review` (after), the paths of `visual-change.sh` | `visual-review` | review | the design rules |
+| `on-red` (before) | `ci-triage` | command, 10 minutes | finds the open pull request of the branch with `gh api`, calls `scripts/ci/ci-triage.sh <pr>` and prints its verdict. Ends with 0 for every verdict, also `CODE`, for which the script ends with 1: a verdict is no failed attempt, and `triage-red` acts on it. No pull request, or no verdict in the output: 2 |
+| `open-pr` (before), `flow` all but `plan`; once more for `plan` with the label `plan:file` | `title-rules` | prompt, 10 minutes | the rules for titles |
+
+`triage-red` reads `CODE` as *code*, `KNOWN_FLAKE` as *known flaky* with the issue that the verdict names, `INFRA` as *CI trouble*; a failed check that the verdict lacks it classes itself. `.micold/prompts/worker.md`
+is removed: all it says is in the runtime's instructions or the preset. `flow.test.sh` runs `micold-flow check` on the folder with `flow/` of the same commit, and each wrapper against stand-ins for its script.
 
 It is **pull request 2**, one commit to revert. It stays a draft whose first line says what it waits for: a release with the preset, and the owner's word that the
 install runs it.
@@ -180,27 +206,27 @@ three engines; **T** `scripts/tests`.
 | Requirement | Where | Tests | Milestone |
 |---|---|---|---|
 | FR-001 | 1 | F: bundle, index, `show` and answers of `light` against recorded ones from before; O: the suites of #3060 and #3061 unchanged | M1 |
-| FR-002 | 1, 3 | F: for each flow the walk of `next` equals `show --flow`; no other name; O and B below | M1 to M3 |
+| FR-002 | 1, 3 | F: for each flow the walk of `next` equals `show --flow`; no other name; the end of Implement for each flow, with and without `plan:file`, first and after each of `returned red`, `changes`, `conflict` and `merged`: `report_done` only for `plan` without the label; O and B below | M1 to M3 |
 | FR-003 | preset.md, *Labels* | F: the text of `choose-flow` has each label and contradiction of the spec's table (read from spec.md); O: flow label over type label, a contradiction asked once with no plan before the answer, label written | M1 |
 | FR-004, FR-007 | 5 | F: `milestones` over lists with none, one, all merged and one added; O: design, two milestones, one issue; next one only after the hand-off, with auto-start on; one added on the way; a hand-off given up | M2 |
 | FR-005, FR-006 | 2; R12 | F: order and conditions of each action; F: each point of the old rubrics is in the new one or in R12's list; O | M1 to M3 |
 | FR-008 | 2 | F: no text of the preset tells to merge, approve or wait for CI; O: `report_pr` leads to CI and the task stays the runtime's | M1 |
-| FR-009 | 6 | F: `rerun` over counts, commits, a lower limit, an owner's go-ahead, a check that is no Actions job; O: each class; CI trouble to the board's limit; a report that reads the old failure | M1 |
+| FR-009 | 6 | F: `rerun` over counts (flaky: first yes, second no; CI trouble: two yes, third no), commits, a lower limit, an owner's go-ahead, a check that is no Actions job; O: each class; a red `bug` whose check is run again, whose worker then reports the pull request with `report_pr` and is in CI again, never `report_done`; CI trouble to the board's limit; a report that reads the old failure | M1 |
 | FR-010 | 2 | F: `test_general.py` | M1 |
 | FR-011 | 2 | F: no skill, one missing, all missing: every name in one answer; O: refused start with the same text; B | M1 |
 | FR-012 | 1 | F: mistakes for flow names, `copy` of a preset's step; O: `get_project_flow` equals `show --json` | M1 |
 | FR-013 | 2 | F: passed work kept over a new visit, a deleted journal and a changed document; O: a design whose worker gets a new pod | M2 |
 | FR-014 | 3, 4 | C: view and `missing` before and after the choice; O: a report with only the own flow's steps passed; W, B | M1 |
 | FR-015 | 4 | W, B | M1 |
-| FR-016, FR-021 | 8 | T: `check` on the own files, also with a mistake put in; O: a task with a copy of them, a change in the client's sources and one elsewhere | M5; the copy as a fixture from M4 |
-| FR-017, FR-018 | 7 | T: `autopilot-moved.test.sh`, each rule with a case that breaks it | M4 |
+| FR-016, FR-021 | 8 | T: `check` on the own files, also with a mistake put in; each wrapper against a stand-in that ends with 0, 1, 2, 101, 127 and by a signal, without a merge base, and a triage of each class; O, with stand-ins for `cargo` and the triage: a task with a copy of them, a change in the client's sources and one elsewhere; a failing test (101) gives the check again after the fix and stops nothing; a red check with verdict `CODE` reaches the fix without a failed attempt | M4 with the copy as a fixture; M5 |
+| FR-017, FR-018 | 7 | T: `autopilot-moved.test.sh`, each rule with a case that breaks it; T: one epic worked on by the scripts and by `micold-flow epic`, both ways (7) | M4 |
 | FR-019 | 7 | T: the suites of the skill; every path from before the move, from a stored list; SC-007 by real runs | M4 |
 | FR-020 | 8 | the order of the pull requests; T: PR 2 reverts clean | M5 |
 | FR-022 | below | O and B | each |
 | FR-023 | 4 | C: rounds over visits and journals; O: rounds and tokens of a finished task, and the line in the hand-off's prompt | M1 |
 | FR-024 | `comparison.md` | T: the numbers of the baseline come out of `scripts/autopilot/compare-runs.py` again from its stored input | M4; rows after M5 |
 | FR-025 | docs | docs build, link check | M1 to M5 |
-| FR-026, FR-027 | 6 | F: each stop half way, a changed plan, more than 12 milestones, two at once; O: scenarios of story 8, in the issue and as a file | M3 |
+| FR-026, FR-027 | 6 | F: `epic issues`, `close` and `left` stopped after each of their writes and run again: nothing twice, nothing missing; a text changed between review and seal, and between seal and `issues`; a changed plan, more than 12 milestones, two at once; O: a plan changed after its review is reviewed again; scenarios of story 8, in the issue and as a file | M3 |
 
 **End to end (FR-022).** `crates/micold-orchestrator/tests/orchestrator/flow_named.rs` (M1), `flow_feature.rs` (M2) and `flow_epic.rs` (M3) walk real tasks from the label to the
 end; the test plays the model by doing what `next` says, and compares each step with `show --flow`. `flow_named_e2e.rs` with `apps/client/e2e/named-flow.spec.ts` does it with the web client: a
@@ -220,7 +246,7 @@ spec asks what the owner sees. Each test is run once with its behaviour taken aw
 | **M1 Named flows; bug, bugfix, chore** (US1, US3, US7) | design 1, 3, 4; the steps of these three flows with their rubrics moved; `rerun`; card, dialog, settings; the CI job; guide | a labelled bug goes to its merged pull request in a project with a file of two lines | PR 1 |
 | **M2 A feature** (US2) | flows `design` and `milestone`, `of`, `milestones`, `given_up`; guide | a feature with two milestones ends with three merged pull requests and one closed issue | PR 1 |
 | **M3 An epic** (US8) | flow `plan`, `epic`, update after an issue; guide | an epic is planned, its issues run, and the last one closes it | PR 1 |
-| **M4 The move** (US5, US6) | links and calls in place of moved files, `moved.toml` and its test, what is dropped, baseline in `comparison.md`, contributor page | the suites of the skill are green and nothing exists twice | PR 1 |
+| **M4 The move** (US5, US6) | links in place of moved files, `moved.toml` and its test, what is dropped, baseline in `comparison.md`, contributor page | the suites of the skill are green and nothing exists twice | PR 1 |
 | **M5 The switch** (US4) | `.micold/flow/`, `worker.md` removed, CI check of the own files | the end-to-end test with this repository's own files | PR 2 |
 
 Why two: FR-020 needs the switch in its own pull request behind a release. All else ships together: a preset without `design` would send features nowhere, and
@@ -236,6 +262,7 @@ conclusion go into `comparison.md` in a last pull request of documents, which al
 |---|---|
 | A real model does not follow a text | What must be exact is a step, a condition or code. The rest is seen in the two real runs, before M4 of the epic removes the skill |
 | A design runs on one model and gets dearer or worse | Measured by the comparison; a project can state a model by a copied step |
+| Two programs write an epic until M4 of #3059 | Same markers, held by a test with one epic for both; the scripts do not change |
 | Links are not followed by a tool | Claude Code's Read, `grep -r` with a named file, `git` and the packing of #3060 follow or keep them; `autopilot-moved.test.sh` reads each through its old path |
 | PR 1 is large | Four milestones reviewed one after the other, each on its own commits; `light` is held by recorded results |
 | The new CI job is slow or flaky | Chromium only, three files, shared build cache; it is not required for changes outside the paths above |
@@ -271,7 +298,7 @@ crates/micold-orchestrator/tests/orchestrator/     # new flow_named.rs, flow_fea
 apps/client/src/features/coordination/TaskSteps.tsx, features/workspaces/ProjectFlowGroup.tsx, i18n/en.json, pl.json
 apps/client/e2e/                                   # new named-flow.spec.ts; task-steps.spec.ts, project-flow.spec.ts
 .claude/skills/speckit-autopilot/                  # links in rubrics/, new moved.toml
-scripts/autopilot/plan-tasks.sh, issue.sh, brief.py; new compare-runs.py
+scripts/autopilot/brief.py; new compare-runs.py
 scripts/tests/                                     # new autopilot-moved.test.sh; flow.test.sh
 .github/workflows/ci.yml, mise.toml
 docs/user-guide/project-flows.md, docs/development/ (new project-flow.md with its docs/SUMMARY.md entry)
