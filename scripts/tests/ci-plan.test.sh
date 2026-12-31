@@ -97,7 +97,8 @@ done
 plan "ci/flakes.yaml runs the triage suite only" '.shell == ["ci-triage.test.sh"] and .rust.crates == [] and (.full | not) and (.docs_only | not)' ci/flakes.yaml
 # #3060: the flow framework: its own suites, the crates whose tests read it, the jobs that build it into images.
 plan "flow/ runs its suites and the crates that read it" '.rust.crates == ["micold-core","micold-orchestrator"] and .kube and (.full | not)
-  and .shell == ["flow-plugin-smoke.test.sh","flow.test.sh"] and .e2e.kube == ["core"]' flow/micold_flow/__init__.py
+  and .shell == ["autopilot-epic-both-ways.test.sh","autopilot-moved.test.sh","flow-plugin-smoke.test.sh","flow.test.sh"]
+  and .e2e.kube == ["core"]' flow/micold_flow/__init__.py
 # #3062: `client e2e real` runs when the plan needs the Rust jobs or the client's: a change under crates/, flow/ or
 # apps/client/. A change of documentation alone selects neither.
 for f in crates/tool/src/lib.rs flow/presets/light.toml flow/steps/build/instructions.md apps/client/src/a.ts apps/client/e2e/x.spec.ts; do
@@ -122,6 +123,10 @@ seeded() {
   out="$(cd "$d" && CI_PLAN_METADATA="$work/metadata.json" "$PLAN" HEAD~1 HEAD 2>/dev/null)"
   check "$1" "$2" "$out"
 }
+# #3062: what moved exists once. A change under flow/ (above) or of an autopilot script runs the check of the list,
+# also where the script has a suite of its own.
+seeded "an autopilot script runs the check of what moved" '.shell == ["autopilot-moved.test.sh","delta.test.sh"]' \
+  scripts/tests/delta.test.sh ':' scripts/autopilot/delta.sh
 seeded "a script a crate reads builds the workspace" '.rust.crates == ["core","daemon","e2e","tool"]' \
   crates/core/tests/t.rs 'include_str!("../../../scripts/alpha.sh")' scripts/alpha.sh
 seeded "a fixture naming only the file name builds no crate" '.rust.crates == [] and (.full | not)' \

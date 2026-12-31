@@ -159,6 +159,7 @@ files = [
     "scripts/autopilot/branch-start.sh",
     "scripts/autopilot/brief.py",
     "scripts/autopilot/checkpoint.sh",
+    "scripts/autopilot/compare-runs.py",
     "scripts/autopilot/context-hook.py",
     "scripts/autopilot/context.py",
     "scripts/autopilot/diff-class.sh",

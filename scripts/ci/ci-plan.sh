@@ -44,7 +44,8 @@
 #   shell        the suites in scripts/tests: the suite of a changed script or test; all of them for
 #                shared helpers, site/**, .gitattributes, mise.toml, workflows, and any script with no suite;
 #                with selected crates, the suites that name one of them (#2463). ci.yml's `shell suites`
-#                job runs this list.
+#                job runs this list. flow/** and scripts/autopilot/** also run autopilot-moved.test.sh (#3062), which
+#                ci.yml's `docs check` job runs on every change.
 #   kube         the existing micold-kube attribute.
 #   e2e          #2826: which e2e jobs the change needs. `full` (every target, all three browsers) for a push, the nightly, a
 #                dispatch, `CI_PLAN_E2E_FULL` (the `run-e2e` label) and every doubt; else the targets scripts/ci/ci-e2e-map.txt
@@ -217,7 +218,10 @@ for p in "${paths[@]}"; do
       # ci/** is data for scripts/ci/ci-triage.sh (#2716): its suite, no crate and no other suite.
       ci/*) add_suite "ci-triage.test.sh" ;;
       # The flow framework (#3060): its own suites, and below the crates whose tests read it.
-      flow/*) add_suite "flow.test.sh"; add_suite "flow-plugin-smoke.test.sh" ;;
+      # #3062: also what holds flow/ and the autopilot scripts together: nothing that moved has a second copy, and
+      # both kinds of runs write one epic.
+      flow/*) add_suite "flow.test.sh"; add_suite "flow-plugin-smoke.test.sh"
+        add_suite "autopilot-moved.test.sh"; add_suite "autopilot-epic-both-ways.test.sh" ;;
       scripts/*.sh)
         s="$(basename -- "$p" .sh).test.sh"
         # A script another script mentions (calls, sources) can break that one's suite: all suites.
@@ -226,6 +230,7 @@ for p in "${paths[@]}"; do
         if [ -f "scripts/tests/$s" ] && [ -z "$users" ]; then add_suite "$s"; else shell_all=true; fi ;;
       *) shell_all=true ;;
     esac
+    case "$p" in scripts/autopilot/*) add_suite "autopilot-moved.test.sh" ;; esac
     # A client path that the Rust side also owns (packages/protocol, package.json) is handled below.
     # #2463: a path the shell suites read builds no crate, unless a file under crates/ names it.
     case "$p" in
