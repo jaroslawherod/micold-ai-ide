@@ -43,6 +43,59 @@ pub fn targets(command: &str, start: &Path) -> Vec<PathBuf> {
     found
 }
 
+/// The strict reading of `command`, for the one place the guard *allows* on the strength of the
+/// text: the commands of a chain joined only by `&&`, each as its words. `None` for anything else,
+/// so that what cannot be read is never allowed: another separator, a redirection, a group, a
+/// comment, an escape, or anything the shell would expand.
+pub fn and_chain(command: &str) -> Option<Vec<Vec<String>>> {
+    let mut chain = Vec::new();
+    let mut words: Vec<String> = Vec::new();
+    let mut word: Option<String> = None;
+    let mut chars = command.trim().chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' => {
+                let word = word.get_or_insert_default();
+                loop {
+                    match chars.next()? {
+                        '\'' => break,
+                        q => word.push(q),
+                    }
+                }
+            }
+            '"' => {
+                let word = word.get_or_insert_default();
+                loop {
+                    match chars.next()? {
+                        '"' => break,
+                        '$' | '`' | '\\' => return None,
+                        q => word.push(q),
+                    }
+                }
+            }
+            '&' => {
+                chars.next_if_eq(&'&')?;
+                words.extend(word.take());
+                if words.is_empty() {
+                    return None;
+                }
+                chain.push(std::mem::take(&mut words));
+            }
+            ' ' | '\t' => words.extend(word.take()),
+            '$' | '`' | '\\' | ';' | '|' | '<' | '>' | '(' | ')' | '{' | '}' | '*' | '?' | '['
+            | ']' | '~' | '#' => return None,
+            c if c.is_control() => return None,
+            c => word.get_or_insert_default().push(c),
+        }
+    }
+    words.extend(word);
+    if words.is_empty() {
+        return None;
+    }
+    chain.push(words);
+    Some(chain)
+}
+
 /// Whether any command in `command` is a git invocation that adds a worktree: `git`, then global
 /// options (`-C <dir>`, `-c k=v`, `--git-dir=…` and the like), then `worktree`, then `add` (R2).
 /// Leading `VAR=value` words, shell keywords and the wrappers in [`WRAPPERS`] are skipped. A mention
@@ -317,6 +370,24 @@ mod tests {
             "",
         ] {
             assert!(!adds_worktree(command), "{command}");
+        }
+    }
+
+    #[test]
+    fn a_strict_chain_is_read_only_when_joined_by_and() {
+        assert_eq!(
+            and_chain("cd '/x y' && git log \"-1\"\n"),
+            Some(vec![
+                vec!["cd".into(), "/x y".into()],
+                vec!["git".into(), "log".into(), "-1".into()]
+            ])
+        );
+        for command in [
+            "", "a;b", "a || b", "a | b", "a & b", "a &", "a &&", "&& a", "a\nb", "a > f", "a < f",
+            "(a)", "{ a; }", "a $B", "a \"$B\"", "a `b`", "a $(b)", "a *", "a ~", "a \\b", "a #b",
+            "a 'b", "a \"b",
+        ] {
+            assert_eq!(and_chain(command), None, "{command:?}");
         }
     }
 
