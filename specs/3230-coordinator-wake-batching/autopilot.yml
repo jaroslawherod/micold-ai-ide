@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: task-62c77695
 started: 2026-12-30
-phase: milestones
-next_step: "milestone M2 in progress"
+phase: done
+next_step: handoff
 prs:
   - pr: 3242
     purpose: design
@@ -24,6 +24,10 @@ prs:
     sha: c8af68176
   - pr: 3312
     purpose: M2
+    state: merged
+    sha: 5e4ef217c
+  - pr: 3326
+    purpose: close
     state: open
 milestones:
   - id: M1
@@ -36,7 +40,7 @@ milestones:
     tasks: "T017-T026"
     tier: full
     deliverable: "Out-of-date stuck and capacity_free leave the inbox and are not repeated (US4)"
-    state: in-review
+    state: done
     pr: 3312
 tasks:
   - id: spec
@@ -70,7 +74,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: handover
+    state: done
     gates:
       - gate: "scoped-gate.sh in parts: fmt, clippy of micold-core and micold-orchestrator, their tests by filter (this pod does not survive whole crates)"
         status: run
@@ -92,11 +96,11 @@ tasks:
     model: sonnet
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: "scoped-gate.sh in parts: fmt, clippy of micold-core and micold-orchestrator, targeted tests (the pod does not survive whole crates)"
         status: run
-        result: pending
+        result: "fmt and clippy clean, 148 targeted orchestrator tests passed on 34d5cc80f; CI passed, PR 3312 merged"
       - gate: "client e2e, ui-review, visual pass"
         status: excluded
         reason: no client change
@@ -106,6 +110,25 @@ tasks:
       - gate: full gate
         status: excluded
         reason: CI on the PR runs it
+  - id: close
+    unit: Close 3230
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: "fmt, clippy of micold-core and micold-orchestrator, quickstart A, the renamed core test"
+        status: run
+        result: "clean; 11 + 1 + 278 + 7 + 1 passed"
+      - gate: "doc-set and criteria-observables"
+        status: run
+        result: "complete; pass, spec has no observables table"
+      - gate: "kind stack, quickstart B; cargo-mutants; workspace suites"
+        status: excluded
+        reason: "no kind, kubectl or docker in the pod; CI runs the suites and mutants"
+      - gate: "speckit-converge, ui-review"
+        status: excluded
+        reason: "a clean or minor-only review B covers every milestone; no client change in either"
 decisions:
   - id: D1
     phase: spec
@@ -354,6 +377,24 @@ reviews:
     snapshot: "57103b188e50f21d5026da25fedbdf3c416f7a1d:407b0fc7c1ca1b1cde7eeb10c8c1c131317d49ba"
     head: 407b0fc7c1ca1b1cde7eeb10c8c1c131317d49ba
     verdict: CLEAN
+  - review: Close review
+    round: 1
+    scope: close
+    snapshot: "c504ee7e1dcf4b55bb53a4e671509138a73a74b1:71eb21f6c51fb1cd85490e4dcd0056248d1d5206"
+    head: 71eb21f6c51fb1cd85490e4dcd0056248d1d5206
+    verdict: "CHANGES: 1 BLOCKER (ledger YAML), 1 MINOR, both fixed"
+  - review: Close review
+    round: 2
+    scope: close
+    snapshot: "e3e54e25eb91f5e1fcd8b80575cb60544e8249b1:312ddfe74feccf6d40d39c0e2cf27f21fcd240f7"
+    head: 312ddfe74feccf6d40d39c0e2cf27f21fcd240f7
+    verdict: CLEAN
+  - review: Close review
+    round: 2
+    scope: "3326"
+    snapshot: "e3e54e25eb91f5e1fcd8b80575cb60544e8249b1:312ddfe74feccf6d40d39c0e2cf27f21fcd240f7"
+    head: 312ddfe74feccf6d40d39c0e2cf27f21fcd240f7
+    verdict: CLEAN
 declined:
   - milestone: M1
     review: speckit-analyze
@@ -375,13 +416,23 @@ declined:
     review: Review B
     finding: "F4 MINOR (part): no case without pods for an acknowledgement while there is no room; F5 MINOR: the linked-daemon computation is untested"
     why: "the rule is judge's, tested in capacity_look.rs; the computation is one expression whose effect waits_for_daemons tests cover"
-handover: |
-  M2 T017-T026 done and committed; reviews A and B rounds 1 and 2 recorded (round 2 clean). Next:
-  git merge origin/main, clippy of both crates if the merge touches Rust, fill the M2 gate result
-  (148 targeted orchestrator tests and clippy green on 34d5cc80f), then tasks/pr.md: push, open the
-  M2 PR, premerge-check.sh ok before marking it ready. Do not merge and no auto-merge.
+  - milestone: close
+    review: speckit-tdd-verify
+    finding: "F4 MEDIUM: a removed test is not named in PR #3258"
+    why: "the design change explains it and a replacement test exists"
+  - milestone: close
+    review: speckit-tdd-verify
+    finding: "F5 MEDIUM: no end-to-end case goes from stuck detection to withdrawal or no-repeat"
+    why: "detection and no-repeat are tested in unit_supervision, withdrawal in coordinator_wakes; an end-to-end case needs a daemon that reports a long silence, a new rig"
+  - milestone: close
+    review: speckit-tdd-verify
+    finding: "F6 MEDIUM: absence is asserted after a fixed 5 s sleep"
+    why: "no signal tells that a line will not be typed; the sleep can only miss a failure, not cause one"
+handover: None.
 escalation: None.
-followups: []
+followups:
+  - "#3323 and #3324: two flaky orchestrator tests seen under load"
+  - "check-assertions-frozen.test.sh failed once in CI; no run or output recorded, so no issue filed"
 phase_times:
   - phase: spec
     kind: work
@@ -403,6 +454,11 @@ phase_times:
     started_at: "2026-12-30T01:32:35Z"
     ended_at: "2026-12-30T01:39:22Z"
     wall_seconds: 407
+  - phase: milestones
+    kind: work
+    started_at: "2026-12-30T01:39:22Z"
+    ended_at: "2026-12-31T09:17:56Z"
+    wall_seconds: 113914
 tokens:
   - phase: spec
     kind: unit
@@ -928,4 +984,739 @@ tokens:
     wall_s: 66261
     tool_calls: 168
     rebuilds: 2
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: self
+    input: 306
+    cache_read: 21631255
+    cache_write: 1763412
+    output: 63452
+    cost_eq: 6007515
+    wall_s: 113914
+    tool_calls: 139
+    rebuilds: 9
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3230 part 4 [a00510]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 50
+    cache_read: 3194469
+    cache_write: 181161
+    output: 51407
+    cost_eq: 802983
+    wall_s: 34936
+    tool_calls: 47
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Fix test gaps F1-F3 3230 [a08faf]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 36
+    cache_read: 923850
+    cache_write: 66030
+    output: 11994
+    cost_eq: 234929
+    wall_s: 79940
+    tool_calls: 22
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3230 part 6 [a0bb26]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 36
+    cache_read: 1937832
+    cache_write: 157577
+    output: 24284
+    cost_eq: 512210
+    wall_s: 35876
+    tool_calls: 31
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3230 part 5 [a1107e]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 38
+    cache_read: 1932702
+    cache_write: 164650
+    output: 20774
+    cost_eq: 502991
+    wall_s: 35492
+    tool_calls: 32
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "T003 CoordinatorEvent for every sender [a11454]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 42
+    cache_read: 1775561
+    cache_write: 134228
+    output: 30858
+    cost_eq: 499673
+    wall_s: 11954
+    tool_calls: 30
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Scoped fix-diff review 3230 [a121c9]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 8
+    cache_read: 90772
+    cache_write: 44613
+    output: 3551
+    cost_eq: 82606
+    wall_s: 10162
+    tool_calls: 9
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review A M1 3230 round 4 [a12a63]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 8
+    cache_read: 68956
+    cache_write: 34385
+    output: 2069
+    cost_eq: 60230
+    wall_s: 1139
+    tool_calls: 5
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "general-purpose [a19401]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 28
+    cache_read: 1641379
+    cache_write: 218933
+    output: 23865
+    cost_eq: 557157
+    wall_s: 36233
+    tool_calls: 32
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Re-review close diff 3230 round 2 [a19f98]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 6
+    cache_read: 45862
+    cache_write: 16940
+    output: 1279
+    cost_eq: 32162
+    wall_s: 80717
+    tool_calls: 3
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review B M2 3230 round 2 [a20267]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 30
+    cache_read: 482064
+    cache_write: 61038
+    output: 7977
+    cost_eq: 164419
+    wall_s: 58685
+    tool_calls: 14
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3230 red CI [a204bc]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 92
+    cache_read: 3430115
+    cache_write: 107499
+    output: 24805
+    cost_eq: 601502
+    wall_s: 44869
+    tool_calls: 49
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Check M2 prose change and merge [a2c933]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 12
+    cache_read: 140257
+    cache_write: 39586
+    output: 2671
+    cost_eq: 76875
+    wall_s: 59055
+    tool_calls: 7
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "T004 migration 0051, fixtures, store tests [a3a538]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 46
+    cache_read: 1608475
+    cache_write: 94252
+    output: 15700
+    cost_eq: 357209
+    wall_s: 11946
+    tool_calls: 30
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review A round 3 3230 [a3e2cc]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 10
+    cache_read: 80809
+    cache_write: 26553
+    output: 2058
+    cost_eq: 51572
+    wall_s: 40676
+    tool_calls: 5
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Spec re-review 3230 [a414d7]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 10
+    cache_read: 116363
+    cache_write: 38953
+    output: 4196
+    cost_eq: 81318
+    wall_s: 10103
+    tool_calls: 7
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "general-purpose [a452e0]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 48
+    cache_read: 2678268
+    cache_write: 501455
+    output: 25947
+    cost_eq: 1024429
+    wall_s: 78330
+    tool_calls: 50
+    rebuilds: 3
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M2 3230 part 4 [a4c981]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 130
+    cache_read: 6276883
+    cache_write: 159097
+    output: 49660
+    cost_eq: 1074990
+    wall_s: 58901
+    tool_calls: 74
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review second merge resolution [a5ea38]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 14
+    cache_read: 209944
+    cache_write: 47796
+    output: 4514
+    cost_eq: 103323
+    wall_s: 56945
+    tool_calls: 11
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review B M1 3230 [a6b3f3]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 60
+    cache_read: 3362979
+    cache_write: 165566
+    output: 24869
+    cost_eq: 667660
+    wall_s: 37753
+    tool_calls: 45
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Write e2e offer test [a89661]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 6
+    cache_read: 45260
+    cache_write: 31583
+    output: 3166
+    cost_eq: 59841
+    wall_s: 1375
+    tool_calls: 7
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review A M2 3230 round 2 [a89739]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 16
+    cache_read: 247826
+    cache_write: 61003
+    output: 6298
+    cost_eq: 132542
+    wall_s: 3176
+    tool_calls: 13
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Fix four minor review findings [a9f4a3]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 12
+    cache_read: 145118
+    cache_write: 30393
+    output: 3600
+    cost_eq: 70515
+    wall_s: 59018
+    tool_calls: 6
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Triage CI log 3258 [a9fe41]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 18
+    cache_read: 251498
+    cache_write: 42350
+    output: 4847
+    cost_eq: 102340
+    wall_s: 43288
+    tool_calls: 10
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review A M2 3230 [aa69fd]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 20
+    cache_read: 417643
+    cache_write: 72228
+    output: 7583
+    cost_eq: 169984
+    wall_s: 613
+    tool_calls: 21
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M2 3230 part 2 [aac515]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 72
+    cache_read: 3523710
+    cache_write: 131309
+    output: 40192
+    cost_eq: 717539
+    wall_s: 50928
+    tool_calls: 43
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M2 3230 [aaf9e5]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 50
+    cache_read: 2626474
+    cache_write: 147256
+    output: 30736
+    cost_eq: 600447
+    wall_s: 49261
+    tool_calls: 39
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review B round 2 M1 3230 [ab1c0d]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 20
+    cache_read: 422371
+    cache_write: 71390
+    output: 11948
+    cost_eq: 191235
+    wall_s: 38979
+    tool_calls: 14
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3230 part 7 [ab2e12]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 80
+    cache_read: 3516997
+    cache_write: 543435
+    output: 39162
+    cost_eq: 1226883
+    wall_s: 40629
+    tool_calls: 54
+    rebuilds: 5
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "general-purpose [ab60b3]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 38
+    cache_read: 1908581
+    cache_write: 146008
+    output: 25324
+    cost_eq: 500026
+    wall_s: 563
+    tool_calls: 28
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3230 [ab8855]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 34
+    cache_read: 1905210
+    cache_write: 177574
+    output: 22395
+    cost_eq: 524498
+    wall_s: 10807
+    tool_calls: 41
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3230 part 2 [aba952]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 12
+    cache_read: 233168
+    cache_write: 77435
+    output: 9828
+    cost_eq: 169263
+    wall_s: 10890
+    tool_calls: 17
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review B M1 3230 round 4 [abc354]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 8
+    cache_read: 85577
+    cache_write: 28529
+    output: 1586
+    cost_eq: 52157
+    wall_s: 1446
+    tool_calls: 5
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "TDD verify 3230 [abf90f]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 6
+    cache_read: 26219
+    cache_write: 37486
+    output: 1985
+    cost_eq: 59410
+    wall_s: 78338
+    tool_calls: 3
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review M2 guide merge [acd5c8]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 10
+    cache_read: 102237
+    cache_write: 32846
+    output: 2127
+    cost_eq: 61926
+    wall_s: 75586
+    tool_calls: 5
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review A M1 3230 [aced35]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 16
+    cache_read: 568359
+    cache_write: 165128
+    output: 16289
+    cost_eq: 344707
+    wall_s: 36381
+    tool_calls: 18
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Tasks 3230 [adac6c]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 4
+    cache_read: 238458
+    cache_write: 1918
+    output: 797
+    cost_eq: 30232
+    wall_s: 12
+    tool_calls: 2
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3230 part 3 [adb22b]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 44
+    cache_read: 2912971
+    cache_write: 180773
+    output: 24836
+    cost_eq: 641487
+    wall_s: 15653
+    tool_calls: 38
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3230 finish merge [adba3c]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 46
+    cache_read: 1420106
+    cache_write: 84332
+    output: 13262
+    cost_eq: 313782
+    wall_s: 54990
+    tool_calls: 29
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review B round 3 M1 3230 [ade9b2]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 28
+    cache_read: 619441
+    cache_write: 65199
+    output: 11238
+    cost_eq: 199661
+    wall_s: 40489
+    tool_calls: 16
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Close 3230 [ae403f]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 56
+    cache_read: 1617963
+    cache_write: 210121
+    output: 22182
+    cost_eq: 535414
+    wall_s: 80743
+    tool_calls: 29
+    rebuilds: 3
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review M1 merge resolution [aecfaf]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 16
+    cache_read: 327802
+    cache_write: 84754
+    output: 6596
+    cost_eq: 171719
+    wall_s: 58972
+    tool_calls: 11
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M2 3230 part 3 [aefecc]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 58
+    cache_read: 2573264
+    cache_write: 117311
+    output: 28795
+    cost_eq: 547998
+    wall_s: 52382
+    tool_calls: 34
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3230 kind e2e and conflict [aeff7a]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 76
+    cache_read: 2635169
+    cache_write: 300936
+    output: 21135
+    cost_eq: 745438
+    wall_s: 56891
+    tool_calls: 48
+    rebuilds: 2
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review B M2 3230 [af6411]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 28
+    cache_read: 930737
+    cache_write: 87354
+    output: 10034
+    cost_eq: 252464
+    wall_s: 887
+    tool_calls: 19
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review close diff 3230 [afbc07]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 14
+    cache_read: 202532
+    cache_write: 45524
+    output: 4515
+    cost_eq: 99747
+    wall_s: 80691
+    tool_calls: 10
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 2230
+    cache_read: 95147497
+    cache_write: 8811309
+    output: 1068117
+    cost_eq: 27327616
+    wall_s: 1968784
+    tool_calls: 1592
+    rebuilds: 37
+    review_rounds: "33"
+  - phase: milestones
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 544
+    cache_read: 25287885
+    cache_write: 2915285
+    output: 406778
+    cost_eq: 8207329
+    wall_s: 318806
+    tool_calls: 532
+    rebuilds: 12
+    review_rounds: -
+  - phase: milestones
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 1686
+    cache_read: 69859612
+    cache_write: 5896024
+    output: 661339
+    cost_eq: 19120287
+    wall_s: 1649978
+    tool_calls: 1060
+    rebuilds: 25
     review_rounds: -

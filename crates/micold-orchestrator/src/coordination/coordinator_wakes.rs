@@ -507,6 +507,7 @@ mod tests {
     use futures_util::future::{BoxFuture, FutureExt};
     use micold_core::coordination::coordinator_pod::PodState;
     use micold_core::coordination::message::MemoryMessageStore;
+    use micold_core::coordination::unit::UnitId;
     use micold_core::coordination::unit_ladder::ActivityReport;
     use micold_core::coordination::wake::CoordinatorEvent;
     use micold_core::fleet::store::MemoryUnitStore;
@@ -971,44 +972,97 @@ mod tests {
         db.run(sqlx::query(statement).execute(db.pool())).unwrap();
     }
 
+    /// A [`board`] whose worker `unit` is silent, which its coordinator has an unread
+    /// `stuck` of.
+    struct Silent {
+        board: Board,
+        hosts: Arc<Hosts>,
+        supervision: UnitSupervisor,
+        unit: UnitId,
+    }
+
+    impl Silent {
+        fn new() -> Self {
+            let (board, hosts) = (board(), Hosts::with(&["cs"]));
+            board.worker("one", "s1");
+            let unit = board.unit("s1").record.id;
+            let since = NOW - 200;
+            let key = format!("{unit}:stuck:{since}", unit = unit.as_str());
+            aged(&board, &key, CoordinatorEvent::Stuck, 100);
+            let this = Self {
+                board,
+                hosts,
+                supervision: UnitSupervisor::default(),
+                unit,
+            };
+            this.report(since);
+            this
+        }
+
+        /// The worker was last active at `last`.
+        fn report(&self, last: i64) {
+            let report = ActivityReport {
+                context_tokens: None,
+                context_window: 200_000,
+                last_activity_at: last,
+                open_question: false,
+                parked: false,
+            };
+            self.supervision.on_report(self.unit.as_str(), &report, NOW);
+        }
+
+        /// The lines that a look finds due.
+        fn due(&self) -> usize {
+            let runtime = tokio::runtime::Runtime::new().unwrap();
+            let (coordination, handle) = (&self.board.coordination, runtime.handle());
+            let hosts = &*self.hosts;
+            due_lines(coordination, &self.supervision, hosts, handle, true)
+                .1
+                .len()
+        }
+
+        fn withdrawn(&self) -> bool {
+            let all = self.board.coordination.messages.list("c1").unwrap();
+            all[0].1.withdrawn_at.is_some()
+        }
+    }
+
     /// #3230 FR-014, FR-018: a `stuck` of a worker that went on is gone before lines are judged.
     #[test]
     fn a_stuck_that_is_out_of_date_is_withdrawn_before_the_lines() {
-        let (board, hosts) = (board(), Hosts::with(&["cs"]));
-        board.worker("one", "s1");
-        let unit = board.coordination.units.units().unwrap().remove(0);
-        let unit = unit.record.id.to_string();
-        let supervision = UnitSupervisor::default();
-        let since = NOW - 200;
-        aged(
-            &board,
-            &format!("{unit}:stuck:{since}"),
-            CoordinatorEvent::Stuck,
-            100,
-        );
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-        let due = || {
-            let (coordination, handle) = (&board.coordination, runtime.handle());
-            due_lines(coordination, &supervision, &*hosts, handle, true).1
-        };
-        let withdrawn = || {
-            let all = board.coordination.messages.list("c1").unwrap();
-            all[0].1.withdrawn_at.is_some()
-        };
+        let silent = Silent::new();
         // Still silent: it is told of.
-        let report = |last| ActivityReport {
-            context_tokens: None,
-            context_window: 200_000,
-            last_activity_at: last,
-            open_question: false,
-            parked: false,
-        };
-        supervision.on_report(&unit, &report(since), NOW);
-        assert_eq!(due().len(), 1);
-        assert!(!withdrawn());
-        supervision.on_report(&unit, &report(NOW - 10), NOW);
-        assert_eq!(due().len(), 0);
-        assert!(withdrawn());
+        assert_eq!(silent.due(), 1);
+        assert!(!silent.withdrawn());
+        silent.report(NOW - 10);
+        assert_eq!(silent.due(), 0);
+        assert!(silent.withdrawn());
+    }
+
+    /// #3230 FR-014: the `stuck` of a parked worker is out of date, though it did nothing since.
+    #[test]
+    fn a_stuck_of_a_parked_worker_is_withdrawn() {
+        let silent = Silent::new();
+        assert!(silent
+            .board
+            .coordination
+            .queue
+            .park_unit(&silent.unit, NOW)
+            .unwrap());
+        assert_eq!(silent.due(), 0);
+        assert!(silent.withdrawn());
+    }
+
+    /// #3230 FR-014: so is the `stuck` of a worker that is closed or does not run.
+    #[test]
+    fn a_stuck_of_a_worker_that_does_not_run_is_withdrawn() {
+        for state in [UnitState::Done, UnitState::Failed, UnitState::Stopped] {
+            let silent = Silent::new();
+            let units = &silent.board.coordination.units;
+            units.set_state(&silent.unit, state).unwrap();
+            assert_eq!(silent.due(), 0, "{state:?}");
+            assert!(silent.withdrawn(), "{state:?}");
+        }
     }
 
     #[test]

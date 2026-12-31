@@ -157,7 +157,7 @@ fn a_failed_start_and_a_quiet_time_are_not_announced() {
 }
 
 #[test]
-fn a_told_task_without_room_is_forgotten_quiet_or_not() {
+fn a_told_task_without_room_is_forgotten_and_a_quiet_time_keeps_a_full_phase() {
     let mut tasks = vec![stored(0), stored(1)];
     tasks[0].told = true;
     let none = BTreeSet::new();

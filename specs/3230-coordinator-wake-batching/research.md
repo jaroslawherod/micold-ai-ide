@@ -75,7 +75,7 @@ A first line (R4) wins over a repetition in the same look, and is the only one t
 
 **Decision**: the look withdraws an unacknowledged `stuck` before it judges lines, by a pure rule over the start of the silence (from the request id) and what `UnitSupervisor` knows: the unit does not run or is parked, or its session ended or was restarted after that, or its last activity is later. `Row` of the supervisor gets `active_at` and `ended_at`. A new `stuck` is not told while an earlier one of the unit began at or after the worker's last activity.
 
-**Rationale**: a look compares states, so it also withdraws after a restart of the orchestrator, as soon as the daemon reports. The second rule covers the start of silence that moves back when `unparked_at` is lost with the process. `stuck_sent_at` is set as today, so the restart of a stuck worker stays the same (FR-019).
+**Rationale**: a look compares states, so it also withdraws after a restart of the orchestrator, as soon as the daemon reports. The second rule covers a later report that names an earlier last activity than the one told of. `stuck_sent_at` is set as today, so the restart of a stuck worker stays the same (FR-019).
 
 **Rejected**: withdrawing where the activity is reported: every report would read the messages.
 
