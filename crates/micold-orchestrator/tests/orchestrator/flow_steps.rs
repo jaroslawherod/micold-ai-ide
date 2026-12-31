@@ -579,11 +579,12 @@ async fn nobody_waives_a_missing_step_and_ci_and_the_approval_stay() {
     }
     stand.stays(&office, &row).await;
 
+    // Read before CI: a worker that waits for its checks may have given its pod back.
+    let (branch, head) = head_of(&stand.worktree(&row));
     launched.walks(&["next"]);
     stand.tries(&row, PULL, pending()).await.0.unwrap();
     stand.comes_to(&office, &row, "ci").await;
     stand.stays_in_ci(&office, &row).await;
-    let (branch, head) = head_of(&stand.worktree(&row));
     let green = json!({"repo": "acme/a", "number": PULL, "branch": branch, "head": head,
         "checks": green["checks"]});
     stand.listener.github.pull("acme/a", PULL, green);
