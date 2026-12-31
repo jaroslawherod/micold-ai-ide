@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: task-1f5e7c99
 started: 2026-12-30
 phase: milestones
-next_step: "M2: open the PR"
+next_step: "M2: PR #3328 open, wait for CI and merge"
 prs:
   - pr: 3265
     purpose: design
@@ -23,6 +23,9 @@ prs:
     purpose: M1
     state: merged
     sha: ce79aa973
+  - pr: 3328
+    purpose: M2
+    state: open
 milestones:
   - id: M1
     tasks: T001-T024
@@ -35,6 +38,7 @@ milestones:
     tier: full
     deliverable: The app shows the wait with both sizes and takes the choice
     state: open
+    pr: 3328
   - id: M3
     tasks: T032-T039
     tier: full
@@ -114,7 +118,7 @@ tasks:
     model: sonnet
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: targeted jest, typecheck, orchestrator last_size tests
         status: run
@@ -378,20 +382,7 @@ declined:
     review: Review A
     finding: "F2 MINOR: without a template the gate keeps a kept-stamped pod closed once the flag is dropped"
     why: "intended: the test without_a_template_the_gate_tells_a_kept_pod_from_the_larger_one asserts it; the values in force ask for the larger size"
-handover: |
-  Unit M2: T025-T031 done, reviews clean and recorded (heads f8584ccc), pushed. No PR yet. Left: only pr.md
-  (draft PR, title "feat(3079): show a waiting worker's sizes and let it go on at the last one (#3079)", body ends
-  "Refs #3079"), then set the M2 pr in the ledger (prs, milestones) and the tasks row M2 to done; return DONE.
-  Label visual-update if the look counts as changed. PR body must say: review A high 1 MAJOR + 3 MINOR fixed;
-  review B 2 MAJOR fixed (drift-M2.md, red table), second-window e2e pushes the feed by hand (mock lives in the
-  page; delivery to every window is M1's socket tests); ui-review CLEAN (R-BANNER-1 MINOR declined, AppBanner's own
-  wrapping), ran before the request-size fix, screenshots /tmp/claude-s3079/shots; rules R-TYPE-1/2/4, R-COLOR-2/4,
-  R-ICON-1/2, R-BTN-1/2, R-SPACE-1..3, R-DENS-1, R-STATE-2/3, R-BANNER-1.
-  T025 mockup (wide; narrow wraps the same rows):
-    [timer] Its worker waits for room for a pod of 4 GiB, 2 CPUs; its last one had 2 GiB, 2 CPUs
-    caption: It ran out of memory at 2 GiB, 2 CPUs.
-    caption: Going on starts it with its last size now; the larger size waits for its next pod.
-    [Go on with 2 GiB, 2 CPUs] [Discard]
+handover: None.
 escalation: None.
 followups: []
 phase_times:
