@@ -79,7 +79,7 @@ tasks:
     gates:
       - gate: targeted-tests
         status: run
-        result: "T001-T007: flow/tests 248 green; micold-e2e fake_github 18 green; micold-core ci_gate green; ci-plan, ci-complete-verdict, ci-plan-miss suites green"
+        result: "T001-T007: flow/tests 248 green; micold-e2e fake_github 18 green; micold-core ci_gate green; ci-plan, ci-complete-verdict, ci-plan-miss suites green. T008-T010: micold-core task_steps, project_flow, task_flow green; orchestrator task_steps_store and settings-show green; clippy core and orchestrator green; client typecheck and jest (projectFlow, TaskSteps) green"
       - gate: scoped-gate
         status: excluded
         reason: "cloud thread: targeted tests and touched crates only; CI on the PR is the gate"
@@ -279,14 +279,18 @@ reviews:
     verdict: "CLEAN: 1 MINOR fixed, prose only"
 declined: []
 handover: |
-  Stage S1 (T001-T025): T001-T007 done, ticked, committed and pushed. Next: T008 (micold-core tests), then T009-T025 in order; then reviews A and B (prompts to /tmp/scratch-3062/, return REVIEW-NEEDED); no PR.
+  Stage S1 (T001-T025): T001-T010 done, ticked, committed and pushed. Next: T011-T025 (T013 before the tests that need the preset file); then reviews A and B (prompts to /tmp/scratch-3062/, return REVIEW-NEEDED); no PR.
   Traps:
-  - flow/tests/bundles/ has no format 2 example yet: record bundles/2 (bundle format 2, context format 1, a journal mid-task) once spec-kit.toml exists (T013) and make test_formats compare with combine.BUNDLE_FORMAT and runner.FLOW_FORMAT.
+  - After T013: record flow/tests/bundles/2 (bundle format 2, context format 1, journal mid-task); let test_formats compare with combine.BUNDLE_FORMAT and runner.FLOW_FORMAT; loop crates/micold-core/tests/task_flow.rs and micold-daemon task_flows/tests.rs to BUNDLE_FORMAT for bundles (now CONTEXT_FORMAT).
+  - After T013: add a spec-kit case to orchestrator tests/orchestrator/project_flow.rs `the_settings_show_what_the_command_shows_of_the_same_files` and compare `flows` too.
+  - Done in core for T015/T019: StepsView flow/flows/rounds, ShortSteps and TaskStepsRow flow, ProjectFlowStep.flow is a list, ProjectFlow::Combined flows; i18n board.steps.leftOut.otherFlow/noFlowYet exist. ProjectFlowGroup.tsx only joins names with ", " (design/screens.md wants "a, b or c" and the line of flows: T019).
+  - T024: rounds of a task come from SqlTaskStepsStore::last(task) (any start); get() hides an earlier start's row, which forget_in keeps when it has rounds.
   - `needs` and `of` are parsed and checked (kind, action) only: behaviour is T018 and T027.
   - test_presets.py mocks `layers` in combine AND cli (NAMED preset); after T013 add the real spec-kit tests beside them.
   - `rounds` is written to the journal for a preset with named flows only (contracts/runner.md).
-  - stand-in gh: crates/micold-orchestrator/tests/support/gh.py, needs MICOLD_FAKE_GITHUB (the fake's base url) and GH_TOKEN=fake-good...; copy it as `gh` into a PATH folder. The fake now serves pulls/{n}, check-runs of a scripted head, actions/jobs/{id}/rerun, labels POST/DELETE, comment DELETE.
-  - orchestrator tests of flows are modules of worker_pods.rs (`#[path]`), not of main.rs. The new CI job `client e2e real` filters `flow_steps_e2e:: project_flow_e2e::`: T016 adds `flow_named_e2e::` to it.
+  - stand-in gh: crates/micold-orchestrator/tests/support/gh.py, needs MICOLD_FAKE_GITHUB and GH_TOKEN=fake-good...; copy it as `gh` into a PATH folder. The fake serves pulls/{n}, check-runs of a scripted head, actions/jobs/{id}/rerun, labels POST/DELETE, comment DELETE.
+  - orchestrator tests of flows are modules of worker_pods.rs (`#[path]`), not of main.rs. CI job `client e2e real` filters `flow_steps_e2e:: project_flow_e2e::`: T016 adds `flow_named_e2e::`.
+  - test targets: orchestrator `--test orchestrator`, core `--test main`. pnpm packages are installed; `pnpm -C apps/client run test -- <name>`; client types: scripts/dev/api-types.sh.
   - scripts/tests/autopilot.test.sh "facts: caps the callers shown" fails now and then, also without this change.
   - cargo: export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0; checkpoint.sh cannot measure context here.
 escalation: None.
