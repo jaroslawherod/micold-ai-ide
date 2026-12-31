@@ -7,6 +7,7 @@ use super::wake::CoordinatorEvent;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashSet;
 
 /// The longest wait between two reads of the same PR, in seconds (R15: a merge shows within 30).
 pub const POLL_SECS: u64 = 20;
@@ -460,6 +461,36 @@ struct ChecksRead {
     unfinished: bool,
 }
 
+/// The Actions run a check belongs to; `None` for a commit status or another app's check.
+fn run_of(node: &Value) -> Option<u64> {
+    let url = node["detailsUrl"].as_str()?;
+    let (_, rest) = url.split_once("/actions/runs/")?;
+    rest.split('/').next()?.parse().ok()
+}
+
+/// The runs a newer one of the same head replaced (#3391): a run with a cancelled check, when a
+/// later run reports a check of one of its names. Concurrency cancels such a run, and its checks
+/// stay on the head for good: the gate as failed, a matrix job under its unexpanded name.
+fn superseded_runs(nodes: &[Value]) -> HashSet<u64> {
+    let checks: Vec<(u64, &str, bool)> = nodes
+        .iter()
+        .filter_map(|n| {
+            let cancelled = n["conclusion"].as_str() == Some("CANCELLED");
+            Some((run_of(n)?, n["name"].as_str()?, cancelled))
+        })
+        .collect();
+    let replaced = |run: u64| {
+        checks.iter().any(|&(newer, name, _)| {
+            newer > run && checks.iter().any(|&(r, n, _)| r == run && n == name)
+        })
+    };
+    checks
+        .iter()
+        .filter(|&&(run, _, cancelled)| cancelled && replaced(run))
+        .map(|&(run, _, _)| run)
+        .collect()
+}
+
 /// The checks of a `statusCheckRollup`. With more checks than the page holds, GitHub's overall state
 /// speaks for the rest, so a failure among them is no green.
 fn checks_of(rollup: &Value) -> ChecksRead {
@@ -481,7 +512,12 @@ fn checks_of(rollup: &Value) -> ChecksRead {
     let mut failing = Vec::new();
     let mut failed_at = None;
     let mut unfinished = false;
-    for node in nodes {
+    let superseded = superseded_runs(nodes);
+    let current = || {
+        let replaced = |n: &&Value| run_of(n).is_some_and(|run| superseded.contains(&run));
+        nodes.iter().filter(move |n| !replaced(n))
+    };
+    for node in current() {
         let known = failing.len();
         if let Some(name) = node["name"].as_str() {
             let conclusion = node["conclusion"].as_str().unwrap_or_default();
@@ -517,7 +553,7 @@ fn checks_of(rollup: &Value) -> ChecksRead {
         Ci::Passing
     };
     let key = match ci {
-        Ci::Failing => failed_at.or_else(|| nodes.iter().filter_map(start).max()),
+        Ci::Failing => failed_at.or_else(|| current().filter_map(start).max()),
         _ => None,
     };
     ChecksRead {
@@ -932,6 +968,58 @@ mod tests {
         );
         assert!(d.checks_unfinished, "`queued` has no result yet");
         assert_eq!((d.draft, d.merge_state.as_str()), (true, "blocked"));
+    }
+
+    /// A check of Actions run `run`, `conclusion` empty while it runs.
+    fn run_check(run: u64, name: &str, conclusion: &str) -> Value {
+        let status = if conclusion.is_empty() {
+            "IN_PROGRESS"
+        } else {
+            "COMPLETED"
+        };
+        serde_json::json!({"__typename": "CheckRun", "name": name, "status": status,
+            "conclusion": conclusion, "startedAt": "2026-12-01T10:00:00Z",
+            "detailsUrl": format!("https://github.com/o/r/actions/runs/{run}/job/1")})
+    }
+
+    #[test]
+    fn a_cancelled_run_that_a_newer_one_replaced_is_ignored() {
+        let of = |nodes: Vec<Value>| {
+            let contexts = serde_json::json!({"totalCount": nodes.len(), "nodes": nodes});
+            let rollup = serde_json::json!({"state": "FAILURE", "contexts": contexts});
+            let (ci, d) = details_of(&answer(Value::Null, rollup));
+            let names: Vec<String> = d.checks.into_iter().map(|c| c.name).collect();
+            (ci, names)
+        };
+        // Run 9 was cancelled at once: its gate failed and its matrix never expanded.
+        let old = || {
+            vec![
+                run_check(9, "classify change", "CANCELLED"),
+                run_check(9, "test (${{ matrix.os }})", "CANCELLED"),
+                run_check(9, "ci complete", "FAILURE"),
+            ]
+        };
+        let with = |newer: Vec<Value>| of([old(), newer].concat());
+
+        let running = with(vec![run_check(10, "classify change", "")]);
+        assert_eq!(running, (Ci::Pending, vec![]));
+        let green = with(vec![
+            run_check(10, "classify change", "SUCCESS"),
+            run_check(10, "test (ubuntu)", "SUCCESS"),
+            run_check(10, "ci complete", "SUCCESS"),
+        ]);
+        assert_eq!(green, (Ci::Passing, vec![]));
+        let red = with(vec![run_check(10, "classify change", "FAILURE")]);
+        assert_eq!(red, (Ci::Failing, vec!["classify change".into()]));
+
+        assert_eq!(of(old()).0, Ci::Failing, "nothing replaced it");
+        let other = with(vec![run_check(10, "another workflow", "SUCCESS")]);
+        assert_eq!(other.0, Ci::Failing, "that run replaces nothing");
+        let failed = of(vec![
+            run_check(9, "ci complete", "FAILURE"),
+            run_check(10, "ci complete", "SUCCESS"),
+        ]);
+        assert_eq!(failed.0, Ci::Failing, "run 9 was not cancelled");
     }
 
     #[test]
