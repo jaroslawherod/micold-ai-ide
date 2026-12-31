@@ -35,6 +35,7 @@ new_repo() {
   git -C "$d" config commit.gpgsign false
   cp "$ATTRS" "$d/.gitattributes"
   echo 'crates/core/** micold-daemon-runtime' >>"$d/.gitattributes" # as micold-core here: it floors the e2e plan
+  echo 'crates/e2e/** micold-kube' >>"$d/.gitattributes"                # as micold-e2e: its tests are the kind suites
   mkdir -p "$d/scripts/tests"
   : >"$d/scripts/tests/alpha.test.sh"
   : >"$d/scripts/tests/beta.test.sh"
@@ -147,6 +148,11 @@ seeded "a fixture another crate's source includes selects its dependents too" '.
   crates/core/src/lib.rs 'include_str!("../../tool/tests/fixtures/s.json")' crates/tool/tests/fixtures/s.json
 seeded "a test file the crate's own source includes selects the dependents" '.rust.crates == ["core","daemon","e2e"] and .e2e.images' \
   crates/core/src/lib.rs '#[path = "../tests/support/s.rs"]' crates/core/tests/support/s.rs
+seeded "a comment naming a test file or a script reads nothing" '.rust.crates == ["core"]' \
+  crates/tool/src/lib.rs '  //! see core/tests/x.rs and scripts/alpha.sh' crates/core/tests/x.rs scripts/alpha.sh
+plan "a test of the e2e crate is a kind suite: it keeps the kind jobs" '.e2e.images and (.e2e.kube | index("core") != null)' crates/e2e/tests/gateway/x.rs
+seeded "a test file a kind suite includes keeps the kind jobs" '.e2e.images' \
+  crates/e2e/tests/s/main.rs '#[path = "../../../core/tests/support/w.rs"]' crates/core/tests/support/w.rs
 # A file that includes an includer of the changed file compiles it too.
 d="$(new_repo)"; mkdir -p "$d/crates/daemon/tests/support" "$d/crates/tool/tests"
 echo '#[path = "../../../core/tests/support/w.rs"]' >"$d/crates/daemon/tests/support/c.rs"

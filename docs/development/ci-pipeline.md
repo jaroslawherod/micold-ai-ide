@@ -27,7 +27,7 @@ skips the covered jobs.
 
 ### What narrows the selection
 
-Every doubt still selects everything. Each narrowing gives up something (#3205):
+Every doubt still selects everything. A comment line in Rust names nothing. Each narrowing gives up something (#3205):
 
 | Change | Selects | Not run | Still catches it |
 |---|---|---|---|

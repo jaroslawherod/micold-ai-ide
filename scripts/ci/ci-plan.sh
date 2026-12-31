@@ -38,6 +38,7 @@
 #                A path the shell suites or some crate read (scripts/**, site/**, evals/**, .claude/**, docs/user-guide/**,
 #                docs/admin-guide/**, packages/protocol/**) selects only the crates whose files name it or its file name
 #                (#2463, #3205), by the same rule for a test and a source; named outside every crate: the workspace.
+#                A comment line of a .rs file names nothing.
 #                A `micold-docs` path counts by its full path alone (documentation_is_not_read.rs holds crates to that).
 #                flow/** selects the two crates whose tests read it, micold-core and micold-orchestrator (#3060).
 #   run_lint     crates is not empty.   run_mutants: a .rs file changed.
@@ -197,6 +198,8 @@ head_tree() {
   mkdir -p "$work/head/crates" || full_plan "cannot copy crates/"
   ! git cat-file -e "$head:crates" 2>/dev/null \
     || git archive "$head" crates 2>/dev/null | tar -x -C "$work/head" 2>/dev/null || full_plan "cannot copy crates/"
+  # A comment reads nothing (documentation_is_not_read.rs's rule), and mentions of test files are common in them.
+  find "$work/head/crates" -name '*.rs' -exec sed -i -E '/^[[:space:]]*\/\//d' {} + || full_plan "cannot copy crates/"
 }
 # grep_head <grep args>: in that copy. Fails when the grep itself fails (no match is no failure).
 grep_head() {
@@ -209,7 +212,10 @@ reads() {
   local c
   c="$(owner "$1")"
   if [ -z "$c" ]; then whole_rust=true; built=true; notes+=("$1 is in no crate")
-  elif is_test "$1" "$(dir_of "$c")"; then test_file "$1" "$c"
+  elif is_test "$1" "$(dir_of "$c")"; then
+    # A test of a crate outside the daemon-runtime set (micold-e2e) is built into the kind jobs.
+    [ "$(git check-attr micold-daemon-runtime -- "$1")" = "$1: micold-daemon-runtime: set" ] || built=true
+    test_file "$1" "$c"
   else changed_crates+=("$c"); built=true
   fi
 }
@@ -292,7 +298,8 @@ for p in "${paths[@]}"; do
         if is_test "$p" "$(dir_of "$c")"; then
           built=false
           test_file "$p" "$c"
-          $built || test_only[$p]=1
+          # The tests of micold-e2e are the kind suites: only a daemon-runtime crate's test floors nothing.
+          if ! $built && is "$p" micold-daemon-runtime; then test_only[$p]=1; fi
         else changed_crates+=("$c"); fi ;;
     esac
   elif is "$p" micold-rust; then
@@ -426,7 +433,7 @@ else
     hit=false
     for t in $(map_targets "$p"); do hit=true; e2e_target[$t]=1; done
     $hit && continue
-    # #3205: no binary is built from a test file, so it floors nothing.
+    # #3205: no binary is built from a test file of a daemon-runtime crate, so it floors nothing.
     [ -z "${test_only[$p]:-}" ] || continue
     # The crates and the manifests are both sets: they floor at `core`; a path only the kube set holds (chart, harness) at all.
     if is "$p" micold-daemon-runtime; then
