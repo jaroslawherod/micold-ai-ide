@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: task-1f5e7c99
 started: 2026-12-30
 phase: milestones
-next_step: "M3: T036-T039 (the UI), then verify, review, PR"
+next_step: "M3: round 2 re-review, ui-review, gate results, PR"
 prs:
   - pr: 3265
     purpose: design
@@ -408,16 +408,41 @@ reviews:
     snapshot: "a4184afcf24dbdb58ccc3bb0249b7207ae9705d0:b5264377d0fcd601512e5cc6d59856e488b319d0"
     head: b5264377d0fcd601512e5cc6d59856e488b319d0
     verdict: "MINOR-ONLY: 1 nit (pl wording), declined"
+  - review: "Code review (review A, high)"
+    round: 1
+    scope: M3
+    snapshot: "22220d48a9de96785ba0cc0135e4374e9a0a6c7b:0f62fae373226d6bfdcb00f406920fd1206bd553"
+    head: 0f62fae373226d6bfdcb00f406920fd1206bd553
+    verdict: "CHANGES: 2 MAJOR, 2 MINOR; F1-F3 fixed, F4 declined"
+  - review: Conformance review B
+    round: 1
+    scope: M3
+    snapshot: "22220d48a9de96785ba0cc0135e4374e9a0a6c7b:0f62fae373226d6bfdcb00f406920fd1206bd553"
+    head: 0f62fae373226d6bfdcb00f406920fd1206bd553
+    verdict: "CHANGES: 4 MAJOR; F1-F3 fixed, F4 (gate results) after ui-review"
 declined:
   - milestone: M1
     review: Review A
     finding: "F2 MINOR: without a template the gate keeps a kept-stamped pod closed once the flag is dropped"
     why: "intended: the test without_a_template_the_gate_tells_a_kept_pod_from_the_larger_one asserts it; the values in force ask for the larger size"
 handover: |
-  Unit "Milestone M3 3079 part 2". T032-T039 done and committed (UI in 04ff0f523, jest/typecheck/lint green, e2e Chromium
-  green). Next: verify.md (review A, then B with ui-review), pr.md. For the PR body: the 60 s re-ask ticks on useNow
-  (plan section 5; 2778 FR-041 says coordinator views poll nothing); no wide/narrow mockup was made before the code;
-  T039 is in docs/user-guide/coordinators.md (there is no projects.md); e2e Firefox/WebKit left to CI.
+  Unit "Milestone M3 3079 part 2" handed over at 150k. T032-T039 done; review A and B round 1 done and their fixes
+  committed and pushed (6512c9699, b5e62799a; orch last_size 16, cluster_room 4, proposalBody 55, typecheck, lint,
+  coordinator-workers e2e 14 green). No PR yet. Next, in order:
+  1. Round 2 scoped re-review (autopilot-reviewer, sonnet) of `review-snapshot.sh diff
+     22220d48a9de96785ba0cc0135e4374e9a0a6c7b:0f62fae373226d6bfdcb00f406920fd1206bd553` for A and B. Findings:
+     A-F1 no_room text promised a last size to a new worker (fixed: text by affects.restarts); A-F2 = B-F1 unknown for
+     a not-larger size when the list fails (fixed: is_larger before the list, test added); A-F3 viewer told to confirm
+     (fixed: mayChange); A-F4 MINOR declined: applied of a restarting worker without a bound pod counts as given back,
+     which only errs to "unknown" (add it to declined findings); B-F2 drift-M3.md added; B-F3 T037 red recorded;
+     B-F4 open, step 3. Record the round 2 verdicts with record-verdict.sh.
+  2. ui-review skill (visual-change.sh exits 0; no UI edit since 6512c9699), verdict recorded.
+  3. Ledger: M3 `tasks` row state done with a `result:` on each gate (B-F4), milestone state.
+  4. pr.md. main was 2 commits ahead (git merge origin/main if it conflicts). Previous PR 3328 recorded.
+     PR body: the 60 s re-ask ticks on useNow (plan section 5; 2778 FR-041 says coordinator views poll nothing);
+     no wide/narrow mockup was made before the code (T038); T039 is in docs/user-guide/coordinators.md (no
+     projects.md); e2e Firefox/WebKit left to CI; full client jest ran before the text fix (3793 passed).
+  cargo/pnpm need PATH with ~/.local/share/mise/shims (mise exec -- pnpm).
 escalation: None.
 followups: []
 phase_times:
