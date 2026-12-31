@@ -72,6 +72,23 @@ A draft runs only the cheap checks and reports `draft checks`, never `ci complet
 Marking it ready starts the full run. The labels `run-e2e`, `full-ci` and `ci:full` run everything on a
 draft too.
 
+## Opening a pull request with a label
+
+`gh pr create --label` adds the label after it opens the pull request, so two runs start and the second
+cancels the first. On a ready pull request that leaves a failed `ci complete`. Open it as a draft, and mark
+it ready at once when it should be:
+
+```bash
+gh pr create --draft --label run-e2e …
+gh pr ready <n>
+```
+
+The cancelled runs are then draft ones, stopped within seconds, and the ready run is the only full one.
+
+A label added later also cancels the run going. Micold and the autopilot scripts ignore a cancelled run that
+a newer run on the same head replaced (#3391); GitHub's list keeps its checks. The gate still fails on every
+cancel, because a skipped required check counts as passed.
+
 ## Labels
 
 | Label | Effect |

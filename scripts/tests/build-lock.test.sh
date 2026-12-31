@@ -158,6 +158,57 @@ else
   fail "never lowers an already higher oom_score_adj" "got: $(cat "$d/adj")"
 fi
 
+# --- a build that cannot fit is refused (#3361) ----------------------------------------------------
+
+tmp="$(mktemp -d)"
+git -C "$tmp" init --quiet
+mkdir "$tmp/bin"
+printf '#!/bin/sh\necho built\n' >"$tmp/bin/cargo"
+chmod +x "$tmp/bin/cargo"
+printf 'MemTotal: 2097152 kB\n' >"$tmp/meminfo"
+fake_cgroup "$tmp/2560m" 2684354560
+fake_cgroup "$tmp/6g" 6442450944
+fake_cgroup "$tmp/nolimit" max
+
+# build_under <cgroup dir> <command...>: the wrapper's status and output, with a fake cargo.
+build_under() {
+  local cg="$1"
+  shift
+  (cd "$tmp" && env -u MICOLD_BUILD_ANY_MEMORY PATH="$tmp/bin:$PATH" AUTOPILOT_SUP_CGROUP_DIR="$cg" \
+    AUTOPILOT_SUP_MEMINFO="$tmp/meminfo" "$SCRIPT" --no-lock "$@" 2>&1)
+}
+want_refused() { # <name> <command...>
+  local name="$1" out status
+  shift
+  cases=$((cases + 1))
+  out="$(build_under "$tmp/2560m" "$@")"
+  status=$?
+  if [ "$status" -eq 3 ] && [[ $out == *"2560 MiB"*"mise run check"* && $out != *built* ]]; then
+    pass "$name"
+  else
+    fail "$name" "status $status, output: $out"
+  fi
+}
+want_built() { # <name> <cgroup dir> <command...>
+  local name="$1" out
+  shift
+  cases=$((cases + 1))
+  out="$(build_under "$@")"
+  if [ "$out" = built ]; then pass "$name"; else fail "$name" "output: $out"; fi
+}
+
+want_refused "a targeted test is refused under 2560 MiB" cargo test -p micold-core some_test
+want_refused "so is a test inside a bash -c script" bash -c 'x=0; cargo nextest run --workspace'
+want_refused "so is a build with a flag before the subcommand" cargo --locked build
+want_built "cargo check runs under 2560 MiB" "$tmp/2560m" cargo check --workspace
+want_built "a test runs at the chart's 6 GiB default" "$tmp/6g" cargo test
+want_built "a host without a cgroup limit is not refused" "$tmp/nolimit" cargo test
+cases=$((cases + 1))
+out="$(cd "$tmp" && PATH="$tmp/bin:$PATH" AUTOPILOT_SUP_CGROUP_DIR="$tmp/2560m" MICOLD_BUILD_ANY_MEMORY=1 \
+  "$SCRIPT" --no-lock cargo test 2>&1)"
+if [ "$out" = built ]; then pass "MICOLD_BUILD_ANY_MEMORY builds anyway"; else fail "MICOLD_BUILD_ANY_MEMORY builds anyway" "output: $out"; fi
+rm -rf "${tmp:?}"
+
 cases=$((cases + 1))
 mkdir "$d/readonly-adj" # a directory: reading and writing it fails, even for root
 out="$(cd "$d" && MICOLD_OOM_SCORE_ADJ_FILE="$d/readonly-adj" "$SCRIPT" --no-lock bash -c 'exit 4' 2>&1)"
