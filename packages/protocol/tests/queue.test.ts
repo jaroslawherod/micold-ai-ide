@@ -183,3 +183,66 @@ describe("a session's messages sent now (#3218)", () => {
     expect(s.now()).toEqual({ turn: { phase: "idle" }, hold: true, queue: [waits(2)], handed: [] });
   });
 });
+
+describe("a session's interrupt and send now (#3218)", () => {
+  const ref = { daemon: daemonId("d1"), session: sessionId("d1-p1-l1-s1") };
+  const waits = (id: number) => ({ id, text: `m${id}`, pictures: [] });
+  const handed = (id: number, when: "next" | "next_pause" = "next_pause") => ({ ...waits(id), when });
+  const busy = { phase: "busy", turn: 7, stop: "none" } as const;
+  const start = (input: SessionInputView) => {
+    const { api, control } = createMockApi();
+    const seen: SessionInputView[] = [];
+    const said: string[] = [];
+    let interrupted = 0;
+    api.orchestrator.openTranscript({ ...ref, project: projectId("p1") }).onEvent((e) => {
+      if (e.type === "input") seen.push(e.input);
+      if (e.type !== "entries") return;
+      said.push(...e.entries.filter((x) => x.role === "user").map((x) => x.text));
+      interrupted += e.entries.filter((x) => x.interrupted).length;
+    });
+    control.setSessionInput(ref.session, { interrupt_and_send: true, ...input });
+    return { api: api.orchestrator, said, interrupted: () => interrupted, now: () => seen.at(-1)!, pushes: () => seen.length };
+  };
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+
+  it("interrupts, gives the named message once and puts the others on hold", async () => {
+    const s = start({ turn: busy, hold: false, queue: [waits(1), waits(2), waits(3)], handed: [] });
+    await s.api.interruptAndSend(ref, 7, 2);
+    await settle();
+    expect(s.interrupted()).toBe(1);
+    expect(s.said).toEqual(["m2"]);
+    expect(s.now()).toMatchObject({ turn: { phase: "idle" }, hold: true, queue: [waits(1), waits(3)], handed: [] });
+  });
+
+  it("only interrupts for one already handed over", async () => {
+    const s = start({ turn: busy, hold: false, queue: [], handed: [handed(1)] });
+    await s.api.interruptAndSend(ref, 7, 1);
+    await settle();
+    expect(s.said).toEqual(["m1"]);
+    expect(s.now()).toMatchObject({ hold: false, queue: [], handed: [] });
+  });
+
+  it.each([
+    ["turn_ended", 6, 2],
+    ["queue_gone", 7, 9],
+  ])("refuses with %s and changes nothing", async (reason, turn, entry) => {
+    const s = start({ turn: busy, hold: false, queue: [waits(2)], handed: [] });
+    const before = s.pushes();
+    await expect(s.api.interruptAndSend(ref, turn, entry)).rejects.toMatchObject({ code: "refused", reason });
+    await settle();
+    expect([s.pushes(), s.interrupted()]).toEqual([before, 0]);
+  });
+
+  it("refuses with a daemon that does not know it", async () => {
+    const s = start({ turn: busy, hold: false, queue: [waits(2)], handed: [], interrupt_and_send: false });
+    await expect(s.api.interruptAndSend(ref, 7, 2)).rejects.toMatchObject({ reason: "send_now_outdated" });
+  });
+
+  it("does nothing for the message whose own turn is open", async () => {
+    const s = start({ turn: busy, hold: false, queue: [waits(2)], handed: [handed(1, "next")] });
+    const before = s.pushes();
+    await s.api.interruptAndSend(ref, 7, 1);
+    await settle();
+    expect([s.pushes(), s.interrupted()]).toEqual([before, 0]);
+  });
+});

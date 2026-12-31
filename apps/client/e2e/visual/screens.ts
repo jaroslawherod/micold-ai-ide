@@ -119,6 +119,16 @@ export const screens: Screen[] = [
       await tid(page, "handed-row").first().waitFor();
     },
   },
+  {
+    name: "interrupt-dialog",
+    query: "",
+    steps: async (page, narrow) => {
+      await openQueue(page, narrow, BUSY, false, { handed: [], interrupt_and_send: true });
+      await tid(page, "queue-more").first().click();
+      await page.getByRole("menuitem", { name: "Interrupt and send now", exact: true }).click();
+      await tid(page, "queue-interrupt-dialog").waitFor();
+    },
+  },
   { name: "queue-more", query: "", steps: async (page, narrow) => { await openQueue(page, narrow, BUSY, false, { handed: [] }); if (narrow) await tid(page, "queue-more").first().click(); } },
   { name: "queue-edit", query: "", steps: async (page, narrow) => { await openQueue(page, narrow, BUSY, false); await (await queueControl(page, `Edit message: ${WAITING[1]!.text.slice(0, 40)}…`)).click(); await tid(page, "queue-edit-text").waitFor(); } },
   {

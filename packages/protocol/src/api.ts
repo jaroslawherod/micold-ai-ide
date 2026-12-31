@@ -115,6 +115,8 @@ export interface OrchestratorApi {
   releaseQueue(ref: TerminalRef): Promise<void>;
   /** Hands waiting messages to the agent at its next pause, in the queue's order (#3218); refused `queue_gone`, `needs_turn_end`, `send_now_outdated`, or as `sendPrompt` is. */
   sendNow(ref: TerminalRef, entries: number[]): Promise<void>;
+  /** Cancels what turn `turn` runs and hands one message, waiting or handed over, to the agent next; the other waiting ones go on hold (#3218). Refused `turn_ended`, `queue_gone`, `send_now_outdated`, or as `sendPrompt` is. */
+  interruptAndSend(ref: TerminalRef, turn: number, entry: number): Promise<void>;
   /** A pending permission prompt's whole input, whose preview may be cut; refused `prompt_closed` once it is answered or withdrawn (#3001). */
   readPermissionInput(ref: TerminalRef, prompt: number): Promise<string>;
   /** The agent requests waiting for the user's answer (#2284): the whole list now and whenever it changes; empty when the connection drops. */

@@ -805,6 +805,22 @@ export function createMockApi(): { api: Api; control: MockControl } {
   const tell = (id: SessionId, e: TranscriptEvent) => {
     for (const cb of [...(followers.get(id) ?? [])]) cb(e);
   };
+  /** Stops turn `turn`; what was handed over is received once it has ended. */
+  const stop = (id: SessionId, turn: number) => {
+    const input = inputs.get(id);
+    if (input?.turn.phase !== "busy" || input.turn.turn !== turn) return;
+    setInput(id, { ...input, turn: { ...input.turn, stop: "asked" } });
+    if (stopsIgnored) return;
+    queueMicrotask(() => {
+      const now = inputs.get(id) ?? input;
+      const end = addEntry(id, "system", "status", "");
+      end.turn_end = true;
+      end.interrupted = true;
+      // The agent receives what was sent now after the turn that was stopped (#3218).
+      tell(id, { type: "entries", entries: [end, ...(now.handed ?? []).flatMap((h) => echoed(id, h.text))] });
+      setInput(id, { ...now, turn: { phase: "idle" }, hold: now.queue.length > 0, ...(now.handed ? { handed: [] } : {}) });
+    });
+  };
   const setInput = (id: SessionId, input: SessionInputView) => {
     inputs.set(id, input);
     tell(id, { type: "input", stream: 0, input });
@@ -1179,19 +1195,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         }
       },
       async stopTurn(ref, turn) {
-        const input = inputs.get(ref.session);
-        if (input?.turn.phase !== "busy" || input.turn.turn !== turn) return;
-        setInput(ref.session, { ...input, turn: { ...input.turn, stop: "asked" } });
-        if (stopsIgnored) return;
-        queueMicrotask(() => {
-          const now = inputs.get(ref.session) ?? input;
-          const end = addEntry(ref.session, "system", "status", "");
-          end.turn_end = true;
-          end.interrupted = true;
-          // The agent receives what was sent now after the turn that was stopped (#3218).
-          tell(ref.session, { type: "entries", entries: [end, ...(now.handed ?? []).flatMap((h) => echoed(ref.session, h.text))] });
-          setInput(ref.session, { turn: { phase: "idle" }, hold: now.queue.length > 0, queue: now.queue, ...(now.handed ? { handed: [] } : {}) });
-        });
+        stop(ref.session, turn);
       },
       async stopSession(ref) {
         const { queue: waiting = [], handed } = inputs.get(ref.session) ?? {};
@@ -1240,6 +1244,26 @@ export function createMockApi(): { api: Api; control: MockControl } {
         const said = busy ? [] : goes.flatMap((q) => echoed(ref.session, q.text));
         setInput(ref.session, { ...input, hold: input.hold && left.length > 0, queue: left, handed: [...handed, ...now] });
         if (said.length > 0) tell(ref.session, { type: "entries", entries: said });
+      },
+      async interruptAndSend(ref, turn, entry) {
+        const input = inputs.get(ref.session);
+        if (!input?.handed || !input.interrupt_and_send) throw new ApiError("refused", "send_now_outdated");
+        if (input.turn.phase === "not_running") throw new ApiError("refused", "session_not_running");
+        if (input.turn.phase !== "busy" || input.turn.turn !== turn) throw new ApiError("refused", "turn_ended");
+        const { queue, handed } = input;
+        const waiting = queue.find((q) => q.id === entry);
+        const sent = handed.find((h) => h.id === entry);
+        if (!waiting && !sent) throw new ApiError("refused", "queue_gone");
+        // Its own turn is open and it is not yet received: there is nothing to interrupt for it.
+        if (sent?.when === "next") return;
+        const left = queue.filter((q) => q.id !== entry);
+        let goes = handed;
+        if (waiting) {
+          const { between_turns: _, unsure: __, ...message } = waiting;
+          goes = [...handed, { ...message, when: "next_pause" }];
+        }
+        setInput(ref.session, { ...input, hold: left.length > 0, queue: left, handed: goes });
+        if (input.turn.stop === "none") stop(ref.session, turn);
       },
       async readPermissionInput(ref, id) {
         const prompt = (prompts.get(ref.session) ?? []).find((p) => p.id === id);

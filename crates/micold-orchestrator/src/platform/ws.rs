@@ -1455,6 +1455,19 @@ impl Connection {
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
             }
+            RequestBody::InterruptAndSend {
+                daemon,
+                session,
+                turn,
+                entry,
+            } => {
+                let change = QueueChange::InterruptAndSend { turn, entry };
+                self.directory
+                    .change_queue(&daemon, &session, change)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
             RequestBody::TakeQueued {
                 daemon,
                 session,

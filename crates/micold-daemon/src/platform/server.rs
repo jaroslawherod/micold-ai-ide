@@ -1729,6 +1729,25 @@ where
                 let sent = state.send_now(session, &entries);
                 answer_queue_change(state, id, req, sent.map(|d| (OperationResult::Ack, d)));
             }
+            ClientMsg::InterruptAndSend {
+                req,
+                session,
+                turn,
+                entry,
+            } => {
+                let asked = state.interrupt_and_send(session, turn, entry);
+                let (pending, sent) = match asked {
+                    Ok((pending, delivery)) => (pending, Ok((OperationResult::Ack, delivery))),
+                    Err(why) => (None, Err(why)),
+                };
+                answer_queue_change(state, id, req, sent);
+                if let Some(pending) = pending {
+                    tokio::spawn(crate::sessions::input_driver::interrupt(
+                        Arc::clone(state),
+                        pending,
+                    ));
+                }
+            }
             ClientMsg::QueueRelease { req, session } => {
                 let delivery = state.release_queue(session);
                 answer_queue_change(state, id, req, Ok((OperationResult::Ack, delivery)));

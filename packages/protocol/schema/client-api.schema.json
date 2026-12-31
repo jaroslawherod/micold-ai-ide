@@ -2627,6 +2627,43 @@
           "type": "object"
         },
         {
+          "description": "Interrupt turn `turn` and have the agent answer message `entry`, which waits or was sent\nnow, next; answered `ok`, also without interrupting when the turn was started for that\nmessage and it is not received yet. Refused `session_held`, `turn_ended`, `queue_gone`,\n`not_running` or `send_now_outdated`, and then nothing changes (#3218).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "entry": {
+              "description": "The entry, from the session's input.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "session": {
+              "description": "The session's id.",
+              "type": "string"
+            },
+            "turn": {
+              "description": "The turn, as the session's input names it.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "interrupt_and_send",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "session",
+            "turn",
+            "entry"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The whole input of a pending permission prompt, whose preview may be cut; answered\n`permission_input`, or refused `prompt_closed` (#3001 FR-016, FR-017).",
           "properties": {
             "daemon": {
@@ -15821,6 +15858,10 @@
         },
         "hold": {
           "description": "The daemon holds the queue: none of it is sent until it is released.",
+          "type": "boolean"
+        },
+        "interrupt_and_send": {
+          "description": "The daemon knows **Interrupt and send now** (#3218), which is offered only then.",
           "type": "boolean"
         },
         "queue": {

@@ -532,6 +532,10 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return this.drive(ref, { type: "send_now", entries });
   }
 
+  interruptAndSend(ref: TerminalRef, turn: number, entry: number): Promise<void> {
+    return this.drive(ref, { type: "interrupt_and_send", turn, entry });
+  }
+
   async takeQueued(ref: TerminalRef, entry: number): Promise<TakenMessage> {
     const reply = await this.request({ type: "take_queued", daemon: ref.daemon, session: ref.session, entry }, TAKE_QUEUED_TIMEOUT_MS);
     if (reply.type !== "queued_taken") throw new ApiError("internal");

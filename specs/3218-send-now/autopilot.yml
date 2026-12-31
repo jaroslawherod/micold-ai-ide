@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-9fd9bc69
 started: 2026-12-29
 phase: milestones
-next_step: "milestone M2: wait for CI of its PR and merge"
+next_step: "milestone M3: PR #3278 red CI fixed (two racy interrupt tests) and main merged, protocol 147; wait for CI and merge"
 prs:
   - pr: 3222
     purpose: design
@@ -24,6 +24,10 @@ prs:
     sha: bb5fde794
   - pr: 3256
     purpose: M2
+    state: merged
+    sha: 1a91502b2
+  - pr: 3278
+    purpose: M3
     state: open
 milestones:
   - id: M1
@@ -37,12 +41,13 @@ milestones:
     tasks: T021-T031
     tier: full
     deliverable: "Send now and Send all now on the queue card of the web client"
-    state: running
+    state: done
   - id: M3
+    pr: 3278
     tasks: T032-T039
     tier: full
     deliverable: "Interrupt and send now, with its warning, through all layers"
-    state: queued
+    state: running
 tasks:
   - id: spec
     unit: Spec 3218
@@ -97,7 +102,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: "client lint, typecheck and Jest"
         status: run
@@ -114,6 +119,28 @@ tasks:
       - gate: "client-e2e, chromium"
         status: run
         result: "on the last fix: send-now and turn-queue 33 of 33, the queue cases of geometry, desk and desk-bottom 27 of 27 (filter: queue, waiting, send now; 44 of 44 in the run before that fix, whose filter is not recorded); the rest is left to CI"
+      - gate: mise run gate
+        status: excluded
+        reason: "CI runs it"
+  - id: M3
+    unit: "Milestone M3 3218"
+    model: sonnet
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "run by hand, disk too small for the script: clippy -D warnings of core, daemon, orchestrator; structured_input 46 of 46; core lib filters 668 and protocol_roundtrip with schema_hash 79; ws_send_now with the wake test 11 of 11, three times (n7 failed once while Jest ran beside it); api-types --check exit 0"
+      - gate: "client lint, typecheck and Jest"
+        status: run
+        result: "lint and typecheck exit 0; Jest 3728 of 3728, then transcript 669 of 669 after the last fix; protocol tsc exit 0"
+      - gate: ui-review
+        status: run
+        result: "CLEAN, 2 MINOR, fixed"
+      - gate: "client-e2e, chromium"
+        status: run
+        result: "send-now and turn-queue 39 passed, 1 skipped (real orchestrator); the rest is left to CI, label run-e2e"
       - gate: mise run gate
         status: excluded
         reason: "CI runs it"
@@ -305,6 +332,42 @@ reviews:
     snapshot: "5da75481e672a34000cc4243e6768258b5c3d811:b6f225689895022e406b670a2b1b2c6b1dfe08f5"
     head: 2fe421012e6a8565d38a41e1e4a2e063fc60acd3
     verdict: "CLEAN: 2 MINOR, F1 fixed, F2 declined"
+  - review: UI review
+    round: 1
+    scope: M3
+    snapshot: "9c1e6367bd44246defec543374f4269c19ff77dc:a11fade779cfe75b026db344e217f0883af51964"
+    head: 72530d99b29a62988f13a521e22aa437a529f647
+    verdict: "MINOR-ONLY: 2 MINOR, both fixed; captures in /tmp/u3218/m3"
+  - review: Review A
+    round: 1
+    scope: M3
+    snapshot: "bfc4bb74771e524e4d1b8f4a77526940b7d80562:3015fd3f4ade6397b52919e9c9e3a16d1b2fc035"
+    head: d8d44c439a7f30208f63f958cf0a2318f09f504e
+    verdict: "CLEAN: 2 MINOR, fixed"
+  - review: Review A
+    round: 2
+    scope: M3
+    snapshot: "9c1e6367bd44246defec543374f4269c19ff77dc:a11fade779cfe75b026db344e217f0883af51964"
+    head: a11fade779cfe75b026db344e217f0883af51964
+    verdict: CLEAN
+  - review: Review A
+    round: 3
+    scope: M3
+    snapshot: "ff8d3f35350af1c442510b2ac2ff04f8588ad80d:a0f415d503bef18a327c981ec62f732a5d08d910"
+    head: 8534fd3693160ed4ae53ebefa4462f3ecfd8e727
+    verdict: "CLEAN: scoped to the UI review fix"
+  - review: Review B
+    round: 1
+    scope: M3
+    snapshot: "9c1e6367bd44246defec543374f4269c19ff77dc:a11fade779cfe75b026db344e217f0883af51964"
+    head: a11fade779cfe75b026db344e217f0883af51964
+    verdict: "CHANGES: drift record, red/green records, ledger gates and a test file named by T036, all fixed"
+  - review: Review B
+    round: 2
+    scope: M3
+    snapshot: "ff8d3f35350af1c442510b2ac2ff04f8588ad80d:a0f415d503bef18a327c981ec62f732a5d08d910"
+    head: 8534fd3693160ed4ae53ebefa4462f3ecfd8e727
+    verdict: CLEAN
 declined:
   - milestone: M2
     review: UI
