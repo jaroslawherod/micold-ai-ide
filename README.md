@@ -4,83 +4,35 @@
 [![Release](https://img.shields.io/github/v/release/jaroslawherod/micold-ai-ide)](https://github.com/jaroslawherod/micold-ai-ide/releases/latest)
 [![License](https://img.shields.io/github/license/jaroslawherod/micold-ai-ide)](LICENSE)
 
-**Run several AI coding agents side by side, each in its own git worktree, from the web client.**
+**Run several AI coding agents side by side, each in its own git worktree, from a web client.**
 
-Micold gives every line of work its own branch, worktree and real terminal, and keeps the agent
-session running in the background — close the browser, or crash it, and the sessions are still there
-when you come back.
+Each task gets its own branch, worktree and terminal. Sessions run in Kubernetes pods and keep going when
+you close the browser. Use [Claude Code](https://www.anthropic.com/claude-code),
+[GitHub Copilot CLI](https://github.com/features/copilot/cli), [Pi](https://pi.dev/),
+[Codex](https://github.com/openai/codex) or [OpenCode](https://opencode.ai/). A coordinator can plan and
+supervise the work for you.
 
-- **Any agent, your choice per session** — [Claude Code](https://www.anthropic.com/claude-code),
-  [GitHub Copilot CLI](https://github.com/features/copilot/cli),
-  [Pi Coding Agent](https://pi.dev/), [Codex](https://github.com/openai/codex) or
-  [OpenCode](https://opencode.ai/). Mix them in the same project.
-- **One worktree per task** — start from a new branch or pick up an existing one; parallel agents
-  never trample each other's files.
-- **Sessions that survive** — a background session service owns the terminals; the browser just
-  attaches.
-- **Isolated** — the session service runs in Kubernetes pods, so agents see only the projects and
-  credentials you give their pod.
-- **Self-hosted** — a Rust daemon and orchestrator with a web client, in a cluster of yours or in a local
-  one on your computer.
+Micold runs on Linux only.
 
-**Documentation: <https://jaroslawherod.github.io/micold-ai-ide/>** — the user guide, published from this repository on every release.
-
-## Features
-
-- Open a git project and manage its worktrees (one branch per line of work) from a Material
-  Design sidebar — on a new branch, or on one that already exists locally or on a remote, so work
-  started outside the app can be picked up inside it.
-- Run multiple concurrent AI CLI sessions — `claude`, `copilot`, `pi`, `codex` or `opencode` — each in its own worktree
-  or directly in the project root ("Default"), in an embedded terminal. Each session remembers which
-  CLI it runs, and they can run side by side in the same project.
-- A real terminal emulator: full ANSI color + text styling, live keyboard and mouse input,
-  focus-gated key routing, resize, scrollback, and copy/paste.
-- Sessions run in a background **session service**, so they survive closing — or crashing — the
-  client, and reattach instantly when it comes back.
-- That service runs in your **Kubernetes cluster**. See
-  [Running the session service in a Kubernetes cluster](docs/user-guide/kubernetes-daemons.md).
-
-## Download
-
-Linux is the only supported platform: macOS and Windows support was dropped in
-[#1897](https://github.com/jaroslawherod/micold-ai-ide/issues/1897). The desktop application and its
-`.deb` and `.rpm` packages were retired in #1959; the web client is the client, and the daemon and
-orchestrator are built from source or run from their container images. See
-[installing](https://jaroslawherod.github.io/micold-ai-ide/install.html), and, coming from a release that
-ran daemons outside Kubernetes,
-[upgrading](docs/user-guide/kubernetes-daemons.md#upgrading-from-the-removed-runtimes).
-
-## Build from source
+## Quick start
 
 ```sh
-mise run local-stack  # run the whole application in a local kind cluster
-mise run test         # test the whole workspace, as CI does
-mise run test-core    # test only the render-free core — no GUI, much faster
+git clone https://github.com/jaroslawherod/micold-ai-ide.git && cd micold-ai-ide
+mise trust
+mise run local-stack   # the whole application in a local kind cluster
 ```
 
-The workspace is `micold-core` (render-free logic and the wire protocol), `micold-daemon` (the
-session service and the orchestrator) and `micold-e2e`; the web client is `apps/client`. `mise.toml` holds the
-canonical commands; a first run in a fresh clone needs `mise trust` once.
+Then open `http://127.0.0.1:8731`.
 
 ## Documentation
 
-The published site is <https://jaroslawherod.github.io/micold-ai-ide/>: the same documentation
-this repository carries, at the latest release.
+<https://jaroslawherod.github.io/micold-ai-ide/> (sources in [`docs/`](docs/README.md)):
 
-The sources are here, and are what a pull request edits — the site is built from them, never the
-other way round: [`docs/README.md`](docs/README.md), including
-[installing](docs/install.md),
-[the session service](docs/daemon.md) and
-[running it in a cluster](docs/user-guide/kubernetes-daemons.md).
-How the site is built and published: [`docs/development/docs-site.md`](docs/development/docs-site.md).
-Changes: [`CHANGELOG.md`](CHANGELOG.md)
-(maintained by release-please and embedded in the app).
+- [User guide](docs/user-guide/coordinators.md): using the app.
+- [Admin guide](docs/install.md): installing, deploying and operating it.
+- [Contributor guide](CONTRIBUTING.md): working on the code.
 
-## Releases
-
-Releases are automated with [release-please](https://github.com/googleapis/release-please) from
-[Conventional Commits](https://www.conventionalcommits.org/). Each release publishes the container images
-of the daemon, the orchestrator and the web client, and republishes the documentation site above.
+Changes: [`CHANGELOG.md`](CHANGELOG.md).
 
 ## License
 

@@ -11,7 +11,7 @@ what comes with the first snapshot and a viewer's page, which has no tabs, keep 
 needs the user's approval.
 
 Values live in the Rust token source (`crates/micold-core/src/platform/tokens/`) and reach the client as
-`apps/client/src/theme/tokens.generated.ts` (see [client theme tokens](client-theme.md)). A screen
+`apps/client/src/theme/tokens.generated.ts` (see [the web client](client.md#generated-files)). A screen
 never states a number or a colour: it names a token. Each rule has an id (`R-SPACE-1`) so a review
 can cite it.
 
