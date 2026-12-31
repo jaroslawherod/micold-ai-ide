@@ -8618,6 +8618,45 @@
         }
       ]
     },
+    "Handoff": {
+      "additionalProperties": false,
+      "description": "The three answers of a handoff report, with what is left.",
+      "properties": {
+        "changes_needed": {
+          "default": [],
+          "description": "Changes of the task's own scope that are still needed; they send it back to IMPLEMENT.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "issue": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/IssueAnswer"
+            }
+          ],
+          "description": "The issue: closed, open or none."
+        },
+        "prs_merged": {
+          "description": "Whether all of its pull requests are merged.",
+          "type": "boolean"
+        },
+        "remaining": {
+          "default": [],
+          "description": "What else is left: follow-up issues, why the issue stays open.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "prs_merged",
+        "issue"
+      ],
+      "type": "object"
+    },
     "HeldToken": {
       "description": "One token a daemon holds for a task (#2126 M6, FR-017): what the held-tokens view shows. Never a\nvalue.",
       "properties": {
@@ -8823,6 +8862,26 @@
         "dir"
       ],
       "type": "object"
+    },
+    "IssueAnswer": {
+      "description": "What the worker says of the task's issue.",
+      "oneOf": [
+        {
+          "const": "closed",
+          "description": "The worker closed it: the task is complete.",
+          "type": "string"
+        },
+        {
+          "const": "open",
+          "description": "It stays open, or closing it is only recommended: `remaining` says why.",
+          "type": "string"
+        },
+        {
+          "const": "none",
+          "description": "The task has no issue.",
+          "type": "string"
+        }
+      ]
     },
     "IssuePrompt": {
       "description": "What a coordinator wants to write to GitHub issues, in full (#2816, FR-007).",
@@ -10279,6 +10338,11 @@
         {
           "const": "review_ship",
           "description": "Green; waits for a review and its merge.",
+          "type": "string"
+        },
+        {
+          "const": "handoff",
+          "description": "Merged; its worker says whether the task is complete (#3159).",
           "type": "string"
         }
       ]
@@ -18057,8 +18121,13 @@
           "type": "string"
         },
         {
+          "const": "handoff",
+          "description": "Merged; its worker says whether the task is complete (#3159).",
+          "type": "string"
+        },
+        {
           "const": "done",
-          "description": "Merged, or done without a pull request.",
+          "description": "Merged and handed off, or done without a pull request.",
           "type": "string"
         },
         {
@@ -18190,6 +18259,21 @@
             }
           ],
           "description": "It waits for the user's go-ahead to fix failed checks or a conflict (#3072)."
+        },
+        "handoff": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Handoff"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What its worker last reported after the merge (#3159)."
+        },
+        "handoff_missing": {
+          "description": "It is done, and its worker gave no handoff report after the merge (#3159).",
+          "type": "boolean"
         },
         "hold": {
           "anyOf": [

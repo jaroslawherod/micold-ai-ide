@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use micold_core::coordination::board::{Change, Ending};
+use micold_core::coordination::board::{Change, Phase};
 use micold_core::coordination::hand_off::{HandOff, HandOffOutcome, HandOffState};
 use micold_core::coordination::message::{NewMessage, StoredMessage};
 use micold_core::fleet::record::TenantId;
@@ -29,6 +29,19 @@ impl SqlHandOffsStore {
 
     fn tenant(&self) -> String {
         self.tenant.as_str().to_owned()
+    }
+
+    /// Forgets the hand-off of `task`, whose report sent it back to IMPLEMENT: nothing of it is
+    /// left to settle (#3159).
+    pub fn remove(&self, task: &str) -> Result<(), StoreError> {
+        self.db.run(async {
+            sqlx::query("DELETE FROM task_hand_offs WHERE tenant_id = $1 AND task_id = $2")
+                .bind(self.tenant())
+                .bind(task.to_owned())
+                .execute(self.db.pool())
+                .await
+        })?;
+        Ok(())
     }
 
     /// The hand-off of `task`; `None` for one that has none.
@@ -160,9 +173,9 @@ pub(super) async fn begin_in(
 ) -> Result<BTreeSet<String>, sqlx::Error> {
     let mut begun = BTreeSet::new();
     for change in changes {
-        let Change::Ended {
+        let Change::Moved {
             item,
-            ending: Ending::Done,
+            to: Phase::Handoff,
             ..
         } = change
         else {
@@ -172,7 +185,9 @@ pub(super) async fn begin_in(
         let made = sqlx::query(
             "INSERT INTO task_hand_offs (tenant_id, task_id, state, tries, due_since, told) \
              SELECT tenant_id, task_id, $3, 0, $4, 0 FROM task_flows \
-             WHERE tenant_id = $1 AND task_id = $2 ON CONFLICT (tenant_id, task_id) DO NOTHING",
+             WHERE tenant_id = $1 AND task_id = $2 ON CONFLICT (tenant_id, task_id) DO UPDATE \
+             SET state = excluded.state, tries = 0, due_since = excluded.due_since, \
+             prompted_at = NULL, outcome = NULL, note = NULL, told = 0",
         )
         .bind(tenant.to_owned())
         .bind(item.clone())

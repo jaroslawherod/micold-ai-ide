@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-30
 
-**Status**: Draft
+**Status**: Closed 2026-12-31 — shipped in PRs #3242 (design), #3258, #3312
 
 **Input**: Issue #3230 "Wake a coordinator only when it can act, and group inbox events". "Each inbox message wakes the
 coordinator with an 'N messages, call `read_inbox`' line, and each wake-up re-reads its whole context several times. Many

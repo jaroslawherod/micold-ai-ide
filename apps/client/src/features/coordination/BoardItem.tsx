@@ -198,6 +198,20 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
       {bounces > 0 ? <Mark testID={`task-bounces-${id}`} icon="undo-variant" text={t("board.bounces", { count: bounceCount })} /> : null}
       {task.returning ? <Mark testID={`task-returning-${id}`} icon="arrow-u-left-top" text={t("board.returning")} /> : null}
       {task.merged_without_approval ? <Mark testID={`task-unapproved-${id}`} icon="shield-alert-outline" tone="danger" text={t("board.mergedWithoutApproval")} /> : null}
+      {task.handoff ? (
+        <Mark
+          testID={`task-handoff-${id}`}
+          icon="clipboard-check-outline"
+          text={t("board.handoff.answers", { merged: task.handoff.prs_merged ? "yes" : "no", issue: task.handoff.issue })}
+        />
+      ) : null}
+      {(task.handoff?.changes_needed ?? []).map((change, at) => (
+        <Mark key={`change-${at}`} testID={`task-handoff-change-${id}-${at}`} icon="pencil-outline" text={t("board.handoff.change", { text: change })} />
+      ))}
+      {(task.handoff?.remaining ?? []).map((left, at) => (
+        <Mark key={`left-${at}`} testID={`task-handoff-left-${id}-${at}`} icon="alert-circle-outline" text={t("board.handoff.left", { text: left })} />
+      ))}
+      {task.handoff_missing ? <Mark testID={`task-handoff-missing-${id}`} icon="alert-circle-outline" text={t("board.handoff.missing")} /> : null}
       {decision ? <Mark testID={`task-decision-${id}`} icon="account-check-outline" text={decision} /> : null}
       {task.decision?.merging ? <Mark testID={`task-merging-${id}`} icon="source-merge" text={t("board.merging")} /> : null}
       {task.phase === "review_ship" && task.review_overdue ? <Mark testID={`task-overdue-${id}`} icon="bell-outline" text={t("board.overdue")} /> : null}

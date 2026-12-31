@@ -403,6 +403,10 @@ fn tell_move(
     if cause == MoveCause::Planned {
         return tell_phase_open(env, task, seq);
     }
+    // The hand-off types its own prompt into the worker's session (#3060).
+    if task.place_in(Phase::Handoff) {
+        return Ok(None);
+    }
     // Told by `tell_part`, once for its part, also without a move.
     if cause == MoveCause::PartMerged {
         return Ok(None);
@@ -543,6 +547,11 @@ fn returned_body(
         "prs": prs,
         "reason": task.plan_invalid,
         "next": next_step(cause, note.is_some(), given, by_flow),
+        "changes_needed": task
+            .handoff
+            .as_ref()
+            .filter(|_| cause == MoveCause::WorkLeft.as_str())
+            .map(|given| &given.report.changes_needed),
         "note": note,
         "go_ahead": given.by.as_ref().map(|_| json!({ "by": "user" })),
         "rule": board.fix_rule(task),
@@ -629,6 +638,11 @@ fn next_step(cause: &str, note: bool, given: &Given, by_flow: bool) -> String {
             return "read the reason, then call record_plan with a new plan".to_owned();
         }
         "planned" => ("your plan is recorded and IMPLEMENT has room: go on", false),
+        "work_left" => (
+            "make the changes your handoff named, on a new branch from the base branch, open a \
+             new pull request",
+            true,
+        ),
         GOES_ON => ("go on with it", false),
         "part_merged" => {
             return "the pull requests named here are merged and the task goes on: bring the \
@@ -1536,6 +1550,9 @@ fn report_next(task: &StoredTask, board: &Loaded) -> String {
         );
     }
     let blocks = task.blocks();
+    if task.place_in(Phase::Handoff) && blocks.is_empty() {
+        return "end your turn: the runtime asks you for the hand-off in your session".to_owned();
+    }
     let refused = refused_words(board, &task.task.id);
     if task.place_in(Phase::Implement) && !refused.is_empty() {
         let marks = match blocks.is_empty() {

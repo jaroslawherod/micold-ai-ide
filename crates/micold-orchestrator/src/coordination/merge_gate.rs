@@ -199,7 +199,8 @@ fn withdraw_in(board: &mut Loaded, id: &str, now: i64) -> Result<String, Coordin
     let Some(task) = board.task(id) else {
         return Err(refusal("not_found", "no such task"));
     };
-    let done = task.place == ItemState::Ended(Ending::Done);
+    // In HANDOFF its work is merged as much as that of a done one (#3159).
+    let done = task.place == ItemState::Ended(Ending::Done) || task.place_in(Phase::Handoff);
     let merged = || {
         refusal(
             "already_merged",

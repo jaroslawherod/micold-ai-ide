@@ -84,7 +84,8 @@ state, so a restart between the two loses none. An open hand-off keeps its unit;
 | `due` | the start failed: the resume or the new session was refused, or was not live 60 s after it was asked for (`RESUME_SECS`) | `tries + 1`; `due` with `due_since` = now when `tries < 2`, else `given_up` | on `due`: the next start makes a new session in the same workspace; on `given_up`: tell the coordinator, close the unit |
 | `due` | 30 minutes passed since `due_since`: never idle, or its daemon does not answer | the same | the next start resumes the same session; one that is live is kept and waited for; on `given_up` as above |
 | `due` | the session is live, idle and has room | `running`, `tries + 1` | type the hand-off prompt |
-| `running` | `report_hand_off` | `ended` | read the issue; tell when open; close the unit |
+| `running` | `report_hand_off` without `changes_needed` | `ended` | the task is Done; read the issue; tell when open; close the unit |
+| `running` | `report_hand_off` with `changes_needed` | removed | the task returns to IMPLEMENT (#3159) |
 | `running` | the time limit passed, the session failed, or its turn ended without a report | `due` with `due_since` = now when `tries < 2`, else `given_up` | on `due`: the same conversation goes on, resumed when its session ended, and a new session takes its place only when its daemon does not know it any more; on `given_up`: tell the coordinator, close the unit |
 | `due` | its pod was given back (#2968): asked for once in each try, then on its way | the same; `due_since` = now while every place is taken | its driver brings the pod back, with three attempts; the session follows from there |
 | `due` | the pod gave up its three attempts in this try | `tries + 1`; `due` with `due_since` = now when `tries < 2`, else `given_up` | on `due`: the next try asks for the pod again, in the same conversation; on `given_up` as above |

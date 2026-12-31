@@ -3772,6 +3772,57 @@
        }
       },
       "after_key": "p7"
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t-handoff",
+        "coordinator": "$coordinator",
+        "title": "task t-handoff",
+        "project": "$project",
+        "phase": "handoff",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 8,
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
+        },
+        "handoff": {
+         "prs_merged": true,
+         "changes_needed": [
+          "update the docs"
+         ],
+         "issue": "open",
+         "remaining": [
+          "#12 follow-up"
+         ]
+        }
+       }
+      }
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t-unreported",
+        "coordinator": "$coordinator",
+        "title": "task t-unreported",
+        "project": "$project",
+        "phase": "done",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 8,
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
+        },
+        "handoff_missing": true
+       }
+      }
      }
     ]
    }

@@ -70,6 +70,14 @@ A green pull request waits in **Review and ship**. In the card's **⋮** menu on
 
 A project can be set to merge without approval (**Settings › Projects**).
 
+## After the merge
+
+A merged task is not **Done** yet. It waits in **Handoff**, taking no place in a column, while its worker checks
+the result, closes the issue and reports. The card shows whether all pull requests are merged, whether changes
+are still needed and whether the issue is closed. With changes needed the task goes back to **Implement**. A task
+whose worker could not report is **Done**, *without a handoff report*. A task without a pull request passes
+through Handoff too.
+
 ## Models and settings
 
 | What | Where |

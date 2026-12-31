@@ -228,7 +228,7 @@ fn decision_row(
 
 /// A task as `list_queue` returns it: no brief, no daemon (FR-062, FR-085).
 pub fn task_value(t: &StoredTask, loaded: &Loaded) -> Value {
-    json!({
+    let mut row = json!({
         "id": t.task.id,
         "title": t.task.title,
         "project": t.task.project,
@@ -255,7 +255,11 @@ pub fn task_value(t: &StoredTask, loaded: &Loaded) -> Value {
         "first": super::holds::first_value(t, loaded),
         "auto_fix": super::auto_fix::auto_fix_value(t, loaded),
         "refused_reports": refused_reports(t, loaded),
-    })
+    });
+    if let Some(given) = &t.handoff {
+        row["handoff"] = json!(given.report);
+    }
+    row
 }
 
 /// The reports of `t` that were not accepted and stand (#3061).
@@ -1303,6 +1307,7 @@ pub(super) fn phase_row(t: &StoredTask) -> micold_core::platform::client_api::me
             Phase::Implement => TaskPhase::Implement,
             Phase::Ci => TaskPhase::Ci,
             Phase::ReviewShip => TaskPhase::ReviewShip,
+            Phase::Handoff => TaskPhase::Handoff,
         },
         ItemState::Ended(Ending::Done) => TaskPhase::Done,
         ItemState::Ended(Ending::Failed) => TaskPhase::Failed,
@@ -1396,6 +1401,10 @@ pub fn task_row(
         first: super::holds::first_row(t, loaded, sessions).map(Box::new),
         auto_fix: loaded.auto_fix_of(t),
         go_ahead: super::auto_fix::go_ahead_row(t).map(Box::new),
+        handoff: t.handoff.as_ref().map(|h| Box::new(h.report.clone())),
+        handoff_missing: t.handoff.is_none()
+            && t.place == ItemState::Ended(Ending::Done)
+            && t.evidence.0.values().any(|e| e.handed),
         steps: None,
         refused_reports: refused_reports(t, loaded),
     }
