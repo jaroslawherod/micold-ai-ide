@@ -5199,6 +5199,24 @@
           "type": "object"
         },
         {
+          "description": "Let a worker that waits for room go on at its last size (#3079); answered `ok`, also when\nthe choice is already made. User-only; refused `not_waiting_for_room`, `has_room`,\n`last_size_unknown`, `cluster_unavailable` or `not_stored`.",
+          "properties": {
+            "type": {
+              "const": "continue_at_last_size",
+              "type": "string"
+            },
+            "unit": {
+              "description": "The unit's id.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "unit"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Start the session of a worker again, in a kept pod too (#2915 FR-019); answered `ok`.\nUser-only.",
           "properties": {
             "type": {
@@ -9111,6 +9129,77 @@
       ],
       "type": "object"
     },
+    "LastSizeStage": {
+      "description": "Where a worker is with its last size (#3079).",
+      "oneOf": [
+        {
+          "const": "waits",
+          "description": "It waits for room for a larger pod.",
+          "type": "string"
+        },
+        {
+          "const": "starting",
+          "description": "A user chose its last size, and that pod is on its way.",
+          "type": "string"
+        },
+        {
+          "const": "had_room",
+          "description": "Its larger pod got a node before that.",
+          "type": "string"
+        }
+      ]
+    },
+    "LastSizeView": {
+      "description": "The last size of a worker that waits or waited for room (#3079).",
+      "properties": {
+        "can_choose": {
+          "description": "The choice is offered, to who may change a coordinator.",
+          "type": "boolean"
+        },
+        "not_stored": {
+          "description": "The last choice was not stored; it waits and can be chosen for again.",
+          "type": "boolean"
+        },
+        "out_of_memory": {
+          "description": "It ran out of memory at `size`.",
+          "type": "boolean"
+        },
+        "size": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/PodSize"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The last size; absent when it is not known, and then there is no choice."
+        },
+        "stage": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/LastSizeStage"
+            }
+          ],
+          "description": "How far it is."
+        },
+        "waits_for": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/PodSize"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The size of the next pod, while it waits."
+        }
+      },
+      "required": [
+        "stage"
+      ],
+      "type": "object"
+    },
     "LeftOut": {
       "description": "Why a step or an action is not gone through.",
       "oneOf": [
@@ -10367,6 +10456,34 @@
       "required": [
         "now",
         "next"
+      ],
+      "type": "object"
+    },
+    "PodSize": {
+      "description": "The size of a worker's pod, as quantities.",
+      "properties": {
+        "cpu": {
+          "description": "The processor limit.",
+          "type": "string"
+        },
+        "cpu_request": {
+          "description": "The processor request.",
+          "type": "string"
+        },
+        "memory": {
+          "description": "The memory limit.",
+          "type": "string"
+        },
+        "memory_request": {
+          "description": "The memory request.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "memory",
+        "memory_request",
+        "cpu",
+        "cpu_request"
       ],
       "type": "object"
     },
@@ -19508,6 +19625,17 @@
             "string",
             "null"
           ]
+        },
+        "last_size": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/LastSizeView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What a worker that waits for room can go on at, and how far that got (#3079)."
         },
         "state": {
           "allOf": [

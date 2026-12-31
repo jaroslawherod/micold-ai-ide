@@ -182,6 +182,15 @@ describe("coordinators and repositories on the real client (#2778)", () => {
     await ask(() => api.startWorkerSession("u1"), { type: "start_worker_session", unit: "u1" }, { type: "ok" });
   });
 
+  it("sends the choice of the last size and passes on each refusal (#3079)", async () => {
+    const { api, ask } = await connected();
+    const sent = { type: "continue_at_last_size", unit: "u1" };
+    await ask(() => api.continueAtLastSize("u1"), sent, { type: "ok" });
+    for (const reason of ["not_waiting_for_room", "has_room", "last_size_unknown", "cluster_unavailable", "not_stored"]) {
+      await expect(ask(() => api.continueAtLastSize("u1"), sent, { type: "error", code: "refused", reason, message: "no" })).rejects.toMatchObject({ code: "refused", reason });
+    }
+  });
+
   it.each<[string, (api: RealOrchestratorApi) => Promise<unknown>]>([
     ["listProjectWarnings", (api) => api.listProjectWarnings(P)],
     ["listCoordinators", (api) => api.listCoordinators()],

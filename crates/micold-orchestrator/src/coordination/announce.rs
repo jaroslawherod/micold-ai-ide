@@ -3,12 +3,13 @@
 //! compares states and not changes, so a restart, a lost change and a limit that was raised while
 //! the orchestrator was down need nothing of their own.
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use micold_core::coordination::coordinator_pod::TemplateSeen;
 use micold_core::coordination::places::Asks;
-use micold_core::coordination::queue::{auto_start_target, look, Looked};
+use micold_core::coordination::queue::{
+    auto_start_target, look, Looked, OpenOffer, Room, TaskSummary,
+};
 use micold_core::coordination::wake::CoordinatorEvent;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use serde_json::json;
@@ -17,7 +18,7 @@ use super::beside_store::{Beside, LastStart};
 use super::board::{change_beside, Projects};
 use super::daemons::SendPrompt;
 use super::messages::{event, Pointer};
-use super::queue::{candidate, internal, loaded, running_coordinators};
+use super::queue::{candidate, internal, loaded, running_coordinators, QueueEnv};
 use super::worker_pods::WorkerPods;
 use super::worker_pods_store::Cluster;
 use crate::coordination::service::CoordinationService;
@@ -49,31 +50,36 @@ impl Looks {
         if !self.due(now) {
             return;
         }
-        // Without the template or the cluster nothing is known, so nothing is told or forgotten.
+        // Without the template or the cluster nothing is known about room: nothing is told, and
+        // what was told or offered is judged by the tasks alone (#3230).
         let cluster = match pods.template().await {
-            TemplateSeen::NotRead => return,
+            TemplateSeen::NotRead => Places::NotRead,
             TemplateSeen::Ready => match pods.cluster().await {
-                Ok(cluster) => Some(cluster),
+                Ok(cluster) => Places::Read(cluster),
                 Err(error) => {
                     tracing::warn!(%error, "announcements: the places were not read");
-                    return;
+                    Places::NotRead
                 }
             },
             // It makes no workers: a start would be refused.
-            TemplateSeen::Keep | TemplateSeen::Missing => None,
+            TemplateSeen::Keep | TemplateSeen::Missing => Places::None,
         };
         self.last = Some(now);
         let (store, directory) = (Arc::clone(coordination), directory);
         let handle = tokio::runtime::Handle::current();
         let told = tokio::task::spawn_blocking(move || {
-            let room = || -> Result<bool, CoordinatorCallError> {
-                let Some(cluster) = &cluster else {
-                    return Ok(false);
-                };
-                place_free(&store, cluster)
+            let room = || -> Result<Room, CoordinatorCallError> {
+                Ok(match &cluster {
+                    Places::NotRead => Room::Unknown,
+                    Places::None => Room::Full,
+                    Places::Read(cluster) if !place_free(&store, cluster)? => Room::Full,
+                    // After a start without room, room that is seen is not trusted yet.
+                    Places::Read(_) if quiet(&store)? => Room::Unknown,
+                    Places::Read(_) => Room::Free,
+                })
             };
-            let pointers = room().and_then(|room| announce(&store, room))?;
-            if !pointers.is_empty() {
+            let (pointers, withdrew) = room().and_then(|room| announce(&store, room))?;
+            if withdrew || !pointers.is_empty() {
                 store.messages_changed();
             }
             let left =
@@ -91,6 +97,16 @@ impl Looks {
             Err(error) => tracing::warn!(%error, "announcements: the look broke off"),
         }
     }
+}
+
+/// What could be read of the places for workers.
+enum Places {
+    /// Nothing: the template or the cluster was not read.
+    NotRead,
+    /// There are none, as no worker is made.
+    None,
+    /// The cluster.
+    Read(Cluster),
 }
 
 /// Whether a worker gets a place now. **Blocking.**
@@ -129,26 +145,49 @@ pub(super) async fn room_to_start(
         .is_ok_and(|room: Result<bool, CoordinatorCallError>| room.unwrap_or(false))
 }
 
-/// Tells each coordinator what it can start and was not told of, each in one transaction with the
-/// memory of it. `room`: a worker gets a place now. The pointers to type. **Blocking.**
-fn announce(
-    coordination: &CoordinationService,
-    room: bool,
-) -> Result<Vec<Pointer>, CoordinatorCallError> {
-    let env = coordination.queue_env();
-    let running = running_coordinators(coordination)?;
-    let quiet = quiet(coordination)?;
-    let mut unread = BTreeSet::new();
-    for coordinator in &running {
-        let all = env.messages.list(coordinator).map_err(internal)?;
-        let open = all.iter().any(|(m, s)| {
+/// The `capacity_free`s of `coordinator` that are neither acknowledged nor withdrawn, each with
+/// the tasks in its body. **Blocking.**
+pub(super) fn open_offers(
+    env: &QueueEnv<'_>,
+    coordinator: &str,
+) -> Result<Vec<OpenOffer>, CoordinatorCallError> {
+    #[derive(serde::Deserialize)]
+    struct Body {
+        tasks: Vec<TaskSummary>,
+    }
+    let all = env.messages.list(coordinator).map_err(internal)?;
+    Ok(all
+        .into_iter()
+        .filter(|(m, s)| {
             m.message.event_type.as_deref() == Some(CoordinatorEvent::CapacityFree.as_str())
                 && s.acked_at.is_none()
-        });
-        if open {
-            unread.insert(coordinator.clone());
-        }
+                && s.withdrawn_at.is_none()
+        })
+        .map(|(m, _)| OpenOffer {
+            message: m.id,
+            coordinator: coordinator.to_owned(),
+            tasks: serde_json::from_str::<Body>(&m.message.body)
+                .map(|b| b.tasks.into_iter().map(|t| t.id).collect())
+                .unwrap_or_default(),
+        })
+        .collect())
+}
+
+/// Tells each coordinator what it can start and was not told of, each in one transaction with the
+/// memory of it, and takes back the offers that no longer hold (#3230). The pointers to type, and
+/// whether an offer was withdrawn. **Blocking.**
+fn announce(
+    coordination: &CoordinationService,
+    room: Room,
+) -> Result<(Vec<Pointer>, bool), CoordinatorCallError> {
+    let env = coordination.queue_env();
+    let running = running_coordinators(coordination)?;
+    let mut open = Vec::new();
+    for coordinator in &running {
+        open.extend(open_offers(&env, coordinator)?);
     }
+    let mut rows = coordination.offers.rows().map_err(internal)?;
+    rows.retain(|row| running.contains(&row.coordinator));
     let loaded = loaded(&env)?;
     let tasks: Vec<Looked<'_>> = loaded
         .tasks
@@ -161,7 +200,8 @@ fn announce(
             told: t.told_at.is_some(),
         })
         .collect();
-    let seen = look(&running, &loaded.board, &tasks, room, quiet, &unread);
+    let seen = look(&running, &loaded.board, &tasks, room, &open, &rows);
+    let withdrew = !seen.offers.withdrawn.is_empty();
     let mut pointers = Vec::new();
     let mut store = |beside: &Beside| -> Result<(), CoordinatorCallError> {
         // `None`: a task was started meanwhile, and the next look judges again.
@@ -172,29 +212,50 @@ fn announce(
         }
         Ok(())
     };
-    if !seen.forgotten.is_empty() {
+    let judged = Beside {
+        forgotten: seen.forgotten,
+        offers: seen.offers,
+        ..Beside::default()
+    };
+    if !judged.is_empty() {
+        store(&judged)?;
+    }
+    if !seen.covered.is_empty() {
+        // Already offered and left unused: it counts as told.
         store(&Beside {
-            forgotten: seen.forgotten,
+            told: seen.covered,
             ..Beside::default()
         })?;
     }
     for (coordinator, list) in seen.told {
-        store(&Beside {
-            messages: vec![event(
-                &coordinator,
-                None,
-                &format!(
-                    "{}:{coordinator}:t{}",
-                    CoordinatorEvent::CapacityFree.as_str(),
-                    env.now
-                ),
-                CoordinatorEvent::CapacityFree,
-                "capacity free: you can start a queued task",
-                &json!({ "tasks": list }).to_string(),
-            )],
-            told: list.into_iter().map(|t| t.id).collect(),
-            ..Beside::default()
-        })?;
+        let request = format!(
+            "{}:{coordinator}:t{}",
+            CoordinatorEvent::CapacityFree.as_str(),
+            env.now
+        );
+        let mut offered = offer(&coordinator, &request, &list);
+        offered.told = list.into_iter().map(|t| t.id).collect();
+        store(&offered)?;
     }
-    Ok(pointers)
+    Ok((pointers, withdrew))
+}
+
+/// The `capacity_free` that offers `list` to `coordinator` under `request`, with its rows in the
+/// memory of offers (#3230).
+pub(super) fn offer(coordinator: &str, request: &str, list: &[TaskSummary]) -> Beside {
+    Beside {
+        messages: vec![event(
+            coordinator,
+            None,
+            request,
+            CoordinatorEvent::CapacityFree,
+            "capacity free: you can start a queued task",
+            &json!({ "tasks": list }).to_string(),
+        )],
+        offered: vec![(
+            request.to_owned(),
+            list.iter().map(|t| (t.id.clone(), t.target)).collect(),
+        )],
+        ..Beside::default()
+    }
 }

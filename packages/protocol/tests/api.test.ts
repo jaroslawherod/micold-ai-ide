@@ -124,6 +124,7 @@ function stubApi(): Api {
     startCoordinator: async () => undefined,
     removeCoordinator: async () => ({ outcome: "removed" }),
     discardWorkerPod: async () => ({ outcome: "discarded" }),
+    continueAtLastSize: async () => undefined,
     startWorkerSession: async () => undefined,
     listChildren: async () => [],
     listQueue: async () => [],

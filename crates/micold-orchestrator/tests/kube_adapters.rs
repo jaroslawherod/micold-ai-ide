@@ -17,7 +17,7 @@ use micold_orchestrator::fleet::listener::lease::{
 use micold_orchestrator::fleet::listener::store::{InstanceStore, KubeStore};
 use micold_orchestrator::fleet::provisioned_store::{Desired, MadeFor, ProvisionedRow};
 use micold_orchestrator::fleet::provisioning::crd::{
-    CrdBounds, CrdProvisioner, InstanceApi, InstanceError, KubeInstances,
+    CrdBounds, CrdProvisioner, InstanceApi, InstanceError, KeepLastSizeError, KubeInstances,
 };
 use micold_orchestrator::fleet::provisioning::worker_settings::{
     KubeWorkerSettings, SettingsError, WorkerSettingsApi,
@@ -505,6 +505,88 @@ async fn crd_state_is_present_only_for_its_own_daemon_id() {
     assert_eq!(
         p.will_delete(&row("d1")),
         vec![format!("daemon instance {}", instance_name("d1"))]
+    );
+}
+
+/// #3079: the flag is one field of a merge patch, and the answer has to hold it.
+#[tokio::test]
+async fn kube_instances_set_keep_last_size_with_a_patch_of_that_field_alone() {
+    let api = FakeApi::new(|_, _, patch| {
+        let mut spec = spec_json("d1");
+        spec["keepLastSize"] = patch["spec"]["keepLastSize"].clone();
+        let done = object("DaemonInstance", "micold-d1", json!({"spec": spec}));
+        (200, done)
+    });
+    let instances = KubeInstances::new(api.client.clone(), "sessions");
+    for keep in [true, false] {
+        assert_eq!(
+            instances.set_keep_last_size("micold-d1", keep).await,
+            Ok(())
+        );
+    }
+    for (request, keep) in api.seen().into_iter().zip([true, false]) {
+        let (method, uri, body) = request;
+        assert_eq!(method, "PATCH");
+        assert!(uri.contains("/daemoninstances/micold-d1"));
+        let body: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(body, json!({"spec": {"keepLastSize": keep}}));
+    }
+}
+
+/// #3079: an older CRD drops the field and answers 200, which is a refusal; dropping it is no
+/// loss where the field was to be unset.
+#[tokio::test]
+async fn a_keep_last_size_that_an_old_crd_dropped_is_a_refusal() {
+    let one = object(
+        "DaemonInstance",
+        "micold-d1",
+        json!({"spec": spec_json("d1")}),
+    );
+    let api = FakeApi::new(move |_, _, _| (200, one.clone()));
+    let instances = KubeInstances::new(api.client.clone(), "sessions");
+    let done = instances.set_keep_last_size("micold-d1", true).await;
+    assert!(
+        matches!(&done, Err(KeepLastSizeError::Refused(why)) if why.contains("CRD")),
+        "{done:?}"
+    );
+    assert_eq!(
+        instances.set_keep_last_size("micold-d1", false).await,
+        Ok(())
+    );
+}
+
+#[tokio::test]
+async fn a_keep_last_size_is_refused_or_unclear_by_the_status_of_the_answer() {
+    for (code, refused) in [
+        (400, true),
+        (403, true),
+        (404, true),
+        (409, true),
+        (422, true),
+        (408, false),
+        (429, false),
+        (500, false),
+        (503, false),
+        (504, false),
+    ] {
+        let api = FakeApi::new(move |_, _, _| api_error(code, "No"));
+        let instances = KubeInstances::new(api.client.clone(), "sessions");
+        let done = instances.set_keep_last_size("micold-d1", true).await;
+        let got = matches!(done, Err(KeepLastSizeError::Refused(_)));
+        assert!(done.is_err(), "{code}");
+        assert_eq!(got, refused, "{code}: {done:?}");
+    }
+    // A connection that breaks, or a time-out, says nothing about the patch.
+    let service = tower::service_fn(|_: http::Request<kube::client::Body>| async {
+        Err::<http::Response<kube::client::Body>, _>(std::io::Error::from(
+            std::io::ErrorKind::TimedOut,
+        ))
+    });
+    let instances = KubeInstances::new(kube::Client::new(service, "default"), "sessions");
+    let done = instances.set_keep_last_size("micold-d1", true).await;
+    assert!(
+        matches!(done, Err(KeepLastSizeError::Unclear(_))),
+        "{done:?}"
     );
 }
 

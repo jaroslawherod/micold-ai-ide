@@ -44,23 +44,21 @@ impl Stand {
             let store = SqlMessageStore::new(db, TenantId::default());
             let before = store.list(&coordinator).unwrap().len();
             for n in before..before + count {
-                let message = NewMessage {
-                    coordinator: coordinator.clone(),
-                    kind: MessageKind::Event,
-                    from_session: RUNTIME_SENDER.to_owned(),
-                    to_session: None,
-                    unit: None,
-                    request_id: format!("event-{n}"),
-                    reply_to: None,
-                    subject: event.as_str().to_owned(),
-                    body: "{}".to_owned(),
-                    options: vec![],
-                    outcome: None,
-                    prs: vec![],
-                    event_type: Some(event.as_str().to_owned()),
-                };
+                let message = of_runtime(coordinator.clone(), event, format!("event-{n}"));
                 store.insert(message, at).unwrap();
             }
+        })
+        .await;
+    }
+
+    /// `event` is stored now under `request_id` for the coordinator of `office`.
+    async fn stores(&self, office: &Office, event: CoordinatorEvent, request_id: &str) {
+        let (coordinator, at) = (office.coordinator.clone(), self.now());
+        let request_id = request_id.to_owned();
+        read(self.dir(), move |db| {
+            let store = SqlMessageStore::new(db, TenantId::default());
+            let message = of_runtime(coordinator, event, request_id);
+            store.insert(message, at).unwrap();
         })
         .await;
     }
@@ -75,6 +73,25 @@ impl Stand {
             self.call(office, "read_inbox", ack).await.unwrap();
         }
         events.len()
+    }
+}
+
+/// An event of the runtime for `coordinator`.
+fn of_runtime(coordinator: String, event: CoordinatorEvent, request_id: String) -> NewMessage {
+    NewMessage {
+        coordinator,
+        kind: MessageKind::Event,
+        from_session: RUNTIME_SENDER.to_owned(),
+        to_session: None,
+        unit: None,
+        request_id,
+        reply_to: None,
+        subject: event.as_str().to_owned(),
+        body: "{}".to_owned(),
+        options: vec![],
+        outcome: None,
+        prs: vec![],
+        event_type: Some(event.as_str().to_owned()),
     }
 }
 
@@ -208,4 +225,47 @@ async fn a_quiet_event_behind_an_unread_line_is_told_after_its_half_hour() {
     stand.passes(40).await;
     stays(&typed, before + 3).await;
     assert_eq!(stand.reads(&office, true).await, 2);
+}
+
+/// US4.3, US4.4, SC-007: a silent worker that goes on before its coordinator is woken wakes it never.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_silence_that_is_over_types_nothing() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, _) = stand.at_work(&office).await;
+    let typed = stand.at_rest(&office).await;
+    let before = typed();
+    let unit = row.unit;
+    // Silent since the start of time: whatever its session did counts as after.
+    stand
+        .stores(&office, CoordinatorEvent::Stuck, &format!("{unit}:stuck:0"))
+        .await;
+    tokio::time::sleep(LOOKS).await;
+    stand.sql(A_MINUTE_AGO).await;
+    stays(&typed, before).await;
+    assert_eq!(stand.reads(&office, true).await, 0);
+}
+
+/// US4.6, US4.7, FR-015: an offer that was read types no line when its room goes and comes back, and
+/// one when there is one more task to offer.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_offer_that_holds_nothing_new_types_no_line() {
+    let (stand, office) = Stand::with_office().await;
+    stand.places(2);
+    let typed = stand.at_rest(&office).await;
+    let before = typed();
+    let one = stand.enqueue(&office, "one").await;
+    stand.offered(&office, 1, &[&one]).await;
+    stand.sql(A_MINUTE_AGO).await;
+    stays(&typed, before + 1).await;
+    assert_eq!(stand.reads(&office, true).await, 1);
+
+    stand.room_goes_and_comes(&office).await;
+    stand.sql(A_MINUTE_AGO).await;
+    stays(&typed, before + 1).await;
+    assert_eq!(stand.reads(&office, true).await, 0);
+
+    let two = stand.enqueue(&office, "two").await;
+    stand.offered(&office, 2, &[&one, &two]).await;
+    stand.sql(A_MINUTE_AGO).await;
+    stays(&typed, before + 2).await;
 }

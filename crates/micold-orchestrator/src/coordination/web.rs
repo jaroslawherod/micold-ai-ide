@@ -12,6 +12,7 @@ use micold_core::platform::protocol::messages::CoordinatorCallError;
 
 use super::coordinator_calls::deliver_or_park;
 use super::coordinator_runtime::{self, Removal};
+use super::last_size;
 use super::merge_gate;
 use super::messages::{self, Pointer};
 use super::service::CoordinationService;
@@ -145,6 +146,15 @@ impl Coordinating {
         seen: String,
     ) -> Result<ServerBody, ApiError> {
         worker_loss::discard(self.coordination, actor, unit, seen).await
+    }
+
+    /// `continue_at_last_size`.
+    pub(crate) async fn continue_at_last_size(
+        self,
+        actor: String,
+        unit: String,
+    ) -> Result<ServerBody, ApiError> {
+        last_size::choose(self.coordination, actor, unit).await
     }
 
     /// `start_worker_session`.

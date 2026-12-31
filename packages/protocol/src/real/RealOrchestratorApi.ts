@@ -1198,6 +1198,11 @@ export class RealOrchestratorApi implements OrchestratorApi {
     throw new ApiError("internal");
   }
 
+  async continueAtLastSize(unit: string): Promise<void> {
+    const reply = await this.request({ type: "continue_at_last_size", unit });
+    if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
   async startWorkerSession(unit: string): Promise<void> {
     const reply = await this.request({ type: "start_worker_session", unit });
     if (reply.type !== "ok") throw new ApiError("internal");
