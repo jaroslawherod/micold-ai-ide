@@ -488,4 +488,6 @@ async fn a_proposal_for_a_larger_size_says_whether_there_is_room() {
 
     let less = stand.proposal_of(&office, "2Gi").await;
     refused(&stand.room_of(&less).await, "not_a_larger_size");
+    stand.listener.instances.set_down(true);
+    refused(&stand.room_of(&less).await, "not_a_larger_size");
 }

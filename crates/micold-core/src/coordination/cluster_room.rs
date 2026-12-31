@@ -44,6 +44,16 @@ fn request_of(size: Size, resource: Lacked) -> u64 {
     }
 }
 
+/// Whether pods of the size `next` ask for more than those of `now`, in any of the four sizes.
+#[must_use]
+pub fn is_larger(now: Size, next: Size) -> bool {
+    let all = Counted {
+        memory: true,
+        cpu: true,
+    };
+    next.asks_more_than(now, all)
+}
+
 /// Whether there is room for pods of the size `next` instead of `now`. `given_back` has the old
 /// size of each worker that would start again, `None` for one that is not known; empty, the answer
 /// is about one more worker. `None`: `next` is not larger than `now` in any size.
@@ -56,11 +66,7 @@ pub fn answer(
     given_back: &[Option<Size>],
     lacks: &[Lack],
 ) -> Option<RoomAnswer> {
-    let larger = Counted {
-        memory: true,
-        cpu: true,
-    };
-    if !next.asks_more_than(now, larger) {
+    if !is_larger(now, next) {
         return None;
     }
     let old: Option<Vec<Size>> = given_back.iter().copied().collect();

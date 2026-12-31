@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use micold_core::coordination::cluster_room::{answer, lacks};
+use micold_core::coordination::cluster_room::{answer, is_larger, lacks};
 use micold_core::coordination::worker_resize::Size;
 use micold_core::coordination::worker_tuning::proposal::{size_change, Proposal, ProposalState};
 use micold_core::fleet::daemon_instance::names::instance_name;
@@ -82,6 +82,10 @@ async fn room_for(
     let Some((now, next)) = size_change(proposal, cluster.spec(), template) else {
         return unknown;
     };
+    // Decided before the list: a list that fails says nothing of a size that is not larger (FR-018).
+    if !is_larger(now, next) {
+        return None;
+    }
     let Ok(listed) = pods.hands.template.instances.list().await else {
         return unknown;
     };
