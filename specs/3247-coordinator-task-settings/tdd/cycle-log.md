@@ -92,3 +92,6 @@
 - Red: `jest features/coordination/settings.test.tsx projectKanbanGroup.test.tsx` -> `10 failed; 39 passed`, the 10 new tests, one batch.
 - Green: the same -> `49 passed`; `jest features/coordination tests/i18n` 48 suites, 828 passed; `tsc --noEmit` (client and protocol) and `eslint` clean. `catalog.test.ts` rejected a second "Save" string, replaced by `settings.save`.
 - End to end (mock export, Chromium): coordinator-settings, coordinator-auto-fix, coordinator-approval 35 passed, 1 skipped. The first run found the keyboard leaving a number's field on Enter (fixed: `keepFocusOnSubmit`), and the 390 px screenshots found the floating labels cut (fixed: the label wraps above the field).
+
+## T031: the pace end to end, and the guide
+- `cargo test -p micold-orchestrator --test hold_and_first settings_e2e` -> `4 passed` (auto-start for one of two coordinators; green on first run, T029 had the behaviour). `docs/user-guide/projects.md` is gone (#3288): the fallback note is in `coordinators.md`.

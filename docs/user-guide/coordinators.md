@@ -102,7 +102,20 @@ through Handoff too.
 | Default models for all | **Settings › Coordinators** |
 | Fix failed checks and conflicts without asking | **⋮ → Coordinator settings**; per task, **Settings** on its card |
 | Memory, CPU, start-up script, extra instructions of a project's workers | Ask the coordinator, or see **Worker settings** in the project's settings, where you can **Revert** a change |
+| Pace of one coordinator (below) | **⋮ → Coordinator settings**; failed checks also per task, **Settings** on its card |
 | Board limits, and a project's approval | **Settings › Projects** |
+
+The pace of a coordinator:
+
+- **Start queued tasks by themselves**: on or off.
+- **Tasks waiting in Plan that stop starts**: 1–100, counting all the project's tasks. A task that skips Plan
+  still starts.
+- **Hours in review before a reminder**: 1–720.
+- **Failed checks before you are asked**: 1–20.
+
+A task's value goes first, then the coordinator's, the project's and the installation's. So the project's failed
+checks and reminder hours under **Board limits** are only the fallback. An owner or operator changes these values,
+never an agent. A change holds at once. The coordinator reads each value and its source in its queue.
 
 ## A worker that waits for room
 

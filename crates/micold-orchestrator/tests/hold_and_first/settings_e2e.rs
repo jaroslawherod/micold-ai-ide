@@ -1,4 +1,4 @@
-//! #3247 end to end: the approval of one coordinator, over the real sockets and a scripted GitHub.
+//! #3247 end to end: the settings of one coordinator, over the real sockets and a scripted GitHub.
 
 use super::*;
 
@@ -46,6 +46,28 @@ async fn one_coordinator_merges_without_approval_and_the_other_waits() {
     // Only a merge by somebody else moves it now, or the owner's approval.
     tokio::time::sleep(Duration::from_secs(3)).await;
     assert_eq!(rig.item(&waits).await.phase_text(), "review_ship");
+}
+
+/// US5 1: two coordinators work in one project; only the one with auto-start on has its task started
+/// by itself, although the other's task is first in the queue.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_coordinator_with_auto_start_has_its_task_started() {
+    let rig = Rig::start().await;
+    let eager = rig.coordinator("eager", LOOSE).await;
+    let waits = rig.enqueue("Fix the login").await;
+    let set = json!({"id": 6, "type": "set_coordinator_setting", "coordinator": eager,
+        "setting": "auto_start", "value": "on"});
+    let set = rig.api.client().await.ask(set).await;
+    assert_eq!(set["type"], "coordinator", "{set}");
+
+    let starts = rig.enqueue_as(LOOSE, "Fix the logout").await;
+    until("the second task starts by itself", 30, async || {
+        rig.item(&starts).await.unit.is_some()
+    })
+    .await;
+    at_work(&rig.folder(&starts).await).await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(rig.item(&waits).await.unit.is_none());
 }
 
 /// Sets the approval of `task` as the owner, with the confirmation that the server asks for.
