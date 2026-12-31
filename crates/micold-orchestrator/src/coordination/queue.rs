@@ -582,7 +582,7 @@ pub fn withdraw_offers(
     for offer in &open {
         if judged.withdrawn.contains(&offer.message) {
             env.queue
-                .wait_for_capacity(&offer.coordinator, env.now)
+                .mark_capacity_refused(&offer.coordinator, env.now)
                 .map_err(internal)?;
         }
     }
@@ -595,6 +595,34 @@ pub fn withdraw_offers(
         return Ok((Vec::new(), false));
     }
     Ok((keep(env, &beside)?, withdrew))
+}
+
+/// [`withdraw_offers`], and the offer anew to each coordinator whose last one is withdrawn, once one
+/// of its tasks can be started again: a release from hold is no transition of capacity. Only where
+/// no worker has a pod of its own.
+pub fn judge_offers(
+    env: &QueueEnv<'_>,
+    running: &[String],
+    slot_free: bool,
+) -> Result<(Vec<Pointer>, bool), CoordinatorCallError> {
+    let (mut pointers, withdrew) = withdraw_offers(env, running, slot_free)?;
+    let mut gone = Vec::new();
+    for coordinator in running {
+        let all = env.messages.list(coordinator).map_err(internal)?;
+        let last = all
+            .iter()
+            .filter(|(m, _)| {
+                m.message.event_type.as_deref() == Some(CoordinatorEvent::CapacityFree.as_str())
+            })
+            .max_by_key(|(m, _)| m.seq);
+        if last.is_some_and(|(_, state)| state.withdrawn_at.is_some()) {
+            gone.push(coordinator.clone());
+        }
+    }
+    if !gone.is_empty() {
+        pointers.extend(emit_capacity_free(env, &gone, slot_free)?);
+    }
+    Ok((pointers, withdrew))
 }
 
 /// Stores `beside` with the board, and the pointers that come of it.
@@ -840,14 +868,18 @@ pub(crate) fn capacity_changed(
     slot_free: bool,
 ) {
     let env = coordination.queue_env();
-    let slot_free = slot_free && !own_pods(coordination);
     let run = || -> Result<Vec<Pointer>, CoordinatorCallError> {
         if bump {
             env.queue.bump_capacity().map_err(internal)?;
         }
         let pointers = advance(&env, &Projects::read(coordination))?;
-        let free = running_coordinators(coordination)
-            .and_then(|running| emit_capacity_free(&env, &running, slot_free));
+        // Where workers get pods, only the look of `announce` judges and makes offers.
+        let free = if own_pods(coordination) {
+            Ok(Vec::new())
+        } else {
+            running_coordinators(coordination)
+                .and_then(|running| emit_capacity_free(&env, &running, slot_free))
+        };
         judged(&env, free, pointers).map(|(free, mut pointers)| {
             pointers.extend(free);
             pointers
@@ -1084,7 +1116,7 @@ pub(crate) fn board_tick(
     if !own_pods(coordination) {
         let env = coordination.queue_env();
         let taken = running_coordinators(coordination)
-            .and_then(|running| withdraw_offers(&env, &running, slot_free));
+            .and_then(|running| judge_offers(&env, &running, slot_free));
         match taken {
             Ok((pointers, withdrew)) => {
                 if withdrew || !pointers.is_empty() {
@@ -1111,7 +1143,9 @@ pub(crate) fn board_tick(
     if *before == now {
         return seen;
     }
-    let slot_free = slot_free && !own_pods(coordination);
+    if own_pods(coordination) {
+        return Some(now);
+    }
     let env = coordination.queue_env();
     let told = running_coordinators(coordination).and_then(|running| {
         let news: Vec<String> = running

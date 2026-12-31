@@ -178,7 +178,7 @@ mod service {
     use micold_orchestrator::coordination::board::{advance, Projects};
     use micold_orchestrator::coordination::messages_store::SqlMessageStore;
     use micold_orchestrator::coordination::queue::{
-        boot, emit_capacity_free, serve, settle, task_branch, QueueEnv,
+        boot, emit_capacity_free, judge_offers, serve, settle, task_branch, QueueEnv,
     };
     use micold_orchestrator::coordination::queue_store::SqlQueueStore;
 
@@ -315,6 +315,8 @@ mod service {
             };
             w.messages.patch(&m.id, &patch).unwrap();
         }
+        // As the coordinator's refused `start_task` does.
+        w.queue.forget_offers("c1").unwrap();
         w.queue.mark_capacity_refused("c1", 1).unwrap();
         emit_capacity_free(&env(&w), &running, true).unwrap();
         emit_capacity_free(&env(&w), &running, true).unwrap();
@@ -597,7 +599,7 @@ mod service {
         let (w, running) = offered();
         acknowledge(&w);
         // It waits again without having been refused, as after a withdrawn offer.
-        w.queue.wait_for_capacity("c1", 1).unwrap();
+        w.queue.mark_capacity_refused("c1", 1).unwrap();
         w.queue.bump_capacity().unwrap();
         emit_capacity_free(&env(&w), &running, false).unwrap();
         emit_capacity_free(&env(&w), &running, true).unwrap();
@@ -605,6 +607,52 @@ mod service {
         enqueue(&w, "two", None);
         emit_capacity_free(&env(&w), &running, true).unwrap();
         assert_eq!(offers(&w).len(), 2, "one more task is news");
+    }
+
+    #[test]
+    fn a_refused_start_that_the_coordinator_did_not_call_keeps_what_it_read() {
+        let (w, running) = offered();
+        acknowledge(&w);
+        // What an auto-start refused for want of room records.
+        w.queue.mark_capacity_refused("c1", 1).unwrap();
+        w.queue.bump_capacity().unwrap();
+        emit_capacity_free(&env(&w), &running, true).unwrap();
+        assert_eq!(offers(&w).len(), 1);
+    }
+
+    #[test]
+    fn an_offer_withdrawn_for_a_held_task_is_made_again_on_its_release() {
+        let w = world();
+        let task = enqueue(&w, "one", None);
+        let running = vec!["c1".to_owned()];
+        w.queue.mark_capacity_refused("c1", 1).unwrap();
+        emit_capacity_free(&env(&w), &running, true).unwrap();
+        w.queue.set_held(&task, true).unwrap();
+        judge_offers(&env(&w), &running, true).unwrap();
+        assert_eq!(offers(&w), [("capacity_free:c1:v0".to_owned(), true)]);
+        // No transition of capacity comes with the release.
+        w.queue.set_held(&task, false).unwrap();
+        judge_offers(&env(&w), &running, true).unwrap();
+        judge_offers(&env(&w), &running, true).unwrap();
+        assert_eq!(
+            offers(&w),
+            [
+                ("capacity_free:c1:v0".to_owned(), true),
+                ("capacity_free:c1:v0:w1".to_owned(), false),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_offer_of_cancelled_tasks_is_withdrawn_and_nothing_is_offered() {
+        let w = world();
+        let task = enqueue(&w, "one", None);
+        let running = vec!["c1".to_owned()];
+        w.queue.mark_capacity_refused("c1", 1).unwrap();
+        emit_capacity_free(&env(&w), &running, true).unwrap();
+        call(&w, "cancel_task", serde_json::json!({"task": task})).unwrap();
+        judge_offers(&env(&w), &running, true).unwrap();
+        assert_eq!(offers(&w), [("capacity_free:c1:v0".to_owned(), true)]);
     }
 
     #[test]

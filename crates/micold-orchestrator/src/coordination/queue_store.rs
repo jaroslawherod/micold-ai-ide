@@ -672,16 +672,16 @@ impl SqlQueueStore {
         .map(|_| ())
     }
 
-    /// Remember that a start of `coordinator` was refused for want of capacity (#2883): what it was
-    /// offered before is news again (#3230 FR-015).
-    pub fn mark_capacity_refused(&self, coordinator: &str, now: i64) -> Result<(), StoreError> {
-        self.offers().remove_coordinator(coordinator)?;
-        self.wait_for_capacity(coordinator, now)
+    /// Forgets what `coordinator` was offered, so that it is news to it again: its own `start_task`
+    /// does this, started or refused (#3230 FR-015). Auto-start does not.
+    pub fn forget_offers(&self, coordinator: &str) -> Result<(), StoreError> {
+        self.offers().remove_coordinator(coordinator)
     }
 
-    /// Only a coordinator that waits for capacity is told `capacity_free`: after a refused start,
-    /// or after an offer to it was withdrawn (#3230), which keeps what it acknowledged.
-    pub fn wait_for_capacity(&self, coordinator: &str, now: i64) -> Result<(), StoreError> {
+    /// Remember that `coordinator` waits for capacity (#2883): only such a coordinator is told
+    /// `capacity_free`. After a refused start, or after an offer to it was withdrawn (#3230). The
+    /// offers it read stay: the coordinator's own `start_task` removes them.
+    pub fn mark_capacity_refused(&self, coordinator: &str, now: i64) -> Result<(), StoreError> {
         self.db.run(async {
             sqlx::query(
                 "INSERT INTO capacity_refusals (tenant_id, coordinator_id, refused_at) \

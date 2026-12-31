@@ -998,3 +998,55 @@ async fn a_task_held_and_released_in_a_quiet_time_is_offered_again() {
     stand.rests(&[&office], 1).await;
     stand.offered(&office, 2, &[&task]).await;
 }
+
+/// A transition of capacity leaves an offer alone that still holds: with pods only the look judges it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_offer_outlives_a_transition_of_capacity() {
+    let (stand, office) = Stand::with_room().await;
+    let task = stand.enqueue(&office, "one").await;
+    stand.offered(&office, 1, &[&task]).await;
+    stand
+        .sql(
+            "INSERT INTO capacity_versions (tenant_id, version) \
+             SELECT tenant_id, 1 FROM queue_tasks LIMIT 1 \
+             ON CONFLICT (tenant_id) DO UPDATE SET version = capacity_versions.version + 1",
+        )
+        .await;
+    // The watch of the board ticks every 2 s.
+    stand.rests(&[&office], 1).await;
+    assert_eq!(stand.withdrawn(&office).await, [false]);
+}
+
+/// FR-015, US4.8: after the coordinator started a task, what is left of an offer is news again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_started_task_makes_the_rest_of_an_offer_news_again() {
+    let (stand, office) = Stand::with_room().await;
+    let one = stand.enqueue(&office, "one").await;
+    stand.offered(&office, 1, &[&one]).await;
+    stand.all_read().await;
+    let two = stand.enqueue(&office, "two").await;
+    stand.offered(&office, 2, &[&one, &two]).await;
+    stand.all_read().await;
+    stand.start_task(&office, &one).await.unwrap();
+    // A look without room, then one with room again.
+    stand.rests(&[&office], 1).await;
+    stand.places(3);
+    stand.rests(&[&office], 1).await;
+    stand.offered(&office, 3, &[&two]).await;
+}
+
+/// FR-015, US4.8: after the coordinator was refused a start, an offer it read is made again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_start_makes_an_offer_news_again() {
+    let (stand, office) = Stand::with_room().await;
+    let task = stand.enqueue(&office, "one").await;
+    stand.offered(&office, 1, &[&task]).await;
+    stand.all_read().await;
+    stand.places(1);
+    let refused = stand.start_task(&office, &task).await.unwrap_err();
+    assert_eq!(refused.code, "no_capacity");
+    stand.rests(&[&office], 1).await;
+    stand.places(2);
+    stand.rests(&[&office], 1).await;
+    stand.offered(&office, 2, &[&task]).await;
+}
