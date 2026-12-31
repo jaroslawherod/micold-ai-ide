@@ -31,3 +31,31 @@ There is no `projects.md`; proposals are described in the coordinators guide (T0
 - `core/coordination/worker_tuning/proposal.rs`: `size_change`, beside `memory_change` (T035).
 - `packages/protocol/schema/client-api.schema.json`, `src/generated/client-api.ts`: `mise run api-types`.
 - `packages/protocol/tests/api.test.ts`: its fake lists every method of the client interface.
+
+## Full paths, for `plan-drift.sh`
+
+The same files as above, spelled out; the reasons are the ones given there.
+
+- UNPLANNED `apps/client/src/features/coordination/ProposalBody.tsx`
+- UNPLANNED `apps/client/src/features/coordination/ProposalRoom.tsx`
+- UNPLANNED `crates/micold-core/src/coordination/cluster_room.rs`
+- UNPLANNED `crates/micold-core/src/coordination/mod.rs`
+- UNPLANNED `crates/micold-core/src/coordination/worker_resize.rs`
+- UNPLANNED `crates/micold-core/src/coordination/worker_tuning/proposal.rs`
+- UNPLANNED `crates/micold-core/src/platform/client_api/classify.rs`
+- UNPLANNED `crates/micold-core/src/platform/client_api/messages.rs`
+- UNPLANNED `crates/micold-orchestrator/src/coordination/holds.rs`
+- UNPLANNED `crates/micold-orchestrator/src/coordination/mod.rs`
+- UNPLANNED `crates/micold-orchestrator/src/coordination/proposal_room.rs`
+- UNPLANNED `crates/micold-orchestrator/src/coordination/web.rs`
+- UNPLANNED `crates/micold-orchestrator/src/coordination/worker_resize.rs`
+- UNPLANNED `crates/micold-orchestrator/src/platform/ws.rs`
+- UNPLANNED `packages/protocol/src/api.ts`
+- UNPLANNED `packages/protocol/src/generated/client-api.ts`
+- UNPLANNED `packages/protocol/src/mock/index.ts`
+- UNPLANNED `packages/protocol/src/real/RealOrchestratorApi.ts`
+- UNPLANNED `packages/protocol/tests/mock.test.ts`
+- UNPLANNED `packages/protocol/tests/real/coordinators.test.ts`
+- MISSING `core/coordination/cluster_room.rs`
+- MISSING `core/coordination/mod.rs`
+- MISSING `core/platform/client_api/classify.rs`
