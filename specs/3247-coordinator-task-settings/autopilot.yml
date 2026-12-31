@@ -12,8 +12,8 @@ model: opus
 supervised: false
 worktree_branch: task-4388f0b7
 started: 2026-12-30
-phase: M2
-next_step: "M2: ui-review, rerun Playwright specs, open the PR (see handover)"
+phase: M3
+next_step: "M3: T026+T028 (core), T027+T029 (orchestrator), T030 (client), T031 (e2e, docs), then reviews and PR"
 prs:
   - pr: 3264
     purpose: design
@@ -23,6 +23,10 @@ prs:
     purpose: milestone M1
     state: merged
     merge: 68b7bd0e3ba3ebfa785bc05d0613750b5649591f
+  - pr: 3357
+    purpose: milestone M2
+    state: merged
+    merge: 7b0ede23660ad73cb67a4cbd121689d73db944b9
 milestones:
   - id: M1
     tasks: T001-T015
@@ -33,12 +37,12 @@ milestones:
     tasks: T016-T025
     tier: full
     deliverable: "An owner sets one task's approval from a button on its card, and required holds for linked tasks"
-    state: running
+    state: done
   - id: M3
     tasks: T026-T031
     tier: full
     deliverable: "Two coordinators in one project differ in automatic starts, waiting tasks, reminders and failed attempts"
-    state: queued
+    state: running
   - id: M4
     tasks: T032-T037
     tier: full
@@ -545,6 +549,108 @@ tasks:
       - gate: sandbox-real-runtime
         status: excluded
         reason: no sandbox code changed
+  - id: T026
+    unit: M3
+    model: sonnet
+    effort: high
+    executes: autopilot-worker
+    state: running
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "pending"
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changes
+  - id: T027
+    unit: M3
+    model: sonnet
+    effort: high
+    executes: autopilot-worker
+    state: queued
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "pending"
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changes
+  - id: T028
+    unit: M3
+    model: sonnet
+    effort: high
+    executes: autopilot-worker
+    state: running
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "pending"
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changes
+  - id: T029
+    unit: M3
+    model: sonnet
+    effort: high
+    executes: autopilot-worker
+    state: queued
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "pending"
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changes
+  - id: T030
+    unit: M3
+    model: sonnet
+    effort: high
+    executes: autopilot-worker
+    state: queued
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "pending"
+      - gate: client-e2e
+        status: run
+        result: "pending"
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changes
+  - id: T031
+    unit: M3
+    model: sonnet
+    effort: high
+    executes: autopilot-worker
+    state: queued
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "pending"
+      - gate: client-e2e
+        status: run
+        result: "pending"
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changes
 decisions:
   - id: D1
     phase: spec
@@ -699,15 +805,7 @@ reviews:
     verdict: "MINOR-ONLY: cycle-log wording, fixed"
 declined: []
 handover: |
-  M2: T016-T025 done, committed and pushed. Scoped checks green (fmt, platform imports, clippy -D warnings, targeted
-  Rust and client tests). Review A (rounds 1-2) and Review B (rounds 1-2) recorded and clean. No PR yet.
-  Left, in order: (1) ui-review skill (visual-change.sh exits 0; screens: card Settings button and marks, task dialog
-  `task-settings` in e2e/visual/screens.ts, lift confirmation, coordinator settings view; recorded R-CARD-1 deviation;
-  chromium only; screenshots outside the repo); (2) rebuild dist-mock and rerun coordinator-settings,
-  coordinator-auto-fix and coordinator-approval specs (not rerun since 86fa635dd moved the dialog into BoardPane);
-  (3) merge origin/main, open the draft PR (tasks/pr.md, `Refs #3247`; name the R-CARD-1 deviation and drift-M2.md's
-  Deviations), record the PR number. Never merge or enable auto-merge.
-  Declined: Review A F2 (auto-fix failure shows only in the dialog, as for the board's other dialogs).
+  M3 started on origin/main 7b0ede236. Nothing done yet.
 escalation: None.
 followups: []
 phase_times:
