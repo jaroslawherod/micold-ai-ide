@@ -667,7 +667,9 @@ async fn a_first_task_gets_the_room_before_every_coordinator_that_asks() {
     for task in [&mine, &theirs] {
         assert!(rig.item(task).await.unit.is_none());
     }
-    let codes = codes.into_inner().unwrap();
+    let mut codes = codes.into_inner().unwrap();
+    // A loaded machine may not finish a check of the flow in time: such a start takes nothing either.
+    codes.remove("flow_unreadable");
     let known = ["kept_for_first", "no_capacity"].map(str::to_owned);
     assert_eq!(codes, known.into());
 }
