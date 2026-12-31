@@ -414,10 +414,10 @@ declined:
     finding: "F2 MINOR: without a template the gate keeps a kept-stamped pod closed once the flag is dropped"
     why: "intended: the test without_a_template_the_gate_tells_a_kept_pod_from_the_larger_one asserts it; the values in force ask for the larger size"
 handover: |
-  Unit "Milestone M3 3079 part 2". T032-T035 done and committed (check, orch last_size 16 passed, core 85, protocol
-  jest 551 green; api-types regenerated). Next T036-T039 (ProposalRoom.tsx; mock has control.setProposalRoom and
-  api.orchestrator.proposalRoom), then tdd-evidence.md M3 section, verify.md, review.md, ui-review after the last UI
-  edit, pr.md. Previous PR 3328 recorded. cargo/pnpm need PATH with ~/.local/share/mise/shims (mise exec -- pnpm).
+  Unit "Milestone M3 3079 part 2". T032-T039 done and committed (UI in 04ff0f523, jest/typecheck/lint green, e2e Chromium
+  green). Next: verify.md (review A, then B with ui-review), pr.md. For the PR body: the 60 s re-ask ticks on useNow
+  (plan section 5; 2778 FR-041 says coordinator views poll nothing); no wide/narrow mockup was made before the code;
+  T039 is in docs/user-guide/coordinators.md (there is no projects.md); e2e Firefox/WebKit left to CI.
 escalation: None.
 followups: []
 phase_times:
