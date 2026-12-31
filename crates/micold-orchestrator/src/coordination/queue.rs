@@ -25,7 +25,8 @@ use micold_core::coordination::worker_pod::{Ended, WorkerState};
 use micold_core::fleet::store::UnitStore;
 use micold_core::platform::client_api::flow_refusal::FlowUnread;
 use micold_core::platform::client_api::messages::{
-    OverriddenBy, RefusedReport, SettingCoordinator, SettingInForce, TaskSettingsRow, TaskStepsRow,
+    OverriddenBy, RefusedReport, SettingCoordinator, SettingInForce, TaskSettingRow,
+    TaskSettingsRow, TaskStepsRow,
 };
 use micold_core::platform::protocol::messages::{CoordinatorCallError, TaskFlowRef};
 use micold_daemon::trackers::github_http::HttpGh;
@@ -259,7 +260,7 @@ pub fn task_value(t: &StoredTask, loaded: &Loaded) -> Value {
             if matches!(o.slot, Slot::AfterHold { .. })),
         "first": super::holds::first_value(t, loaded),
         "auto_fix": super::auto_fix::auto_fix_value(t, loaded),
-        "settings": task_settings(t, loaded),
+        "settings": task_values(t, loaded),
         "refused_reports": refused_reports(t, loaded),
     });
     if let Some(given) = &t.handoff {
@@ -296,11 +297,37 @@ pub(super) fn in_force<T>(value: InForce<T>) -> SettingInForce<T> {
     }
 }
 
-/// The values in force for `t` and their sources (#3247); none once it ended.
+/// The values in force for `t` and their sources, as an agent reads them (#3247); none once it
+/// ended.
+fn task_values(t: &StoredTask, loaded: &Loaded) -> Option<Value> {
+    t.is_open()
+        .then(|| json!({ "approval": in_force(loaded.approval_of(t)) }))
+}
+
+/// What the controls of the settings of `t` show (#3247, FR-018); none once it ended.
 fn task_settings(t: &StoredTask, loaded: &Loaded) -> Option<TaskSettingsRow> {
-    t.is_open().then(|| TaskSettingsRow {
-        approval: in_force(loaded.approval_of(t)),
-    })
+    if !t.is_open() {
+        return None;
+    }
+    let approval = match loaded.approval_shown(&t.task.id) {
+        Some(shown) => TaskSettingRow {
+            choice: shown.choice,
+            in_force: shown.in_force.value,
+            source: shown.in_force.source.clone(),
+            default: in_force(shown.default.clone()),
+        },
+        // Not computed with the board: it has no choice of its own.
+        None => {
+            let value = in_force(loaded.approval_of(t));
+            TaskSettingRow {
+                choice: None,
+                in_force: value.in_force,
+                source: value.source.clone(),
+                default: value,
+            }
+        }
+    };
+    Some(TaskSettingsRow { approval })
 }
 
 /// The reports of `t` that were not accepted and stand (#3061).
@@ -377,9 +404,7 @@ pub(super) fn board_value(coordinator: &str, project: &str, loaded: &Loaded) -> 
             "max_waiting_in_plan": rules.max_waiting_in_plan,
         },
         "require_approval": !loaded.approval_off().contains(project),
-        "settings": TaskSettingsRow {
-            approval: in_force(loaded.approval.in_force(coordinator, project)),
-        },
+        "settings": { "approval": in_force(loaded.approval.in_force(coordinator, project)) },
         "global_cap": { "n": held.active(), "limit": loaded.board.global_cap },
     })
 }

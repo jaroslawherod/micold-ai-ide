@@ -126,6 +126,7 @@ pub const KINDS: &[&str] = &[
     "remove_task_dependency",
     "hold_task",
     "set_task_auto_fix",
+    "set_task_setting",
     "resume_task",
     "run_task_first",
     "clear_task_first",
@@ -317,6 +318,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::SetCoordinatorAutoFix { .. }
         // #3247: an operator's write; the handler refuses the approval to all but an owner.
         | RequestBody::SetCoordinatorSetting { .. }
+        | RequestBody::SetTaskSetting { .. }
         | RequestBody::SetDefaultModel { .. }
         // The coordinator runtime (#2460): starting a session and removing are user-only writes.
         | RequestBody::StartCoordinatorSession { .. }
@@ -550,6 +552,7 @@ pub fn changes_daemon(request: &RequestBody) -> Option<Changes<'_>> {
         | RequestBody::SetCoordinatorChoices { .. }
         | RequestBody::SetCoordinatorAutoFix { .. }
         | RequestBody::SetCoordinatorSetting { .. }
+        | RequestBody::SetTaskSetting { .. }
         | RequestBody::PreviewApproval { .. }
         | RequestBody::SetDefaultModel { .. }
         | RequestBody::StartCoordinator { .. }
@@ -694,6 +697,7 @@ pub fn sample(kind: &str) -> ClientRequest {
         "set_coordinator_setting" => r#","coordinator":"c1","setting":"approval""#,
         "preview_approval" => r#","change":{"kind":"project","project":"a","required":false}"#,
         "set_task_auto_fix" => r#","task":"t","value":"off""#,
+        "set_task_setting" => r#","task":"t","setting":"approval""#,
         "set_default_model" => r#","role":"worker","model":"haiku""#,
         "set_coordinator_projects" => r#","coordinator":"c","projects":["a"]"#,
         "start_coordinator_session" => r#","coordinator":"c","daemon":"d""#,
@@ -985,6 +989,7 @@ mod tests {
             "remove_task_dependency",
             "hold_task",
             "set_task_auto_fix",
+            "set_task_setting",
             "resume_task",
             "run_task_first",
             "clear_task_first",

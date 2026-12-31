@@ -3,6 +3,7 @@
 // counts, by `holds_slot`: an item paused for the task it comes after holds none (FR-019).
 import type { BlockCause, DecidedHead, FirstLacks, FirstRoom, FlowUnread, FullRoom, Outside, PrRow, ProjectBoard, SettingInForce, Snapshot, TaskPhase, TaskRow, TokenReason, WaitCause } from "@micold/protocol";
 import type { MessageId } from "../../i18n/catalog";
+import type { useT } from "../../i18n/IntlProvider";
 
 /** The columns, in board order. `done` also holds the other endings. */
 export const COLUMNS = ["todo", "plan", "implement", "ci", "review_ship", "handoff", "done"] as const;
@@ -108,8 +109,10 @@ export function approvalFor(snapshot: Pick<Snapshot, "coordinators" | "projectBo
 }
 
 /** The words for where an approval comes from (#3247, FR-019). */
-export const approvalSourceId = ({ source }: SettingInForce): MessageId =>
-  source.level === "coordinator" ? "coordinatorSettings.source.coordinator" : source.level === "installation" ? "coordinatorSettings.source.installation" : "coordinatorSettings.source.project";
+export const approvalSource = (t: ReturnType<typeof useT>, { source }: SettingInForce): string =>
+  source.level === "linked_task"
+    ? t("task.settings.source.linkedTask", { name: source.name })
+    : t(source.level === "task" ? "task.settings.source.task" : source.level === "coordinator" ? "coordinatorSettings.source.coordinator" : source.level === "installation" ? "coordinatorSettings.source.installation" : "coordinatorSettings.source.project");
 
 /** Whether `task` merges without approval: the value in force for it, the project's where it has none. */
 export const mergesUnapproved = (board: ProjectBoard | undefined, task: TaskRow): boolean =>
