@@ -11,13 +11,17 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-y3p1tt
 started: 2026-12-29
-phase: milestones
-next_step: "M2: PR open, merge on green; then the close unit"
+phase: done
+next_step: handoff
 prs:
   - pr: 3246
     purpose: "M1 a report without its steps is refused, and the card shows them"
     state: merged
     merged_as: 551f5da0d
+  - pr: 3308
+    purpose: "M2 the settings show a project's combined flow, its layers and its mistakes"
+    state: merged
+    merged_as: 550454fdf
 milestones:
   - id: M1
     tasks: T001-T029
@@ -28,7 +32,7 @@ milestones:
     tasks: T030-T036
     tier: full
     deliverable: "a project's settings show the combined flow, its layers and its mistakes"
-    state: running
+    state: done
 tasks:
   - id: SPEC
     unit: Spec 3061
@@ -621,6 +625,28 @@ decisions:
     answer: "Flow 2 and Kanban 4, so both stand in one column"
     by: agent-resolved
     evidence: "apps/client/e2e/settings-layout.spec.ts, no column ends far above the tallest (#2381)"
+  - id: CLOSE
+    unit: Close 3061
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: "tdd-verify (inline)"
+        status: run
+        result: "PASS_WITH_GAPS; tdd/verification.md"
+      - gate: speckit-converge
+        status: excluded
+        reason: "a CLEAN or MINOR review B for M1 and M2"
+      - gate: "plan-drift M1, M2"
+        status: run
+        result: "recorded in drift-M1.md and drift-M2.md"
+      - gate: "check-doc-set-complete"
+        status: run
+        result: complete
+      - gate: scoped-gate
+        status: excluded
+        reason: "specs and ledger only, no code"
 reviews:
   - review: Spec review
     round: 1
@@ -724,6 +750,18 @@ reviews:
     snapshot: "4f62a98"
     head: 2942208b14bd73226025472f51e8f70a7484e211
     verdict: "CLEAN: 2 MINOR declined, each costs one extra read request only"
+  - review: UI review M1
+    round: 1
+    scope: M1
+    snapshot: "2819cf578daa7ae7d40a5318debfe72cbf09ce04:551f5da0d26ba7af6c14e7f04580586cad0ff917"
+    head: 551f5da0d26ba7af6c14e7f04580586cad0ff917
+    verdict: "CLEAN: run at close (lint, raw values, mock screenshots), inline"
+  - review: UI review M2
+    round: 1
+    scope: M2
+    snapshot: "5fa77d573a37866697e60580b0cd65d8ed70ac72:550454fdf568ac4322dbc27bfb56ed2f1574f647"
+    head: 550454fdf568ac4322dbc27bfb56ed2f1574f647
+    verdict: "CLEAN: 5 MINOR of the unit run, four fixed or half fixed (recorded at close)"
 declined: []
 handover: None.
 escalation: None.
@@ -744,3 +782,8 @@ phase_times:
     started_at: "2026-12-29T23:33:35Z"
     ended_at: "2026-12-30T00:20:37Z"
     wall_seconds: 2822
+  - phase: milestones
+    kind: work
+    started_at: "2026-12-30T00:20:37Z"
+    ended_at: "2026-12-31T01:02:34Z"
+    wall_seconds: 88917
