@@ -196,8 +196,18 @@ pub struct SilenceFacts {
 /// Whether the silence that began at `since` is over, so that a `stuck` of it is out of date (FR-014):
 /// the unit does not run or is parked, or its session ended or it was active after `since`.
 pub fn silence_over(since: i64, facts: SilenceFacts) -> bool {
-    let after = |at: Option<i64>| at.is_some_and(|at| at > since);
-    !facts.runs || facts.parked || after(facts.ended_at) || after(facts.active_at)
+    let ended = facts.ended_at.is_some_and(|at| at > since);
+    let active = facts.active_at.is_some_and(|at| active_after(at, since));
+    !facts.runs || facts.parked || ended || active
+}
+
+/// How far two reports of one instant of activity can differ, in seconds: a daemon says when it was
+/// from its clock and the time since, each cut to whole seconds.
+const ACTIVITY_JITTER_SECS: i64 = 1;
+
+/// Whether a last activity reported as `at` is one after that reported as `since` (#3349).
+pub fn active_after(at: i64, since: i64) -> bool {
+    at > since.saturating_add(ACTIVITY_JITTER_SECS)
 }
 
 /// What the orchestrator knows when asked to reset a unit (M10).
@@ -251,7 +261,7 @@ mod tests {
                 ..silent
             },
             SilenceFacts {
-                active_at: Some(101),
+                active_at: Some(102),
                 ..silent
             },
         ] {
@@ -265,6 +275,12 @@ mod tests {
             !silence_over(100, earlier),
             "ended before this silence began"
         );
+        // One instant of activity is reported as this second or the next.
+        let jitter = SilenceFacts {
+            active_at: Some(101),
+            ..silent
+        };
+        assert!(!silence_over(100, jitter), "the same activity, read again");
     }
 
     use super::*;
