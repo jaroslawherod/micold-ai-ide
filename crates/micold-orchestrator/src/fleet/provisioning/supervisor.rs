@@ -21,6 +21,7 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::{CancellationToken, DropGuard};
 use tokio_util::task::TaskTracker;
 
+use self::slots::Slots;
 use super::audit::BY_ITSELF;
 use super::{
     Availability, CreatedResource, EnrollmentMinter, Ledger, LinkOutcomeSink, Provisioner,
@@ -29,6 +30,8 @@ use super::{
 use crate::fleet::provisioned_store::{
     AttemptRow, Desired, MadeFor, ProvisionedRow, SqlProvisionedStore,
 };
+
+mod slots;
 
 /// Unix seconds now.
 pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
@@ -71,14 +74,11 @@ struct Inner {
     minter: Arc<dyn EnrollmentMinter>,
     links: Arc<LinkOutcomeSink>,
     clock: Clock,
-    /// The operations under way. Held only to insert or remove an entry.
-    slots: Mutex<HashMap<String, CancelToken>>,
+    /// The operations under way.
+    slots: Slots,
     /// The daemons whose target is still to be looked at after this orchestrator started, and made
     /// again when it is missing (BUG-2829).
     reinstating: Mutex<HashSet<String>>,
-    /// The daemons whose reinstatement holds the slot now, for one try. Taken together with the
-    /// slot, so an operation that finds the slot held knows whose it is.
-    trying: Mutex<HashSet<String>>,
     /// Cancelled when the orchestrator stops serving.
     stopped: CancellationToken,
     /// Its tasks and its work on the store.
@@ -94,29 +94,12 @@ struct SlotGuard(Arc<Inner>, String);
 
 impl Drop for SlotGuard {
     fn drop(&mut self) {
-        self.0
-            .slots
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .remove(&self.1);
+        self.0.slots.release(&self.1);
     }
 }
 
 /// Ends the daemon's reinstatement when its task does, however it ends.
 struct Reinstating(Arc<Inner>, String);
-
-/// Ends the reinstatement's try when it ends, before the slot is given back.
-struct Trying(Arc<Inner>, String);
-
-impl Drop for Trying {
-    fn drop(&mut self) {
-        self.0
-            .trying
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .remove(&self.1);
-    }
-}
 
 impl Drop for Reinstating {
     fn drop(&mut self) {
@@ -139,59 +122,11 @@ impl Inner {
             .spawn(async move { stopped.run_until_cancelled_owned(task).await })
     }
 
-    /// Reserves the slot for a reinstatement's try, and marks it as such in the same step.
-    fn reserve_for_try(&self, id: &str) -> Option<CancelToken> {
-        let mut trying = self.trying.lock().unwrap_or_else(|p| p.into_inner());
-        let cancel = self.reserve(id)?;
-        trying.insert(id.to_owned());
-        Some(cancel)
-    }
-
-    fn is_trying(&self, id: &str) -> bool {
-        self.trying
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .contains(id)
-    }
-
     fn is_reinstating(&self, id: &str) -> bool {
         self.reinstating
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .contains(id)
-    }
-
-    /// [`Self::reserve`], waiting for a reinstatement's try to give the slot back: it is no
-    /// operation of the owner's, so neither they nor a link outcome are turned away for it. Any
-    /// other holder (an operation of the owner's, while the daemon waits for its next try) is still
-    /// answered at once.
-    async fn reserve_past_reinstate(&self, id: &str) -> Option<CancelToken> {
-        loop {
-            if let Some(cancel) = self.reserve(id) {
-                return Some(cancel);
-            }
-            if !self.is_trying(id) {
-                return None;
-            }
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    }
-
-    fn reserve(&self, id: &str) -> Option<CancelToken> {
-        let mut slots = self.slots.lock().unwrap_or_else(|p| p.into_inner());
-        if slots.contains_key(id) {
-            return None;
-        }
-        let cancel = CancelToken::new();
-        slots.insert(id.to_owned(), cancel.clone());
-        Some(cancel)
-    }
-
-    fn release(&self, id: &str) {
-        self.slots
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .remove(id);
     }
 
     /// `work` on the store, off the async threads (the store blocks on its own runtime).
@@ -355,9 +290,8 @@ impl Supervisor {
             minter,
             links,
             clock,
-            slots: Mutex::default(),
+            slots: Slots::default(),
             reinstating: Mutex::default(),
-            trying: Mutex::default(),
             stopped: CancellationToken::new(),
             tasks: TaskTracker::new(),
         }))
@@ -400,7 +334,7 @@ impl Supervisor {
 
     async fn start_as(&self, id: &str, by_itself: bool) -> Result<u64, Refusal> {
         let inner = &self.0;
-        let cancel = inner.reserve(id).ok_or(Refusal::Busy)?;
+        let cancel = inner.slots.reserve(id).ok_or(Refusal::Busy)?;
         match self.begin_start(id, by_itself).await {
             Ok((provisioner, row, started_at)) => {
                 let attempt = row.attempt;
@@ -417,7 +351,7 @@ impl Supervisor {
                 Ok(attempt)
             }
             Err(refusal) => {
-                inner.release(id);
+                inner.slots.release(id);
                 Err(refusal)
             }
         }
@@ -494,17 +428,12 @@ impl Supervisor {
 
     /// Cancel the start (or other operation) under way on `id`; `false` when none is.
     pub fn cancel(&self, id: &str) -> bool {
-        let slots = self.0.slots.lock().unwrap_or_else(|p| p.into_inner());
-        slots.get(id).map(CancelToken::cancel).is_some()
+        self.0.slots.cancel(id)
     }
 
     /// Whether an operation is under way on `id`.
     pub fn is_busy(&self, id: &str) -> bool {
-        self.0
-            .slots
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .contains_key(id)
+        self.0.slots.is_held(id)
     }
 
     /// Resolves once no operation is under way on `id`.
@@ -602,7 +531,7 @@ impl Supervisor {
     ) {
         // Hold the slot across the check and the write, so a stop or remove that begins in
         // between cannot have its state overwritten.
-        if self.0.reserve_past_reinstate(id).await.is_none() {
+        if self.0.slots.reserve_past_try(id).await.is_none() {
             return;
         }
         let _slot = SlotGuard(Arc::clone(&self.0), id.to_owned());
@@ -661,7 +590,8 @@ impl Supervisor {
         let inner = &self.0;
         let provisioner = inner.provisioner(row.kind)?;
         inner
-            .reserve_past_reinstate(&row.id)
+            .slots
+            .reserve_past_try(&row.id)
             .await
             .ok_or(Refusal::Busy)?;
         let now = inner.now();
@@ -674,7 +604,7 @@ impl Supervisor {
             })
             .await;
         if let Err(error) = marked {
-            inner.release(&row.id);
+            inner.slots.release(&row.id);
             return Err(error.into());
         }
         Ok(inner.spawn(run_op(Arc::clone(inner), provisioner, row, op)))
@@ -755,9 +685,8 @@ impl Supervisor {
         let _pending = Reinstating(Arc::clone(&self.0), id.clone());
         let mut wait = REINSTATE_EVERY;
         loop {
-            if self.0.reserve_for_try(&id).is_some() {
+            if self.0.slots.reserve_for_try(&id).is_some() {
                 let _slot = SlotGuard(Arc::clone(&self.0), id.clone());
-                let _try = Trying(Arc::clone(&self.0), id.clone());
                 match self.reinstate_once(&id).await {
                     Ok(made) => {
                         if made {
@@ -799,7 +728,7 @@ impl Supervisor {
     /// is left; a write or a stop that failed is made again while the target says the volume is
     /// empty. `true`: the row was written.
     pub async fn give_up_emptied(&self, id: &str) -> bool {
-        if self.0.reserve(id).is_none() {
+        if self.0.slots.reserve(id).is_none() {
             return false;
         }
         let _slot = SlotGuard(Arc::clone(&self.0), id.to_owned());
@@ -891,7 +820,7 @@ impl Supervisor {
 
     async fn resume(&self, row: ProvisionedRow, op: Op) -> Result<(), Refusal> {
         let provisioner = self.0.provisioner(row.kind)?;
-        self.0.reserve(&row.id).ok_or(Refusal::Busy)?;
+        self.0.slots.reserve(&row.id).ok_or(Refusal::Busy)?;
         self.0
             .spawn(run_op(Arc::clone(&self.0), provisioner, row, op));
         Ok(())

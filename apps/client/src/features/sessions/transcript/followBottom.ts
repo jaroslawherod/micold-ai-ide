@@ -35,9 +35,10 @@ export function useFollowBottom<T extends Scrollable>(latest: string) {
     const at = atBottom(e.nativeEvent);
     const seen = { y: e.nativeEvent.contentOffset.y, height: e.nativeEvent.layoutMeasurement.height };
     // A view that changes height (a banner above it) reports a position short of the bottom at the
-    // offset it had: nobody scrolled, so it does not stop the following.
+    // offset it had: nobody scrolled, so it does not stop the following. It can report so more than
+    // once before its layout is here, so the height from before is kept until the position moves (#3377).
     const resized = last.current !== null && seen.y === last.current.y && seen.height !== last.current.height;
-    last.current = seen;
+    if (!resized) last.current = seen;
     if (at) following.current = true;
     else if (!resized) following.current = false;
     setAway(!following.current);
