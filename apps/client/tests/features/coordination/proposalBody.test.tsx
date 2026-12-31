@@ -412,3 +412,91 @@ it("a viewer reads both values, in Polish too, and has no buttons", async () => 
   expect(card().getByTestId("proposal-next-request-p1")).toHaveTextContent("2 GiB");
   for (const absent of ["proposal-confirm-p1", "proposal-decline-p1", "proposal-note-p1"]) expect(screen.queryByTestId(absent)).toBeNull();
 });
+
+// #3079 US3 (FR-018, FR-022): whether the cluster has room for a larger size.
+const NO_ROOM = "No room in the cluster for it now. This holds for now. You can still confirm: a worker would wait for room, and can go on at its last size.";
+it.each([
+  ["room", "There is room in the cluster for it, for now. Nothing is reserved."],
+  ["unknown", "Not known for now whether the cluster has room for it."],
+] as const)("says with a muted mark that the answer about room is %s, and takes either answer", async (answer, said) => {
+  const { mock, propose } = await desk();
+  mock.control.setProposalRoom("p1", answer);
+  await propose("p1");
+  expect(card().getByTestId("proposal-room-p1")).toHaveTextContent(said, { exact: false });
+  expect(card().queryByRole("alert")).toBeNull();
+  expect(screen.getByTestId("proposal-confirm-p1")).toBeEnabled();
+  expect(screen.getByTestId("proposal-decline-p1")).toBeEnabled();
+});
+
+it("warns that there is no room for now, and that it can still be confirmed", async () => {
+  const { mock, propose, sent } = await desk();
+  mock.control.setProposalRoom("p1", "no_room");
+  await propose("p1", { setting: "cpu", old_value: "1", new_value: "2" });
+  expect(card().getByTestId("proposal-room-p1")).toHaveTextContent(NO_ROOM, { exact: false });
+  expect(screen.getByTestId("proposal-decline-p1")).toBeEnabled();
+  await press("proposal-confirm-p1");
+  expect(sent).toHaveBeenCalledWith("p1", "confirm", undefined);
+});
+
+it("shows that it is asking about room, and takes either answer meanwhile", async () => {
+  const { mock, propose } = await desk();
+  jest.spyOn(mock.api.orchestrator, "proposalRoom").mockImplementation(() => new Promise(() => {}));
+  await propose("p1");
+  expect(card().getByLabelText("Loading room in the cluster…")).toBeTruthy();
+  expect(screen.getByTestId("proposal-confirm-p1")).toBeEnabled();
+  expect(screen.getByTestId("proposal-decline-p1")).toBeEnabled();
+});
+
+it("says that room could not be asked about, and asks again on retry", async () => {
+  const { mock, propose } = await desk();
+  mock.control.setProposalRoom("p1", "unavailable");
+  await propose("p1");
+  expect(card().getByTestId("proposal-room-p1-failed")).toHaveTextContent(/room in the cluster unavailable: /);
+  expect(screen.getByTestId("proposal-confirm-p1")).toBeEnabled();
+  expect(screen.getByTestId("proposal-decline-p1")).toBeEnabled();
+  mock.control.setProposalRoom("p1", "no_room");
+  await act(async () => void fireEvent.press(card().getByLabelText("Retry loading room in the cluster")));
+  expect(card().getByTestId("proposal-room-p1")).toHaveTextContent(NO_ROOM, { exact: false });
+  expect(card().queryByTestId("proposal-room-p1-failed")).toBeNull();
+});
+
+it("asks about room when the card shows and every 60 s", async () => {
+  const { mock, propose } = await desk();
+  const asked = jest.spyOn(mock.api.orchestrator, "proposalRoom");
+  jest.useFakeTimers();
+  try {
+    await propose("p1");
+    expect(asked.mock.calls).toEqual([["p1"]]);
+    mock.control.setProposalRoom("p1", "no_room");
+    await act(async () => void (await jest.advanceTimersByTimeAsync(59_000)));
+    expect(asked).toHaveBeenCalledTimes(1);
+    await act(async () => void (await jest.advanceTimersByTimeAsync(1_000)));
+    expect(asked).toHaveBeenCalledTimes(2);
+    expect(card().getByTestId("proposal-room-p1")).toHaveTextContent(NO_ROOM, { exact: false });
+    await propose("p1", { state: "applying" });
+    await act(async () => void (await jest.advanceTimersByTimeAsync(120_000)));
+    expect(asked).toHaveBeenCalledTimes(2);
+    expect(card().queryByTestId("proposal-room-p1")).toBeNull();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it("says nothing about room for a size that is not larger, or for another proposal", async () => {
+  const { mock, propose } = await desk();
+  const asked = jest.spyOn(mock.api.orchestrator, "proposalRoom");
+  await propose("p1", { setting: "model", old_value: null, new_value: "opus" });
+  expect(asked).not.toHaveBeenCalled();
+  mock.control.setProposalRoom("p2", "not_a_larger_size");
+  await propose("p2", { new_value: "2Gi" });
+  expect(asked.mock.calls).toEqual([["p2"]]);
+  for (const id of ["p1", "p2"]) for (const absent of [`proposal-room-${id}`, `proposal-room-${id}-loading-live`, `proposal-room-${id}-failed`]) expect(screen.queryByTestId(absent)).toBeNull();
+});
+
+it("says the answer about room in Polish", async () => {
+  localeStore.getState().setLocale("pl");
+  const { mock, propose } = await desk();
+  mock.control.setProposalRoom("p1", "no_room");
+  await propose("p1");
+  expect(card().getByTestId("proposal-room-p1")).toHaveTextContent(pl["proposal.room.noRoom"], { exact: false });
+});

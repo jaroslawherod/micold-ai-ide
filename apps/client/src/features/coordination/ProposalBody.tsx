@@ -17,6 +17,7 @@ import { AppBanner, AppButton, AppText, AppTextField } from "../../ui";
 import { FoldToggle } from "../../ui/FoldToggle";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 import { DiffView } from "../review/DiffView";
+import { ProposalRoom } from "./ProposalRoom";
 import { Folded, isShort, PlainText } from "./SettingText";
 import { affectsText, closedText, evidenceText, isLong, keptOpenText, linesOf, proposedValues, requestText, settingName, valueText, visible } from "./workerTuning";
 
@@ -134,6 +135,7 @@ export function ProposalBody({ question: fed, proposal, request, onTry, onAnswer
           {affectsText(t, p)}
         </AppText>
       ) : null}
+      <ProposalRoom proposal={p} />
       {/* There before it has anything to say, so that a screen reader hears it. */}
       <View accessibilityLiveRegion="polite" style={said === undefined ? { position: "absolute" } : undefined}>
         {said === undefined ? null : <AppText testID={`proposal-outcome-${p.id}`}>{said}</AppText>}

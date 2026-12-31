@@ -359,3 +359,33 @@ test("a second window shows the choice without a reload", async ({ page, context
   await expect(other.getByTestId("child-pod-u1")).toContainText("Starts with its last size");
   await expect(other.getByTestId("kept-go-on-u1")).toHaveCount(0);
 });
+
+// #3079 US3: a proposal for a larger size says whether the cluster has room for it, and is answered as before.
+const larger = (id: string) => ({
+  kind: "upsert",
+  entity: {
+    type: "question",
+    value: {
+      request_id: id, coordinator: "coord-1", asker_session: "s1", subject: "server subject", body: "", options: ["Confirm", "Decline"], created_at: 1, escalated: true, user_only: true, status: "pending",
+      proposal: { id, project: BOARD_PROJECT, setting: "memory", old_value: "4Gi", new_value: "8Gi", reason: "The build was killed while linking.", evidence: [], user_asked: true, affects: { workers: 2, restarts: 1 }, coordinator: "coord-1", created_at: 1, state: "open" },
+    },
+  },
+});
+
+for (const [answer, said, width] of [
+  ["no_room", "No room in the cluster for it now. This holds for now. You can still confirm: a worker would wait for room, and can go on at its last size.", 390],
+  ["unknown", "Not known for now whether the cluster has room for it.", 1280],
+] as const) {
+  test(`a proposal says ${answer === "no_room" ? "that there is no room" : "that room is not known"}, and can still be confirmed (#3079)`, async ({ page }) => {
+    await open(page, "chat");
+    await page.setViewportSize({ width, height: 900 });
+    await page.evaluate((a) => (globalThis as unknown as { __micoldMock: { setProposalRoom(id: string, answer: string): void } }).__micoldMock.setProposalRoom("p1", a), answer);
+    await pushChange(page, larger("p1"));
+    await expect(page.getByTestId("proposal-room-p1")).toContainText(said);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    expect(await violations(page, "proposal-room-p1")).toEqual([]);
+    await expect(page.getByTestId("proposal-decline-p1")).toBeEnabled();
+    await page.getByTestId("proposal-confirm-p1").click();
+    await expect(page.getByTestId("question-p1")).toHaveCount(0);
+  });
+}

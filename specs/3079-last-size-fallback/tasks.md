@@ -95,10 +95,10 @@ see it back with the last size and the project's value unchanged; on kind, `t10`
 - [X] T033 [US3] Implement the reading in `core/fleet/daemon_instance/room.rs` and `core/coordination/cluster_room.rs` (add `pub mod cluster_room` in `core/coordination/mod.rs`) to pass T032
 - [X] T034 [US3] Write failing tests in `core/platform/client_api/classify.rs` and `orch-tests/last_size.rs` for `get_proposal_room {proposal}`: viewers too; `not_open`, `not_a_larger_size`; a list that fails or takes over 5 s is `unknown`; answered and confirmable while it is late; `at` is set; nothing stored; in `packages/protocol/tests/real/coordinators.test.ts` and `packages/protocol/tests/mock.test.ts`: the frame sent, each answer and refusal
 - [X] T035 [US3] Implement the request in `core/platform/client_api/{messages,classify}.rs`, `orch/coordination/proposal_room.rs` (new; `affected` in `worker_proposals.rs` also returns the units; one `instances.list()`), `orch/platform/ws.rs`; run `mise run api-types`; add the call to `packages/protocol/src/api.ts`, `mock/`, `real/`
-- [ ] T036 [US3] Write failing jest tests in `apps/client/tests/features/coordination/proposalBody.test.tsx`: *room* and *not known* a muted mark; *no room* a warning banner that says it can still be confirmed, a worker would wait and can go on at its last size, and that it holds for now; loading; failed with retry; Confirm and Decline never disabled; asked on open and every 60 s; no line for a smaller size or another proposal
-- [ ] T037 [US3] Write failing cases for the *no room* and *not known* proposals in `apps/client/e2e/coordinator-workers.spec.ts`
-- [ ] T038 [US3] Implement `client/ProposalRoom.tsx` (new) and place it in `client/ProposalBody.tsx` by the "affects" line, with texts in `apps/client/src/i18n/en.json` and `pl.json`, after a wide and narrow mockup
-- [ ] T039 [US3] Describe the three answers in `docs/user-guide/projects.md`, and that with today's rights "there is room" does not appear
+- [X] T036 [US3] Write failing jest tests in `apps/client/tests/features/coordination/proposalBody.test.tsx`: *room* and *not known* a muted mark; *no room* a warning banner that says it can still be confirmed, a worker would wait and can go on at its last size, and that it holds for now; loading; failed with retry; Confirm and Decline never disabled; asked on open and every 60 s; no line for a smaller size or another proposal
+- [X] T037 [US3] Write failing cases for the *no room* and *not known* proposals in `apps/client/e2e/coordinator-workers.spec.ts`
+- [X] T038 [US3] Implement `client/ProposalRoom.tsx` (new) and place it in `client/ProposalBody.tsx` by the "affects" line, with texts in `apps/client/src/i18n/en.json` and `pl.json`, after a wide and narrow mockup
+- [X] T039 [US3] Describe the three answers in `docs/user-guide/projects.md`, and that with today's rights "there is room" does not appear
 
 **Checkpoint**: all stories work.
 

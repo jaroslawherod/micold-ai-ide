@@ -97,6 +97,20 @@ worker waits, and its row in **Workers** shows the size it waits for and the one
 Only an owner or operator can choose this, not a viewer; nothing falls back to the smaller size by itself. The choice is not offered when the last
 size is not known.
 
+### Before you confirm a larger size
+
+An open proposal that raises the memory or processor of a project's workers says whether the cluster has room for it
+now. The answer is asked again every minute, reserves nothing, and never stops you from confirming or declining.
+
+| The card says | It means |
+|---|---|
+| There is room | The nodes and every quota that applies are known to have room, for now. With the rights the installation has today this answer does not appear. |
+| No room | A worker would wait for room after you confirm, and can go on at its last size. |
+| Not known | What the installation may read does not show it either way. |
+
+When workers would start again for the proposal, the answer is about all of them together; otherwise it is about one
+more worker.
+
 ## Its memory
 
 The coordinator writes notes and decisions, and reads them again after a restart. Read or edit them under
