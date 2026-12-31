@@ -37,7 +37,8 @@ pub(super) fn plan(epic: u64, milestones: &[(&str, &str, &str)]) -> String {
     )
 }
 
-pub(super) const TWO: [(&str, &str, &str); 2] = [("Cart", "chore", "-"), ("Payment", "chore", "M1")];
+pub(super) const TWO: [(&str, &str, &str); 2] =
+    [("Cart", "chore", "-"), ("Payment", "chore", "M1")];
 
 /// What the worker of an epic's plan task does with GitHub.
 impl Task {
