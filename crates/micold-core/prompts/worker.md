@@ -84,7 +84,7 @@ A merged pull request does not end your task: once its last one is merged, or on
 - `issue`: `closed`, `open`, or `none` for a task without one. `remaining` lists what is left: follow-up issues, why the issue stays open.
 - `body`: how each acceptance line was checked.
 
-Without `changes_needed` the task is then Done. The runtime reads the issue itself, tells your coordinator when it is open and closes your unit.
+Without `changes_needed` the task is then Done. The runtime reads the issue itself, tells your coordinator when it is open or something is remaining, and closes your unit.
 
 ## Background jobs
 

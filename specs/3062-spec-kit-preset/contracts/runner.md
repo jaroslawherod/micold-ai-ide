@@ -20,7 +20,7 @@ today's answers word for word.
 | Implement is through and *no pull request* (below) holds | `wait: report that the work is done`: call the tool `report_done` with `succeeded` and what was done, without a pull request; then end the turn |
 | Implement is through in every other case | `wait: report the pull request`, as today; after a return with `again` |
 | a step with `of` is given and files are uncommitted | the line that `check` and `review` have today |
-| `done` or `verdict clean` of a step with `of` | refused while files are uncommitted; else passed, and the commit to make now: `git commit --allow-empty` with the trailer `Micold-Flow-Passed: <step> <digest>` |
+| `done` or `verdict clean` of a step with `of` | refused while files are uncommitted; else passed, and the commit to make now: `git commit --allow-empty` with the trailer `Micold-Flow-Passed: <step> <digest>`; `<step>` is the step's name, which stays when the numbering of a flow changes |
 
 **No flow chosen** (`flow` in the journal is `default` under a preset with named flows, for example after a lost journal): the answer is neither line above but the call `flow <name>`, as at `choose-flow`; `report_done` is never asked then.
 

@@ -156,6 +156,17 @@ if [ "${FAST_LANE:-}" = true ] && [ "${CLIENTE2E:-}" = skipped ]; then
 else
   client_check client-e2e "${CLIENTE2E:-}"
 fi
+# #3062: the browser against a real orchestrator: a change of the client, of a crate or of the framework runs it, and a
+# draft's fast lane leaves it out. Skipped while the plan needs either is blocked.
+real="${CLIENTE2EREAL:-}"
+if [ "$real" = skipped ] && [ "${FAST_LANE:-}" != true ] && { plan_needs client || plan_needs rust; }; then
+  printf 'BLOCKED  %-18s skipped, but the build plan needs it\n' client-e2e-real
+  status=1
+elif [ "$real" = skipped ]; then
+  printf 'ok       %-18s skipped\n' client-e2e-real
+else
+  check client-e2e-real "$real"
+fi
 rust_check test "${TEST:-}"
 # #2633: the uninstrumented extras (build, timed and doc tests, release checks), a job of their own.
 rust_check test-extras "${TESTEXTRAS:-}"
@@ -197,7 +208,7 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo "| job | result | gated |"
     echo "| --- | --- | --- |"
     for row in "classify:${CLASSIFY:-}" "lint:${LINT:-}" "shell suites:${SHELLSUITES:-}" "client:${CLIENT:-}" "client-e2e:${CLIENTE2E:-}" \
-      "test:${TEST:-}" "test-extras:${TESTEXTRAS:-}" \
+      "client-e2e-real:${CLIENTE2EREAL:-}" "test:${TEST:-}" "test-extras:${TESTEXTRAS:-}" \
       "kube-chart:${KUBECHART:-}" \
       "e2e-images:${E2EIMAGES:-}" "kube-e2e:${KUBEE2E:-}" "kube-prod-e2e:${KUBEPRODE2E:-}" "kube-policy:${KUBEPOLICY:-}" "compose-example:${COMPOSEEXAMPLE:-}" "docs:${DOCS:-}" \
       "assertions:${ASSERTIONS:-}"; do

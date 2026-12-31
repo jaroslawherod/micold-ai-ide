@@ -1,0 +1,53 @@
+# The Spec Kit preset: named flows, chosen by `choose-flow`, and the steps of each. A default is one entry or a list; an
+# entry has the step and the conditions of a project's entry (specs/3062-spec-kit-preset/contracts/preset.md).
+flows = ["bug", "bugfix", "design", "milestone", "chore", "plan"]
+
+[actions]
+ready.default = { step = "ready" }
+choose-flow.default = { step = "choose-flow" }
+write-plan.default = { step = "plan-for-flow" }
+review-plan.default = { step = "review-plan" }
+build.default = [
+  { step = "patch-spec", flow = "bugfix" },
+  { step = "review-patch", flow = "bugfix" },
+  { step = "fix", flow = ["bug", "bugfix", "chore"] },
+  { step = "specify", flow = "design" },
+  { step = "clarify", flow = "design" },
+  { step = "review-spec", flow = "design" },
+  { step = "design-plan", flow = "design" },
+  { step = "review-design", flow = "design" },
+  { step = "design-tasks", flow = "design" },
+  { step = "review-tasks", flow = "design" },
+  { step = "implement-milestone", flow = "milestone" },
+  { step = "close-spec", flow = "milestone" },
+  { step = "write-epic-plan", flow = "plan" },
+]
+review.default = [
+  { step = "review", flow = ["bug", "bugfix", "milestone"] },
+  { step = "review-chore", flow = "chore" },
+  { step = "review-milestone", flow = "milestone" },
+  { step = "review-documents", flow = "design" },
+  { step = "review-epic", flow = "plan" },
+  { step = "seal-epic", flow = "plan" },
+]
+open-pr.default = [
+  { step = "open-flow-pr", flow = ["bug", "bugfix", "design", "milestone", "chore"] },
+  { step = "open-flow-pr", flow = "plan", labels = ["plan:file"] },
+]
+on-red.default = { step = "triage-red" }
+on-changes.default = { step = "on-changes" }
+on-conflict.default = { step = "on-conflict" }
+hand-off.default = [
+  { step = "hand-off", flow = ["bug", "bugfix", "chore"] },
+  { step = "hand-off-design", flow = "design" },
+  { step = "hand-off-milestone", flow = "milestone" },
+  { step = "create-epic-issues", flow = "plan" },
+  { step = "update-epic", flow = ["bug", "bugfix", "milestone", "chore"] },
+]
+
+[given_up]
+design = """Queue one task of this issue, unless one is on the board already: enqueue_task with the same issue and the brief \
+"the first milestone in the task list on the default branch that is not merged". The task reads which that is."""
+milestone = """Queue one task of this issue, unless one is on the board already: enqueue_task with the same issue and the brief \
+"the first milestone in the task list on the default branch that is not merged". When every milestone is merged, check the \
+issue's acceptance lines on the default branch, comment them and close it."""

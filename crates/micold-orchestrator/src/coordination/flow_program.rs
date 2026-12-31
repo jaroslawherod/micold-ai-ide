@@ -2,6 +2,7 @@
 //! `flow/` holds every rule for a project's files, so a start says what a developer's check says. It gets
 //! those files, an empty environment and little time, and runs nothing of the project.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -28,6 +29,48 @@ except (ImportError, ValueError, OSError):
 sys.argv = sys.argv[1:]
 runpy.run_path(sys.argv[0], run_name='__main__')
 ";
+
+const FLOW_FILE: &str = ".micold/flow/flow.toml";
+
+/// Whether `name` can be that of a preset or a step.
+fn is_name(name: &str) -> bool {
+    !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+/// Every text that stands under a key `key`, at any depth.
+fn stated_under(key: &str, item: &toml_edit::Item, found: &mut BTreeSet<String>) {
+    use toml_edit::{Item, Value};
+    fn value(key: &str, one: &Value, found: &mut BTreeSet<String>) {
+        match one {
+            Value::Array(all) => all.iter().for_each(|one| value(key, one, found)),
+            Value::InlineTable(table) => table.iter().for_each(|(name, one)| {
+                if name == key {
+                    texts(one, found);
+                } else {
+                    value(key, one, found);
+                }
+            }),
+            _ => {}
+        }
+    }
+    fn texts(one: &Value, found: &mut BTreeSet<String>) {
+        match one {
+            Value::String(text) => {
+                found.insert(text.value().clone());
+            }
+            Value::Array(all) => all.iter().for_each(|one| texts(one, found)),
+            _ => {}
+        }
+    }
+    match item {
+        Item::Table(table) => table.iter().for_each(|(name, one)| match one {
+            Item::Value(one) if name == key => texts(one, found),
+            one => stated_under(key, one, found),
+        }),
+        Item::Value(one) => value(key, one, found),
+        _ => {}
+    }
+}
 
 /// The flow framework.
 #[derive(Debug, Clone)]
@@ -60,6 +103,40 @@ impl FlowProgram {
     /// The framework in the folder `framework`.
     pub fn at(framework: PathBuf) -> Self {
         Self { framework }
+    }
+
+    /// The skills that the steps of the preset of `files` use (`needs`, #3062 FR-011): a start reads them from
+    /// the project beside those that its own steps name. A preset or a step that cannot be read adds none, and
+    /// the check says what is wrong.
+    pub fn preset_needs(&self, files: &Files) -> BTreeSet<String> {
+        let mut needs = BTreeSet::new();
+        let Some(Entry::File { content, .. }) = files.entries.get(FLOW_FILE) else {
+            return needs;
+        };
+        let text = std::str::from_utf8(content).unwrap_or_default();
+        let stated = text.parse::<toml_edit::DocumentMut>().ok();
+        let preset = stated
+            .as_ref()
+            .and_then(|flow| flow.get("preset")?.as_str());
+        // A name is that of a file of the framework, never a path.
+        let Some(preset) = preset.filter(|name| is_name(name)) else {
+            return needs;
+        };
+        let read = |path: String| {
+            let text = std::fs::read_to_string(self.framework.join(path)).ok()?;
+            text.parse::<toml_edit::DocumentMut>().ok()
+        };
+        let Some(preset) = read(format!("presets/{preset}.toml")) else {
+            return needs;
+        };
+        let mut steps = BTreeSet::new();
+        stated_under("step", preset.as_item(), &mut steps);
+        for step in steps.iter().filter(|name| is_name(name)) {
+            if let Some(step) = read(format!("steps/{step}/step.toml")) {
+                stated_under("needs", step.as_item(), &mut needs);
+            }
+        }
+        needs
     }
 
     /// The combined flow of `files` for a task of `project`, or every mistake in them. `variables`: the
@@ -211,6 +288,29 @@ mod tests {
     fn end_of(script: &str) -> Result<Checked, String> {
         let (_dir, program) = program(script);
         program.combine(&Files::default(), None, "p", TIME_LIMIT)
+    }
+
+    #[test]
+    fn the_skills_that_a_presets_steps_use_are_those_a_start_reads() {
+        let stating = |text: &str| {
+            let mut files = Files::default();
+            let entry = Entry::File {
+                content: text.as_bytes().to_vec(),
+                executable: false,
+            };
+            files.entries.insert(FLOW_FILE.to_owned(), entry);
+            FlowProgram::installed().preset_needs(&files)
+        };
+        let spec_kit = stating("framework = 1\npreset = \"spec-kit\"\n");
+        assert!(spec_kit.contains("speckit-bugfix-patch"), "{spec_kit:?}");
+        for none in [
+            "preset = \"light\"",
+            "preset = \"../light\"",
+            "preset = \"no\"",
+            "[",
+        ] {
+            assert_eq!(stating(none), BTreeSet::new(), "{none}");
+        }
     }
 
     #[test]

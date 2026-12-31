@@ -60,6 +60,10 @@ pub enum LeftOut {
     Conflict,
     /// The worker went on without it, or its record of it is lost.
     PassedBy,
+    /// Only for another flow of the preset than the task's.
+    OtherFlow,
+    /// Only for some flows of the preset, and the task's is not chosen yet.
+    NoFlowYet,
 }
 
 /// How a step stands.
@@ -83,6 +87,15 @@ pub enum StepState {
     },
     /// The flow did not come to it yet.
     NotReached,
+}
+
+impl StepState {
+    /// Whether the step is left out because of the task's flow.
+    #[must_use]
+    pub fn of_no_flow_of_the_task(self) -> bool {
+        let why = |why| matches!(why, LeftOut::OtherFlow | LeftOut::NoFlowYet);
+        matches!(self, Self::LeftOut { why: one } if why(one))
+    }
 }
 
 /// How an action stands.
@@ -189,6 +202,15 @@ pub struct Standing {
     pub stopped: bool,
 }
 
+/// The verdicts of one review.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ReviewRounds {
+    /// Those that found nothing to change.
+    pub clean: u32,
+    /// Those that asked for changes.
+    pub changes: u32,
+}
+
 /// A task's own flow with how far it is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct StepsView {
@@ -196,6 +218,19 @@ pub struct StepsView {
     pub standing: Option<Standing>,
     /// Every action in the order of the flow.
     pub actions: Vec<ActionView>,
+    /// The task's flow by name, under a preset with named flows; none before it is chosen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow: Option<String>,
+    /// Whether the preset has named flows.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub flows: bool,
+    /// By review step, its verdicts over all visits and starts of the task.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub rounds: BTreeMap<String, ReviewRounds>,
+    /// Those of `rounds` that an earlier journal or start had: not for a client.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[schemars(skip)]
+    pub earlier: BTreeMap<String, ReviewRounds>,
 }
 
 /// The step at which a flow stands, as a card names it.
@@ -223,6 +258,9 @@ pub struct ShortStanding {
 pub struct ShortSteps {
     /// The step in hand, or the one the flow stopped at.
     pub standing: Option<ShortStanding>,
+    /// The task's flow by name, when it is chosen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow: Option<String>,
     /// How many steps passed last.
     pub passed: u32,
     /// How many there are, without those that the task does not go through.
@@ -249,14 +287,39 @@ impl StepsView {
         });
         ShortSteps {
             standing,
+            flow: self.flow.clone(),
             passed: count(|state| *state == StepState::Passed),
             total: count(|state| !matches!(state, StepState::LeftOut { .. })),
         }
     }
 
-    /// The view as a client gets it: without what was found for earlier commits.
+    /// Adds the review rounds that an earlier journal or start had: `before` is the task's last stored
+    /// view, `same_journal` whether it was read from the journal that this one was read from.
+    pub fn carry_rounds(&mut self, before: &Self, same_journal: bool) {
+        let earlier = if same_journal {
+            &before.earlier
+        } else {
+            &before.rounds
+        };
+        for (step, had) in earlier {
+            let now = self.rounds.entry(step.clone()).or_default();
+            now.clean = now.clean.saturating_add(had.clean);
+            now.changes = now.changes.saturating_add(had.changes);
+        }
+        self.earlier.clone_from(earlier);
+    }
+
+    /// The view as a client gets it: without what was found for earlier commits, without the steps of
+    /// other flows, and without an action of which only such steps there were.
     #[must_use]
     pub fn for_client(mut self) -> Self {
+        let of_the_flow = |step: &StepView| !step.state.of_no_flow_of_the_task();
+        self.actions.retain_mut(|action| {
+            let had = !action.steps.is_empty();
+            action.steps.retain(of_the_flow);
+            !had || !action.steps.is_empty()
+        });
+        self.earlier.clear();
         let steps = self.actions.iter_mut().flat_map(|action| &mut action.steps);
         steps.for_each(|step| step.found.clear());
         self

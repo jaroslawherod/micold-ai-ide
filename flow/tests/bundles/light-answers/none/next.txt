@@ -1,0 +1,211 @@
+$ next
+[0] step ready/1 (prompt): ready
+The flow begins here. When your task is past the column To do already, call `micold-flow at <column>` first.
+Read <root>/flow/defaults/ready/instructions.md and do what it says. It has 30 minutes.
+Then call `micold-flow done ready/1`, or `micold-flow failed ready/1 <reason>`.
+$ done ready/1
+[0] passed: ready/1
+Call `micold-flow next`.
+$ next
+[0] step write-plan/1 (prompt): write-plan
+Read <root>/flow/defaults/write-plan/instructions.md and do what it says. It has 60 minutes.
+Then call `micold-flow done write-plan/1`, or `micold-flow failed write-plan/1 <reason>`.
+$ done write-plan/1
+[0] passed: write-plan/1
+Call `micold-flow next`.
+$ next
+[0] wait: hand in the plan
+Hand it in as your instructions say, unless you did. When you may go on, call `micold-flow at implement` and then `micold-flow next`.
+$ at implement
+[0] at: implement
+Call `micold-flow next`.
+$ next
+[0] step build/1 (prompt): build
+Read <root>/flow/defaults/build/instructions.md and do what it says. It has 120 minutes.
+Then call `micold-flow done build/1`, or `micold-flow failed build/1 <reason>`.
+$ done build/1
+[0] passed: build/1
+Call `micold-flow next`.
+$ next
+[0] step review/1 (review): review
+1. Call `micold-flow begin review/1`.
+2. Start the agent `micold-flow-review` anew, not one that reviewed before. Tell it the task, its issue and plan, and what to review: <root>/trees/shop, commit c0c6116aeaa7dc0dd20462ae319d1f8914bdd371 against 2c48023e630dff15c33978ae6c98a8b56db3e7ef.
+   Change nothing while it works.
+3. Call `micold-flow verdict review/1 clean` or `micold-flow verdict review/1 changes`, as it answered. It has 30 minutes.
+$ begin review/1
+[0] begun: review/1
+Start the agent `micold-flow-review` now. Then call `micold-flow verdict review/1 clean` or `changes`.
+$ verdict review/1 clean
+[0] passed: review/1
+Call `micold-flow next`.
+$ next
+[0] step open-pr/1 (prompt): open-pr
+Read <root>/flow/defaults/open-pr/instructions.md and do what it says. It has 30 minutes.
+Then call `micold-flow done open-pr/1`, or `micold-flow failed open-pr/1 <reason>`.
+$ done open-pr/1
+[0] passed: open-pr/1
+Call `micold-flow next`.
+$ next
+[0] wait: report the pull request
+Push each branch first, unless `origin` has this commit, the one that passed: <root>/trees/shop, commit c0c6116aeaa7dc0dd20462ae319d1f8914bdd371.
+Then report it as your instructions say, unless you did, with what `micold-flow report` prints. When the task comes back, call `micold-flow returned red`, `returned changes` or `returned conflict`, `returned merged` when a part of it merged and more follows, and after the last merge `micold-flow at done`.
+$ returned red
+[0] returned: red
+Call `micold-flow next`.
+$ next
+[0] step on-red/1 (prompt): on-red
+Read <root>/flow/defaults/on-red/instructions.md and do what it says. It has 120 minutes.
+Then call `micold-flow done on-red/1`, or `micold-flow failed on-red/1 <reason>`.
+$ done on-red/1
+[0] passed: on-red/1
+Call `micold-flow next`.
+$ next
+[0] step review/1 (review): review
+1. Call `micold-flow begin review/1`.
+2. Start the agent `micold-flow-review` anew, not one that reviewed before. Tell it the task, its issue and plan, and what to review: <root>/trees/shop, commit c0c6116aeaa7dc0dd20462ae319d1f8914bdd371 against 2c48023e630dff15c33978ae6c98a8b56db3e7ef.
+   Change nothing while it works.
+3. Call `micold-flow verdict review/1 clean` or `micold-flow verdict review/1 changes`, as it answered. It has 30 minutes.
+$ begin review/1
+[0] begun: review/1
+Start the agent `micold-flow-review` now. Then call `micold-flow verdict review/1 clean` or `changes`.
+$ verdict review/1 clean
+[0] passed: review/1
+Call `micold-flow next`.
+$ next
+[0] wait: report the pull request
+Push each branch first, unless `origin` has this commit, the one that passed: <root>/trees/shop, commit c0c6116aeaa7dc0dd20462ae319d1f8914bdd371.
+Then report it again as your instructions say, unless you did, with what `micold-flow report` prints. When the task comes back, call `micold-flow returned red`, `returned changes` or `returned conflict`, `returned merged` when a part of it merged and more follows, and after the last merge `micold-flow at done`.
+$ returned changes
+[0] returned: changes
+Call `micold-flow next`.
+$ next
+[0] step on-changes/1 (prompt): on-changes
+Read <root>/flow/defaults/on-changes/instructions.md and do what it says. It has 120 minutes.
+Then call `micold-flow done on-changes/1`, or `micold-flow failed on-changes/1 <reason>`.
+$ done on-changes/1
+[0] passed: on-changes/1
+Call `micold-flow next`.
+$ next
+[0] step review/1 (review): review
+1. Call `micold-flow begin review/1`.
+2. Start the agent `micold-flow-review` anew, not one that reviewed before. Tell it the task, its issue and plan, and what to review: <root>/trees/shop, commit c0c6116aeaa7dc0dd20462ae319d1f8914bdd371 against 2c48023e630dff15c33978ae6c98a8b56db3e7ef.
+   Change nothing while it works.
+3. Call `micold-flow verdict review/1 clean` or `micold-flow verdict review/1 changes`, as it answered. It has 30 minutes.
+$ begin review/1
+[0] begun: review/1
+Start the agent `micold-flow-review` now. Then call `micold-flow verdict review/1 clean` or `changes`.
+$ verdict review/1 clean
+[0] passed: review/1
+Call `micold-flow next`.
+$ next
+[0] wait: report the pull request
+Push each branch first, unless `origin` has this commit, the one that passed: <root>/trees/shop, commit c0c6116aeaa7dc0dd20462ae319d1f8914bdd371.
+Then report it again as your instructions say, unless you did, with what `micold-flow report` prints. When the task comes back, call `micold-flow returned red`, `returned changes` or `returned conflict`, `returned merged` when a part of it merged and more follows, and after the last merge `micold-flow at done`.
+$ returned conflict
+[0] returned: conflict
+Call `micold-flow next`.
+$ next
+[0] step on-conflict/1 (prompt): on-conflict
+Read <root>/flow/defaults/on-conflict/instructions.md and do what it says. It has 120 minutes.
+Then call `micold-flow done on-conflict/1`, or `micold-flow failed on-conflict/1 <reason>`.
+$ done on-conflict/1
+[0] passed: on-conflict/1
+Call `micold-flow next`.
+$ next
+[0] step review/1 (review): review
+1. Call `micold-flow begin review/1`.
+2. Start the agent `micold-flow-review` anew, not one that reviewed before. Tell it the task, its issue and plan, and what to review: <root>/trees/shop, commit c0c6116aeaa7dc0dd20462ae319d1f8914bdd371 against 2c48023e630dff15c33978ae6c98a8b56db3e7ef.
+   Change nothing while it works.
+3. Call `micold-flow verdict review/1 clean` or `micold-flow verdict review/1 changes`, as it answered. It has 30 minutes.
+$ begin review/1
+[0] begun: review/1
+Start the agent `micold-flow-review` now. Then call `micold-flow verdict review/1 clean` or `changes`.
+$ verdict review/1 clean
+[0] passed: review/1
+Call `micold-flow next`.
+$ next
+[0] wait: report the pull request
+Push each branch first, unless `origin` has this commit, the one that passed: <root>/trees/shop, commit c0c6116aeaa7dc0dd20462ae319d1f8914bdd371.
+Then report it again as your instructions say, unless you did, with what `micold-flow report` prints. When the task comes back, call `micold-flow returned red`, `returned changes` or `returned conflict`, `returned merged` when a part of it merged and more follows, and after the last merge `micold-flow at done`.
+$ returned merged
+[0] returned: merged
+Call `micold-flow next`.
+$ next
+[0] step build/1 (prompt): build
+Read <root>/flow/defaults/build/instructions.md and do what it says. It has 120 minutes.
+Then call `micold-flow done build/1`, or `micold-flow failed build/1 <reason>`.
+$ done build/1
+[0] passed: build/1
+Call `micold-flow next`.
+$ next
+[0] step review/1 (review): review
+1. Call `micold-flow begin review/1`.
+2. Start the agent `micold-flow-review` anew, not one that reviewed before. Tell it the task, its issue and plan, and what to review: <root>/trees/shop, commit c0c6116aeaa7dc0dd20462ae319d1f8914bdd371 against 2c48023e630dff15c33978ae6c98a8b56db3e7ef.
+   Change nothing while it works.
+3. Call `micold-flow verdict review/1 clean` or `micold-flow verdict review/1 changes`, as it answered. It has 30 minutes.
+$ begin review/1
+[0] begun: review/1
+Start the agent `micold-flow-review` now. Then call `micold-flow verdict review/1 clean` or `changes`.
+$ verdict review/1 clean
+[0] passed: review/1
+Call `micold-flow next`.
+$ next
+[0] step open-pr/1 (prompt): open-pr
+Read <root>/flow/defaults/open-pr/instructions.md and do what it says. It has 30 minutes.
+Then call `micold-flow done open-pr/1`, or `micold-flow failed open-pr/1 <reason>`.
+$ done open-pr/1
+[0] passed: open-pr/1
+Call `micold-flow next`.
+$ next
+[0] wait: report the pull request
+Push each branch first, unless `origin` has this commit, the one that passed: <root>/trees/shop, commit c0c6116aeaa7dc0dd20462ae319d1f8914bdd371.
+Then report it as your instructions say, unless you did, with what `micold-flow report` prints. When the task comes back, call `micold-flow returned red`, `returned changes` or `returned conflict`, `returned merged` when a part of it merged and more follows, and after the last merge `micold-flow at done`.
+$ at done
+[0] at: done
+Call `micold-flow next`.
+$ next
+[0] step hand-off/1 (prompt): hand-off
+Read <root>/flow/defaults/hand-off/instructions.md and do what it says. It has 30 minutes.
+Then call `micold-flow done hand-off/1`, or `micold-flow failed hand-off/1 <reason>`.
+$ done hand-off/1
+[0] passed: hand-off/1
+Call `micold-flow next`.
+$ next
+[0] action done: hand-off
+The flow is at its end. Report the hand-off with report_hand_off, as you were told.
+$ report
+[0] - ready/1 ready: passed
+- choose-flow: nothing to do, the project names no step
+- prepare: nothing to do, the project names no step
+- write-plan/1 write-plan: passed
+- review-plan: nothing to do, the project names no step
+
+Then, in visit 2:
+- build/1 build: passed
+- check: nothing to do, the project names no step
+- review/1 review: passed for c0c6116aeaa7
+- open-pr/1 open-pr: passed
+
+Then, in visit 3:
+- on-red/1 on-red: passed
+- check: nothing to do, the project names no step
+- review/1 review: passed for c0c6116aeaa7
+
+Then, in visit 4:
+- on-changes/1 on-changes: passed
+- check: nothing to do, the project names no step
+- review/1 review: passed for c0c6116aeaa7
+
+Then, in visit 5:
+- on-conflict/1 on-conflict: passed
+- check: nothing to do, the project names no step
+- review/1 review: passed for c0c6116aeaa7
+
+Then, in visit 6:
+- build/1 build: passed
+- check: nothing to do, the project names no step
+- review/1 review: passed for c0c6116aeaa7
+- open-pr/1 open-pr: passed
+
+Then, in visit 7:
+- hand-off/1 hand-off: passed

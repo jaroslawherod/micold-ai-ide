@@ -10,8 +10,11 @@ use serde_json::Value;
 pub use crate::platform::client_api::project_flow::PromptForm;
 use crate::platform::protocol::hashing::sha256_hex;
 
-/// The newest format of a bundle and of a context that this release reads. It reads every earlier one.
-pub const FORMAT: u32 = 1;
+/// The newest format of a bundle that this release reads: 2 has a preset with named flows, or uses a
+/// form that format 1 has not (#3062). It reads every earlier one.
+pub const BUNDLE_FORMAT: u32 = 2;
+/// The newest format of a context that this release reads. It reads every earlier one.
+pub const CONTEXT_FORMAT: u32 = 1;
 
 /// Why a stored flow or its facts cannot be used.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,6 +23,8 @@ pub enum Unusable {
     Format {
         /// Its format.
         format: u64,
+        /// The newest format of such a document that this release reads.
+        reads: u32,
         /// The release that wrote it, when it says so.
         release: Option<String>,
     },
@@ -30,10 +35,14 @@ pub enum Unusable {
 impl std::fmt::Display for Unusable {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Format { format, release } => {
+            Self::Format {
+                format,
+                reads,
+                release,
+            } => {
                 write!(
                     f,
-                    "it has format {format}, this release reads up to {FORMAT}"
+                    "it has format {format}, this release reads up to {reads}"
                 )?;
                 release
                     .as_ref()
@@ -113,16 +122,43 @@ pub struct TaskFlow {
     pub files: BTreeMap<String, FrozenFile>,
     /// What stops nothing.
     pub warnings: Vec<String>,
+    /// The names of the preset's flows; empty for a preset with the one flow. Format 2.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flows: Vec<String>,
+    /// By flow, what the coordinator is told to do when its hand-off was given up. Format 2, which
+    /// writes it also when it is empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub given_up: Option<BTreeMap<String, String>>,
 }
 
-/// `text` as JSON of a format this release reads.
-pub(super) fn document(text: &str) -> Result<Value, Unusable> {
+/// A step's `when.flow` as the combined flow writes it: one name, or several.
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub(super) enum FlowNames {
+    One(String),
+    Several(Vec<String>),
+}
+
+impl FlowNames {
+    /// The names; none without a condition.
+    pub(super) fn of(flow: Option<Self>) -> Vec<String> {
+        match flow {
+            Some(Self::One(name)) => vec![name],
+            Some(Self::Several(names)) => names,
+            None => vec![],
+        }
+    }
+}
+
+/// `text` as JSON of a format from 1 to `reads`.
+pub(super) fn document(text: &str, reads: u32) -> Result<Value, Unusable> {
     let value: Value =
         serde_json::from_str(text).map_err(|_| Unusable::Malformed("it is no JSON".to_owned()))?;
     match value["format"].as_u64() {
-        Some(format) if (1..=u64::from(FORMAT)).contains(&format) => Ok(value),
+        Some(format) if (1..=u64::from(reads)).contains(&format) => Ok(value),
         Some(format) => Err(Unusable::Format {
             format,
+            reads,
             release: value["release"].as_str().map(str::to_owned),
         }),
         None => Err(Unusable::Malformed("it states no format".to_owned())),
@@ -135,9 +171,9 @@ fn stays_inside(path: &str) -> bool {
 }
 
 impl TaskFlow {
-    /// The flow in `text`, of any format up to [`FORMAT`].
+    /// The flow in `text`, of any format up to [`BUNDLE_FORMAT`].
     pub fn read(text: &str) -> Result<Self, Unusable> {
-        let flow: Self = serde_json::from_value(document(text)?)
+        let flow: Self = serde_json::from_value(document(text, BUNDLE_FORMAT)?)
             .map_err(|error| Unusable::Malformed(error.to_string()))?;
         match flow.files.keys().find(|path| !stays_inside(path)) {
             Some(path) => Err(Unusable::Malformed(format!(
@@ -189,9 +225,9 @@ pub struct TaskContext {
 }
 
 impl TaskContext {
-    /// The facts in `text`, of any format up to [`FORMAT`].
+    /// The facts in `text`, of any format up to [`CONTEXT_FORMAT`].
     pub fn read(text: &str) -> Result<Self, Unusable> {
-        serde_json::from_value(document(text)?)
+        serde_json::from_value(document(text, CONTEXT_FORMAT)?)
             .map_err(|error| Unusable::Malformed(error.to_string()))
     }
 }

@@ -29,6 +29,8 @@ export const LEFT_OUT_KEY: Record<LeftOut, MessageId> = {
   changes: "board.steps.leftOut.changes",
   conflict: "board.steps.leftOut.conflict",
   passed_by: "board.steps.leftOut.passedBy",
+  other_flow: "board.steps.leftOut.otherFlow",
+  no_flow_yet: "board.steps.leftOut.noFlowYet",
 };
 
 const WHY_KEY: Record<string, MessageId> = {
@@ -43,6 +45,7 @@ const WHY_KEY: Record<string, MessageId> = {
   paths: "board.steps.why.paths",
   flow: "board.steps.why.flow",
   replaced: "board.steps.why.replaced",
+  unchanged: "board.steps.why.unchanged",
 };
 
 /** Why a step ended as it did: by its code, else in the words of the worker. */

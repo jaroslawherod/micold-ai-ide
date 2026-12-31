@@ -1,0 +1,4 @@
+kind = "prompt"
+instructions = "instructions.md"
+harness.minutes = 120
+needs = ["speckit-converge", "speckit-tdd-verify"]

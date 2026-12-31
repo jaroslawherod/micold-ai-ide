@@ -4,7 +4,8 @@
 use std::path::PathBuf;
 
 use micold_core::coordination::task_flow::{
-    digest, FrozenContent, PromptForm, TaskContext, TaskFlow, Unusable, FORMAT,
+    digest, FrozenContent, PromptForm, TaskContext, TaskFlow, Unusable, BUNDLE_FORMAT,
+    CONTEXT_FORMAT,
 };
 use micold_core::platform::client_api::flow_refusal::{FlowMistake, FlowRefusal, FlowUnread};
 use serde_json::{json, Value};
@@ -17,12 +18,12 @@ fn example(format: u32, name: &str) -> String {
 
 #[test]
 fn every_format_the_framework_ever_wrote_is_read_and_nothing_of_it_is_lost() {
-    for format in 1..=FORMAT {
+    for format in 1..=BUNDLE_FORMAT {
         let text = example(format, "bundle.json");
         let flow = TaskFlow::read(&text).unwrap();
         assert_eq!(flow.format, format);
         assert_eq!(flow.worker_prompt.form, PromptForm::Addition);
-        assert_eq!(flow.actions.len(), 13, "every action of the light preset");
+        assert_eq!(flow.actions.len(), 13, "every action of either preset");
         assert_eq!(flow.actions[7].column, "implement");
         assert!(flow.actions[4].skipped.is_some(), "review-plan is skipped");
         let manifest = &flow.files["flow.json"];
@@ -43,13 +44,14 @@ fn every_format_the_framework_ever_wrote_is_read_and_nothing_of_it_is_lost() {
 #[test]
 fn a_newer_format_and_a_text_that_is_no_flow_are_refused() {
     let mut newer: Value = serde_json::from_str(&example(1, "bundle.json")).unwrap();
-    newer["format"] = json!(FORMAT + 1);
+    newer["format"] = json!(BUNDLE_FORMAT + 1);
     newer["release"] = json!("9.0.0");
     let refused = TaskFlow::read(&newer.to_string()).unwrap_err();
     assert_eq!(
         refused,
         Unusable::Format {
-            format: u64::from(FORMAT + 1),
+            format: u64::from(BUNDLE_FORMAT + 1),
+            reads: BUNDLE_FORMAT,
             release: Some("9.0.0".into())
         }
     );
@@ -58,6 +60,32 @@ fn a_newer_format_and_a_text_that_is_no_flow_are_refused() {
         assert!(TaskFlow::read(text).is_err(), "{text}");
         assert!(TaskContext::read(text).is_err(), "{text}");
     }
+}
+
+/// A preset with named flows: a bundle of format 2, facts that stay at format 1.
+#[test]
+fn a_bundle_of_format_2_keeps_its_flows_and_texts() {
+    let mut named: Value = serde_json::from_str(&example(1, "bundle.json")).unwrap();
+    named["format"] = json!(2);
+    named["flows"] = json!(["bug", "design"]);
+    named["given_up"] = json!({"design": "Say what is left."});
+    let flow = TaskFlow::read(&named.to_string()).unwrap();
+    assert_eq!(flow.flows, ["bug", "design"]);
+    assert_eq!(
+        flow.given_up.as_ref().unwrap()["design"],
+        "Say what is left."
+    );
+    assert_eq!(serde_json::to_value(&flow).unwrap(), named);
+
+    let mut facts: Value = serde_json::from_str(&example(1, "context.json")).unwrap();
+    facts["format"] = json!(CONTEXT_FORMAT + 1);
+    let refused = TaskContext::read(&facts.to_string()).unwrap_err();
+    assert!(
+        refused
+            .to_string()
+            .contains("format 2, this release reads up to 1"),
+        "{refused}"
+    );
 }
 
 #[test]

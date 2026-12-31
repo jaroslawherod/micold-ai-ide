@@ -20,6 +20,10 @@ import re
 import sys
 from pathlib import Path
 
+# The milestones of a task list are read by the framework, as on the board (#3062).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "flow"))
+from micold_flow import milestones  # noqa: E402
+
 HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
 
 
@@ -82,57 +86,26 @@ def items(lines, idents, task=False):
     return out, [k for k in idents if k not in found], dup
 
 
-def expand_ranges(text, prefix):
-    """expand_ranges('T001–T003, T090', 'T') -> [T001, T002, T003, T090];
-    expand_ranges('FR-018a–FR-020', 'FR-') -> [FR-018a, FR-019, FR-020].
-    The separator may be an en dash, an em dash or a hyphen; the end may drop the prefix
-    ('SC-001–007'). A descending range keeps just its two ends."""
-    ids = []
-    p = re.escape(prefix)
-    pat = (r"(?<![\w])" + p + r"(\d+)([a-z]?)(?![\w])"
-           r"(?:\s*[-–—]\s*(?:" + p + r")?(\d+)([a-z]?)(?![\w]))?")
-    for a, sa, b, sb in re.findall(pat, text):
-        w = len(a)
-        ids.append(f"{prefix}{a}{sa}")
-        if b:
-            lo, hi = int(a), int(b)
-            ids += [f"{prefix}{n:0{w}d}" for n in range(lo + 1, hi)]
-            ids.append(f"{prefix}{int(b):0{w}d}{sb}")
-    return list(dict.fromkeys(ids))
-
-
-def field(block, name):
-    """A `- **Name**: …` field, with its wrapped continuation lines joined."""
-    for i, line in enumerate(block):
-        m = re.match(r"^- \*\*" + re.escape(name) + r"\*\*:\s*(.*)$", line)
-        if m:
-            parts = [m.group(1)]
-            for rest in block[i + 1:]:
-                if not rest.strip() or rest.lstrip().startswith("- **") or HEADING.match(rest):
-                    break
-                parts.append(rest.strip())
-            return " ".join(parts)
-    return ""
-
-
 def milestone(feature, mid):
     feature = Path(feature)
-    tasks = lines_of(feature / "tasks.md")
-    ms = section(tasks, "Milestones")
-    head = next((ln for ln in ms or [] if re.match(r"^#{2,6} " + re.escape(mid) + r"\b(?!\d)", ln)), None)
-    block = section(ms, head.lstrip("# ")) if head else None
-    if not block:
+    text = (feature / "tasks.md").read_text(encoding="utf-8")
+    tasks = text.splitlines()
+    done = milestones.ticked(text)
+    found = milestones.parse(text, done) or []
+    one = next((m for m in found if m.id == mid), None)
+    if not one:
         sys.exit(f"brief: no milestone {mid} under '## Milestones' in {feature / 'tasks.md'}")
+    block = section(one.lines, mid)
     print("\n".join(block))
 
-    others = [ln for ln in ms if re.match(r"^#{2,6} M\d+", ln) and ln != head]
+    others = [m for m in found if m.id != mid]
     if others:
         print("\nOther milestones (their tasks are out of scope here):")
-        for head in others:
-            sub = section(ms, head.lstrip("# "))
-            print(f"- {head.lstrip('# ')}: {field(sub, 'Tasks') or '?'}")
+        for other in others:
+            print(f"- {other.lines[0].lstrip('# ')}: {milestones.field(other.lines[1:], 'Tasks') or '?'}")
 
-    task_ids = expand_ranges(field(block, "Tasks"), "T")
+    # A withdrawn task (`[-]`) is in the list and counts for nothing.
+    task_ids = [t for t in one.tasks if t not in done or done[t] is not None]
     task_lines, missing, dup = items(tasks, task_ids, task=True)
     print(f"\n## Tasks of {mid} ({len(task_ids) - len(missing)} of {len(task_ids)})\n")
     print("\n".join(task_lines))
@@ -142,8 +115,8 @@ def milestone(feature, mid):
         print(f"\nIn tasks.md more than once (check which belongs here): {', '.join(dup)}")
 
     spec = lines_of(feature / "spec.md")
-    satisfies = field(block, "Satisfies")
-    req_ids = [i for p in ("FR-", "SC-", "NFR-") for i in expand_ranges(satisfies, p)]
+    satisfies = milestones.field(block, "Satisfies")
+    req_ids = [i for p in ("FR-", "SC-", "NFR-") for i in milestones.ids(satisfies, p)]
     if req_ids:
         req_lines, missing, _ = items(spec, req_ids)
         print(f"\n## Requirements {mid} satisfies\n")

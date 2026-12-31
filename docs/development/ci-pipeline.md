@@ -44,6 +44,12 @@ Chromium. Main, the nightly, a dispatch, a release and the `run-e2e` label selec
 job that passed before is [reused](#reusing-a-green-result)).
 [Declare a kind check](kube-e2e.md#declare-a-kind-check) explains how checks are split between jobs.
 
+## Browser tests against a real orchestrator
+
+`client e2e real` runs the tests of a task's steps, a task's named flow and a project's flow with a real orchestrator, real daemons and
+the flow program, in Chromium (`mise run client-e2e-real` runs these and the others of the kind). A change under
+`crates/`, `flow/` or `apps/client/` runs it; a draft does not.
+
 ## Build reuse
 
 `e2e images` compiles the e2e suites beside the release builds. It uploads the binaries as the artifact

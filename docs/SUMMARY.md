@@ -32,6 +32,7 @@
 - [Operations as use cases](development/session-operations.md)
 - [The daemon state's locks](development/daemon-state-locks.md)
 - [The shared target directory and build lock](development/shared-build.md)
+- [The flows of this repository](development/project-flow.md)
 - [The CI pipeline](development/ci-pipeline.md)
 - [Diff guardrails: coverage and mutants](development/diff-guardrails.md)
 - [End-to-end tests on kind](development/kube-e2e.md)

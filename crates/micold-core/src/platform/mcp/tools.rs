@@ -1561,7 +1561,7 @@ const TOOLS: &[Tool] = &[
             while the task is in HANDOFF, after its pull requests merged or after you reported success \
             without one. Say whether the task is complete. With changes_needed the task returns to \
             IMPLEMENT; else it is Done, the runtime reads the issue, tells your coordinator when it is \
-            open and closes your unit: end your turn. Not before you were asked. A repeat gets the same \
+            open or something is remaining, and closes your unit: end your turn. Not before you were asked. A repeat gets the same \
             answer.",
         properties: || {
             json!({
