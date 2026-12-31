@@ -16,13 +16,19 @@ import { useRead } from "../../platform/api/useRead";
 import { useRequest } from "../../platform/api/useRequest";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 
+/** The project's repositories as the feed has them, or as `project`'s entry had them until it says. */
+export function useProjectRepositories(project: RegistryProjectEntry): RepositoryEntry[] {
+  const id = project.identity;
+  const live = useSnapshot((s) => s.snapshot?.projectRepositories?.find((r) => r.id === id)?.repositories);
+  return live ? live.map((r) => ({ id: r.id, label: r.label, url: r.url ?? null, defaultBranch: r.default_branch ?? null, harness: r.harness })) : project.repositories;
+}
+
 export function ProjectRepositories({ project, beginSave }: { project: RegistryProjectEntry; /** Numbers a change when it is sent; its answer is applied unless a later one's was (as the other groups). */ beginSave(): (list: RegistryProjectEntry[]) => void }) {
   const t = useT();
   const { orchestrator } = useApi();
   const mayChange = useMayChange();
   const id = project.identity;
-  const live = useSnapshot((s) => s.snapshot?.projectRepositories?.find((r) => r.id === id)?.repositories);
-  const repositories: RepositoryEntry[] = live ? live.map((r) => ({ id: r.id, label: r.label, url: r.url ?? null, defaultBranch: r.default_branch ?? null, harness: r.harness })) : project.repositories;
+  const repositories = useProjectRepositories(project);
   const [url, setUrl] = useState("");
   const [removing, setRemoving] = useState<RepositoryEntry | null>(null);
   const read = useRead(useCallback(() => orchestrator.listProjectWarnings(id), [orchestrator, id]));

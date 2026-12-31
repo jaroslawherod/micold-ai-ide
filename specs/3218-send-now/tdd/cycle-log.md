@@ -102,3 +102,25 @@ The red tests are committed before their code; the commit is named `test(3218): 
 | Review A, round 1 | `playwright test send-now --project=chromium` against the export before the fix | 3 failed, `toBeFocused` is `inactive`: after a removal that is cancelled at 390 px, after a refusal because the message is gone, after a refused **Send now** (the case kept is **Send all now**, run on the fix only) |
 
 T030 ran for the first time after its code (T025 to T029) and passed: it is the end-to-end proof, not a red test.
+
+## M3
+
+- **T032** red (tests that compile before the types): `cargo test -p micold-core --test main -- schema_hash protocol_roundtrip`:
+  76 passed, 3 failed (`the_protocol_version_is_the_one_the_schema_hash_pins`,
+  `the_wire_changes_for_this_feature_cost_exactly_one_version_bump`, `the_interrupt_and_send_messages_are_in_the_hashed_source`).
+- **T032** red with inert stubs: `cargo test -p micold-core --lib -- platform::client_api coordination::work_order sessions::structured::input`:
+  167 passed, 5 failed (the empty `CAP_INTERRUPT_AND_SEND`, `interrupt_and_send` not a request kind, its JSON not read, the view
+  field always false, `TurnEnded` without a wire name).
+- **T032** green: the three filters above and `--test main`: 752 and 1932 passed; the stale schema was regenerated (`scripts/dev/api-types.sh`).
+- **T033** red with a stub that answers `Ok(None)`: `cargo test -p micold-core --lib -- sessions::structured::input`: 18 passed, 6 failed (the six new tests).
+- **T033** green: `-- sessions::structured`, 166 passed.
+- **T034** red: `cargo test -p micold-daemon --test structured_input` (the five new cases): 0 passed, 5 failed (the request is not answered; the input does not say `interrupt_and_send`). `--lib announced_capabilities`: `send-now/2` missing.
+- **T034** green: `cargo test -p micold-daemon --test structured_input`, 45 passed; `--lib` announced capability passed; clippy -D warnings of the daemon clean. One test line added: wait for both results before reading the turns (the events arrive after the idle input). `write_interrupt` needed no change: `unwritten.up_to` already covers a later written turn.
+- **T035** red: `cargo test -p micold-orchestrator --test orchestrator -- ws_send_now`: 8 passed, 2 failed (N9 and the older daemon: the request is answered "not served yet"). Green: 10 passed; `older_daemon` of the tests now also drops `send-now/2`. The `holds` wake of `InterruptAndSend` has no test of its own.
+- **T036** red: `jest queue.test.ts QueueCard.test.tsx refusal-reasons.test.ts` with the client project: 17 failed (no `offersInterrupt`, no menu item or dialog, `turn_ended` without a text); `--selectProjects protocol -t 3218`: 6 failed (`interruptAndSend is not a function`). The two cases that say the item is absent passed at once.
+- **T036** green: `jest tests/features/sessions/transcript tests/i18n packages`, all passed; typecheck of the client and the protocol clean. Two test lines corrected (an undefined constant, an exact text match against a banner with its button).
+- **T037** red: `jest queue.test.ts`: 1 failed (`offersInterrupt` of the message the turn was started for: expected false, received true); `cargo test -p micold-daemon --test structured_input interrupt_and_send`: 1 failed (`seen.busy() && !seen.hold`: the request interrupted and held). No commit of its own: tests and code are in 52be3179a.
+- **T037** green: the same daemon filter 3 passed; `jest tests/features/sessions/transcript` 668 passed. The check is in `SessionInput::interrupt_and_send` (core), so `state.rs` needs nothing.
+- **T038** is an end-to-end proof written after its code, not a red/green step: `playwright test --project=chromium send-now turn-queue`, 39 passed, 1 skipped (real orchestrator).
+- **Review A, F1** (d8d44c439, no interrupt for a message being taken back): the test was written with the fix, not before it. Checked afterwards with the fix removed: `cannot be chosen for a message that is being taken back` fails (expected true, received false).
+- **Review A, F2**: `every_request_that_wakes_a_worker_names_it` got the `interrupt_and_send` case; it covers code that was there, so it passed at once.
