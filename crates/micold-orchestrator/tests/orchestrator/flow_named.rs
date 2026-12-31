@@ -13,11 +13,21 @@ use super::*;
 use crate::ws_support::Ws;
 
 const SPEC_KIT: &str = "framework = 1\npreset = \"spec-kit\"\n";
-/// The skills of Spec Kit that the preset's steps of S1 use.
-const SKILLS: [&str; 3] = [
-    "speckit-bugfix-report",
+/// The skills of Spec Kit that the preset's steps use.
+const SKILLS: [&str; 13] = [
+    "speckit-analyze",
     "speckit-bugfix-patch",
+    "speckit-bugfix-report",
     "speckit-bugfix-verify",
+    "speckit-clarify",
+    "speckit-converge",
+    "speckit-implement",
+    "speckit-plan",
+    "speckit-specify",
+    "speckit-tasks",
+    "speckit-tdd-plan",
+    "speckit-tdd-run",
+    "speckit-tdd-verify",
 ];
 
 /// The files of a project that states the preset, with `own` entries in its flow file, and has Spec Kit installed.

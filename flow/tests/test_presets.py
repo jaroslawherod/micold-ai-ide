@@ -331,11 +331,15 @@ class SpecKit(unittest.TestCase):
     """The preset itself (contracts/preset.md, *Steps*)."""
 
     EVERY = ["ready", "choose-flow", "plan-for-flow", "review-plan"]
-    AFTER = ["open-flow-pr", "triage-red", "on-changes", "on-conflict", "hand-off"]
+    AFTER = ["open-flow-pr", "triage-red", "on-changes", "on-conflict"]
+    DESIGN = ["specify", "clarify", "review-spec", "design-plan", "review-design", "design-tasks", "review-tasks"]
+    MILESTONE = ["implement-milestone", "close-spec", "review", "review-milestone"]
     STEPS = {
-        "bug": [*EVERY, "fix", "review", *AFTER],
-        "bugfix": [*EVERY, "patch-spec", "review-patch", "fix", "review", *AFTER],
-        "chore": [*EVERY, "fix", "review-chore", *AFTER],
+        "bug": [*EVERY, "fix", "review", *AFTER, "hand-off"],
+        "bugfix": [*EVERY, "patch-spec", "review-patch", "fix", "review", *AFTER, "hand-off"],
+        "design": [*EVERY, *DESIGN, "review-documents", *AFTER, "hand-off-design"],
+        "milestone": [*EVERY, *MILESTONE, *AFTER, "hand-off-milestone"],
+        "chore": [*EVERY, "fix", "review-chore", *AFTER, "hand-off"],
     }
 
     def test_each_flow_has_its_steps_in_their_order(self):
@@ -352,7 +356,8 @@ class SpecKit(unittest.TestCase):
         for step in steps:
             with self.subTest(step=step["name"]):
                 self.assertEqual(step["runs"], "agent" if step["kind"] == "review" else "conversation")
-        self.assertEqual([s["name"] for s in steps if s["kind"] == "review"], ["review-plan", "review-patch", "review", "review-chore"])
+        self.assertEqual([s["name"] for s in steps if s["kind"] == "review"], ["review-plan", "review-patch", "review-spec", "review-design", "review-tasks",
+                                                                         "review", "review-chore", "review-milestone", "review-documents"])
         # No model is stated: a step runs with the worker's (research.md R5).
         for agent in json.loads(result.bundle["agents"]).values():
             self.assertNotIn("model", agent)
@@ -368,7 +373,9 @@ class SpecKit(unittest.TestCase):
 class Needs(unittest.TestCase):
     """US3, FR-011: the Spec Kit skills come from the project; a missing one refuses the start and the check."""
 
-    NAMES = ["speckit-bugfix-patch", "speckit-bugfix-report", "speckit-bugfix-verify"]
+    NAMES = ["speckit-analyze", "speckit-bugfix-patch", "speckit-bugfix-report", "speckit-bugfix-verify", "speckit-clarify",
+             "speckit-converge", "speckit-implement", "speckit-plan", "speckit-specify", "speckit-tasks", "speckit-tdd-plan",
+             "speckit-tdd-run", "speckit-tdd-verify"]
 
     def of(self, missing):
         files = speckit_project()
@@ -381,7 +388,7 @@ class Needs(unittest.TestCase):
         return (f'the preset "spec-kit" needs the skill "{name}", which .claude/skills does not have: '
                 'see "Install Spec Kit" in docs/user-guide/project-flows.md')
 
-    def test_the_preset_needs_the_bugfix_skills(self):
+    def test_the_preset_needs_the_skills_of_spec_kit_and_its_two_extensions(self):
         self.assertEqual(needed_skills(), self.NAMES)
 
     def test_each_missing_skill_is_named_at_the_line_of_preset(self):
@@ -406,8 +413,10 @@ class Needs(unittest.TestCase):
 
     def test_the_printed_entry_of_a_step_of_build_keeps_the_rest_of_the_flow(self):
         """`replace` takes the place of every default step of an action, so the printed lines list the others again."""
-        for source in ["patch-spec", "review-patch", "fix"]:
-            for flow, build in [("bugfix", ["patch-spec", "review-patch", "fix"]), ("bug", ["fix"]), ("chore", ["fix"])]:
+        flows = [("bugfix", ["patch-spec", "review-patch", "fix"]), ("bug", ["fix"]), ("chore", ["fix"]), ("design", SpecKit.DESIGN),
+                 ("milestone", ["implement-milestone", "close-spec"])]
+        for source in ["patch-spec", "review-patch", "fix", "specify", "implement-milestone"]:
+            for flow, build in flows:
                 with self.subTest(source=source, flow=flow):
                     root = project(self, speckit_project())
                     out = printed(["copy", source, "--root", str(root), "--as", "mine"])[1]
@@ -427,7 +436,8 @@ class Needs(unittest.TestCase):
     def test_a_step_that_needs_skills_keeps_them_frozen_and_stays_in_the_conversation(self):
         bundle = combined(self, speckit_project()).bundle
         step = next(s for a in bundle["actions"] for s in a["steps"] if s["name"] == "patch-spec")
-        self.assertEqual((step["runs"], sorted(step["skills"])), ("conversation", self.NAMES))
+        bugfix = ["speckit-bugfix-patch", "speckit-bugfix-report", "speckit-bugfix-verify"]
+        self.assertEqual((step["runs"], sorted(step["skills"])), ("conversation", bugfix))
         for name in self.NAMES:
             self.assertIn(f"skills/{name}/SKILL.md", bundle["files"])
 

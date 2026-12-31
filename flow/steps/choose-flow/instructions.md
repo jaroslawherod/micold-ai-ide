@@ -14,6 +14,11 @@ Choose exactly one flow before anything is planned or built.
 
 A specification is a folder under `specs/`; read the ones that speak of the behaviour before you say that none does.
 
+For a feature, run `micold-flow milestones <issue>`: it reads the task list on the default branch. When it lists a
+milestone that is not merged, the design is merged and the flow is `milestone`, for the one that the brief names, else the
+next one; a brief that asks for the first milestone that is not merged means that one. When it has no such list, the flow
+is `design`.
+
 ## In this order; the first that decides wins
 
 1. What the brief names.

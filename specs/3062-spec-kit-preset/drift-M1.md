@@ -105,6 +105,17 @@ The runner tests for `of` of T026 in a file of their own, and what T027 needs of
 - flow/micold_flow/cli.py
 - specs/3062-spec-kit-preset/contracts/runner.md
 
+What the feature run and the new steps of T028 to T030 need beside the files that they name:
+
+- crates/micold-orchestrator/tests/orchestrator/flow_worker.rs: a walk that does each step's work, parent folders for a commit
+- crates/micold-orchestrator/tests/orchestrator/flow_named.rs: the preset's skills, a task that has started
+- crates/micold-orchestrator/tests/orchestrator/flow_hand_off.rs: `is_settled` for `flow_feature.rs`
+- crates/micold-orchestrator/tests/orchestrator/project_flow.rs: the preset's skills
+- crates/micold-orchestrator/tests/orchestrator/worker_pods.rs: the module of `flow_feature.rs`
+- flow/steps/choose-flow/instructions.md, flow/steps/plan-for-flow/instructions.md, flow/steps/open-flow-pr/instructions.md:
+  what the flows `design` and `milestone` ask of the steps of S1
+- flow/tests/test_presets.py: the steps and skills of the preset
+
 ## Named by a task and unchanged
 
 - crates/micold-orchestrator/src/coordination/operations/read_project_flow.rs (T010): it hands on what the core's

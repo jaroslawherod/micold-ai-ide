@@ -46,7 +46,9 @@ specify extension add tdd --from https://github.com/d0whc3r/spec-kit-tdd/release
 ```
 
 A start is refused, and `check` fails, when `.claude/skills` lacks a skill that a step uses:
-`speckit-bugfix-report`, `speckit-bugfix-patch` and `speckit-bugfix-verify`.
+`speckit-specify`, `speckit-clarify`, `speckit-plan`, `speckit-tasks`, `speckit-analyze`, `speckit-implement`,
+`speckit-converge`, `speckit-bugfix-report`, `speckit-bugfix-patch`, `speckit-bugfix-verify`, `speckit-tdd-plan`,
+`speckit-tdd-run` and `speckit-tdd-verify`.
 
 ### Flows and labels
 

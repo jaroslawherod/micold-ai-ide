@@ -9,6 +9,10 @@ is unclear or risky, and what the chosen flow asks for:
 - **bugfix**: the specification that owns the behaviour and what in it is wrong or missing; how the failure is
   reproduced; the test and the fix.
 - **chore**: the files that change; how the change is proven; why nothing a user sees changes.
+- **design**: which documents the task writes, the stories that the feature has, the doubts that the repository does not
+  settle. A design writes no product code.
+- **milestone**: which milestone the task builds, from `micold-flow milestones <issue>` (the one the brief names, else the
+  next): its tasks, its deliverable and its **Verify** step, and whether it is the closing one.
 
 Leave out what the issue already says. Do not ask what the repository answers. A question that only the owner can answer
 goes to the coordinator with `ask_coordinator`, all of them at once, with options, your recommendation and the evidence;

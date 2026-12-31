@@ -95,7 +95,7 @@ tasks:
     gates:
       - gate: targeted-tests
         status: run
-        result: "T026, T027: flow/tests 311 green"
+        result: "T026, T027: flow/tests 311 green; T028-T031: flow/tests 310 green (1 skipped), orchestrator flow_feature, flow_hand_off, flow_named, project_flow green"
       - gate: scoped-gate
         status: excluded
         reason: "cloud thread: targeted tests and touched crates only; CI on the PR is the gate"

@@ -80,7 +80,9 @@ fn files_in(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
 
 /// The worker commits `text` as the file `name`.
 pub(super) fn commits(at: &Path, name: &str, text: &str) {
-    std::fs::write(at.join(name), text).unwrap();
+    let file = at.join(name);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, text).unwrap();
     git(at, &["add", "-A"]);
     git(at, &["commit", "-qm", name]);
 }

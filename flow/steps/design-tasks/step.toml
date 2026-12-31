@@ -1,0 +1,5 @@
+kind = "prompt"
+instructions = "instructions.md"
+harness.minutes = 120
+needs = ["speckit-tasks", "speckit-tdd-plan", "speckit-analyze"]
+of = ["specs/*/tasks.md"]

@@ -20,5 +20,51 @@
     {"point": "a requirement the patch adds describes intended behaviour", "step": "review-patch", "text": "describes behaviour the specification already intended"},
     {"point": "reopened tasks are marked, few fix tasks, the first a regression test", "step": "review-patch", "text": "(reopened — BUG-<issue>)"},
     {"point": "speckit-bugfix-verify reports the BUG as Patched", "step": "review-patch", "text": "`speckit-bugfix-verify` reports the BUG as Patched"}
+  ],
+  "spec.md": [
+    {"point": "stories have a priority, an independent test and acceptance scenarios", "step": "review-spec", "text": "has a priority, an independent test and Given/When/Then"},
+    {"point": "requirements are testable and name an observable outcome", "step": "review-spec", "text": "names an observable outcome, not an implementation"},
+    {"point": "success criteria are measurable and free of technology", "step": "review-spec", "text": "measurable and free of technology"},
+    {"point": "edge cases cover empty input, failure, concurrency and platform differences", "step": "review-spec", "text": "empty input, failure, concurrency"},
+    {"point": "concurrency and browser differences as this repository's principles", "r12": "repository"},
+    {"point": "no more clarification markers than the template allows", "step": "review-spec", "text": "beyond the three the template allows"},
+    {"point": "nothing is really another feature; out of scope is listed", "step": "review-spec", "text": "is really a different feature"},
+    {"point": "the requirements checklist agrees", "step": "review-spec", "text": "`checklists/requirements.md` agrees"}
+  ],
+  "plan.md": [
+    {"point": "the constitution check covers every principle; violations justified", "step": "review-design", "text": "covers every principle"},
+    {"point": "every requirement maps to a part of the plan, a contract or an entity", "step": "review-design", "text": "maps to a part of the plan"},
+    {"point": "the plan names real modules, or marks them new", "step": "review-design", "text": "that exist, or marks them as new"},
+    {"point": "crates of this repository", "r12": "repository"},
+    {"point": "the runtime and state rules of the constitution", "step": "review-design", "text": "where its state lives"},
+    {"point": "Kubernetes only, kind stack", "r12": "repository"},
+    {"point": "the test strategy says which layer tests each requirement", "step": "review-design", "text": "which layer tests each requirement"},
+    {"point": "core unit, client, geometry gates, quickstart visual pass", "r12": "repository"},
+    {"point": "research records decisions with rejected alternatives", "step": "review-design", "text": "its rejected alternatives"}
+  ],
+  "tasks.md": [
+    {"point": "analyze reports no critical or high findings", "step": "review-tasks", "text": "no CRITICAL or HIGH findings"},
+    {"point": "every task has an id, a path and a story label; parallel tasks are disjoint", "step": "review-tasks", "text": "touch different files"},
+    {"point": "tests come before implementation", "step": "review-tasks", "text": "Test tasks come before the implementation"},
+    {"point": "every task is in exactly one milestone and the other milestone rules", "step": "review-tasks", "text": "every task is in exactly one milestone"},
+    {"point": "deliverable observable with a verify step", "step": "review-tasks", "text": "has a **Verify** step"},
+    {"point": "dependencies point backwards only", "step": "review-tasks", "text": "dependencies point backwards only"},
+    {"point": "documentation tasks are in the milestone that ships the behaviour", "step": "review-tasks", "text": "in the milestone that ships its behaviour"},
+    {"point": "the rules of milestones.md of the skill", "r12": "repository"},
+    {"point": "checklist items are satisfied and ticked", "step": "review-tasks", "text": "truly satisfied and ticked"}
+  ],
+  "conformance.md": [
+    {"point": "review A is code-review at high, B is the subagent", "r12": "repository"},
+    {"point": "the deliverable is verified", "step": "review-milestone", "text": "cannot be observed is a BLOCKER"},
+    {"point": "the change is exactly the milestone's tasks", "step": "review-milestone", "text": "implements exactly the milestone's tasks"},
+    {"point": "files that no task names, and named files not changed", "step": "review-milestone", "text": "A file changed that no task names"},
+    {"point": "plan-drift.sh", "r12": "plan-drift"},
+    {"point": "a bugfix regression run against origin/main", "r12": "repository"},
+    {"point": "acceptance scenarios have a test that fails without the change; red before green", "step": "review-milestone", "text": "red before green"},
+    {"point": "the constitution holds", "step": "review-milestone", "text": "keeps every principle of the constitution"},
+    {"point": "the principles I, II, IV, VI, VII, VIII", "r12": "repository"},
+    {"point": "gate list of each task", "r12": "gate-list"},
+    {"point": "no leftovers", "step": "review-milestone", "text": "No unfinished markers, debug output"},
+    {"point": "no other feature's folder, no unrelated file", "step": "review-milestone", "text": "touches the folder of no other feature"}
   ]
 }

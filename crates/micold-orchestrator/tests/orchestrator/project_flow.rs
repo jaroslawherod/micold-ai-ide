@@ -93,8 +93,22 @@ async fn the_settings_show_what_the_command_shows_of_the_same_files() {
     const SPEC_KIT: &str = "framework = 1\npreset = \"spec-kit\"\n";
     const SKILL: &str = "---\nname: x\n---\nDo it.\n";
     // Built here: a literal path would read as this repository's own skill (documentation_is_not_read).
-    let skills = ["report", "patch", "verify"]
-        .map(|step| format!(".claude/skills/speckit-bugfix-{step}/SKILL.md"));
+    let skills = [
+        "analyze",
+        "bugfix-patch",
+        "bugfix-report",
+        "bugfix-verify",
+        "clarify",
+        "converge",
+        "implement",
+        "plan",
+        "specify",
+        "tasks",
+        "tdd-plan",
+        "tdd-run",
+        "tdd-verify",
+    ]
+    .map(|step| format!(".claude/skills/speckit-{step}/SKILL.md"));
     let mut spec_kit = vec![(FLOW, SPEC_KIT)];
     spec_kit.extend(skills.iter().map(|path| (path.as_str(), SKILL)));
     let cases: [Case; 6] = [

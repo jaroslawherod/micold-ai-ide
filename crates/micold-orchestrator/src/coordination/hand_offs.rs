@@ -605,7 +605,8 @@ fn settle_all(
         };
         let issue = issue_of(coordination, &id)?;
         let message = if hand_off.state == HandOffState::GivenUp {
-            Some(given_up(&task, issue.as_ref(), &hand_off))
+            let preset = preset_next(coordination, &id)?;
+            Some(given_up(&task, issue.as_ref(), &hand_off, preset))
         } else {
             if read.get(&id).is_some_and(|at| env.now - at < READ_EVERY) {
                 continue;
@@ -775,9 +776,34 @@ fn left_open(
     )
 }
 
-fn given_up(task: &StoredTask, issue: Option<&ContextIssue>, hand_off: &HandOff) -> NewMessage {
-    let next = "the task stays Done and its worker is closed: check the acceptance lines on the \
-                default branch yourself, comment them on the issue and close it, or make a new task";
+/// What the preset of the task has its coordinator do after a hand-off of its flow that was given up
+/// (#3062 FR-007): the text of `given_up` for the flow that was chosen.
+fn preset_next(
+    coordination: &CoordinationService,
+    task: &str,
+) -> Result<Option<String>, CoordinatorCallError> {
+    let flow = coordination.flows.get(task).map_err(internal)?;
+    let texts = flow
+        .and_then(|flow| TaskFlow::read(&flow.bundle).ok())
+        .and_then(|flow| flow.given_up);
+    let Some(mut texts) = texts else {
+        return Ok(None);
+    };
+    let env = coordination.queue_env();
+    let steps = env.queue.steps().last(task).map_err(internal)?;
+    let chosen = steps.and_then(|(_, _, view)| view.flow);
+    Ok(chosen.and_then(|chosen| texts.remove(&chosen)))
+}
+
+fn given_up(
+    task: &StoredTask,
+    issue: Option<&ContextIssue>,
+    hand_off: &HandOff,
+    preset: Option<String>,
+) -> NewMessage {
+    let general = "the task stays Done and its worker is closed: check the acceptance lines on the \
+                   default branch yourself, comment them on the issue and close it, or make a new task";
+    let next = preset.unwrap_or_else(|| general.to_owned());
     let body = json!({
         "task": task.task.id,
         "title": task.task.title,

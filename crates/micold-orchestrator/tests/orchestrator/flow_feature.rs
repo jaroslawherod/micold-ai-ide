@@ -151,7 +151,7 @@ async fn a_design_is_merged(
 
 /// The task of milestone `id`: its steps up to the report, with its task and those before it ticked in a list
 /// of `milestones`.
-fn builds_the_milestone(
+async fn builds_the_milestone(
     stand: &Stand,
     task: &Task,
     id: u32,
@@ -162,6 +162,7 @@ fn builds_the_milestone(
     task.launched.asks(&["next"]);
     task.chooses_as(stand, "milestone", "brief", "feature", &[]);
     task.launched.walks(&["next"]);
+    task.hands_in_the_plan(stand).await;
     let did = task.launched.walks_doing(&["at", "implement"], |step| {
         if step == "implement-milestone" {
             commits(&at, &format!("part{id}.txt"), "built\n");
@@ -202,7 +203,7 @@ async fn a_feature_goes_as_a_design_and_two_milestones_to_one_closed_issue() {
 
     let brief = format!("Milestone M1 of {DIR}/tasks.md on the default branch. part 1 works.");
     let first = stand.queues(&office, ISSUE, "cart: M1", &brief).await;
-    let did = builds_the_milestone(&stand, &first, 1, &[1], 2);
+    let did = builds_the_milestone(&stand, &first, 1, &[1], 2).await;
     for step in [
         "implement-milestone",
         "close-spec",
@@ -234,7 +235,7 @@ async fn a_feature_goes_as_a_design_and_two_milestones_to_one_closed_issue() {
 
     let brief = format!("Milestone M2 of {DIR}/tasks.md on the default branch. part 2 works.");
     let second = stand.queues(&office, ISSUE, "cart: M2", &brief).await;
-    builds_the_milestone(&stand, &second, 2, &[1, 2], 2);
+    builds_the_milestone(&stand, &second, 2, &[1, 2], 2).await;
     let launched = stand.goes_to_the_hand_off(&office, &second, 3222).await;
     assert_eq!(
         names(&launched.walks(&["at", "done"])),
@@ -262,7 +263,7 @@ async fn a_milestone_added_on_the_way_becomes_the_closing_one() {
         .queues(&office, ISSUE, "cart: M1", "Milestone M1, the closing one.")
         .await;
     // The check for unbuilt work finds a part, which becomes M2.
-    builds_the_milestone(&stand, &first, 1, &[1], 2);
+    builds_the_milestone(&stand, &first, 1, &[1], 2).await;
     let launched = stand.goes_to_the_hand_off(&office, &first, 3231).await;
     launched.walks(&["at", "done"]);
     let (next, list) = next_of(&launched, ISSUE);
