@@ -100,7 +100,10 @@ test("against a real orchestrator: a labelled bug shows its flow from start to m
   const goOn = () => appendFileSync(process.env.MICOLD_REAL_SEEN!, "+");
   const onCard = page.getByTestId(`task-steps-line-${task}`);
   const openSteps = async () => {
-    await (await taskAction(page, task, "steps")).click();
+    // The card moves while the worker goes on, and takes its open menu with it: open the menu again.
+    await expect(async () => {
+      await (await taskAction(page, task, "steps")).click({ timeout: 2_000 });
+    }).toPass({ timeout: 30_000 });
     await expect(dialog(page)).toBeVisible();
   };
 
