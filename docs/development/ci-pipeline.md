@@ -49,6 +49,16 @@ Chromium. Main, the nightly, a dispatch, a release and the `run-e2e` label run e
 the flow program, in Chromium (`mise run client-e2e-real` runs these and the others of the kind). A change under
 `crates/`, `flow/` or `apps/client/` runs it; a draft does not.
 
+## Build reuse
+
+`e2e images` compiles the e2e suites beside the release builds. It uploads the binaries as the artifact
+`e2e-bin-<hash of the compile inputs>` (3 days). A later run with the same inputs takes them from a run of
+`main` or of its own branch and only builds the images. A nightly or dispatched run always compiles.
+`scripts/ci/e2e-bin-reuse.sh` lists the inputs.
+
+The Actions cache holds 10 GB. On each push to `main`, `ci complete` deletes the entries a newer lockfile
+superseded (`scripts/ci/ci-cache-prune.sh`).
+
 ## Draft pull requests
 
 A draft runs only the cheap checks and reports `draft checks`, never `ci complete`, so it cannot merge.
