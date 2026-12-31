@@ -80,6 +80,15 @@ A project can be set to merge without approval (**Settings › Projects**).
 | Memory, CPU, start-up script, extra instructions of a project's workers | Ask the coordinator, or see **Worker settings** in the project's settings, where you can **Revert** a change |
 | Board limits and approval | **Settings › Projects** |
 
+## A worker that waits for room
+
+A larger memory or CPU value applies when a worker's pod is next made. When the cluster has no room for that pod, the
+worker waits, and its row in **Workers** shows the size it waits for and the one it had. Its files are kept.
+
+**Go on with …** on that row starts it now with its last size. The larger value stays and applies to its next pod.
+Only a user can choose this; nothing falls back to the smaller size by itself. The choice is not offered when the last
+size is not known.
+
 ## Its memory
 
 The coordinator writes notes and decisions, and reads them again after a restart. Read or edit them under

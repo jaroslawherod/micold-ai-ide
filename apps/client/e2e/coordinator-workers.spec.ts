@@ -304,3 +304,58 @@ test("the workers are a table across the pane, each named by its task; a phone s
   await page.getByTestId("child-row-u1").click();
   await expect(page.getByTestId("child-transcript")).toBeVisible();
 });
+
+// #3079: a worker that waits for room is offered its last size.
+const size = (memory: string) => ({ memory, memory_request: memory, cpu: "2", cpu_request: "2" });
+const lastSizeWorker = (pod: Record<string, unknown>) => {
+  const change = kept("u1", {});
+  return { ...change, entity: { ...change.entity, value: { ...change.entity.value, state: "working", pod } } };
+};
+const waits = lastSizeWorker({
+  state: "unreachable",
+  cause: "worker.pod.waiting_for_room",
+  can_discard: true,
+  last_size: { stage: "waits", size: size("2Gi"), waits_for: size("4Gi"), out_of_memory: true, can_choose: true },
+});
+
+test("a worker that waits for room goes on at its last size by keyboard", async ({ page }) => {
+  await open(page, "children");
+  await pushChange(page, waits);
+  await expect(page.getByTestId("child-pod-u1")).toContainText("Its worker waits for room for a pod of 4 GiB, 2 CPUs; its last one had 2 GiB, 2 CPUs");
+  await expect(page.getByTestId("kept-out-of-memory-u1")).toContainText("It ran out of memory at 2 GiB, 2 CPUs.");
+  expect(await violations(page, "kept-u1")).toEqual([]);
+  const go = page.getByRole("button", { name: /^Go on with 2\sGiB, 2 CPUs/ });
+  await go.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("child-pod-u1")).toContainText("Starts with its last size");
+  await expect(page.getByTestId("kept-go-on-u1")).toHaveCount(0);
+  await expect(page.locator('[aria-live="polite"]').filter({ has: page.getByTestId("child-pod-u1") })).toHaveCount(1);
+});
+
+test("on a phone the list of workers is two actions from going on at the last size (SC-001)", async ({ page }) => {
+  await open(page, "kanban");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await pushChange(page, waits);
+  await openDeskPart(page, "children");
+  const go = page.getByTestId("kept-go-on-u1");
+  await expect(go).toBeVisible();
+  const box = (await go.boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  await go.click();
+  await expect(page.getByTestId("child-pod-u1")).toContainText("Starts with its last size");
+});
+
+// The mock lives in the page, so the second window gets from its feed what the orchestrator pushes to every window.
+test("a second window shows the choice without a reload", async ({ page, context }) => {
+  const other = await context.newPage();
+  for (const window of [page, other]) {
+    await open(window, "children");
+    await pushChange(window, waits);
+    await expect(window.getByTestId("kept-go-on-u1")).toBeVisible();
+  }
+  await page.getByTestId("kept-go-on-u1").click();
+  await pushChange(other, lastSizeWorker({ state: "starting", last_size: { stage: "starting", size: size("2Gi") } }));
+  await expect(other.getByTestId("child-pod-u1")).toContainText("Starts with its last size");
+  await expect(other.getByTestId("kept-go-on-u1")).toHaveCount(0);
+});
