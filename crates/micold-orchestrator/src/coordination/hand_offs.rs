@@ -4,19 +4,22 @@
 //! and tells the coordinator when it is open. While a hand-off is open its unit stays as it is; once it is
 //! over [`super::merge_gate`] closes the unit like that of any item that is Done.
 
-use std::collections::BTreeMap;
-use std::sync::{Mutex, PoisonError, TryLockError};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex, PoisonError, TryLockError};
 
 use micold_core::coordination::hand_off::{
     step, HandOff, HandOffOutcome, HandOffState, Observation, TRY_SECS,
 };
 use micold_core::coordination::message::{MessageKind, NewMessage};
-use micold_core::coordination::task_flow::{ContextIssue, PromptForm, TaskContext, TaskFlow};
+use micold_core::coordination::task_flow::{
+    ContextIssue, PromptForm, TaskContext, TaskFlow, BUNDLE_FORMAT,
+};
 use micold_core::coordination::unit::{StoredUnit, UnitError, UnitState};
 use micold_core::coordination::wake::CoordinatorEvent;
 use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
 use micold_core::platform::client_api::messages::{Session, Snapshot};
+use micold_core::platform::client_api::token_use::{Figures, Period, Subject, SubjectKind};
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use micold_core::trackers::github::GithubRepo;
 use micold_daemon::trackers::github_http::{GhRest as _, HttpGh};
@@ -33,6 +36,7 @@ use crate::coordination::board_store::Loaded;
 use crate::coordination::hand_offs_store::SqlHandOffsStore;
 use crate::coordination::queue_store::StoredTask;
 use crate::coordination::service::CoordinationService;
+use crate::sessions::token_use::TokenUse;
 
 /// The longest text of a report, in bytes: the event that carries it has more to say.
 pub const MAX_REPORT_BYTES: usize = 8 * 1024;
@@ -415,8 +419,16 @@ impl One<'_, '_> {
     fn prompt(&self, h: &Held<'_>) -> Result<String, CoordinatorCallError> {
         let env = self.env;
         let id = self.task.task.id.as_str();
-        let flow = (env.flow_of)(id).map_err(internal)?;
-        let flow = flow.and_then(|flow| TaskFlow::read(&flow.bundle).ok());
+        let handed = (env.flow_of)(id).map_err(internal)?;
+        let context = handed
+            .as_ref()
+            .and_then(|flow| TaskContext::read(&flow.context).ok());
+        let no_issue = context.and_then(|context| context.issue).is_none();
+        let flow = handed.and_then(|flow| TaskFlow::read(&flow.bundle).ok());
+        let spent = match &flow {
+            Some(flow) if flow.format == BUNDLE_FORMAT => Some(spent(env, id)?),
+            _ => None,
+        };
         let index = flow
             .filter(|flow| flow.worker_prompt.form == PromptForm::Replacement)
             .map(|flow| flow.index);
@@ -432,10 +444,69 @@ impl One<'_, '_> {
         Ok(words(&Words {
             before: before.as_deref(),
             index: index.as_deref(),
+            spent: spent.as_deref(),
+            no_issue,
             unread: unread.as_ref().map(|pointer| pointer.text.as_str()),
             again: self.hand_off.prompted_at.is_some(),
         }))
     }
+}
+
+/// What the task `id` spent up to now: its recorded tokens by kind and the verdicts of its reviews.
+fn spent(env: &SessionsEnv<'_>, id: &str) -> Result<String, CoordinatorCallError> {
+    let queue = env.queue.queue;
+    let subject = Subject {
+        kind: SubjectKind::Task,
+        id: id.to_owned(),
+    };
+    let none = (BTreeSet::new(), BTreeMap::new());
+    let view = TokenUse::new(Arc::clone(&queue.db))
+        .view(&subject, Period::All, None, &none.0, &none.1)
+        .map_err(internal)?;
+    let tokens = view.filter(|view| view.total.total > 0);
+    // The last view of the task, of whichever start: it has the rounds of the earlier ones too.
+    let steps = queue.steps().last(id).map_err(internal)?;
+    let mut rounds: Vec<(&str, u32)> = Vec::new();
+    if let Some((_, _, view)) = &steps {
+        for step in view.actions.iter().flat_map(|action| &action.steps) {
+            let Some(of) = view.rounds.get(&step.id) else {
+                continue;
+            };
+            rounds.push((&step.name, of.clean + of.changes));
+        }
+    }
+    Ok(spent_line(
+        tokens.map(|view| (view.total, view.at_least)),
+        &rounds,
+    ))
+}
+
+/// The line of a comment on the issue; `at_least` when some of the use was not collected.
+fn spent_line(tokens: Option<(Figures, bool)>, rounds: &[(&str, u32)]) -> String {
+    let tokens = tokens.map_or_else(
+        || "not recorded".to_owned(),
+        |(of, at_least)| {
+            format!(
+                "{}input {}, cache write {}, cache read {}, output {}",
+                if at_least { "at least " } else { "" },
+                of.input,
+                of.written,
+                of.read,
+                of.output
+            )
+        },
+    );
+    let total: u32 = rounds.iter().map(|(_, rounds)| rounds).sum();
+    let each: Vec<String> = rounds
+        .iter()
+        .map(|(step, rounds)| format!("{step} {rounds}"))
+        .collect();
+    let each = if each.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", each.join(", "))
+    };
+    format!("Tokens: {tokens}; review rounds: {total}{each}. Before this hand-off.")
 }
 
 /// What the prompt of a hand-off depends on.
@@ -445,6 +516,10 @@ struct Words<'a> {
     before: Option<&'a str>,
     /// The table of the flow, for a worker whose instructions have none (FR-017).
     index: Option<&'a str>,
+    /// The tokens and review rounds of the task, for a flow of format 2 (#3062 FR-023).
+    spent: Option<&'a str>,
+    /// The task has no issue: that line goes into the report.
+    no_issue: bool,
     /// The line about its unread messages.
     unread: Option<&'a str>,
     /// It was asked before.
@@ -471,6 +546,14 @@ fn words(w: &Words<'_>) -> String {
     );
     let minutes = TRY_SECS / 60;
     text.push_str(&format!(" You have {minutes} minutes."));
+    if let Some(spent) = w.spent {
+        let into = if w.no_issue {
+            "the `body` of your report"
+        } else {
+            "your comment on the issue"
+        };
+        text.push_str(&format!(" Put this line into {into} as it is: \"{spent}\""));
+    }
     if w.again {
         text.push_str(" You were asked before and did not report: go on where it stopped.");
     }
@@ -522,7 +605,8 @@ fn settle_all(
         };
         let issue = issue_of(coordination, &id)?;
         let message = if hand_off.state == HandOffState::GivenUp {
-            Some(given_up(&task, issue.as_ref(), &hand_off))
+            let preset = preset_next(coordination, &id)?;
+            Some(given_up(&task, issue.as_ref(), &hand_off, preset))
         } else {
             if read.get(&id).is_some_and(|at| env.now - at < READ_EVERY) {
                 continue;
@@ -615,8 +699,8 @@ fn issue_of(
     Ok(context.and_then(|context| context.issue))
 }
 
-/// What the coordinator is told of a hand-off that was reported: nothing when the issue is closed, or when
-/// there is none and nothing is left. `Err` says why GitHub did not say.
+/// What the coordinator is told of a hand-off that was reported: that the issue is open, or what the report
+/// names as left although it is closed. Nothing when neither holds. `Err` says why GitHub did not say.
 fn left(
     coordination: &CoordinationService,
     task: &StoredTask,
@@ -627,7 +711,34 @@ fn left(
         Some(issue) => is_open(coordination, &task.task.project, issue)?,
         None => hand_off.outcome == Some(HandOffOutcome::Left),
     };
-    Ok(is_left.then(|| left_open(task, issue, hand_off, None)))
+    if is_left {
+        return Ok(Some(left_open(task, issue, hand_off, None)));
+    }
+    let remaining = task.handoff.as_ref().map(|g| g.report.remaining.as_slice());
+    let remaining = remaining.filter(|left| !left.is_empty());
+    Ok(remaining.map(|left| work_left(task, issue, hand_off, left)))
+}
+
+fn work_left(
+    task: &StoredTask,
+    issue: Option<&ContextIssue>,
+    hand_off: &HandOff,
+    remaining: &[String],
+) -> NewMessage {
+    let next = "the task stays Done, its issue is closed and its worker is too: see to what is \
+                remaining, for more work with a new task";
+    let body = json!({
+        "task": task.task.id,
+        "title": task.task.title,
+        "project": task.task.project,
+        "issue": named(issue),
+        "remaining": remaining,
+        "report": hand_off.note,
+        "next": next,
+    });
+    let subject = format!("work left: {}", task.task.title);
+    let kind = CoordinatorEvent::WorkLeft;
+    said(task, kind, &subject, &body.to_string())
 }
 
 /// Whether `issue` is open on GitHub, read with the token of `project` for its repository.
@@ -673,7 +784,7 @@ fn left_open(
     let next =
         "the task stays Done and its worker is closed: see to what is left, for more work with \
                 a new task, and close the issue once nothing is";
-    let body = json!({
+    let mut body = json!({
         "task": task.task.id,
         "title": task.task.title,
         "project": task.task.project,
@@ -683,6 +794,11 @@ fn left_open(
         "unknown": unknown,
         "next": next,
     });
+    // What the report names as left stands here too: [`work_left`] is not sent beside this.
+    let remaining = task.handoff.as_ref().map(|g| g.report.remaining.as_slice());
+    if let Some(left) = remaining.filter(|left| !left.is_empty()) {
+        body["remaining"] = json!(left);
+    }
     let subject = format!("left open: {}", task.task.title);
     said(
         task,
@@ -692,9 +808,34 @@ fn left_open(
     )
 }
 
-fn given_up(task: &StoredTask, issue: Option<&ContextIssue>, hand_off: &HandOff) -> NewMessage {
-    let next = "the task stays Done and its worker is closed: check the acceptance lines on the \
-                default branch yourself, comment them on the issue and close it, or make a new task";
+/// What the preset of the task has its coordinator do after a hand-off of its flow that was given up
+/// (#3062 FR-007): the text of `given_up` for the flow that was chosen.
+fn preset_next(
+    coordination: &CoordinationService,
+    task: &str,
+) -> Result<Option<String>, CoordinatorCallError> {
+    let flow = coordination.flows.get(task).map_err(internal)?;
+    let texts = flow
+        .and_then(|flow| TaskFlow::read(&flow.bundle).ok())
+        .and_then(|flow| flow.given_up);
+    let Some(mut texts) = texts else {
+        return Ok(None);
+    };
+    let env = coordination.queue_env();
+    let steps = env.queue.steps().last(task).map_err(internal)?;
+    let chosen = steps.and_then(|(_, _, view)| view.flow);
+    Ok(chosen.and_then(|chosen| texts.remove(&chosen)))
+}
+
+fn given_up(
+    task: &StoredTask,
+    issue: Option<&ContextIssue>,
+    hand_off: &HandOff,
+    preset: Option<String>,
+) -> NewMessage {
+    let general = "the task stays Done and its worker is closed: check the acceptance lines on the \
+                   default branch yourself, comment them on the issue and close it, or make a new task";
+    let next = preset.unwrap_or_else(|| general.to_owned());
     let body = json!({
         "task": task.task.id,
         "title": task.task.title,
@@ -737,11 +878,60 @@ mod tests {
         let all = words(&Words {
             before: Some("the brief"),
             index: Some("| the table |\n"),
+            spent: None,
+            no_issue: false,
             unread: Some("2 messages"),
             again: true,
         });
         assert!(all.starts_with("the brief\n\n(You take over"), "{all}");
         let ends = "go on where it stopped.\n\n| the table |\n\n2 messages";
         assert!(all.ends_with(ends), "{all}");
+    }
+
+    /// FR-023: the tokens by kind and the review rounds, as they go into the comment on the issue.
+    #[test]
+    fn the_line_of_what_a_task_spent_names_the_kinds_and_the_rounds() {
+        let tokens = Figures {
+            input: 12,
+            written: 340,
+            read: 5600,
+            output: 78,
+            total: 6030,
+            ..Figures::default()
+        };
+        let rounds = [("review-plan", 1), ("review", 3)];
+        assert_eq!(
+            spent_line(Some((tokens, false)), &rounds),
+            "Tokens: input 12, cache write 340, cache read 5600, output 78; review rounds: 4 \
+             (review-plan 1, review 3). Before this hand-off."
+        );
+        let at_least = spent_line(Some((tokens, true)), &[]);
+        assert_eq!(
+            at_least,
+            "Tokens: at least input 12, cache write 340, cache read 5600, output 78; review rounds: 0. \
+             Before this hand-off."
+        );
+        assert_eq!(
+            spent_line(None, &[("review", 1)]),
+            "Tokens: not recorded; review rounds: 1 (review 1). Before this hand-off."
+        );
+
+        let text = words(&Words {
+            spent: Some("Tokens: not recorded."),
+            ..Words::default()
+        });
+        let asks = "30 minutes. Put this line into your comment on the issue as it is: \
+                    \"Tokens: not recorded.\"";
+        assert!(text.ends_with(asks), "{text}");
+        assert!(!words(&Words::default()).contains("Put this line"));
+        // Without an issue there is no comment to put it into.
+        let text = words(&Words {
+            spent: Some("Tokens: not recorded."),
+            no_issue: true,
+            ..Words::default()
+        });
+        let asks =
+            "Put this line into the `body` of your report as it is: \"Tokens: not recorded.\"";
+        assert!(text.ends_with(asks), "{text}");
     }
 }

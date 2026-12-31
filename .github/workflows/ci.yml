@@ -432,6 +432,7 @@ jobs:
   # #2618: one job per browser (matrix), so the three run in parallel instead of one after the other
   # on two workers (main, 2026-12-15: 20.8 min of Playwright, job ~23 min; per browser 12 to 16 min of
   # test time). `client-e2e-stack` stays unsharded: a shard would rebuild the daemon per browser.
+  # #3372: the suite has grown to ~26 min of Playwright on two workers; playwright.config.ts asks for three.
   client-e2e:
     name: web client e2e (${{ matrix.browser }})
     needs: classify
@@ -517,6 +518,66 @@ jobs:
           name: client-e2e-${{ matrix.browser }}
           path: |
             apps/client/e2e/screenshots-out/
+            apps/client/playwright-report/
+            apps/client/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # #3062: the browser tests against a real orchestrator and daemon (`mise run client-e2e-real`), those of a task's steps,
+  # a project's flow and the preset's flows, in Chromium. They ran by hand only, so they caught nothing on a pull
+  # request. `crates/**` and `flow/**` select the Rust jobs, `apps/client/**` the client's: either plan runs this one.
+  client-e2e-real:
+    name: client e2e real
+    needs: classify
+    if: >-
+      ${{ !cancelled()
+      && needs.classify.result == 'success'
+      && needs.classify.outputs.docs_only != 'true'
+      && needs.classify.outputs.fast_lane != 'true'
+      && (needs.classify.outputs.client == 'true' || needs.classify.outputs.plan_client == 'true' || needs.classify.outputs.plan_rust == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # #2462: no debuginfo, as in `test`: a failing test still prints its panic message and location.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/peak-memory
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: corepack enable
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-chromium-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Playwright browsers
+        run: scripts/ci/playwright-install.sh chromium
+      - name: Web export for the browser
+        run: pnpm --filter @micold/client web:export:e2e
+      # One at a time: each starts an orchestrator, daemons and a browser. A filter that no test has would run nothing,
+      # so the number of tests is checked.
+      - name: Browser tests against a real orchestrator
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test -p micold-orchestrator --test orchestrator -- --ignored --test-threads=1 \
+            flow_steps_e2e:: flow_named_e2e:: project_flow_e2e:: | tee real.log
+          grep -qE '^test result: ok\. [1-9][0-9]* passed' real.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        with:
+          name: client-e2e-real
+          path: |
             apps/client/playwright-report/
             apps/client/test-results/
           if-no-files-found: ignore
@@ -1311,6 +1372,10 @@ jobs:
       # #2476: the completeness check of a documentation-only change. Every file a touched spec
       # directory, skill or agent requires is still there; it judges no wording and takes seconds.
       # Its own cases first, as for the gates below. Pull requests only: a push to main was checked.
+      # #3062: what moved from the autopilot skill to flow/ exists once. Here because a change of documentation alone
+      # (the skill, docs/) skips the `shell suites` job, and a second copy is such a change. Its cases are in it.
+      - name: What moved to the flow framework has one copy
+        run: scripts/tests/autopilot-moved.test.sh
       # #2913: here because this job has no path gate: a pattern goes stale by a move of files no suite is selected for.
       - name: The CI path patterns check's own cases
         run: scripts/tests/check-ci-paths.test.sh
@@ -1432,7 +1497,7 @@ jobs:
     # jobs, and a skip satisfies the gate. So a commit tested only as a draft stays unmergeable after "ready for review"
     # until the full run reports. The autopilot's merge scripts tell a draft run by this name (scripts/autopilot/draft-runs.sh).
     name: ${{ github.event.pull_request.draft && 'draft checks' || 'ci complete' }}
-    needs: [classify, lint, shell, fail-fast, client, client-e2e, test, test-extras, kube-chart, e2e-images, kube-e2e, kube-prod-e2e, kube-policy, compose-example, assertions, docs, mutants]
+    needs: [classify, lint, shell, fail-fast, client, client-e2e, client-e2e-real, test, test-extras, kube-chart, e2e-images, kube-e2e, kube-prod-e2e, kube-policy, compose-example, assertions, docs, mutants]
     # Load-bearing. Without it the implicit `success()` applies, so this job would be *skipped*
     # whenever a covered job failed -- and a skipped check reports success. The gate would go green
     # exactly when the run went red. `crates/micold-core/tests/ci_gate_covers_every_job.rs` asserts
@@ -1463,6 +1528,7 @@ jobs:
           SHELLSUITES: ${{ needs.shell.result }}
           CLIENT: ${{ needs.client.result }}
           CLIENTE2E: ${{ needs.client-e2e.result }}
+          CLIENTE2EREAL: ${{ needs.client-e2e-real.result }}
           TEST: ${{ needs.test.result }}
           TESTEXTRAS: ${{ needs.test-extras.result }}
           # #2382 M4b: `fail-fast` is information only (the red check it reacted to blocks by name).

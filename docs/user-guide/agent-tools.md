@@ -68,6 +68,7 @@ A `stuck` or `capacity_free` that is out of date before the coordinator acknowle
 | `bounce_question_closed` | within about a minute | the user need not answer about failed checks any more |
 | `still_on_hold` | within about a minute | tasks are still on hold for a first task that is over |
 | `issue_left_open` | within about a minute | the issue of a finished task is still open |
+| `work_left` | within about a minute | a finished task closed its issue and reported work that is left |
 | `hand_off_given_up` | within about a minute | a worker did not finish the hand-off of its finished task |
 | `auto_start_failed` | within about a minute | a task could not be started by itself |
 | `worker_start_failed` | within about a minute | a worker could not be made |

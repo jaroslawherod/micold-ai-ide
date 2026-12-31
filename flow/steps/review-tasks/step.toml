@@ -1,0 +1,4 @@
+kind = "review"
+rubric = "rubric.md"
+harness.minutes = 60
+of = ["specs/*/tasks.md"]

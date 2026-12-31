@@ -1,0 +1,5 @@
+kind = "prompt"
+instructions = "instructions.md"
+harness.minutes = 60
+needs = ["speckit-specify"]
+of = ["specs/*/spec.md"]

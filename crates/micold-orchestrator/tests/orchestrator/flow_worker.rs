@@ -80,7 +80,9 @@ fn files_in(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
 
 /// The worker commits `text` as the file `name`.
 pub(super) fn commits(at: &Path, name: &str, text: &str) {
-    std::fs::write(at.join(name), text).unwrap();
+    let file = at.join(name);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, text).unwrap();
     git(at, &["add", "-A"]);
     git(at, &["commit", "-qm", name]);
 }
@@ -110,6 +112,13 @@ impl Launched {
         parts
             .map(|part| part.split("\n--").next().unwrap().trim_end().to_owned())
             .collect()
+    }
+
+    /// Puts `folder` before all else in the `PATH` of the worker: what stands there is run by its steps.
+    pub(super) fn finds_first(&mut self, folder: &Path) {
+        let path = self.env["PATH"].clone();
+        self.env
+            .insert("PATH".to_owned(), format!("{}:{path}", folder.display()));
     }
 
     pub(super) fn variable(&self, name: &str) -> &str {
@@ -183,7 +192,7 @@ impl Launched {
     }
 
     /// The step `id` passes; what a command printed.
-    fn does(&self, id: &str, kind: &str) -> String {
+    pub(super) fn does(&self, id: &str, kind: &str) -> String {
         match kind {
             "command" => return self.asks(&["run", id]).1,
             "review" => {
@@ -197,16 +206,31 @@ impl Launched {
         String::new()
     }
 
-    /// The worker does what the flow gives it until the step `stop` is next, which it leaves.
-    pub(super) fn walks_to(&self, stop: &str) {
+    /// The worker does what the flow gives it until the step `stop`, by its id or name, is next, which it
+    /// leaves: the id.
+    pub(super) fn walks_to(&self, stop: &str) -> String {
+        self.walks_to_doing(stop, |_| ()).0
+    }
+
+    /// [`Self::walks_to`], with the work of each step done by `work` before the step ends: the id, and the names
+    /// of the steps that passed on the way.
+    pub(super) fn walks_to_doing(
+        &self,
+        stop: &str,
+        mut work: impl FnMut(&str),
+    ) -> (String, Vec<String>) {
+        let mut did = Vec::new();
         for _ in 0..20 {
             let (first, _) = self.asks(&["next"]);
             let step = first.strip_prefix("step ").and_then(|s| s.split_once(" ("));
             let (id, rest) = step.unwrap_or_else(|| panic!("before {stop}: {first}"));
-            if id == stop {
-                return;
+            let (kind, name) = rest.split_once("): ").unwrap();
+            if id == stop || name == stop {
+                return (id.to_owned(), did);
             }
-            self.does(id, rest.split_once("): ").unwrap().0);
+            work(name);
+            self.does(id, kind);
+            did.push(name.to_owned());
         }
         panic!("{stop} does not come");
     }
@@ -214,6 +238,15 @@ impl Launched {
     /// The worker does what the flow gives it from `from` on, until it has to wait: the name of each step
     /// and what a command printed.
     pub(super) fn walks(&self, from: &[&str]) -> Vec<(String, String)> {
+        self.walks_doing(from, |_| ())
+    }
+
+    /// [`Self::walks`], with the work of each step done by `work` before the step ends.
+    pub(super) fn walks_doing(
+        &self,
+        from: &[&str],
+        mut work: impl FnMut(&str),
+    ) -> Vec<(String, String)> {
         self.asks(from);
         let mut did = Vec::new();
         loop {
@@ -230,6 +263,7 @@ impl Launched {
                 return did;
             };
             let (kind, name) = rest.split_once("): ").unwrap();
+            work(name);
             did.push((name.to_owned(), self.does(id, kind)));
             assert!(did.len() < 20, "{did:?}");
         }
@@ -270,7 +304,18 @@ impl Stand {
     pub(super) async fn works_on(&self, office: &Office, task: &str) -> (WorkerRecord, StoredFlow) {
         let known: BTreeSet<_> = self.workers().await.into_iter().map(|w| w.unit).collect();
         self.begins(office, task).await.unwrap();
-        let is_new = |w: &WorkerRecord| w.briefed && !known.contains(&w.unit);
+        self.is_at_work(task, &known).await
+    }
+
+    /// The worker of `task` that is none of `known`, once it has read its brief.
+    pub(super) async fn is_at_work(
+        &self,
+        task: &str,
+        known: &BTreeSet<String>,
+    ) -> (WorkerRecord, StoredFlow) {
+        let is_new = |w: &WorkerRecord| {
+            w.briefed && w.task.as_deref() == Some(task) && !known.contains(&w.unit)
+        };
         until("it has its brief", async || {
             self.workers().await.iter().any(is_new)
         })
@@ -299,7 +344,7 @@ impl Stand {
     }
 
     /// What the worker of `row` reads of its task that came back to it. It acknowledges it.
-    async fn returned(&self, row: &WorkerRecord) -> Value {
+    pub(super) async fn returned(&self, row: &WorkerRecord) -> Value {
         let mut found = None;
         within("its task comes back", async {
             while found.is_none() {

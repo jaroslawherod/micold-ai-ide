@@ -17,6 +17,7 @@ Adds to [#3060's flow-files.md](../../3060-project-flows/contracts/flow-files.md
 | skill that a step of the preset needs is not there | `the preset "spec-kit" needs the skill "<name>", which .claude/skills does not have: see "Install Spec Kit" in docs/user-guide/project-flows.md`, at the line of `preset`, one for each |
 | the same for a project's own or copied step | `skill "<name>" does not exist` at its `step.toml`, as before |
 | `open-pr` with `skip`, or a `replace` without conditions, under a preset with named flows | `open-pr cannot be skipped or replaced for every flow: name the flows in replace.flow` |
+| `choose-flow` with `skip`, under a preset with named flows | `choose-flow cannot be skipped: the preset has named flows` |
 | `needs` on a command or review, `of` on a command or in another action | `a <kind> cannot state <key>` / `of has no use in <action>` |
 
 A project's file of a flow that uses a list or one of the two keys gives a bundle of format 2.
