@@ -37,6 +37,9 @@ use review_support::{connect, install_claude, submitted, Client, Env, BOUND, ENV
 /// S1 and S2 in `wt`, S3 in `other`, all `claude`.
 struct Sandbox {
     _env: Env,
+    /// Held for the whole test: `_env` changes process-wide variables. Declared after `_env`, so
+    /// they are restored before the next test gets the lock.
+    _lock: tokio::sync::MutexGuard<'static, ()>,
     bin: tempfile::TempDir,
     _home: tempfile::TempDir,
     project: tempfile::TempDir,
@@ -46,6 +49,7 @@ struct Sandbox {
 
 impl Sandbox {
     async fn new() -> Self {
+        let lock = ENV.lock().await;
         let bin = tempfile::tempdir().unwrap();
         let home = tempfile::tempdir().unwrap();
         let project = tempfile::tempdir().unwrap();
@@ -87,6 +91,7 @@ impl Sandbox {
         );
         Self {
             _env: env,
+            _lock: lock,
             bin,
             _home: home,
             project,
@@ -381,7 +386,6 @@ fn pending(comments: &[ReviewComment]) -> Vec<ReviewComment> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn w6_w8_one_prompt_reaches_the_running_session_and_the_comments_become_sent() {
-    let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     let project = s.project();
     s.start(sid(1), false).await;
@@ -505,7 +509,6 @@ async fn w6_w8_one_prompt_reaches_the_running_session_and_the_comments_become_se
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn w6_a_send_with_nothing_pending_is_invalid_input() {
-    let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     let project = s.project();
     s.start(sid(1), false).await;
@@ -523,7 +526,6 @@ async fn w6_a_send_with_nothing_pending_is_invalid_input() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn w9_a_terminal_without_bracketed_paste_gets_nothing_and_the_comments_stay_pending() {
-    let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     let project = s.project();
     s.start(sid(1), true).await;
@@ -559,7 +561,6 @@ async fn w9_a_terminal_without_bracketed_paste_gets_nothing_and_the_comments_sta
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn fr021_a_prompt_never_reaches_another_entrys_running_session() {
-    let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     s.empty_wt();
     let project = s.project();
@@ -607,7 +608,6 @@ async fn fr021_a_prompt_never_reaches_another_entrys_running_session() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn r5_the_most_recently_active_running_session_of_the_entry_receives_it() {
-    let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     let project = s.project();
     s.start(sid(1), false).await;
@@ -673,7 +673,6 @@ async fn r5_the_most_recently_active_running_session_of_the_entry_receives_it() 
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn us3_s1_with_no_session_running_one_starts_and_its_first_input_is_the_prompt() {
-    let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     s.empty_wt();
     let project = s.project();
@@ -733,7 +732,6 @@ async fn us3_s1_with_no_session_running_one_starts_and_its_first_input_is_the_pr
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn us3_s1_the_default_entry_starts_its_session_in_the_project_root() {
-    let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     let project = s.project();
     let mut client = connect(&s.state).await;
@@ -755,7 +753,6 @@ async fn us3_s1_the_default_entry_starts_its_session_in_the_project_root() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn r10_an_ended_session_is_started_again_and_no_second_one_is_created() {
-    let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     let project = s.project();
     s.start(sid(1), false).await;
@@ -792,7 +789,6 @@ async fn r10_an_ended_session_is_started_again_and_no_second_one_is_created() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn us3_s2_an_ai_cli_that_cannot_start_leaves_the_comments_pending() {
-    let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     let project = s.project();
     let mut client = connect(&s.state).await;
@@ -828,7 +824,6 @@ async fn us3_s2_an_ai_cli_that_cannot_start_leaves_the_comments_pending() {
 /// to trust the folder, and typing the prompt would answer that question (review B M6 F3).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn us3_s2_a_cli_that_would_ask_to_trust_the_folder_gets_nothing_typed() {
-    let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     let project = s.project();
     std::fs::remove_file(s._home.path().join(".claude.json")).unwrap();
@@ -859,7 +854,6 @@ async fn us3_s2_a_cli_that_would_ask_to_trust_the_folder_gets_nothing_typed() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn w9_a_session_not_ready_within_the_bound_gets_nothing_and_the_comments_stay_pending() {
-    let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     let project = s.project();
     s.state.set_first_prompt_bound(Duration::from_secs(1));
@@ -891,7 +885,6 @@ async fn w9_a_session_not_ready_within_the_bound_gets_nothing_and_the_comments_s
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn fr018_a_second_window_sending_meanwhile_is_busy_and_the_prompt_is_typed_once() {
-    let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     s.empty_wt();
     let project = s.project();
@@ -962,7 +955,6 @@ async fn send_with(
 /// lines and stored at them, though no window reopened the file.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn w16_a_draft_whose_code_moved_is_sent_and_stored_at_its_new_lines() {
-    let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     let project = s.project();
     s.start(sid(1), false).await;
@@ -1004,7 +996,6 @@ async fn w16_a_draft_whose_code_moved_is_sent_and_stored_at_its_new_lines() {
 /// current-side comment is not used.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn w16_the_daemon_judges_current_side_drafts_and_the_client_removed_side_ones() {
-    let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     let project = s.project();
     s.start(sid(1), false).await;
@@ -1268,7 +1259,6 @@ async fn w20_mix() -> W20Mix {
 /// pinned by `p1_pr_example_gives_the_exact_bytes` in `micold-core`'s `review/prompt.rs`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn w20_a_pull_request_send_delivers_only_its_ten_drafts_and_they_become_sent() {
-    let _guard = ENV.lock().await;
     let mut m = w20_mix().await;
     let pr = Some(pr_send(12, &m.branch, &m.head));
     let (result, seen) = send_pr(&mut m.client, 24, &m.project, "wt", pr).await;
@@ -1317,7 +1307,6 @@ async fn w20_a_pull_request_send_delivers_only_its_ten_drafts_and_they_become_se
 /// W20: a pull request with no draft is refused and opens and types nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn w20_a_send_for_a_pull_request_with_no_draft_types_nothing() {
-    let _guard = ENV.lock().await;
     let mut m = w20_mix().await;
     let pr = Some(pr_send(99, &m.branch, &m.head));
     let (result, seen) = send_pr(&mut m.client, 23, &m.project, "wt", pr).await;
@@ -1335,7 +1324,6 @@ async fn w20_a_send_for_a_pull_request_with_no_draft_types_nothing() {
 /// W20, FR-006: `pr: None` sends the working tree's two drafts alone.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn w20_a_working_tree_send_holds_the_working_trees_drafts_only() {
-    let _guard = ENV.lock().await;
     let mut m = w20_mix().await;
     let (result, seen) = send_pr(&mut m.client, 25, &m.project, "wt", None).await;
     result.expect("sent");
@@ -1355,7 +1343,6 @@ async fn w20_a_working_tree_send_holds_the_working_trees_drafts_only() {
 /// W20 refusals: W18's rules for the pull request, the Default entry, and no draft.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn w20_a_bad_pull_request_or_the_default_entry_or_no_draft_is_invalid_input() {
-    let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     let project = s.project();
     let head = "a".repeat(40);
@@ -1397,7 +1384,6 @@ async fn w20_a_bad_pull_request_or_the_default_entry_or_no_draft_is_invalid_inpu
 /// W20, FR-010, W9: a delivery failure leaves the pull request's comments Draft.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn w20_a_delivery_failure_leaves_the_pull_requests_comments_draft() {
-    let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     let project = s.project();
     let head = git_in(&entry_dir(&project, "wt"), &["rev-parse", "HEAD"]);
@@ -1435,7 +1421,6 @@ async fn w20_a_delivery_failure_leaves_the_pull_requests_comments_draft() {
 /// leaves each comment's recorded commit unchanged.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn w20_two_concurrent_sends_one_is_busy_and_recorded_commits_do_not_move() {
-    let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     s.empty_wt();
     let project = s.project();
@@ -1506,7 +1491,6 @@ async fn w20_two_concurrent_sends_one_is_busy_and_recorded_commits_do_not_move()
 /// worktree does not hold gives the "not available" line, and the batch is delivered anyway.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn us3_another_branch_and_a_missing_commit_add_notes_and_are_still_delivered() {
-    let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     let project = s.project();
     let wt = entry_dir(&project, "wt");
@@ -1558,7 +1542,6 @@ async fn us3_another_branch_and_a_missing_commit_add_notes_and_are_still_deliver
 /// as its first input; a detached head counts as another branch.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn us3_no_running_session_starts_one_that_receives_the_pull_request_batch() {
-    let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     s.empty_wt();
     let project = s.project();
@@ -1599,7 +1582,6 @@ async fn rm5_a_delivered_send_leaves_the_reviewed_marks() {
     use micold_core::review::marks::{ChangeId, ReviewMark};
     use micold_core::review::RelPath;
 
-    let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     let project = s.project();
     s.start(sid(1), false).await;

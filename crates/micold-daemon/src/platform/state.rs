@@ -11363,7 +11363,12 @@ impl DaemonState {
     /// Save `pty`'s terminal for the orderly stop (FR-002), unless the last save already holds all of
     /// its output (FR-004). **Blocking**, under the session's gate like [`Self::save_due_at`], so a
     /// periodic save never lands after it. A failure is one warning, once per reason (FR-007).
-    pub(crate) fn save_final(&self, id: SessionId, pty: &Arc<PtySession>) {
+    pub(crate) fn save_final(
+        &self,
+        id: SessionId,
+        pty: &Arc<PtySession>,
+        turns: &tokio::sync::Semaphore,
+    ) {
         let Some(store) = self.history_store.get() else {
             return;
         };
@@ -11386,7 +11391,14 @@ impl DaemonState {
         {
             return;
         }
-        let snapshot = history::capture(&pty.term().lock());
+        // The turn covers the capture alone. It is taken after the gate and the terminal's lock and
+        // given back before the write, so a save that waits for its session or for the disk holds
+        // none.
+        let snapshot = {
+            let term = pty.term().lock();
+            let _turn = block_on(tokio::task::unconstrained(turns.acquire()));
+            history::capture(&term)
+        };
         let result = self.save_to_store(store, id, &snapshot);
         let mut saver = self
             .saver
