@@ -140,6 +140,8 @@ impl CoordinationService {
         let loaded = self.loaded_values()?;
         let values = &loaded.approval;
         match change {
+            // An unknown task reaches nothing.
+            ApprovalChange::Task { .. } => {}
             ApprovalChange::Coordinator { coordinator, .. }
             | ApprovalChange::Projects { coordinator, .. } => {
                 if !values.coordinators.contains_key(coordinator) {

@@ -252,6 +252,11 @@ impl Loaded {
                 ItemState::Open(open) => Some(open.phase),
                 ItemState::Ended(_) => None,
             },
+            title: t.task.title.clone(),
+            issue: t.issue.clone(),
+            created_at: t.created_at,
+            // No link over pull requests and no override yet (#3247, T019).
+            ..ApprovalTask::default()
         };
         self.tasks.iter().map(row).collect()
     }

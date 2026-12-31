@@ -284,6 +284,35 @@
       "description": "A change of the approval that an owner is about to make.",
       "oneOf": [
         {
+          "description": "Choose for one task.",
+          "properties": {
+            "kind": {
+              "const": "task",
+              "type": "string"
+            },
+            "task": {
+              "description": "Its id.",
+              "type": "string"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/Approval"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The choice; absent is \"default\"."
+            }
+          },
+          "required": [
+            "kind",
+            "task"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Set or remove a coordinator's value.",
           "properties": {
             "coordinator": {
@@ -388,6 +417,10 @@
     "ApprovalPreview": {
       "description": "What an [`ApprovalChange`] reaches (FR-014). Every list is sorted.",
       "properties": {
+        "lift": {
+          "description": "Whether it lifts a \"required\" of linked tasks: the confirmation then counts `tasks` too.",
+          "type": "boolean"
+        },
         "needs_confirm": {
           "description": "Whether the change needs the owner's confirmation.",
           "type": "boolean"
@@ -407,7 +440,7 @@
           "type": "array"
         },
         "tasks": {
-          "description": "The ids of the open tasks in REVIEW/SHIP that would no longer need the approval.",
+          "description": "The ids of the open tasks in REVIEW/SHIP that would no longer need the approval; for a\nlift, of all open tasks that would no longer need it, in any phase.",
           "items": {
             "type": "string"
           },

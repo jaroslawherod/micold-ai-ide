@@ -55,3 +55,7 @@
 ## T014: end to end
 - No red run observed: the Rust case (18f87f546) and `coordinator-settings.spec.ts` were written after the behaviour.
 - Green: the 7 Chromium specs pass; they found Space not choosing a radio of `ChoiceGroup`, fixed in 69682dbd3.
+
+## T016/T017: linked tasks, task overrides and the lift
+- Red: `cargo test -p micold-core --test main coordination_settings` with stubs -> `25 passed; 19 failed`, all assertion panics. One batch, not one cycle per behavior.
+- Green: same command -> `44 passed; 0 failed`; no refactor step. Clippy on `micold-core`, `mise run check`, fmt and the platform import check clean.

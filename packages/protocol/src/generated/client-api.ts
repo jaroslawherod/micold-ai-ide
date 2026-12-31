@@ -2171,6 +2171,17 @@ export type Approval = "required" | "not_required";
  */
 export type ApprovalChange =
   | {
+      kind: "task";
+      /**
+       * Its id.
+       */
+      task: string;
+      /**
+       * The choice; absent is "default".
+       */
+      value?: Approval | null;
+    }
+  | {
       /**
        * Its id.
        */
@@ -8726,6 +8737,10 @@ export interface CoordinatorRow {
  */
 export interface ApprovalPreview {
   /**
+   * Whether it lifts a "required" of linked tasks: the confirmation then counts `tasks` too.
+   */
+  lift?: boolean;
+  /**
    * Whether the change needs the owner's confirmation.
    */
   needs_confirm: boolean;
@@ -8738,7 +8753,8 @@ export interface ApprovalPreview {
    */
   projects: string[];
   /**
-   * The ids of the open tasks in REVIEW/SHIP that would no longer need the approval.
+   * The ids of the open tasks in REVIEW/SHIP that would no longer need the approval; for a
+   * lift, of all open tasks that would no longer need it, in any phase.
    */
   tasks: string[];
 }
