@@ -98,6 +98,12 @@ plan "ci/flakes.yaml runs the triage suite only" '.shell == ["ci-triage.test.sh"
 # #3060: the flow framework: its own suites, the crates whose tests read it, the jobs that build it into images.
 plan "flow/ runs its suites and the crates that read it" '.rust.crates == ["micold-core","micold-orchestrator"] and .kube and (.full | not)
   and .shell == ["flow-plugin-smoke.test.sh","flow.test.sh"] and .e2e.kube == ["core"]' flow/micold_flow/__init__.py
+# #3062: `client e2e real` runs when the plan needs the Rust jobs or the client's: a change under crates/, flow/ or
+# apps/client/. A change of documentation alone selects neither.
+for f in crates/tool/src/lib.rs flow/presets/light.toml flow/steps/build/instructions.md apps/client/src/a.ts apps/client/e2e/x.spec.ts; do
+  plan "the real browser tests are selected by $f" '(.rust.crates | length > 0) or (.client.jest | length > 0) or (.client.e2e | length > 0)' "$f"
+done
+plan "the real browser tests are not selected by documentation" '.rust.crates == [] and .client.jest == [] and .client.e2e == []' docs/index.md
 for f in packaging/sandbox/Containerfile scripts/checks/flow-plugin-smoke.{sh,py} crates/micold-e2e/src/bin/micold-fake-model.rs; do
   [ -f "$ROOT/$f" ] || { echo "FAIL  $f does not exist"; failures=$((failures + 1)); }
   plan "$f runs the job that checks the framework in the images" '.e2e.images and .e2e.kube == ["core"]' "$f"

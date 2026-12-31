@@ -32,6 +32,12 @@ skips the covered jobs.
 Chromium. Main, the nightly, a dispatch, a release and the `run-e2e` label run everything.
 [Declare a kind check](kube-e2e.md#declare-a-kind-check) explains how checks are split between jobs.
 
+## Browser tests against a real orchestrator
+
+`client e2e real` runs the tests of a task's steps and a project's flow with a real orchestrator, real daemons and
+the flow program, in Chromium (`mise run client-e2e-real` runs these and the others of the kind). A change under
+`crates/`, `flow/` or `apps/client/` runs it; a draft does not.
+
 ## Draft pull requests
 
 A draft runs only the cheap checks and reports `draft checks`, never `ci complete`, so it cannot merge.

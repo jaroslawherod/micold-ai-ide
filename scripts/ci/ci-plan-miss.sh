@@ -21,12 +21,14 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LABEL=ci-plan-miss
 TITLE="CI plan skipped a job that failed on the nightly run"
 
-# need <job name>: rust | client | shell | kube | always | unknown.
+# need <job name>: rust | client | real | shell | kube | always | unknown.
 need() {
   case "$1" in
     "fmt + clippy" | "build + test ("* \
       | "build, timed and doc tests, release checks" | "mutants on the diff"*) echo rust ;;
     "web client" | "web client e2e ("*) echo client ;;
+    # #3062: the browser against a real orchestrator: a change of the client, a crate or the framework.
+    "client e2e real") echo real ;;
     "shell suites") echo shell ;;
     "helm chart and orchestrator image (linux)" | "orchestrator end to end on kind (linux)" | "orchestrator end to end on kind ("*  | "local stack on kind (linux)" | "production path end to end on kind (linux)" | "production path end to end on kind (linux) ("* | "network policy end to end on kind with Calico (linux)" | "compose example end to end (linux)" | "e2e images, built once (linux)") echo kube ;;
     "classify change" | "assertion freeze" | "docs check" | "ci complete" | "draft checks" | "cancel the run on a red cheap check" | "mutants tracking issue") echo always ;;
@@ -38,6 +40,7 @@ plan_needs() {
   case "$1" in
     rust) "$here/ci-plan-select.sh" rust-needed ;;
     client) "$here/ci-plan-select.sh" client-needed ;;
+    real) "$here/ci-plan-select.sh" client-needed || "$here/ci-plan-select.sh" rust-needed ;;
     shell) "$here/ci-plan-select.sh" shell-needed ;;
     # #2826: the e2e jobs are planned by path (the plan's `e2e` object); a doubt is a yes.
     kube) "$here/ci-plan-select.sh" e2e-job images ;;
