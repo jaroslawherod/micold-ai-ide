@@ -12,12 +12,15 @@ supervised: false
 worktree_branch: claude/project-thread-djknn9
 started: 2026-12-31
 phase: milestones
-next_step: "scoped re-review of the fix of stage S4 (cfa2f59b3 and the merge 29fbe71e2), then the pull request of M1 with the label run-e2e"
+next_step: "M1 is PR #3374, auto-merge on green ci complete. Then: a release with the preset in the owner's install, then milestone M2 (T048-T051) in a fresh thread (resume)"
 prs:
   - pr: 3320
     purpose: "Design: spec, plan and tasks"
     state: merged
     sha: f66881cd1
+  - pr: 3374
+    purpose: "M1: the preset and the move"
+    state: open
 milestones:
   - id: M1
     tasks: T001-T047
