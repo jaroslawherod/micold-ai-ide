@@ -23,6 +23,7 @@ use crate::coordination::queue::{candidate, internal, loaded, running_coordinato
 use crate::coordination::queue_store::StoredTask;
 use crate::coordination::service::CoordinationService;
 use crate::platform::runtime::Shared;
+use micold_core::platform::client_api::flow_refusal::FlowRefusal;
 
 /// The task auto-start starts next among the queues of `running` coordinators, or `None` (#2910).
 pub fn auto_start_next(
@@ -49,7 +50,8 @@ pub fn first_start_next(
 
 /// Tell the coordinator once per start of `task` that the runtime started it (`started` has the unit),
 /// by auto-start or as a first task, or could not (`started` has the cause), and pass over a failed one
-/// until the coordinator starts it, or a person marks it first again (#2910 FR-008, #2956 FR-016). The
+/// until the coordinator starts it, or a person marks it first again (#2910 FR-008, #2956 FR-016). One
+/// whose flow check did not finish is not passed over: the next tick tries it again (#3284). The
 /// pointers to deliver.
 pub fn tell_auto_start(
     env: &QueueEnv<'_>,
@@ -65,16 +67,30 @@ pub fn tell_auto_start(
                     "project": task.task.project, "unit": unit }),
         ),
         Err(refused) => {
-            env.queue.set_held(&task.task.id, true).map_err(internal)?;
+            let unfinished = refused.code == "flow_unreadable"
+                && task
+                    .flow_refusal
+                    .as_ref()
+                    .is_some_and(FlowRefusal::unfinished_check);
+            if !unfinished {
+                env.queue.set_held(&task.task.id, true).map_err(internal)?;
+            }
             // Another mistake in the project's flow is another reason: it is told too (#3060). The
             // same one at another commit is not: the mistakes stand below the line that names it.
-            if matches!(&*refused.code, "flow_mistakes" | "flow_unreadable") {
+            if unfinished {
+                why = ":unfinished".to_owned();
+            } else if matches!(&*refused.code, "flow_mistakes" | "flow_unreadable") {
                 let reason = refused.message.split_once('\n');
                 let reason = reason.map_or(&*refused.message, |(_, mistakes)| mistakes);
                 why = format!(":{}", &sha256_hex(reason.as_bytes())[..16]);
             }
-            // The body stays a whole JSON document, however many mistakes there are.
-            let cause = clipped(&refused.message, MAX_BODY_BYTES / 2);
+            // The body stays a whole JSON document, however many mistakes there are. One event's
+            // body is the same at each try, and the card says what the check did last.
+            let cause = if unfinished {
+                UNFINISHED_CHECK
+            } else {
+                clipped(&refused.message, MAX_BODY_BYTES / 2)
+            };
             (
                 CoordinatorEvent::AutoStartFailed,
                 format!("auto-start failed: {}", task.task.title),
@@ -106,6 +122,12 @@ pub fn tell_auto_start(
     .into_iter()
     .collect())
 }
+
+/// The cause told for a start whose flow check did not finish; its time limit and way of ending may
+/// differ from one try to the next.
+const UNFINISHED_CHECK: &str =
+    "the check of the project's flow did not finish, so the task stays in \
+                                TODO and is tried again; the task says what happened";
 
 /// The most starts one auto-start pass makes.
 const AUTO_START_PASS: usize = 50;
@@ -225,9 +247,10 @@ pub(crate) async fn start_tick(
 mod tests {
     use super::*;
     use crate::coordination::operations::fixtures::Board;
-    use crate::coordination::operations::start_task::link_start;
+    use crate::coordination::operations::start_task::{admit, link_start};
     use crate::coordination::operations::{fixtures::askers, run_task_first};
     use crate::coordination::queue::refusal;
+    use micold_core::platform::client_api::flow_refusal::FlowUnread;
 
     #[test]
     fn a_failed_start_is_told_once_and_not_picked_again_until_its_coordinator_acts() {
@@ -248,6 +271,37 @@ mod tests {
             tell_auto_start(&env, &stored, Err(&failed)).unwrap();
         }
         assert_eq!(next(), None);
+        let told = env.messages.list("c1").unwrap().into_iter();
+        let kinds = told.filter(|(m, _)| {
+            m.message.event_type.as_deref() == Some(CoordinatorEvent::AutoStartFailed.as_str())
+        });
+        assert_eq!(kinds.count(), 1);
+    }
+
+    /// A check of the flow that did not finish says nothing about the project (#3284): the task keeps
+    /// its mark, is picked again, and its coordinator hears once.
+    #[test]
+    fn a_check_that_did_not_finish_leaves_a_first_task_to_be_started_again() {
+        let board = Board::new();
+        let task = board.task("c1", "one");
+        let env = board.coordination.queue_env();
+        run_task_first::run(&env, &askers()[0], &task, &[]).unwrap();
+        let running = ["c1".to_owned()];
+        for limit in ["3.0", "1.2"] {
+            let refused = admit(&env, "c1", &["p".to_owned()], &task, false, &mut |_| {
+                Err(FlowRefusal::Unreadable {
+                    reason: FlowUnread::CheckFailed,
+                    detail: format!("the check took longer than {limit} s"),
+                }
+                .into())
+            })
+            .unwrap_err();
+            let stored = env.queue.get(&task).unwrap().unwrap();
+            assert!(!stored.held && stored.first.is_some());
+            tell_auto_start(&env, &stored, Err(&refused)).unwrap();
+            let next = first_start_next(&env, &running).unwrap();
+            assert_eq!(next.map(|pick| pick.task).as_deref(), Some(&*task));
+        }
         let told = env.messages.list("c1").unwrap().into_iter();
         let kinds = told.filter(|(m, _)| {
             m.message.event_type.as_deref() == Some(CoordinatorEvent::AutoStartFailed.as_str())

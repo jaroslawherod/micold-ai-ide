@@ -233,8 +233,9 @@ mod oom_tests {
         let _ = child.kill();
         let _ = child.wait();
         assert_eq!(theirs, (own + SESSION_OOM_SCORE_ADJ_RAISE).min(1000));
+        // At 1000, the kernel's maximum (a worker pod, #3260), nothing can outrank the daemon.
         assert!(
-            theirs > own,
+            theirs > own || own == 1000,
             "the session ({theirs}) must outrank the daemon ({own})"
         );
     }

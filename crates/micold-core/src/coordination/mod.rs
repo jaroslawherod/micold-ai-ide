@@ -3,6 +3,7 @@
 pub mod board;
 pub mod briefing;
 pub mod child_state;
+pub mod cluster_room;
 pub mod coordinator;
 pub mod coordinator_permissions;
 pub mod coordinator_pod;

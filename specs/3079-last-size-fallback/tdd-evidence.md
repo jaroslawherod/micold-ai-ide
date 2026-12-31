@@ -46,3 +46,15 @@ engines.
 | T027, T028 | seeded: the button is never offered | Playwright `a worker that waits for room goes on at its last size by keyboard` | `locator.focus: Test timeout of 30000ms exceeded.` |
 | T027, T028 | seeded: the button is never offered | Playwright `on a phone the list of workers is two actions from going on at the last size (SC-001)`, `a second window shows the choice without a reload` | `expect(locator).toBeVisible() failed` |
 | T029, T030 | the orchestrator without the change | `orch::the_choice_brings_the_worker_back_once_and_says_so` | `panicked at .../worker_pods/last_size.rs:101:5` |
+
+## M3: room at the confirmation
+
+| Tasks | Red | Green |
+|---|---|---|
+| T032, T033 | table tests of `lacked_everywhere` and `cluster_room`: 4 failed | 11 passed |
+| T034, T035 orchestrator | `a_proposal_for_a_larger_size_says_whether_there_is_room` refused `not_built` | `last_size` 16 passed |
+| T034 client package | `proposalRoom is not a function`: 2 failed, 549 passed | 551 passed |
+| T036, T038 | `proposalBody.test.tsx`: 8 failed, 45 passed | 53 passed; full client jest 3793 passed |
+| T037 | `<ProposalRoom>` removed from `ProposalBody.tsx`, Chromium: both `#3079` cases failed, `expect(locator).toContainText(expected) failed` (`getByTestId('proposal-room-p1')`: element(s) not found) | restored: `coordinator-workers` 14 passed |
+| T034, T035 (review) | the `is_larger` early return removed from `proposal_room.rs`: `a_proposal_for_a_larger_size_says_whether_there_is_room` failed, a not-larger size answered `"answer":"unknown"` where the refusal was expected (`left: Null`) | restored: 1 passed, `last_size` 16 passed |
+| T036, T038 (review) | `proposalBody.test.tsx`, no room without a restart and for a viewer: 5 failed, 50 passed | 55 passed |

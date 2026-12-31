@@ -1147,6 +1147,12 @@ pub enum RequestBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         note: Option<String>,
     },
+    /// Whether the cluster has room now for the larger size of an open proposal (#3079 FR-018);
+    /// answered `proposal_room`. Refused `not_open` or `not_a_larger_size`. Every role.
+    GetProposalRoom {
+        /// The proposal's id.
+        proposal: String,
+    },
     /// How the workers of a project run: its values, the open proposals and the changes (#2996
     /// FR-031); answered `worker_settings`. Refused `not_found`. Every role.
     WorkerSettings {
@@ -2327,6 +2333,7 @@ impl RequestBody {
             | Self::AnswerQuestion { .. }
             | Self::AnswerWorkerProposal { .. }
             | Self::WorkerSettings { .. }
+            | Self::GetProposalRoom { .. }
             | Self::RevertWorkerChange { .. }
             | Self::ListStateFiles { .. }
             | Self::ReadStateFile { .. }
@@ -3041,6 +3048,15 @@ pub enum ServerBody {
         /// The proposal's question as stored now.
         question: QuestionRow,
     },
+    /// The answer to `get_proposal_room` (#3079).
+    ProposalRoom {
+        /// The proposal's id.
+        proposal: String,
+        /// Whether there is room now. It reserves nothing.
+        answer: RoomAnswer,
+        /// When that was, Unix seconds.
+        at: i64,
+    },
     /// The answer to `worker_settings` (#2996).
     WorkerSettings {
         /// How the project's workers run.
@@ -3697,6 +3713,18 @@ pub enum ProposalAnswer {
     Confirm,
     /// Nothing changes.
     Decline,
+}
+
+/// Whether the cluster has room for a proposed larger size now (#3079 FR-018).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RoomAnswer {
+    /// There is room. No version answers this yet (FR-021).
+    Room,
+    /// There is none.
+    NoRoom,
+    /// It is not known.
+    Unknown,
 }
 
 /// What came of a user's answer to a proposal (#2996 FR-016).

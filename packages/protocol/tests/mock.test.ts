@@ -46,6 +46,27 @@ describe("mock orchestrator", () => {
     await expect(go()).resolves.toBeUndefined();
   });
 
+  it("says whether there is room for an open proposal of a size, to viewers too (#3079)", async () => {
+    const { api, control } = createMockApi();
+    const propose = (id: string, over: object = {}) =>
+      control.pushChange({ kind: "upsert", entity: { type: "question", value: { request_id: id, proposal: { id, setting: "memory", state: "open", ...over } } as never } });
+    propose("p1");
+    propose("p2", { setting: "model" });
+    propose("p3", { state: "declined" });
+    const room = (id: string) => api.orchestrator.proposalRoom(id);
+    control.setRole("viewer");
+    await expect(room("p1")).resolves.toMatchObject({ answer: "unknown", at: expect.any(Number) });
+    control.setProposalRoom("p1", "no_room");
+    await expect(room("p1")).resolves.toMatchObject({ answer: "no_room" });
+    control.setProposalRoom("p1", "not_a_larger_size");
+    await expect(room("p1")).rejects.toMatchObject({ reason: "not_a_larger_size" });
+    control.setProposalRoom("p1", "unavailable");
+    await expect(room("p1")).rejects.toMatchObject({ code: "unavailable" });
+    await expect(room("p2")).rejects.toMatchObject({ reason: "not_a_larger_size" });
+    await expect(room("p3")).rejects.toMatchObject({ reason: "not_open" });
+    await expect(room("none")).rejects.toMatchObject({ reason: "not_open" });
+  });
+
   it("setRole changes the caller's role and notifies subscribers", () => {
     const { api, control } = createMockApi();
     const seen: string[] = [];

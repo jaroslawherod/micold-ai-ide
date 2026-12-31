@@ -1529,6 +1529,13 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * The proposal's id.
+       */
+      proposal: string;
+      type: "get_proposal_room";
+    }
+  | {
+      /**
        * The id of the last change that is shown already: the changes before it.
        */
       before?: string | null;
@@ -3069,6 +3076,21 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * Whether there is room now. It reserves nothing.
+       */
+      answer: RoomAnswer;
+      /**
+       * When that was, Unix seconds.
+       */
+      at: number;
+      /**
+       * The proposal's id.
+       */
+      proposal: string;
+      type: "proposal_room";
+    }
+  | {
+      /**
        * How the project's workers run.
        */
       settings: WorkerSettingsView;
@@ -4372,6 +4394,10 @@ export type ProposalOutcome =
   | {
       outcome: "settling";
     };
+/**
+ * Whether the cluster has room for a proposed larger size now (#3079 FR-018).
+ */
+export type RoomAnswer = "room" | "no_room" | "unknown";
 /**
  * How the project's value stands to what is allowed.
  */

@@ -2289,6 +2289,11 @@ impl Connection {
                 .continue_at_last_size(self.actor(), unit)
                 .await
                 .map_err(|e| Box::new(e.to_message(id)))?,
+            RequestBody::GetProposalRoom { proposal } => self
+                .coordinating(id)?
+                .proposal_room(proposal)
+                .await
+                .map_err(|e| Box::new(e.to_message(id)))?,
             RequestBody::StartWorkerSession { unit } => self
                 .coordinating(id)?
                 .start_worker(unit)
