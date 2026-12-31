@@ -585,9 +585,12 @@ fn t9_a_processor_limit_above_the_request_reaches_a_workers_pod() {
     assert!(pod["spec"]["schedulingGates"].is_null(), "{pod}");
 }
 
+/// `provisioner.crd.relinkSeconds` of deploy/environments/e2e/workers.yaml.
+const RELINK: Duration = Duration::from_secs(900);
+
 /// #3079 SC-001, FR-025: a worker that waits for room goes on at its last size once a user chooses it, with its files and
-/// conversation; the project's value stays, and the next pod with room has it. That no time alone ends the wait is in the
-/// step function's tests: the relink bound of this release is too long to wait out here.
+/// conversation; the project's value stays, and the next pod with room has it. The wait is shown only after the relink bound,
+/// which is waited out here: no time alone ends it.
 #[test]
 fn t10_a_worker_that_waits_for_room_goes_on_at_its_last_size() {
     let Some(cluster) = cluster_or_skip("workers::t10") else {
@@ -624,7 +627,7 @@ fn t10_a_worker_that_waits_for_room_goes_on_at_its_last_size() {
     let (value, changes) = (crew.memory()["value"].clone(), crew.changes());
 
     delete(&cluster, "pods", &daemon);
-    let shown = api.until("the wait with both sizes", RESUMED, || {
+    let shown = api.until("the wait with both sizes", RELINK + RESUMED, || {
         let shown = crew.child()?["pod"]["last_size"].clone();
         (shown["can_choose"] == true).then_some(shown)
     });
