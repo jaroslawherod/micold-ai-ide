@@ -11,8 +11,21 @@ use micold_core::fleet::daemon_instance::{
 };
 use serde_json::Value;
 
-use super::crd::{InstanceApi, InstanceError, InstanceView, TemplateApi};
+use super::crd::{InstanceApi, InstanceError, InstanceView, KeepLastSizeError, TemplateApi};
 use super::worker_settings::{SettingsError, SettingsView, WorkerSettingsApi};
+
+/// What happens to a patch of `keepLastSize` (#3079).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeepFault {
+    /// The server says no.
+    Refused,
+    /// A CRD without the field: it is dropped, and the caller reads that from the answer.
+    Dropped,
+    /// No answer, and the patch is not done.
+    LostNotDone,
+    /// No answer, and the patch is done.
+    LostDone,
+}
 
 /// `DaemonInstance`s in memory.
 #[derive(Default)]
@@ -22,6 +35,7 @@ pub struct FakeInstances {
     down: Mutex<bool>,
     silent: Mutex<bool>,
     referred: Mutex<Vec<String>>,
+    keep_fault: Mutex<Option<KeepFault>>,
 }
 
 impl FakeInstances {
@@ -83,6 +97,11 @@ impl FakeInstances {
     /// Make every `list` wait for an answer until this is taken back.
     pub fn set_silent(&self, silent: bool) {
         *self.silent.lock().unwrap() = silent;
+    }
+
+    /// Fail every patch of `keepLastSize` as `fault` says, until this is taken back.
+    pub fn set_keep_fault(&self, fault: Option<KeepFault>) {
+        *self.keep_fault.lock().unwrap() = fault;
     }
 
     fn check(&self) -> Result<(), String> {
@@ -165,6 +184,45 @@ impl InstanceApi for FakeInstances {
             view.generation += 1;
             self.referred.lock().unwrap().push(name.to_owned());
             Ok(())
+        })
+    }
+
+    fn set_keep_last_size<'a>(
+        &'a self,
+        name: &'a str,
+        keep: bool,
+    ) -> BoxFuture<'a, Result<(), KeepLastSizeError>> {
+        Box::pin(async move {
+            self.check().map_err(KeepLastSizeError::Unclear)?;
+            let fault = *self.keep_fault.lock().unwrap();
+            let lost = || KeepLastSizeError::Unclear("no answer".into());
+            match fault {
+                Some(KeepFault::Refused) => {
+                    return Err(KeepLastSizeError::Refused(
+                        "the change is not allowed".into(),
+                    ));
+                }
+                // An unset field that is dropped reads as it was meant.
+                Some(KeepFault::Dropped) if keep => {
+                    return Err(KeepLastSizeError::Refused(
+                        "the CRD has no keepLastSize".into(),
+                    ));
+                }
+                Some(KeepFault::LostNotDone) => return Err(lost()),
+                _ => {}
+            }
+            let mut objects = self.objects.lock().unwrap();
+            let view = objects
+                .get_mut(name)
+                .ok_or_else(|| KeepLastSizeError::Refused(format!("{name} not found")))?;
+            if view.spec.keep_last_size != keep {
+                view.generation += 1;
+            }
+            view.spec.keep_last_size = keep;
+            match fault {
+                Some(KeepFault::LostDone) => Err(lost()),
+                _ => Ok(()),
+            }
         })
     }
 

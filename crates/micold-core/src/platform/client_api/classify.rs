@@ -162,6 +162,7 @@ pub const KINDS: &[&str] = &[
     "start_coordinator",
     "remove_coordinator",
     "discard_worker_pod",
+    "continue_at_last_size",
     "start_worker_session",
     "get_coordinator_runtime",
     "create_enrollment_token",
@@ -321,6 +322,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::RemoveCoordinator { .. }
         // A worker's pod (#2915, FR-019): owner and operator, never a viewer.
         | RequestBody::DiscardWorkerPod { .. }
+        | RequestBody::ContinueAtLastSize { .. }
         | RequestBody::StartWorkerSession { .. }
         // A user's answer to a worker's question (#2778 M3, FR-033): owner and operator.
         | RequestBody::AnswerQuestion { .. }
@@ -550,6 +552,7 @@ pub fn changes_daemon(request: &RequestBody) -> Option<Changes<'_>> {
         | RequestBody::StartCoordinator { .. }
         | RequestBody::RemoveCoordinator { .. }
         | RequestBody::DiscardWorkerPod { .. }
+        | RequestBody::ContinueAtLastSize { .. }
         | RequestBody::StartWorkerSession { .. }
         | RequestBody::GetCoordinatorRuntime { .. }
         | RequestBody::DismissTrackerNotice { .. }
@@ -690,7 +693,7 @@ pub fn sample(kind: &str) -> ClientRequest {
         "set_default_model" => r#","role":"worker","model":"haiku""#,
         "set_coordinator_projects" => r#","coordinator":"c","projects":["a"]"#,
         "start_coordinator_session" => r#","coordinator":"c","daemon":"d""#,
-        "discard_worker_pod" | "start_worker_session" => r#","unit":"u""#,
+        "discard_worker_pod" | "start_worker_session" | "continue_at_last_size" => r#","unit":"u""#,
         "remove_coordinator" | "get_coordinator_runtime" | "start_coordinator" => {
             r#","coordinator":"c""#
         }
@@ -1052,7 +1055,11 @@ mod tests {
         );
         let named = sample("update_project");
         assert_eq!(changes_daemon(&named.body), None, "the placements stay");
-        for kind in ["discard_worker_pod", "start_worker_session"] {
+        for kind in [
+            "discard_worker_pod",
+            "start_worker_session",
+            "continue_at_last_size",
+        ] {
             assert_eq!(classify(&sample(kind)), Access::Write, "{kind}");
         }
     }

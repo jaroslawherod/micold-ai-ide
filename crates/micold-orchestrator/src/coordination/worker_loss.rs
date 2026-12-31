@@ -141,7 +141,7 @@ fn audit_text(rows: &[WorkerRecord], losses: &[WorkerLoss]) -> String {
     text
 }
 
-fn audited(
+pub(super) fn audited(
     coordination: &CoordinationService,
     actor: &str,
     action: &str,
@@ -295,7 +295,7 @@ fn not_kept() -> ApiError {
     )
 }
 
-async fn row_of(
+pub(super) async fn row_of(
     coordination: &Arc<CoordinationService>,
     unit: &str,
 ) -> Result<Option<WorkerRecord>, ApiError> {

@@ -2284,6 +2284,11 @@ impl Connection {
                 .discard(self.actor(), unit, seen)
                 .await
                 .map_err(|e| Box::new(e.to_message(id)))?,
+            RequestBody::ContinueAtLastSize { unit } => self
+                .coordinating(id)?
+                .continue_at_last_size(self.actor(), unit)
+                .await
+                .map_err(|e| Box::new(e.to_message(id)))?,
             RequestBody::StartWorkerSession { unit } => self
                 .coordinating(id)?
                 .start_worker(unit)

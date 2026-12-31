@@ -13,17 +13,22 @@ supervised: false
 worktree_branch: task-1f5e7c99
 started: 2026-12-30
 phase: milestones
-next_step: "M1, after the design PR merges"
+next_step: "M1: PR CI and merge"
 prs:
   - pr: 3265
     purpose: design
+    state: merged
+    sha: 6d4704ac9
+  - pr: 3310
+    purpose: M1
     state: open
 milestones:
   - id: M1
     tasks: T001-T024
     tier: full
     deliverable: Go on at the last size, in the orchestrator and through the client API
-    state: queued
+    state: open
+    pr: 3310
   - id: M2
     tasks: T025-T031
     tier: full
@@ -78,6 +83,31 @@ tasks:
       - gate: cargo build and tests
         status: excluded
         reason: specs only, no code changed
+  - id: M1
+    unit: Milestone M1 3079
+    model: sonnet
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: "with core changed it runs the workspace tests; replaced by the per-crate row"
+      - gate: per-crate fmt, clippy and tests
+        status: run
+        result: "fmt and clippy green; core, orchestrator and protocol (jest 539, typecheck) green; two local-only failures at 90c87f614: the_directory_is_0700 (setgid temp dir), coordinator_area_backup restart (timeout)"
+      - gate: CRD and api-types regeneration up to date
+        status: run
+        result: "green: api-types --check, daemon_instance_crd"
+      - gate: e2e inventory script suite
+        status: run
+        result: green
+      - gate: kind case t10
+        status: excluded
+        reason: kind runs in CI only
+      - gate: full gate, sandbox runtime, client-e2e, ui-review
+        status: excluded
+        reason: CI is the gate; no visual change in M1
 decisions:
   - id: D1
     phase: spec
@@ -200,8 +230,121 @@ reviews:
     snapshot: "f4ff94c4781410b4738f6b36fb283ab7ab6d78b3:992ddc9a0e184c681534179751f3f3bb65e091c6"
     head: 992ddc9a0e184c681534179751f3f3bb65e091c6
     verdict: CLEAN
-declined: []
-handover: None.
+  - review: Review A
+    round: 1
+    scope: M1
+    snapshot: "8c1d91db1082433f843e0478dac360b44205b042:762c03eaaff7739f749eafe2ba3cb966e7613236"
+    head: 90c87f6148e86c39893cf22016f4d1a82a6ce032
+    verdict: "CHANGES: 1 MAJOR, 3 MINOR; F1 F3 F4 fixed, F2 declined"
+  - review: Review A
+    round: 2
+    scope: M1
+    snapshot: "21adddd8c96defe8ee18d9ea639b815fc933e6f2:90c87f6148e86c39893cf22016f4d1a82a6ce032"
+    head: 90c87f6148e86c39893cf22016f4d1a82a6ce032
+    verdict: CLEAN
+  - review: Review B
+    round: 1
+    scope: M1
+    snapshot: "0f7fa927e0d183356c6beb4ef68f33b64459bd3c:d34838f4c17fcf8b5200882791a1a441ab79b4fa"
+    head: d34838f4c17fcf8b5200882791a1a441ab79b4fa
+    verdict: "CHANGES: 3 MAJOR, 1 MINOR, open"
+  - review: Review B
+    round: 2
+    scope: M1
+    snapshot: "cbccfe81a961f03b979d4dcd1c4154020c6e829e:a9284b4390b5ba3a168830bf8e4f79c884760a35"
+    head: 61853c6ac0f11eaa31968057152869c8706b238d
+    verdict: "MINOR-ONLY: 1 MINOR, fixed"
+  - review: Review A
+    round: 3
+    scope: M1
+    snapshot: "bb7f496165c563c9d9014cffb0c6c5d87f08189f:b5bf66eddaa889c2c4789e64b6f90e69d34df82e"
+    head: b5bf66eddaa889c2c4789e64b6f90e69d34df82e
+    verdict: CLEAN
+  - review: Review B
+    round: 3
+    scope: M1
+    snapshot: "bb7f496165c563c9d9014cffb0c6c5d87f08189f:b5bf66eddaa889c2c4789e64b6f90e69d34df82e"
+    head: b5bf66eddaa889c2c4789e64b6f90e69d34df82e
+    verdict: CLEAN
+  - review: Review A
+    round: 4
+    scope: M1
+    snapshot: "79a6baf7b1dfcd50964a76dfaa5769585c58c0a5:642e52016a86df0eaac2ee8def648e1ca802a4e2"
+    head: 642e52016a86df0eaac2ee8def648e1ca802a4e2
+    verdict: CLEAN
+  - review: Review B
+    round: 4
+    scope: M1
+    snapshot: "79a6baf7b1dfcd50964a76dfaa5769585c58c0a5:642e52016a86df0eaac2ee8def648e1ca802a4e2"
+    head: 642e52016a86df0eaac2ee8def648e1ca802a4e2
+    verdict: CLEAN
+  - review: Review A
+    round: 5
+    scope: M1
+    snapshot: "59818d29a6b75e8ec62c4109834a35c3cc4df29b:da771ad95c00fd7a67b921637e204e5024368ad3"
+    head: da771ad95c00fd7a67b921637e204e5024368ad3
+    verdict: "MINOR-ONLY: 1 nit, declined"
+  - review: Review B
+    round: 5
+    scope: M1
+    snapshot: "59818d29a6b75e8ec62c4109834a35c3cc4df29b:da771ad95c00fd7a67b921637e204e5024368ad3"
+    head: da771ad95c00fd7a67b921637e204e5024368ad3
+    verdict: "MINOR-ONLY: 1 nit, declined"
+  - review: Review A
+    round: 6
+    scope: M1
+    snapshot: "b30cfe46e69af674f1a80674ed22eb9b704ae657:22ee1306c77ecf7093244f9efb458cbabec49702"
+    head: 22ee1306c77ecf7093244f9efb458cbabec49702
+    verdict: CLEAN
+  - review: Review B
+    round: 6
+    scope: M1
+    snapshot: "b30cfe46e69af674f1a80674ed22eb9b704ae657:22ee1306c77ecf7093244f9efb458cbabec49702"
+    head: 22ee1306c77ecf7093244f9efb458cbabec49702
+    verdict: CLEAN
+  - review: Review A
+    round: 7
+    scope: M1
+    snapshot: "bc6dc4ec7eedfe7307d46954e97f33da26749b30:5e25f0f008bb08b40b229fe414c6c93c45dbec3a"
+    head: d61af026a9e8fd097b83101dbf56a3e2ae2d138e
+    verdict: "MINOR-ONLY: 1 minor, fixed"
+  - review: Review B
+    round: 7
+    scope: M1
+    snapshot: "bc6dc4ec7eedfe7307d46954e97f33da26749b30:5e25f0f008bb08b40b229fe414c6c93c45dbec3a"
+    head: d61af026a9e8fd097b83101dbf56a3e2ae2d138e
+    verdict: "MINOR-ONLY: 1 minor, fixed"
+  - review: Review A
+    round: 8
+    scope: M1
+    snapshot: "c3892f3a2b0934ab27aeef930e9b11b222221062:366767bec7f3cf21ce45573db031ff3ca341bea6"
+    head: 366767bec7f3cf21ce45573db031ff3ca341bea6
+    verdict: CLEAN
+  - review: Review B
+    round: 8
+    scope: M1
+    snapshot: "c3892f3a2b0934ab27aeef930e9b11b222221062:366767bec7f3cf21ce45573db031ff3ca341bea6"
+    head: 366767bec7f3cf21ce45573db031ff3ca341bea6
+    verdict: CLEAN
+declined:
+  - milestone: M1
+    review: Review A
+    finding: "F2 MINOR: without a template the gate keeps a kept-stamped pod closed once the flag is dropped"
+    why: "intended: the test without_a_template_the_gate_tells_a_kept_pod_from_the_larger_one asserts it; the values in force ask for the larger size"
+handover: |
+  2026-12-31, orchestrator. M1 (T001-T024) is in PR #3310 (ready). Design PR #3265 merged. Merging is approved
+  (coordinator: "#3265 and the milestone PRs when green").
+  CI on d80bedf96 failed one test from main: orchestrator nobody_waives_a_missing_step_and_ci_and_the_approval_stay
+  (flaky on main's code too, 4 of 6). Fixed in flow_steps.rs (read head before CI); origin/main merged
+  (docs/user-guide/agent-tools.md resolved onto main's shortened guide). Left for M1: run that test repeatedly,
+  push, record review verdicts for the new head (record-verdict.sh Review A/B, scope M1), premerge-check,
+  report_pr 3310 more_follows, wait for CI, wait-merge.sh 3310. Then M2 (T025-T031), M3 (T032-T039), close, handoff,
+  report_done. Builds: CARGO_BUILD_JOBS=4 CARGO_INCREMENTAL=0, one at a time, each call under 600s.
+  Part 15 (kind run 52908091164, t10): choice refused not_waiting_for_room 20 s after the wait was shown.
+  Root cause NOT found, nothing reproduced: the artifact logs start after t10, and no listener status read in
+  the code explains it. Only diagnostics added (t10 asserts the wait is still shown after LEFT_ALONE, and prints
+  child row, instance status, value in force). On the next red kind run read that output: child state tells
+  a row flap (worker_resize waiting/worker_place) from asks_more_than (status.applied).
 escalation: None.
 followups: []
 phase_times:

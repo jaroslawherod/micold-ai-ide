@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: task-9fd9bc69
 started: 2026-12-29
-phase: milestones
-next_step: "milestone M3: PR #3278 red CI fixed (two racy interrupt tests) and main merged, protocol 147; wait for CI and merge"
+phase: done
+next_step: handoff
 prs:
   - pr: 3222
     purpose: design
@@ -28,6 +28,10 @@ prs:
     sha: 1a91502b2
   - pr: 3278
     purpose: M3
+    state: merged
+    sha: 963900a12
+  - pr: 3317
+    purpose: close
     state: open
 milestones:
   - id: M1
@@ -47,7 +51,7 @@ milestones:
     tasks: T032-T039
     tier: full
     deliverable: "Interrupt and send now, with its warning, through all layers"
-    state: running
+    state: done
 tasks:
   - id: spec
     unit: Spec 3218
@@ -211,6 +215,18 @@ decisions:
     answer: "Not cheaply; it stays an alias. The item would have to be a boxed closure over the state, and tests/structured_effort.rs reads the reports themselves. `input_reported` is now pub(crate), with its locks named"
     by: agent-resolved
     evidence: "sessions/input_driver.rs matches on InputReport; platform/server.rs only passes the receiver on"
+  - id: D12
+    phase: milestones
+    question: "quickstart B (T040) cannot run here: no signed-in Claude Code, no kind stack. How is the feature closed?"
+    answer: "Close with T040 left unticked and recorded as not run in quickstart.md"
+    by: user
+    evidence: "answer to the close escalation, Q1 A, passed on in the close unit's prompt"
+  - id: D13
+    phase: milestones
+    question: "CI runs no in_the_browser test (T041). What now?"
+    answer: "They stay manual in this feature; follow-up #3316 runs them in CI"
+    by: user
+    evidence: "answer to the close escalation, Q2 A, passed on in the close unit's prompt"
 reviews:
   - review: Spec review
     round: 1
@@ -368,7 +384,23 @@ reviews:
     snapshot: "ff8d3f35350af1c442510b2ac2ff04f8588ad80d:a0f415d503bef18a327c981ec62f732a5d08d910"
     head: 8534fd3693160ed4ae53ebefa4462f3ecfd8e727
     verdict: CLEAN
+  - review: Close review
+    round: 1
+    scope: design
+    snapshot: "b2d5bc018e35a13a350801ea4adff40eaa5adeab:10ef95fc61f8f1e89f10eaa4c1a7de94729d0662"
+    head: 2f97c6b8d89b2c525d9fbe6709c491388e0f6d7d
+    verdict: "MINOR-ONLY: 1 MINOR, fixed"
+  - review: Close review
+    round: 2
+    scope: "3317"
+    snapshot: "7a0a11fa888a7910cc436ea18d9f472c1a413eff:c44dba1b3324237efe1ecd7510bf411c46c515d6"
+    head: 55e16e3f6cb2059184c38f0c8e2e256bc51356a7
+    verdict: "MINOR-ONLY: 1 MINOR, fixed"
 declined:
+  - milestone: close
+    review: tdd-verify
+    finding: "F7: one QueueCard test title does not say which refusal failed; F4: the sleep at structured_session.rs:1290 stays"
+    why: "F7 is a title only; the sleep proves an absence and nothing observable says the thread waits"
   - milestone: M2
     review: UI
     finding: "F2: the labels of the narrow row's menu carry the message's text and are cut off"
@@ -379,7 +411,8 @@ declined:
     why: "When both wait in the CLI it answers them in one turn with one result (research S-5, S-8), so ending the open turn there is right; taking it over would leave a turn open with no result to come. Only a message written in the instant between the CLI's result and its started differs, and then the session reads as in any turn that the CLI began itself (#2995)"
 handover: None.
 escalation: None.
-followups: []
+followups:
+  - "#3316: run the in_the_browser end-to-end tests in CI (send_now_e2e went stale unnoticed)"
 phase_times:
   - phase: clarify
     kind: work
@@ -396,6 +429,11 @@ phase_times:
     started_at: "2026-12-29T19:51:45Z"
     ended_at: "2026-12-29T20:34:20Z"
     wall_seconds: 2555
+  - phase: milestones
+    kind: work
+    started_at: "2026-12-29T20:34:20Z"
+    ended_at: "2026-12-31T07:58:15Z"
+    wall_seconds: 127435
 tokens:
   - phase: clarify
     kind: unit
@@ -951,4 +989,874 @@ tokens:
     wall_s: 19201
     tool_calls: 174
     rebuilds: 4
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: self
+    input: 406
+    cache_read: 28989763
+    cache_write: 1103181
+    output: 58962
+    cost_eq: 5400555
+    wall_s: 127703
+    tool_calls: 183
+    rebuilds: 5
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3218 [a08b7f]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 4
+    cache_read: 469873
+    cache_write: 1795
+    output: 793
+    cost_eq: 53200
+    wall_s: 11
+    tool_calls: 2
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "general-purpose [a0e3cb]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 52
+    cache_read: 2644731
+    cache_write: 148864
+    output: 30539
+    cost_eq: 603300
+    wall_s: 37458
+    tool_calls: 33
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review A round 2 M1 3218 [a1259e]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 8
+    cache_read: 76836
+    cache_write: 50328
+    output: 6351
+    cost_eq: 102357
+    wall_s: 1101
+    tool_calls: 6
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3218 part 4 [a140a7]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 36
+    cache_read: 1623210
+    cache_write: 143948
+    output: 29841
+    cost_eq: 491497
+    wall_s: 10834
+    tool_calls: 36
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review A M2 3218 round 2 [a1511d]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 14
+    cache_read: 176592
+    cache_write: 35356
+    output: 4980
+    cost_eq: 86768
+    wall_s: 134
+    tool_calls: 7
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Close diff review 3218 [a16006]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 16
+    cache_read: 291126
+    cache_write: 55326
+    output: 10463
+    cost_eq: 150601
+    wall_s: 69118
+    tool_calls: 11
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review A M1 3218 round 4 [a183b7]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 16
+    cache_read: 235064
+    cache_write: 40271
+    output: 4672
+    cost_eq: 97221
+    wall_s: 13838
+    tool_calls: 12
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review B M3 3218 round 2 [a193c0]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 10
+    cache_read: 102239
+    cache_write: 36736
+    output: 3096
+    cost_eq: 71634
+    wall_s: 64
+    tool_calls: 5
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Re-review A M1 3218 round 3 [a1b656]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 8
+    cache_read: 67716
+    cache_write: 39711
+    output: 3982
+    cost_eq: 76328
+    wall_s: 11798
+    tool_calls: 5
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Daemon tests T042, T044 3218 [a1dcbe]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 34
+    cache_read: 1054270
+    cache_write: 84216
+    output: 13167
+    cost_eq: 276566
+    wall_s: 49210
+    tool_calls: 21
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3218 part 3 [a1f54f]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 68
+    cache_read: 3583669
+    cache_write: 170298
+    output: 26347
+    cost_eq: 703042
+    wall_s: 11721
+    tool_calls: 57
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "general-purpose [a1fa2e]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 58
+    cache_read: 4373008
+    cache_write: 203348
+    output: 26091
+    cost_eq: 821999
+    wall_s: 48357
+    tool_calls: 48
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review A M1 3218 round 5 [a2118b]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 8
+    cache_read: 88611
+    cache_write: 45943
+    output: 4171
+    cost_eq: 87153
+    wall_s: 187
+    tool_calls: 7
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review B M1 3218 round 2 [a215c3]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 18
+    cache_read: 271105
+    cache_write: 32958
+    output: 5315
+    cost_eq: 94901
+    wall_s: 13428
+    tool_calls: 10
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review A M1 3218 [a22027]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 18
+    cache_read: 654910
+    cache_write: 179165
+    output: 19342
+    cost_eq: 386175
+    wall_s: 475
+    tool_calls: 24
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M2 3218 part 3 [a22ac3]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 36
+    cache_read: 1844389
+    cache_write: 166636
+    output: 32429
+    cost_eq: 554915
+    wall_s: 37165
+    tool_calls: 47
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review 3218 CI fix [a22e93]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 20
+    cache_read: 308314
+    cache_write: 52013
+    output: 5911
+    cost_eq: 125423
+    wall_s: 34530
+    tool_calls: 12
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M3 3218 part 3 [a2378c]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 60
+    cache_read: 3037713
+    cache_write: 152106
+    output: 40430
+    cost_eq: 696114
+    wall_s: 42549
+    tool_calls: 79
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M3 3218 part 2 [a3da93]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 70
+    cache_read: 2941621
+    cache_write: 259874
+    output: 21017
+    cost_eq: 724160
+    wall_s: 43798
+    tool_calls: 47
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M3 3218 webkit CI [a48010]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 52
+    cache_read: 901514
+    cache_write: 248577
+    output: 12446
+    cost_eq: 463155
+    wall_s: 40267
+    tool_calls: 32
+    rebuilds: 4
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M2 3218 part 4 [a49764]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 58
+    cache_read: 2752877
+    cache_write: 295669
+    output: 37654
+    cost_eq: 833202
+    wall_s: 39152
+    tool_calls: 45
+    rebuilds: 2
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Orchestrator tests T043, T044 3218 [a4aa00]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 12
+    cache_read: 145713
+    cache_write: 34237
+    output: 3411
+    cost_eq: 74435
+    wall_s: 48997
+    tool_calls: 6
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Re-review A M1 3218 round 2 [a4e325]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 20
+    cache_read: 356758
+    cache_write: 59268
+    output: 9400
+    cost_eq: 156781
+    wall_s: 11493
+    tool_calls: 14
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Close checks 3218 [a4fb71]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 18
+    cache_read: 247062
+    cache_write: 107479
+    output: 5584
+    cost_eq: 186993
+    wall_s: 48379
+    tool_calls: 12
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Close 3218 part 2 [a541cb]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 16
+    cache_read: 243331
+    cache_write: 45189
+    output: 3909
+    cost_eq: 100380
+    wall_s: 66451
+    tool_calls: 11
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "general-purpose [a69f83]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 10
+    cache_read: 145380
+    cache_write: 53768
+    output: 6097
+    cost_eq: 112243
+    wall_s: 35569
+    tool_calls: 8
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review A M2 3218 [a6c7e8]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 12
+    cache_read: 153121
+    cache_write: 44164
+    output: 4441
+    cost_eq: 92734
+    wall_s: 37492
+    tool_calls: 8
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3218 part 3 [a6e2ba]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 32
+    cache_read: 1475400
+    cache_write: 152915
+    output: 11255
+    cost_eq: 394991
+    wall_s: 7796
+    tool_calls: 32
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review A M3 3218 round 3 [a6ec5d]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 6
+    cache_read: 38051
+    cache_write: 22590
+    output: 755
+    cost_eq: 35824
+    wall_s: 33
+    tool_calls: 3
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M3 3218 red CI [a7cbce]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 96
+    cache_read: 3942004
+    cache_write: 122117
+    output: 24311
+    cost_eq: 668498
+    wall_s: 48949
+    tool_calls: 51
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M2 3218 part 2 [a829b3]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 34
+    cache_read: 1773457
+    cache_write: 156085
+    output: 34604
+    cost_eq: 545506
+    wall_s: 36509
+    tool_calls: 31
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3218 part 3 [a984f7]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 40
+    cache_read: 3558856
+    cache_write: 264518
+    output: 62463
+    cost_eq: 998888
+    wall_s: 6834
+    tool_calls: 49
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "UI review M2 3218 [aa14fb]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 4
+    cache_read: 17000
+    cache_write: 18781
+    output: 1385
+    cost_eq: 32105
+    wall_s: 311
+    tool_calls: 2
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "general-purpose [aa545a]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 18
+    cache_read: 494582
+    cache_write: 85571
+    output: 8390
+    cost_eq: 198390
+    wall_s: 306
+    tool_calls: 27
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M2 3218 [aa7eda]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 42
+    cache_read: 1957782
+    cache_write: 285751
+    output: 24389
+    cost_eq: 674954
+    wall_s: 37808
+    tool_calls: 34
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review A M3 3218 [aa88fa]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 30
+    cache_read: 898136
+    cache_write: 100816
+    output: 15945
+    cost_eq: 295589
+    wall_s: 43431
+    tool_calls: 24
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review B M2 3218 [aaf00b]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 30
+    cache_read: 925348
+    cache_write: 90763
+    output: 12611
+    cost_eq: 269074
+    wall_s: 344
+    tool_calls: 25
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3218 part 6 [abb437]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 54
+    cache_read: 2580316
+    cache_write: 129791
+    output: 26183
+    cost_eq: 551239
+    wall_s: 13073
+    tool_calls: 39
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M3 3218 part 5 [ac9da5]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 30
+    cache_read: 641679
+    cache_write: 60648
+    output: 8599
+    cost_eq: 183003
+    wall_s: 45391
+    tool_calls: 17
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review B M3 3218 [aca619]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 20
+    cache_read: 492441
+    cache_write: 83360
+    output: 7340
+    cost_eq: 190164
+    wall_s: 1592
+    tool_calls: 17
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3218 part 5 [acd075]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 56
+    cache_read: 3341494
+    cache_write: 302644
+    output: 27787
+    cost_eq: 851445
+    wall_s: 13141
+    tool_calls: 45
+    rebuilds: 2
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Close 3218 [ad7bfc]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 98
+    cache_read: 3428059
+    cache_write: 265212
+    output: 26442
+    cost_eq: 806629
+    wall_s: 72533
+    tool_calls: 60
+    rebuilds: 2
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M2 3218 part 5 [ad8e6d]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 22
+    cache_read: 592919
+    cache_write: 68203
+    output: 8698
+    cost_eq: 188058
+    wall_s: 39604
+    tool_calls: 18
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3218 red CI [ad9310]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 36
+    cache_read: 1030910
+    cache_write: 105370
+    output: 17634
+    cost_eq: 323010
+    wall_s: 34466
+    tool_calls: 32
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review B M1 3218 [adeeb8]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 30
+    cache_read: 789011
+    cache_write: 81979
+    output: 8430
+    cost_eq: 223555
+    wall_s: 13182
+    tool_calls: 18
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review B M1 3218 [ae6b34]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 22
+    cache_read: 639370
+    cache_write: 94335
+    output: 9354
+    cost_eq: 228648
+    wall_s: 12630
+    tool_calls: 21
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3218 part 7 [ae7515]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 42
+    cache_read: 1142650
+    cache_write: 150415
+    output: 17045
+    cost_eq: 387551
+    wall_s: 13918
+    tool_calls: 23
+    rebuilds: 2
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M3 3218 [aec46c]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 100
+    cache_read: 4928588
+    cache_write: 162310
+    output: 42210
+    cost_eq: 906896
+    wall_s: 44584
+    tool_calls: 60
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "general-purpose [af0615]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 26
+    cache_read: 811259
+    cache_write: 85089
+    output: 9030
+    cost_eq: 232663
+    wall_s: 1595
+    tool_calls: 29
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Re-review A M3 3218 fixes [af2c63]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 6
+    cache_read: 34642
+    cache_write: 24443
+    output: 873
+    cost_eq: 38389
+    wall_s: 1016
+    tool_calls: 3
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 3218 part 2 [af855d]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 28
+    cache_read: 1550440
+    cache_write: 153607
+    output: 27802
+    cost_eq: 486091
+    wall_s: 5171
+    tool_calls: 25
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "general-purpose [af87f5]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 30
+    cache_read: 1566982
+    cache_write: 221165
+    output: 33625
+    cost_eq: 601309
+    wall_s: 12058
+    tool_calls: 31
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M3 3218 part 4 [afca40]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 92
+    cache_read: 4359989
+    cache_write: 397144
+    output: 37740
+    cost_eq: 1121221
+    wall_s: 45267
+    tool_calls: 66
+    rebuilds: 2
+    review_rounds: -
+  - phase: milestones
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 2674
+    cache_read: 115731780
+    cache_write: 9408847
+    output: 1239596
+    cost_eq: 30426470
+    wall_s: 1462797
+    tool_calls: 1945
+    rebuilds: 43
+    review_rounds: "27"
+  - phase: milestones
+    kind: model
+    unit: "model:haiku-5-5"
+    model_name: haiku-5-5
+    effort_level: -
+    executes: -
+    input: 24
+    cache_read: 409946
+    cache_write: 57654
+    output: 10809
+    cost_eq: 167131
+    wall_s: 55
+    tool_calls: 12
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 802
+    cache_read: 38220617
+    cache_write: 3952918
+    output: 595018
+    cost_eq: 11739101
+    wall_s: 330456
+    tool_calls: 759
+    rebuilds: 18
+    review_rounds: -
+  - phase: milestones
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 1848
+    cache_read: 77101217
+    cache_write: 5398275
+    output: 633769
+    cost_eq: 18520238
+    wall_s: 1132286
+    tool_calls: 1174
+    rebuilds: 25
     review_rounds: -

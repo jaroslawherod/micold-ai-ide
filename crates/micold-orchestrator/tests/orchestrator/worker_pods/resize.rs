@@ -15,7 +15,7 @@ use super::*;
 
 /// The pod that a played worker has at first.
 pub(super) const FIRST: &str = "micold-prov-1-abc";
-const NEXT: &str = "micold-prov-1-def";
+pub(super) const NEXT: &str = "micold-prov-1-def";
 
 /// A pod's size with `memory` and one core.
 pub(super) fn sized(memory: &str) -> Option<AppliedSettings> {
@@ -62,7 +62,7 @@ pub(super) fn after(
 pub(super) const KILLED: (EndReason, i32) = (EndReason::OutOfMemory, 137);
 
 /// The next pod asks for `memory` and is there or not, and has no node or no quota.
-fn without_room(memory: &str, reason: Reason) -> DaemonInstanceStatus {
+pub(super) fn without_room(memory: &str, reason: Reason) -> DaemonInstanceStatus {
     let pod = (reason == Reason::Unschedulable).then(|| NEXT.to_owned());
     DaemonInstanceStatus {
         pod_name: pod,
