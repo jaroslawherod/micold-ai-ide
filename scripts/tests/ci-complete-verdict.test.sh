@@ -178,6 +178,20 @@ else
 fi
 rm -f "$tmp"
 
+# #3206: a job skipped because its inputs passed in an earlier run (scripts/ci/ci-reuse.sh) passes, on a pull request or a
+# merge group without a full-CI label, and only the job it names.
+reused_rust=(LINT=skipped TEST=skipped TESTEXTRAS=skipped SHELLSUITES=skipped DIFFCOVERAGE=skipped GUARDRAIL_COVERAGE_BLOCK=true REUSED=" lint test test-extras shell ")
+run "reused Rust jobs and shell suites pass" 0 "${reused_rust[@]}"
+run "reused: a merge group too" 0 "${reused_rust[@]}" EVENT=merge_group
+run "reused: not on a push" 1 "${reused_rust[@]}" EVENT=push
+run "reused: not on the nightly" 1 "${reused_rust[@]}" EVENT=schedule
+run "reused: not under full-ci" 1 "${reused_rust[@]}" FULL_CI=true
+run "reused: only the named job" 1 TEST=skipped REUSED=" test-extras "
+run "reused: a failure still blocks" 1 TEST=failure REUSED=" test "
+e2e_reused=(PLAN="$plan_full" CLIENT=skipped CLIENTE2E=skipped RUST=true REUSED=" client client-e2e e2e-images kube-e2e kube-prod-e2e kube-policy compose-example ")
+run "reused client and e2e jobs pass" 0 "${e2e_reused[@]}"
+run "reused: an e2e job the list leaves out still blocks" 1 "${e2e_reused[@]}" REUSED=" client client-e2e e2e-images kube-e2e kube-prod-e2e kube-policy "
+
 echo
 if [ "$failures" -ne 0 ]; then
   echo "ci-complete-verdict: $failures of $cases case(s) failed"

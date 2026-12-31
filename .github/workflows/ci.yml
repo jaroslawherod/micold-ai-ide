@@ -92,6 +92,11 @@ jobs:
       pr_proven: ${{ steps.proven.outputs.pr_proven }}
       test_os: ${{ steps.proven.outputs.test_os }}
       reason: ${{ steps.verdict.outputs.reason }}
+      # #3206: the results reused from earlier green runs (scripts/ci/ci-reuse.sh): `keys` each job records its pass under, `reused` the
+      # job ids skipped because their inputs passed before, `reused_runs` the runs relied on.
+      keys: ${{ steps.reuse.outputs.keys }}
+      reused: ${{ steps.reuse.outputs.reused }}
+      reused_runs: ${{ steps.reuse.outputs.reused_runs }}
       # #2382: the build plan (scripts/ci/ci-plan.sh, JSON; empty when unusable, which selects everything),
       # and whether it needs the Rust jobs and the client jobs. Jobs read it through scripts/ci/ci-plan-select.sh.
       plan: ${{ steps.verdict.outputs.plan }}
@@ -100,8 +105,8 @@ jobs:
       # #2463: whether the plan lists a shell suite (the `shell suites` job runs that list).
       plan_shell: ${{ steps.verdict.outputs.plan_shell }}
       # #2845: the legs of the two kind matrices the plan selects (scripts/ci/ci-kube-shards.json, scripts/ci/ci-plan-select.sh e2e-matrix).
-      kube_matrix: ${{ steps.verdict.outputs.kube_matrix }}
-      prod_matrix: ${{ steps.verdict.outputs.prod_matrix }}
+      kube_matrix: ${{ steps.reuse.outputs.kube_matrix || steps.verdict.outputs.kube_matrix }}
+      prod_matrix: ${{ steps.reuse.outputs.prod_matrix || steps.verdict.outputs.prod_matrix }}
       # #2845: whether the chart job builds the orchestrator image the way a release does, compiling inside the Dockerfile.
       image_cold: ${{ steps.verdict.outputs.image_cold }}
       # #3060: whether the flow framework is checked in the images with the real claude (scripts/checks/flow-plugin-smoke.sh), about 8 min,
@@ -115,7 +120,7 @@ jobs:
       e2e_prod: ${{ steps.verdict.outputs.e2e_prod }}
       e2e_policy: ${{ steps.verdict.outputs.e2e_policy }}
       e2e_compose: ${{ steps.verdict.outputs.e2e_compose }}
-      browsers: ${{ steps.verdict.outputs.browsers }}
+      browsers: ${{ steps.reuse.outputs.browsers || steps.verdict.outputs.browsers }}
       # #2568: `mutants` runs on a pull request labeled `run-mutants` (or `full-ci`/`ci:full`), on a dispatch and nightly.
       run_mutants: ${{ steps.verdict.outputs.run_mutants }}
     steps:
@@ -159,6 +164,7 @@ jobs:
               echo "base for the plan: $BASE"
             fi
           fi
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
           scripts/ci/classify-change.sh "$BASE" HEAD 2> "$RUNNER_TEMP/offenders.txt" \
             | tee -a "$GITHUB_OUTPUT"
           echo "full_ci=$FORCE_FULL_CI" >> "$GITHUB_OUTPUT"
@@ -230,6 +236,51 @@ jobs:
             echo 'test_os=["ubuntu-latest"]' >> "$GITHUB_OUTPUT"
           fi
           sed -n 's/^pr_proven_reason=/PR-proven reason: /p' "$out" >> "$GITHUB_STEP_SUMMARY"
+      # #3206: skip what has passed with the same inputs. A failure here reuses nothing.
+      - name: Reuse green results
+        id: reuse
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REPO_ID: ${{ github.repository_id }}
+          RUN_ID: ${{ github.run_id }}
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ steps.verdict.outputs.base }}
+          PLAN: ${{ steps.verdict.outputs.plan }}
+          DOCS_ONLY: ${{ steps.verdict.outputs.docs_only }}
+          FORCE_FULL_CI: ${{ steps.verdict.outputs.full_ci }}
+          CI_PLAN_E2E_FULL: ${{ contains(github.event.pull_request.labels.*.name, 'run-e2e') }}
+          FAST_LANE: ${{ steps.verdict.outputs.fast_lane }}
+          CLIENT: ${{ steps.verdict.outputs.client }}
+          KUBE_PATHS: ${{ steps.verdict.outputs.kube_paths }}
+          PLAN_RUST: ${{ steps.verdict.outputs.plan_rust }}
+          PLAN_CLIENT: ${{ steps.verdict.outputs.plan_client }}
+          PLAN_SHELL: ${{ steps.verdict.outputs.plan_shell }}
+          RUN_E2E: ${{ steps.verdict.outputs.run_e2e }}
+          E2E_KUBE: ${{ steps.verdict.outputs.e2e_kube }}
+          E2E_PROD: ${{ steps.verdict.outputs.e2e_prod }}
+          E2E_POLICY: ${{ steps.verdict.outputs.e2e_policy }}
+          E2E_COMPOSE: ${{ steps.verdict.outputs.e2e_compose }}
+          BROWSERS: ${{ steps.verdict.outputs.browsers }}
+          KUBE_MATRIX: ${{ steps.verdict.outputs.kube_matrix }}
+          PROD_MATRIX: ${{ steps.verdict.outputs.prod_matrix }}
+          IMAGE_COLD: ${{ steps.verdict.outputs.image_cold }}
+          FLOW_IMAGES: ${{ steps.verdict.outputs.flow_images }}
+        run: |
+          scripts/ci/ci-reuse.sh > "$RUNNER_TEMP/reuse.txt"
+          cat "$RUNNER_TEMP/reuse.txt" >> "$GITHUB_OUTPUT"
+          runs="$(sed -n 's/^reused_runs=//p' "$RUNNER_TEMP/reuse.txt")"
+          if [ -n "$runs" ] && [ "$runs" != '{}' ]; then
+            {
+              echo "### results reused from earlier runs"
+              echo
+              echo "These jobs do not run: the same inputs passed in the linked run."
+              echo
+              jq -r 'to_entries[] | "- `\(.key)`: \(.value)"' <<<"$runs"
+            } >> "$GITHUB_STEP_SUMMARY"
+            jq -r 'to_entries[] | "::notice title=result reused::\(.key) does not run: its inputs passed in \(.value)"' <<<"$runs"
+          fi
       - name: Summarise the verdict
         if: always()
         env:
@@ -294,7 +345,7 @@ jobs:
     # #2382: and a pull request that changed no Rust-affecting path skips it (`ci complete` checks the skip).
     # #2463: the plan decides, so a change only the shell suites read (scripts/**, site/**, .claude/**)
     # skips it too; an unusable plan selects it.
-    if: needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.pr_proven != 'true' && needs.classify.outputs.plan_rust == 'true'
+    if: needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.pr_proven != 'true' && needs.classify.outputs.plan_rust == 'true' && !contains(needs.classify.outputs.reused, ' lint ')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -316,6 +367,9 @@ jobs:
         env:
           PLAN: ${{ needs.classify.outputs.plan }}
         run: cargo clippy $(scripts/ci/ci-plan-select.sh cargo-args) --all-targets -- -D warnings
+      - uses: ./.github/actions/record-green # #3206: last, so only a passed job records
+        with:
+          key: ${{ fromJSON(needs.classify.outputs.keys || '{}')['lint'] }}
   # The shell-side suites (scripts/tests): the documentation-set declaration, the change classifier,
   # the assertion-freeze gate and the rest. Linux-only by design -- the classifier runs nowhere else.
   # #2463: their own job, out of `fmt + clippy`, running the suites the build plan lists: the suite of a
@@ -324,7 +378,7 @@ jobs:
   shell:
     name: shell suites
     needs: classify
-    if: needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.pr_proven != 'true' && needs.classify.outputs.plan_shell == 'true'
+    if: needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.pr_proven != 'true' && needs.classify.outputs.plan_shell == 'true' && !contains(needs.classify.outputs.reused, ' shell ')
     runs-on: ubuntu-latest
     timeout-minutes: 20 # #2845: ~4 min with the suites in parallel; 11 one after the other
     steps:
@@ -341,6 +395,9 @@ jobs:
           PLAN: ${{ needs.classify.outputs.plan }}
         # #2845: several suites at a time, each one's output printed whole.
         run: scripts/ci/ci-shell-suites.sh
+      - uses: ./.github/actions/record-green # #3206: last, so only a passed job records
+        with:
+          key: ${{ fromJSON(needs.classify.outputs.keys || '{}')['shell'] }}
 
   # #1735: the TypeScript web client (apps/client, packages/protocol): lint, typecheck, Jest with
   # coverage, diff coverage of the changed lines (scripts/ci/guardrails-scope.conf `[web]`), and the
@@ -355,7 +412,8 @@ jobs:
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && (needs.classify.outputs.client == 'true' || needs.classify.outputs.plan_client == 'true') }}
+      && (needs.classify.outputs.client == 'true' || needs.classify.outputs.plan_client == 'true')
+      && !contains(needs.classify.outputs.reused, ' client ') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10 # SC-005: the job stays under ten minutes
     steps:
@@ -423,6 +481,9 @@ jobs:
             client-diff-coverage.md
           if-no-files-found: ignore
           retention-days: 7
+      - uses: ./.github/actions/record-green # #3206: last, so only a passed job records
+        with:
+          key: ${{ fromJSON(needs.classify.outputs.keys || '{}')['client'] }}
 
   # #1735 (FR-018, T055): the Playwright smoke, pseudo-locale and screenshot specs against the mock
   # export, in Chromium, Firefox and WebKit (screenshots in Chromium only). A job of its own so the
@@ -440,7 +501,8 @@ jobs:
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
       && needs.classify.outputs.fast_lane != 'true'
-      && (needs.classify.outputs.client == 'true' || needs.classify.outputs.plan_client == 'true') }}
+      && (needs.classify.outputs.client == 'true' || needs.classify.outputs.plan_client == 'true')
+      && !contains(needs.classify.outputs.reused, ' client-e2e ') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30 # #2296: three browsers in one job ran past 20 minutes; #2618: one browser per job (the slowest, WebKit); #3030: its suite reached the 20 minute limit
     strategy:
@@ -521,6 +583,9 @@ jobs:
             apps/client/test-results/
           if-no-files-found: ignore
           retention-days: 7
+      - uses: ./.github/actions/record-green # #3206: last, so only a passed job records
+        with:
+          key: ${{ fromJSON(needs.classify.outputs.keys || '{}')[format('client-e2e-{0}', matrix.browser)] }}
 
   # #2382 M4b: fail fast. The cheap checks (`fmt + clippy`, and the web client's lint, typecheck and
   # Jest) no longer gate the slow jobs through `needs:`: everything starts at once, and a red cheap
@@ -564,7 +629,8 @@ jobs:
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && needs.classify.outputs.plan_rust == 'true' }}
+      && needs.classify.outputs.plan_rust == 'true'
+      && !contains(needs.classify.outputs.reused, ' test ') }}
     timeout-minutes: 60 # #3236: before the tests ~13 min, the tests ~27, the job ~45 at the worst seen
     outputs:
       # #1931: the diff coverage step's own result, for `ci complete` (empty when the job did not reach it).
@@ -672,6 +738,9 @@ jobs:
             lcov.info
             diff-coverage.md
           retention-days: 7
+      - uses: ./.github/actions/record-green # #3206: last, so only a passed job records
+        with:
+          key: ${{ fromJSON(needs.classify.outputs.keys || '{}')['test'] }}
 
   # #2633: what is not the instrumented coverage run, uninstrumented. Gated like `test`.
   # No PostgreSQL service: none of these steps runs the store suite. `!cancelled()` on each step: all run
@@ -685,7 +754,8 @@ jobs:
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && needs.classify.outputs.plan_rust == 'true' }}
+      && needs.classify.outputs.plan_rust == 'true'
+      && !contains(needs.classify.outputs.reused, ' test-extras ') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30 # ~13 min
     env:
@@ -739,6 +809,9 @@ jobs:
             "@anthropic-ai/claude-code@$(pinned CLAUDE_CODE_VERSION)" "@github/copilot@$(pinned COPILOT_CLI_VERSION)"
           MICOLD_REAL_CLI_DIR="$RUNNER_TEMP/clis/bin" cargo nextest run -p micold-orchestrator --test command_real_cli \
             --run-ignored only --no-tests fail --no-fail-fast
+      - uses: ./.github/actions/record-green # #3206: last, so only a passed job records
+        with:
+          key: ${{ fromJSON(needs.classify.outputs.keys || '{}')['test-extras'] }}
 
   # #1931: do the tests notice a change to the lines this pull request changed? `cargo mutants
   # --in-diff` mutates only those lines (scripts/ci/mutants-diff.sh), each mutant tested by its own
@@ -912,7 +985,8 @@ jobs:
       && needs.classify.outputs.docs_only != 'true'
       && needs.classify.outputs.fast_lane != 'true'
       && (needs.classify.outputs.pr_proven != 'true' || needs.classify.outputs.kube_paths != 'true')
-      && ((github.event_name != 'pull_request' && github.event_name != 'merge_group') || needs.classify.outputs.kube_paths == 'true') }}
+      && ((github.event_name != 'pull_request' && github.event_name != 'merge_group') || needs.classify.outputs.kube_paths == 'true')
+      && !contains(needs.classify.outputs.reused, ' kube-chart ') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -956,6 +1030,9 @@ jobs:
       - name: Token use read from the files of the real claude
         if: needs.classify.outputs.run_e2e != 'true' && needs.classify.outputs.flow_images != 'false'
         run: scripts/checks/token-use-smoke.sh micold-flow-smoke/daemon
+      - uses: ./.github/actions/record-green # #3206: last, so only a passed job records
+        with:
+          key: ${{ fromJSON(needs.classify.outputs.keys || '{}')['kube-chart'] }}
 
   # #2473: the e2e images, built once. Every e2e job below used to compile the orchestrator (6 to 9 min) and
   # most the daemon (2.5 to 6.5 min) cold inside `docker build`: BuildKit's cargo cache mounts are neither kept
@@ -974,7 +1051,8 @@ jobs:
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && needs.classify.outputs.run_e2e == 'true' }}
+      && needs.classify.outputs.run_e2e == 'true'
+      && !contains(needs.classify.outputs.reused, ' e2e-images ') }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -1022,6 +1100,9 @@ jobs:
           compression-level: 0 # already zstd
           retention-days: 1
           if-no-files-found: error
+      - uses: ./.github/actions/record-green # #3206: last, so only a passed job records
+        with:
+          key: ${{ fromJSON(needs.classify.outputs.keys || '{}')['e2e-images'] }}
 
   kube-e2e:
     name: orchestrator end to end on kind (linux, ${{ matrix.shard }})
@@ -1041,7 +1122,8 @@ jobs:
       && needs.e2e-images.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
       && needs.classify.outputs.run_e2e == 'true'
-      && needs.classify.outputs.e2e_kube == 'true' }}
+      && needs.classify.outputs.e2e_kube == 'true'
+      && !contains(needs.classify.outputs.reused, ' kube-e2e ') }}
     runs-on: ubuntu-latest
     timeout-minutes: 50 # a shard runs ~10 to 17 min with the images and the suites prebuilt; `workers` ~27, and A1 adds a few when it runs to its end (#2996), `workers2` ~35, of which T10 waits out the 900 s relink bound (#3079)
     strategy:
@@ -1080,6 +1162,9 @@ jobs:
           name: kube-e2e-logs-${{ matrix.shard }}
           path: target/e2e-logs
           if-no-files-found: ignore
+      - uses: ./.github/actions/record-green # #3206: last, so only a passed job records
+        with:
+          key: ${{ fromJSON(needs.classify.outputs.keys || '{}')[format('kube-e2e-{0}', matrix.shard)] }}
 
   kube-prod-e2e:
     name: production path end to end on kind (linux)
@@ -1095,7 +1180,8 @@ jobs:
       && needs.e2e-images.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
       && needs.classify.outputs.run_e2e == 'true'
-      && needs.classify.outputs.e2e_prod == 'true' }}
+      && needs.classify.outputs.e2e_prod == 'true'
+      && !contains(needs.classify.outputs.reused, ' kube-prod-e2e ') }}
     runs-on: ubuntu-latest
     # Every shard is capped at 25 minutes (#2657 SC-008, T037: never a longer timeout; the target is 20), which the registry's test
     # pins. What does not fit moves to another shard: measured on recent main runs, `prod` took 3 min, `local` 24 to 27 and `upgrade`
@@ -1151,6 +1237,9 @@ jobs:
           name: kube-prod-e2e-logs-${{ matrix.shard }}
           path: target/e2e-logs
           if-no-files-found: ignore
+      - uses: ./.github/actions/record-green # #3206: last, so only a passed job records
+        with:
+          key: ${{ fromJSON(needs.classify.outputs.keys || '{}')[format('kube-prod-e2e-{0}', matrix.shard)] }}
 
   kube-policy:
     name: network policy end to end on kind with Calico (linux)
@@ -1164,7 +1253,8 @@ jobs:
       && needs.e2e-images.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
       && needs.classify.outputs.run_e2e == 'true'
-      && needs.classify.outputs.e2e_policy == 'true' }}
+      && needs.classify.outputs.e2e_policy == 'true'
+      && !contains(needs.classify.outputs.reused, ' kube-policy ') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -1187,6 +1277,9 @@ jobs:
           name: kube-policy-logs
           path: target/e2e-logs
           if-no-files-found: ignore
+      - uses: ./.github/actions/record-green # #3206: last, so only a passed job records
+        with:
+          key: ${{ fromJSON(needs.classify.outputs.keys || '{}')['kube-policy'] }}
 
   compose-example:
     name: compose example end to end (linux)
@@ -1199,7 +1292,8 @@ jobs:
       && needs.e2e-images.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
       && needs.classify.outputs.run_e2e == 'true'
-      && needs.classify.outputs.e2e_compose == 'true' }}
+      && needs.classify.outputs.e2e_compose == 'true'
+      && !contains(needs.classify.outputs.reused, ' compose-example ') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -1218,6 +1312,9 @@ jobs:
           name: compose-example-logs
           path: target/e2e-logs/compose
           if-no-files-found: ignore
+      - uses: ./.github/actions/record-green # #3206: last, so only a passed job records
+        with:
+          key: ${{ fromJSON(needs.classify.outputs.keys || '{}')['compose-example'] }}
 
   assertions:
     name: assertion freeze
@@ -1438,6 +1535,9 @@ jobs:
           FULL_CI: ${{ needs.classify.outputs.full_ci }}
           FAST_LANE: ${{ needs.classify.outputs.fast_lane }}
           PR_PROVEN: ${{ needs.classify.outputs.pr_proven }}
+          # #3206: the jobs skipped because their inputs passed before, and the runs they rely on.
+          REUSED: ${{ needs.classify.outputs.reused }}
+          REUSED_RUNS: ${{ needs.classify.outputs.reused_runs }}
           EVENT: ${{ github.event_name }}
           GUARDRAIL_COVERAGE_BLOCK: ${{ env.GUARDRAIL_COVERAGE_BLOCK }}
           GUARDRAIL_MUTANTS_BLOCK: ${{ env.GUARDRAIL_MUTANTS_BLOCK }}
