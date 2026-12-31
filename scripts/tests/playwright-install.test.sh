@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# scripts/ci/playwright-install.sh retries a transient failure and gives up after the last try.
+# scripts/ci/playwright-install.sh retries a transient failure and gives up after the last try, and
+# reuses the system packages cached in PLAYWRIGHT_DEB_CACHE (#3202).
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 dir="$(mktemp -d)"; trap 'rm -rf "$dir"' EXIT
@@ -18,6 +19,7 @@ exit 100
 SH
 chmod +x "$dir/flaky" "$dir/dead"
 export PLAYWRIGHT_INSTALL_PAUSE=0
+unset PLAYWRIGHT_DEB_CACHE
 
 PLAYWRIGHT_INSTALL_CMD="$dir/flaky" scripts/ci/playwright-install.sh chromium 2>/dev/null && rc=0 || rc=$?
 check "a transient failure is retried to success" "$rc" 0
@@ -25,5 +27,34 @@ check "it took three calls" "$(cat "$dir/n")" 3
 
 PLAYWRIGHT_INSTALL_TRIES=2 PLAYWRIGHT_INSTALL_CMD="$dir/dead" scripts/ci/playwright-install.sh chromium 2>/dev/null && rc=0 || rc=$?
 check "a permanent failure still fails the job" "$rc" 1
+
+# The package cache. The install command sees what is already in apt's archive and downloads one more.
+mkdir "$dir/archives" "$dir/conf" "$dir/debs"
+export PLAYWRIGHT_APT_ARCHIVES="$dir/archives" PLAYWRIGHT_APT_CONF_DIR="$dir/conf" PLAYWRIGHT_SUDO= PLAYWRIGHT_APT_GET=true
+cat > "$dir/apt" <<SH
+#!/usr/bin/env bash
+ls "$dir/archives" > "$dir/seen"
+touch "$dir/archives/new_2_amd64.deb"
+SH
+chmod +x "$dir/apt"
+touch "$dir/debs/old_1%3a1_amd64.deb"
+
+PLAYWRIGHT_DEB_CACHE="$dir/debs" PLAYWRIGHT_INSTALL_CMD="$dir/apt" scripts/ci/playwright-install.sh webkit && rc=0 || rc=$?
+check "an install with a cache succeeds" "$rc" 0
+check "the cached package is in apt's archive before the install" "$(cat "$dir/seen")" "old_1%3a1_amd64.deb"
+check "apt is told to keep its downloads" "$(grep -c 'Keep-Downloaded-Packages "true"' "$dir/conf/99-micold-keep-debs")" 2
+check "the cache holds what the archive holds afterwards" "$(ls "$dir/debs" | tr '\n' ' ')" "new_2_amd64.deb old_1%3a1_amd64.deb "
+
+# autoclean removes a superseded package; the cache drops it too.
+cat > "$dir/autoclean" <<SH
+#!/usr/bin/env bash
+rm "$dir/archives/old_1%3a1_amd64.deb"
+SH
+chmod +x "$dir/autoclean"
+PLAYWRIGHT_APT_GET="$dir/autoclean" PLAYWRIGHT_DEB_CACHE="$dir/debs" PLAYWRIGHT_INSTALL_CMD="$dir/apt" scripts/ci/playwright-install.sh webkit
+check "a superseded package leaves the cache" "$(ls "$dir/debs")" "new_2_amd64.deb"
+
+PLAYWRIGHT_APT_CONF_DIR="$dir/missing" PLAYWRIGHT_DEB_CACHE="$dir/debs" PLAYWRIGHT_INSTALL_CMD="$dir/apt" scripts/ci/playwright-install.sh webkit 2>/dev/null && rc=0 || rc=$?
+check "a broken cache does not fail the install" "$rc" 0
 
 exit "$failures"
