@@ -10,10 +10,12 @@ ok() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: want [$3] go
 
 ok "the repo has no drift" "$("$ROOT/scripts/autopilot/schema.sh" drift)" "no drift"
 
-# A copy of what the check reads: the schemas, the skill, scripts/autopilot.
+# A copy of what the check reads: the schemas, the skill, scripts/autopilot, and the framework's steps, where the
+# skill's links to the rubrics lead.
 copy() {
-  rm -rf "$tmp/r"; mkdir -p "$tmp/r/.claude/skills" "$tmp/r/scripts"
+  rm -rf "$tmp/r"; mkdir -p "$tmp/r/.claude/skills" "$tmp/r/scripts" "$tmp/r/flow"
   cp -r "$ROOT/.claude/skills/speckit-autopilot" "$tmp/r/.claude/skills/"
+  cp -r "$ROOT/flow/steps" "$tmp/r/flow/"
   cp -r "$ROOT/scripts/autopilot" "$tmp/r/scripts/"
   rm -rf "$tmp/r/scripts/autopilot/__pycache__"
 }

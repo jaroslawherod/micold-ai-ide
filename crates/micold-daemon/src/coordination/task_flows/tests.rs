@@ -1,6 +1,6 @@
 use std::ffi::{OsStr, OsString};
 
-use micold_core::coordination::task_flow::FORMAT;
+use micold_core::coordination::task_flow::{BUNDLE_FORMAT, CONTEXT_FORMAT};
 use micold_core::coordination::work_order::TaskId;
 
 use super::*;
@@ -248,7 +248,7 @@ fn the_program_is_that_of_the_daemons_own_version() {
 /// Contracts/bundle.md, *Formats*: every earlier one is read, a later one is refused with both versions.
 #[test]
 fn every_format_up_to_this_releases_is_run_and_no_later_one() {
-    for format in 1..=FORMAT {
+    for format in 1..=BUNDLE_FORMAT {
         let read = |name| example(&format!("{format}/{name}.json"));
         Kept::of(&read("bundle"), &read("context"))
             .launch()
@@ -265,17 +265,19 @@ fn every_format_up_to_this_releases_is_run_and_no_later_one() {
     let (bundle, context) = (example("1/bundle.json"), example("1/context.json"));
     let own = env!("CARGO_PKG_VERSION");
     let newer = changed(&bundle, |flow| {
-        flow["format"] = json!(FORMAT + 1);
+        flow["format"] = json!(BUNDLE_FORMAT + 1);
         flow["release"] = json!("99.0.0");
     });
     assert_eq!(
         refused(&newer, &context),
         format!(
-            "release {own} of the worker's daemon cannot read the flow of this task: it has format 2, \
-             this release reads up to 1; release 99.0.0 wrote it"
+            "release {own} of the worker's daemon cannot read the flow of this task: it has format 3, \
+             this release reads up to 2; release 99.0.0 wrote it"
         )
     );
-    let newer = changed(&context, |facts| facts["format"] = json!(FORMAT + 1));
+    let newer = changed(&context, |facts| {
+        facts["format"] = json!(CONTEXT_FORMAT + 1)
+    });
     assert!(refused(&bundle, &newer).contains("the facts of this task: it has format 2"));
     let newer = changed(&bundle, |flow| flow["framework"] = json!(2));
     assert!(refused(&newer, &context).contains("version 2, this release has version 1"));

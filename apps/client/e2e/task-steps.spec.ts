@@ -2,26 +2,9 @@
 // has every step with its result, commit and reason, wide and on a phone, against the mock. The last case is the same
 // against a real orchestrator, daemon and flow program.
 import { appendFileSync } from "node:fs";
-import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Locator, type Page } from "@playwright/test";
-import { boardPr, boardTask, createCoordinator, dialRealOrchestrator, openDeskPart, provisionMock, pushChange, REAL, signInToDesk, startInLocale, taskAction } from "./helpers";
-
-const SIZES = [
-  ["wide", { width: 1280, height: 900 }],
-  ["phone", { width: 390, height: 844 }],
-] as const;
-const NEW = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d";
-const OLD = "9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c";
-/** Longer than a phone is wide, without a space. */
-const LONG = "licences-of-all-that-we-ship".repeat(4);
-const MARKUP = "<img src=x onerror=alert(1)> **bold**";
-const AT = Date.UTC(2026, 11, 30, 14, 2);
-
-type Row = Record<string, unknown>;
-const of = (commit: string, repository = "app") => ({ repository, commit });
-const step = (id: string, name: string, kind: string, more: Row = {}): Row => ({ id, name, kind: "command", part: "default", state: { kind }, at: null, attempts: 0, code: null, value: null, reason: null, cut: false, commits: [], clean: true, ...more });
-const action = (name: string, column: string, steps: Row[], state: Row = { kind: "runs" }): Row => ({ action: name, column, state, steps });
-const leftOut = (name: string, column: string, why: string) => action(name, column, [step(`${name}/1`, name, "left_out", { state: { kind: "left_out", why } })], { kind: "left_out", why });
+import { expect, test, type Page } from "@playwright/test";
+import { boardPr, dialRealOrchestrator, openDeskPart, provisionMock, pushChange, REAL, startInLocale, taskAction } from "./helpers";
+import { action, actionRow, AT, board, card, dialog, leftOut, line, LONG, MARKUP, NEW, OLD, of, openSteps, readable, refused, show, SIZES, step, stepRow, tell, toImplement, whole, type Row } from "./stepsBoard";
 
 const EVERY = [
   leftOut("write-plan", "plan", "fast_path"),
@@ -46,54 +29,6 @@ const EVERY = [
   action("hand-off", "done", [step("hand-off/1", LONG, "not_reached")]),
 ];
 const HEAD: Row = { known: true, version: "1.1", standing: { action: "build", step: "build/1", name: "build", stopped: false }, passed: 2, total: 11 };
-
-const card = (page: Page) => page.getByTestId("task-a");
-const line = (page: Page) => page.getByTestId("task-steps-line-a");
-const refused = (page: Page) => page.locator('[data-testid^="task-refused-a-"]');
-const dialog = (page: Page) => page.getByTestId("task-steps-dialog");
-const stepRow = (page: Page, id: string) => dialog(page).getByTestId(`task-step-${id}`);
-const actionRow = (page: Page, name: string) => dialog(page).getByTestId(`task-action-${name}`);
-
-async function board(page: Page, size: { width: number; height: number } = SIZES[0][1]): Promise<void> {
-  await page.setViewportSize(size);
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await signInToDesk(page);
-  await createCoordinator(page, "steps-c");
-  await openDeskPart(page, "kanban");
-}
-
-/** On a phone the column of the task. */
-async function toImplement(page: Page): Promise<void> {
-  const column = page.getByRole("radio", { name: /^Implement/ });
-  if (await column.count()) await column.click();
-}
-
-/** Tells the mock the whole list. */
-async function tell(page: Page, version: string, actions: Row[]): Promise<void> {
-  await page.evaluate((steps) => (globalThis as unknown as { __micoldMock: { setTaskSteps(t: string, s: unknown): void } }).__micoldMock.setTaskSteps("a", steps), { version, steps: { standing: null, actions } });
-}
-
-const show = (page: Page, steps: Row | undefined, more: Row = {}, phase = "implement") => pushChange(page, boardTask("a", phase, 0, { unit: "u-a", ...(steps ? { steps } : {}), ...more }));
-
-async function openSteps(page: Page): Promise<void> {
-  await (await taskAction(page, "a", "steps")).click();
-  await expect(dialog(page)).toBeVisible();
-}
-
-/** Nothing in `box` is cut or outside it. */
-async function whole(box: Locator): Promise<void> {
-  const over = await box.evaluate((root) => {
-    const right = root.getBoundingClientRect().right;
-    const all = Array.from(root.querySelectorAll<HTMLElement>("*"));
-    return all.filter((n) => Array.from(n.getClientRects()).some((r) => r.right > right + 0.5) || (n.clientWidth > 0 && n.scrollWidth > n.clientWidth + 1)).map((n) => n.textContent);
-  });
-  expect(over).toEqual([]);
-}
-
-async function readable(page: Page, testId: string): Promise<void> {
-  const result = await new AxeBuilder({ page }).include(`[data-testid="${testId}"]`).analyze();
-  expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(" ")}`)).toEqual([]);
-}
 
 test("the card says where the flow stands, in each case", async ({ page }) => {
   await board(page);

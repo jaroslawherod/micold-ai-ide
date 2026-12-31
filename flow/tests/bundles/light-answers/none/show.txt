@@ -1,0 +1,26 @@
+ready (todo)
+  1. ready  prompt  preset
+choose-flow (todo)
+  nothing
+prepare (todo)
+  nothing
+write-plan (plan)
+  1. write-plan  prompt  preset
+review-plan (plan)
+  nothing
+build (implement)
+  1. build  prompt  preset
+check (implement)
+  nothing
+review (implement)
+  1. review  review  preset
+open-pr (implement)
+  1. open-pr  prompt  preset
+on-red (implement)
+  1. on-red  prompt  preset
+on-changes (implement)
+  1. on-changes  prompt  preset
+on-conflict (implement)
+  1. on-conflict  prompt  preset
+hand-off (done)
+  1. hand-off  prompt  preset

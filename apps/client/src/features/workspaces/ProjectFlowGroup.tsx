@@ -104,6 +104,11 @@ function CombinedFlow({ flow, again, testID, headingLevel }: { flow: Combined; a
       </View>
       {/* Under a replacement no flow is gone through, so none is said to be in force. */}
       {flow.has_files ? null : <AppText>{t(form === "replacement" ? "settings.project.flow.noFilesReplaced" : "settings.project.flow.noFiles")}</AppText>}
+      {flow.flows?.length ? (
+        <AppText role="caption" tone="muted" testID={`${testID}-flows`}>
+          {t("settings.project.flow.flows", { flows: flow.flows.join(", ") })}
+        </AppText>
+      ) : null}
       {actions.map((action) => (
         <Action key={action.action} action={action} headingLevel={headingLevel} />
       ))}
@@ -145,6 +150,12 @@ function Action({ action, headingLevel }: { action: ProjectFlowAction; headingLe
   );
 }
 
+/** `a, b or c`: the flows of which a step needs one. */
+function oneOf(t: ReturnType<typeof useT>, names: readonly string[]): string {
+  const last = names.at(-1)!;
+  return names.length < 2 ? last : t("settings.project.flow.or", { first: names.slice(0, -1).join(", "), last });
+}
+
 function Step({ step, number }: { step: ProjectFlowStep; number: number }) {
   const t = useT();
   const kind = KIND_KEY[step.kind];
@@ -153,7 +164,7 @@ function Step({ step, number }: { step: ProjectFlowStep; number: number }) {
     t(LAYER_KEY[step.layer]),
     step.paths.length ? <WithCode t={t} id="settings.project.flow.when.paths" name="paths" code={step.paths.join(", ")} /> : null,
     step.labels.length ? t("settings.project.flow.when.labels", { labels: step.labels.join(", ") }) : null,
-    step.flow ? t("settings.project.flow.when.flow", { flow: step.flow }) : null,
+    step.flow?.length ? t("settings.project.flow.when.flow", { flow: oneOf(t, step.flow) }) : null,
   ];
   return (
     <View testID={`project-flow-step-${step.id}`} style={{ paddingStart: spacing.sm }}>

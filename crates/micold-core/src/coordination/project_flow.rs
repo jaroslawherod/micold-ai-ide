@@ -4,7 +4,7 @@
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::task_flow::TaskFlow;
+use super::task_flow::{FlowNames, TaskFlow};
 use crate::platform::client_api::project_flow::{
     FlowLayer, ProjectFlow, ProjectFlowAction, ProjectFlowStep,
 };
@@ -25,7 +25,7 @@ struct Combined {
 struct When {
     paths: Vec<String>,
     labels: Vec<String>,
-    flow: Option<String>,
+    flow: Option<FlowNames>,
 }
 
 fn step_of(step: Value) -> Result<ProjectFlowStep, serde_json::Error> {
@@ -45,7 +45,7 @@ fn step_of(step: Value) -> Result<ProjectFlowStep, serde_json::Error> {
         part,
         paths: when.paths,
         labels: when.labels,
-        flow: when.flow,
+        flow: FlowNames::of(when.flow),
     })
 }
 
@@ -71,6 +71,7 @@ pub fn shown(
         repository,
         has_files,
         worker_prompt: flow.worker_prompt.form,
+        flows: flow.flows,
         actions: actions.collect::<Result<_, serde_json::Error>>()?,
         warnings: flow.warnings,
     })
@@ -106,8 +107,26 @@ mod tests {
             shown["actions"],
             json!([{"action": "check", "column": "implement", "steps": [{"id": "check/1", "name": "test",
                 "kind": "command", "layer": "project", "part": "replace", "paths": ["src/**"], "labels": [],
-                "flow": "default"}]}])
+                "flow": ["default"]}]}])
         );
+    }
+
+    /// #3062 FR-015: the flows of a step, one name or several, and those of the preset.
+    #[test]
+    fn a_step_has_each_of_its_flows_and_the_preset_its_names() {
+        for (when, flows) in [
+            (json!(["bug", "chore"]), json!(["bug", "chore"])),
+            (json!("design"), json!(["design"])),
+        ] {
+            let step = json!({"id": "build/1", "name": "fix", "kind": "prompt", "layer": "preset",
+                "part": "default", "when": {"paths": [], "labels": [], "flow": when}});
+            let mut flow = flow(step);
+            flow.flows = vec!["bug".into(), "design".into()];
+            let shown = shown(flow, "c".into(), "app".into(), false).unwrap();
+            let shown = serde_json::to_value(shown).unwrap();
+            assert_eq!(shown["flows"], json!(["bug", "design"]));
+            assert_eq!(shown["actions"][0]["steps"][0]["flow"], flows);
+        }
     }
 
     /// A step of another format is no flow with that step left out.

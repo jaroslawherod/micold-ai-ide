@@ -1,0 +1,204 @@
+# What became of each file of the autopilot skill, of scripts/autopilot/ and of the issue-writing skill when the flows moved
+# to the Spec Kit preset in flow/ (issue #3062; FR-017, FR-018). Every file is listed once. `scripts/tests/autopilot-moved.test.sh`
+# holds this list to the files that are there, and runs in CI's `docs check` job.
+#
+#   moved     the file is in flow/ now; the old path is a relative link to it, so there is one copy
+#   own-step  it stays: it says what holds in this repository alone
+#   boardless the runtime does it on the board; kept for runs without a board until M4 of #3059
+#   dropped   removed, nothing used it: `[[dropped]]` with `files` and `why`
+#
+# A passage of 6 lines in a row of a file of flow/ may stand nowhere else. An exception is a `[[copy]]` with `file`, `of`
+# (the file of flow/) and `why`: the reason a run without a board needs another copy until M4.
+
+# Old place = where the one copy is.
+[moved]
+".claude/skills/speckit-autopilot/rubrics/bug.md" = "flow/steps/review-patch/rubric.md"
+".claude/skills/speckit-autopilot/rubrics/conformance.md" = "flow/steps/review-milestone/rubric.md"
+".claude/skills/speckit-autopilot/rubrics/epic-plan.md" = "flow/steps/review-epic/rubric.md"
+".claude/skills/speckit-autopilot/rubrics/plan.md" = "flow/steps/review-design/rubric.md"
+".claude/skills/speckit-autopilot/rubrics/spec.md" = "flow/steps/review-spec/rubric.md"
+".claude/skills/speckit-autopilot/rubrics/tasks.md" = "flow/steps/review-tasks/rubric.md"
+
+[[own-step]]
+why = "The points of the moved rubrics that hold in this repository alone, and what boardless runs rely on: the plan drift script, the gate list."
+files = [
+    ".claude/skills/speckit-autopilot/rubrics/micold.md",
+]
+
+[[own-step]]
+why = "What this repository's own steps run (its scoped checks, the paths and the pictures of its visual review); boardless runs run them too."
+files = [
+    "scripts/autopilot/scoped-gate.sh",
+    "scripts/autopilot/visual-change.sh",
+    "scripts/autopilot/ui-capture.sh",
+]
+
+[[own-step]]
+why = "This repository's measurement of the preset against today's skill (#3062 FR-024, comparison.md), which a person runs over both kinds of runs; no step and no run calls it."
+files = [
+    "scripts/autopilot/compare-runs.py",
+]
+
+[[own-step]]
+why = "Also a script of this repository's CI (scripts/ci/diff-coverage.py)."
+files = [
+    "scripts/autopilot/lcov_diff.py",
+]
+
+[[boardless]]
+why = "Another text of what flow/micold_flow/epic.py and the preset's flow `plan` do. A run without a board starts from a YAML template with a dry run, knows Jira (exit 3), seals no plan, and closes the epic with the issue in one call; as calls of `micold-flow epic` all of that would have to be built in the framework (research.md R10). Both kinds of runs share one epic: scripts/tests/autopilot-epic-both-ways.test.sh."
+files = [
+    "scripts/autopilot/plan-tasks.sh",
+    "scripts/autopilot/issue.sh",
+    "scripts/autopilot/schema.py",
+    ".claude/skills/speckit-autopilot/schemas/plan.yml",
+    ".claude/skills/speckit-autopilot/tasks/plan-epic.md",
+    ".claude/skills/speckit-autopilot/tasks/create-tasks.md",
+    ".claude/skills/speckit-autopilot/flows/plan.md",
+]
+
+[[boardless]]
+why = "Pointers for a run whose orchestrator read the skill before it was split into small files."
+files = [
+    ".claude/skills/speckit-autopilot/phases/0-bug.md",
+    ".claude/skills/speckit-autopilot/phases/1-spec.md",
+    ".claude/skills/speckit-autopilot/phases/2-clarify.md",
+    ".claude/skills/speckit-autopilot/phases/3-design.md",
+    ".claude/skills/speckit-autopilot/phases/3-plan.md",
+    ".claude/skills/speckit-autopilot/phases/3-tasks.md",
+    ".claude/skills/speckit-autopilot/phases/4-milestone.md",
+    ".claude/skills/speckit-autopilot/phases/5-close.md",
+    ".claude/skills/speckit-autopilot/phases/6-record.md",
+    ".claude/skills/speckit-autopilot/phases/Q-quick.md",
+    ".claude/skills/speckit-autopilot/references/escalation.md",
+    ".claude/skills/speckit-autopilot/references/handoff.md",
+    ".claude/skills/speckit-autopilot/references/issue.md",
+    ".claude/skills/speckit-autopilot/references/milestones.md",
+    ".claude/skills/speckit-autopilot/references/pr-and-merge.md",
+    ".claude/skills/speckit-autopilot/references/resume.md",
+    ".claude/skills/speckit-autopilot/references/review-rubrics.md",
+    ".claude/skills/speckit-autopilot/unit.md",
+]
+
+[[boardless]]
+why = "The texts of the skill: a run without a board reads them; on the board the preset's steps and the runtime do this."
+files = [
+    ".claude/skills/autopilot-issue/SKILL.md",
+    ".claude/skills/speckit-autopilot/README.md",
+    ".claude/skills/speckit-autopilot/SKILL.md",
+    ".claude/skills/speckit-autopilot/flows/bug.md",
+    ".claude/skills/speckit-autopilot/flows/bugfix.md",
+    ".claude/skills/speckit-autopilot/flows/choose.md",
+    ".claude/skills/speckit-autopilot/flows/chore.md",
+    ".claude/skills/speckit-autopilot/flows/cost.md",
+    ".claude/skills/speckit-autopilot/flows/feature.md",
+    ".claude/skills/speckit-autopilot/flows/switch.md",
+    ".claude/skills/speckit-autopilot/rules/cloud.md",
+    ".claude/skills/speckit-autopilot/rules/context.md",
+    ".claude/skills/speckit-autopilot/rules/delegate.md",
+    ".claude/skills/speckit-autopilot/rules/escalation.md",
+    ".claude/skills/speckit-autopilot/rules/ownership.md",
+    ".claude/skills/speckit-autopilot/rules/phases.md",
+    ".claude/skills/speckit-autopilot/rules/supervised.md",
+    ".claude/skills/speckit-autopilot/rules/unit.md",
+    ".claude/skills/speckit-autopilot/rules/waiting.md",
+    ".claude/skills/speckit-autopilot/schemas/a.yml",
+    ".claude/skills/speckit-autopilot/schemas/blocked.yml",
+    ".claude/skills/speckit-autopilot/schemas/clear.yml",
+    ".claude/skills/speckit-autopilot/schemas/done.yml",
+    ".claude/skills/speckit-autopilot/schemas/enums.yml",
+    ".claude/skills/speckit-autopilot/schemas/formats.md",
+    ".claude/skills/speckit-autopilot/schemas/gates-item.yml",
+    ".claude/skills/speckit-autopilot/schemas/gates.yml",
+    ".claude/skills/speckit-autopilot/schemas/handoff.yml",
+    ".claude/skills/speckit-autopilot/schemas/issue.yml",
+    ".claude/skills/speckit-autopilot/schemas/ledger.yml",
+    ".claude/skills/speckit-autopilot/schemas/messages.md",
+    ".claude/skills/speckit-autopilot/schemas/orchestrator.yml",
+    ".claude/skills/speckit-autopilot/schemas/plan-done.yml",
+    ".claude/skills/speckit-autopilot/schemas/pr.yml",
+    ".claude/skills/speckit-autopilot/schemas/q.yml",
+    ".claude/skills/speckit-autopilot/schemas/status.yml",
+    ".claude/skills/speckit-autopilot/schemas/unit-state.yml",
+    ".claude/skills/speckit-autopilot/tasks/ask.md",
+    ".claude/skills/speckit-autopilot/tasks/bug.md",
+    ".claude/skills/speckit-autopilot/tasks/bugfix.md",
+    ".claude/skills/speckit-autopilot/tasks/chore.md",
+    ".claude/skills/speckit-autopilot/tasks/ci.md",
+    ".claude/skills/speckit-autopilot/tasks/clarify.md",
+    ".claude/skills/speckit-autopilot/tasks/close.md",
+    ".claude/skills/speckit-autopilot/tasks/dispatch.md",
+    ".claude/skills/speckit-autopilot/tasks/docs-only.md",
+    ".claude/skills/speckit-autopilot/tasks/e2e.md",
+    ".claude/skills/speckit-autopilot/tasks/flake-hunt.md",
+    ".claude/skills/speckit-autopilot/tasks/gate.md",
+    ".claude/skills/speckit-autopilot/tasks/handoff.md",
+    ".claude/skills/speckit-autopilot/tasks/implement.md",
+    ".claude/skills/speckit-autopilot/tasks/issue.md",
+    ".claude/skills/speckit-autopilot/tasks/merge.md",
+    ".claude/skills/speckit-autopilot/tasks/milestone-format.md",
+    ".claude/skills/speckit-autopilot/tasks/milestones.md",
+    ".claude/skills/speckit-autopilot/tasks/plan.md",
+    ".claude/skills/speckit-autopilot/tasks/pr.md",
+    ".claude/skills/speckit-autopilot/tasks/premerge.md",
+    ".claude/skills/speckit-autopilot/tasks/red-ci.md",
+    ".claude/skills/speckit-autopilot/tasks/resume.md",
+    ".claude/skills/speckit-autopilot/tasks/review-rounds.md",
+    ".claude/skills/speckit-autopilot/tasks/review.md",
+    ".claude/skills/speckit-autopilot/tasks/spec.md",
+    ".claude/skills/speckit-autopilot/tasks/split-milestones.md",
+    ".claude/skills/speckit-autopilot/tasks/tasks.md",
+    ".claude/skills/speckit-autopilot/tasks/tokens.md",
+    ".claude/skills/speckit-autopilot/tasks/verify.md",
+    ".claude/skills/speckit-autopilot/tests/README.md",
+    ".claude/skills/speckit-autopilot/tests/pressure-scenarios.md",
+    ".claude/skills/speckit-autopilot/tests/results.md",
+    ".claude/skills/speckit-autopilot/moved.toml",
+]
+
+[[boardless]]
+why = "The scripts of a run without a board (and the tools a person runs to measure it); on the board the runtime does this."
+files = [
+    "scripts/autopilot/agent-hook.sh",
+    "scripts/autopilot/answer.sh",
+    "scripts/autopilot/autopilot-tokens.py",
+    "scripts/autopilot/branch-start.sh",
+    "scripts/autopilot/brief.py",
+    "scripts/autopilot/checkpoint.sh",
+    "scripts/autopilot/context-hook.py",
+    "scripts/autopilot/context.py",
+    "scripts/autopilot/diff-class.sh",
+    "scripts/autopilot/draft-runs.sh",
+    "scripts/autopilot/eval.py",
+    "scripts/autopilot/gate-hook.sh",
+    "scripts/autopilot/handoff-check.sh",
+    "scripts/autopilot/hold.sh",
+    "scripts/autopilot/ledger-of.sh",
+    "scripts/autopilot/ledger-repair.sh",
+    "scripts/autopilot/measure-skill.sh",
+    "scripts/autopilot/message-hook.sh",
+    "scripts/autopilot/plan-drift.sh",
+    "scripts/autopilot/pr-state.sh",
+    "scripts/autopilot/preflight.sh",
+    "scripts/autopilot/premerge-check.sh",
+    "scripts/autopilot/read-hook.sh",
+    "scripts/autopilot/record-verdict.sh",
+    "scripts/autopilot/record_phase.py",
+    "scripts/autopilot/resume.sh",
+    "scripts/autopilot/review-facts.py",
+    "scripts/autopilot/review-snapshot.sh",
+    "scripts/autopilot/run-status.sh",
+    "scripts/autopilot/safe-to-remove.sh",
+    "scripts/autopilot/schema.sh",
+    "scripts/autopilot/supervised.sh",
+    "scripts/autopilot/time-report.sh",
+    "scripts/autopilot/time_report.py",
+    "scripts/autopilot/token-report.sh",
+    "scripts/autopilot/unit-state.sh",
+    "scripts/autopilot/unmerged-of.sh",
+    "scripts/autopilot/usage-log.py",
+    "scripts/autopilot/verdict-guard.sh",
+    "scripts/autopilot/verdict-lib.sh",
+    "scripts/autopilot/verify-run.sh",
+    "scripts/autopilot/wait-merge.sh",
+]

@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use micold_core::coordination::task_steps::{StepState, StepsReport};
+use micold_core::coordination::task_steps::{ReviewRounds, StepState, StepsReport};
 use micold_core::coordination::unit::{UnitId, UnitState};
 use micold_core::coordination::work_order::TaskId;
 use micold_core::fleet::record::TenantId;
@@ -51,12 +51,33 @@ impl Worked {
     }
 
     /// `daemon` tells the steps of `flow`, in a journal made at `began` that changed `changes` times.
-    fn tells_of(&self, flow: &TaskFlowRef, daemon: &str, (began, changes): (u64, u64)) -> bool {
+    fn tells_of(&self, flow: &TaskFlowRef, daemon: &str, told: (u64, u64)) -> bool {
+        self.tells_with(flow, daemon, told, None)
+    }
+
+    /// As [`Self::tells_of`], with `rounds` changes of one review.
+    fn tells_with(
+        &self,
+        flow: &TaskFlowRef,
+        daemon: &str,
+        (began, changes): (u64, u64),
+        rounds: Option<u32>,
+    ) -> bool {
         let journal = of_the_flow_program("steps/passed.json");
         let mut report = StepsReport::from_journal(&journal).unwrap();
         (report.began, report.changes) = (began, changes);
+        if let Some(changes) = rounds {
+            let of = ReviewRounds { clean: 0, changes };
+            report.rounds.insert("review/1".to_owned(), of);
+        }
         let (env, steps) = (self.w.env(), report.write().unwrap());
         record_steps::run(&env, &self.store(), daemon, flow, &steps).unwrap()
+    }
+
+    /// The changes that the stored view counts.
+    fn rounds(&self) -> u32 {
+        let view = self.stored().unwrap().view;
+        view.rounds.get("review/1").map_or(0, |of| of.changes)
     }
 
     fn tells(&self, told: (u64, u64)) -> bool {
@@ -192,6 +213,35 @@ fn a_new_start_forgets_the_steps_and_takes_none_of_the_earlier_one() {
         one.w.run("UPDATE task_steps SET digest = 'earlier'");
         assert_eq!(one.stored(), None);
         assert!(one.tells((500, 1)));
+    });
+}
+
+/// #3062 FR-023: a task's review rounds are those of every journal and start it had.
+#[test]
+fn the_review_rounds_are_kept_over_journals_and_starts() {
+    each(|w| {
+        let one = Worked::new(w);
+        let flow_of_one = one.flow();
+        assert!(one.tells_with(&flow_of_one, "d1", (5_000, 1), Some(1)));
+        assert!(one.tells_with(&flow_of_one, "d1", (5_000, 2), Some(2)));
+        assert_eq!(one.rounds(), 2, "one journal counts itself once");
+        // The journal is lost, and the next one begins anew.
+        assert!(one.tells_with(&flow_of_one, "d1", (6_000, 1), Some(1)));
+        assert_eq!(one.rounds(), 3);
+        assert!(one.tells_with(&flow_of_one, "d1", (6_000, 2), Some(1)));
+        assert_eq!(one.rounds(), 3);
+
+        let units = one.w.units.units().unwrap();
+        let missing = vec!["a goal".to_owned()];
+        report_not_ready::run(&one.w.env(), &units[0], missing).unwrap();
+        let unit = UnitId::new(&*one.unit);
+        one.w.units.set_state(&unit, UnitState::Done).unwrap();
+        one.w.start_by(&one.task, flow());
+        assert_eq!(one.stored(), None, "the steps are not the new start's");
+        assert!(one.tells_with(&one.flow(), "d1", (1_000, 1), None));
+        assert_eq!(one.rounds(), 3);
+        assert!(one.tells_with(&one.flow(), "d1", (1_000, 2), Some(1)));
+        assert_eq!(one.rounds(), 4);
     });
 }
 

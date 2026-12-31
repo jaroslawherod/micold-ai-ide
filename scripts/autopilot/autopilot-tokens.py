@@ -100,6 +100,11 @@ def read_only(block):
     return name == "Bash" and read_only_bash(args.get("command", ""))
 
 
+def cost_eq(inp, w5m, w1h, cache_read, out):
+    """The price-weighted figure, in input-token equivalents (see the header)."""
+    return inp + 1.25 * w5m + 2 * w1h + 0.1 * cache_read + 5 * out
+
+
 def usage_of(path):
     """Sum usage per model for one transcript. Content blocks of one message repeat its usage, so
     each message id counts once."""
@@ -138,7 +143,7 @@ def usage_of(path):
         first = False
         m["output"] += out
         m["peak_ctx"] = max(m["peak_ctx"], inp + cw + cr)
-        m["cost_eq"] += inp + 1.25 * w5m + 2 * w1h + 0.1 * cr + 5 * out
+        m["cost_eq"] += cost_eq(inp, w5m, w1h, cr, out)
     prev_solo_read = False
     for mid, model in order:
         solo_read = tools[mid] == [True]

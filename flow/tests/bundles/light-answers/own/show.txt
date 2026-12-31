@@ -1,0 +1,29 @@
+ready (todo)
+  1. ready  prompt  preset
+choose-flow (todo)
+  nothing
+prepare (todo)
+  1. true  command  project
+write-plan (plan)
+  1. write-plan  prompt  preset
+review-plan (plan)
+  1. security  review  project
+build (implement)
+  1. build  prompt  preset
+  2. notes  prompt  project  when flow default
+check (implement)
+  1. echo checked  command  project
+  2. echo slow  command  project  when paths src/**
+review (implement)
+  1. echo docs  command  project  when label docs
+  2. review  review  preset  when step 1 does not apply
+open-pr (implement)
+  1. open-pr  prompt  preset
+on-red (implement)
+  1. on-red  prompt  preset
+on-changes (implement)
+  1. on-changes  prompt  preset
+on-conflict (implement)
+  1. on-conflict  prompt  preset
+hand-off (done)
+  1. hand-off  prompt  preset

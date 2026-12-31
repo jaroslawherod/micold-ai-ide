@@ -3,6 +3,7 @@
 Every call reads the journal, answers with a text and writes the journal. It asks nobody but Git."""
 
 import contextlib
+import difflib
 import fcntl
 import hashlib
 import json
@@ -17,7 +18,12 @@ from . import process
 from .files import Checkout, Refused, digest, frozen, printable
 from .worktrees import GitFailed, Worktree, pattern
 
+# Of the journal and of the context of a task.
 FORMAT = 1
+# Of the flow of a task: 2 has a preset with named flows, or uses a form that format 1 has not.
+FLOW_FORMAT = 2
+# Stands for the answer that asks for the flow, where no step can be found without one.
+NAME_THE_FLOW = "name the flow"
 CHECKED = ("check", "review")
 RETURNS = {"red": "on-red", "changes": "on-changes", "conflict": "on-conflict"}
 # A pull request merged and more follow: no action of its own, a new visit of Implement.
@@ -34,6 +40,8 @@ MOST_REASON = 1000
 MOST_FOUND = 8
 NOT_FOR_COMMANDS = ("MICOLD_FLOW_PROGRAM", "MICOLD_FLOW_DIR", "MICOLD_FLOW_CONTEXT", "MICOLD_FLOW_JOURNAL", "MICOLD_FLOW_LAUNCH")
 STOP = "stop: ask your coordinator"
+# The line of a commit's message that says a step about documents passed for them as they were (`of`).
+PASSED = "Micold-Flow-Passed:"
 
 clock = time.time
 
@@ -69,7 +77,7 @@ def call(name, arguments, environment, program):
         return 128 + ended.args[0], ""
 
 
-def _document(text, what):
+def _document(text, what, newest=FORMAT):
     """JSON of a format that this program knows."""
     try:
         document = json.loads(text)
@@ -77,8 +85,8 @@ def _document(text, what):
         raise Stop(f"{what} cannot be read: {error}") from error
     if not isinstance(document, dict) or type(document.get("format")) is not int:
         raise Stop(f"{what} states no format.")
-    if not 1 <= document["format"] <= FORMAT:
-        raise Stop(f"{what} has format {document['format']}. This program reads formats up to {FORMAT}.")
+    if not 1 <= document["format"] <= newest:
+        raise Stop(f"{what} has format {document['format']}. This program reads formats up to {newest}.")
     return document
 
 
@@ -99,8 +107,10 @@ class _Runner:
         self.path = Path(environment["MICOLD_FLOW_JOURNAL"])
         self.launch = environment.get("MICOLD_FLOW_LAUNCH", "")
         self.context = _document(_read(Path(environment["MICOLD_FLOW_CONTEXT"]), "The context of the task"), "The context of the task")
-        flow = _document(_read(self.folder / "flow.json", "The flow of the task"), "The flow of the task")
+        flow = _document(_read(self.folder / "flow.json", "The flow of the task"), "The flow of the task", FLOW_FORMAT)
         try:
+            # The names of the preset's flows; none for a preset with the one flow.
+            self.flows = list(flow.get("flows", []))
             self.actions = {action["action"]: action for action in flow["actions"]}
             self.steps = {step["id"]: (action, step) for action in flow["actions"] for step in action["steps"]}
             self.labels = {label.casefold() for label in self.context["labels"]}
@@ -305,6 +315,8 @@ class _Runner:
 
     def _passed(self, step):
         action, step = self.steps[step]
+        if action["action"] == "choose-flow":
+            self.journal.pop("choosing", None)
         self._mark(action, step, "passed")
         self.journal["current"] = None
         commit = None
@@ -316,6 +328,11 @@ class _Runner:
         if self.journal["column"] == "implement":
             self._remember()
         chosen = f"Call `{self.program} flow <name>` with the flow that was chosen, unless you did. Then call" if action["action"] == "choose-flow" else "Call"
+        documents = step.get("of") and self._documents(step)
+        if documents:
+            chosen = (f"In {self.harness.path}, run `git commit --allow-empty -m \"flow: {step['name']} passed\" "
+                      f"-m \"{PASSED} {step['name']} {documents}\"`, so that it is not done again for the same documents. "
+                      f"Then call")
         return 0, f"passed: {step['id']}\n{chosen} `{self.program} next`."
 
     def _count(self, action, step, why, output="", seen=None):
@@ -403,6 +420,8 @@ class _Runner:
         journal = self.journal
         if journal["returned"]:
             return [journal["returned"], *CHECKED]
+        if journal.get("choosing"):
+            return ["choose-flow", *(name for name, action in self.actions.items() if action["column"] == "plan")]
         columns = [journal["column"]]
         if journal["column"] == "todo":
             columns.append("plan")
@@ -424,9 +443,14 @@ class _Runner:
             for step in action["steps"]:
                 if step["id"] in self.journal["marks"]:
                     continue
+                # Which steps are the flow's is not known without its name; none is passed over for want of it.
+                if step["when"]["flow"] is not None and self._no_flow():
+                    return NAME_THE_FLOW
                 why = self._does_not_apply(action, step)
                 if why is None:
-                    self.journal["column"] = action["column"]
+                    # A choice made anew stays in Plan.
+                    if not self.journal.get("choosing"):
+                        self.journal["column"] = action["column"]
                     return action, step
                 self._mark(action, step, "passed over")
                 self._note(action, step, "did not apply", why.text)
@@ -439,17 +463,72 @@ class _Runner:
                 if other["part"] == "replace" and self.journal["marks"][other["id"]]["result"] == "passed":
                     return Why(f"{other['id']} takes its place", "replaced", other["id"])
         when = step["when"]
-        if when["flow"] is not None and when["flow"] != self.journal["flow"]:
-            return Why(f"the flow is {self.journal['flow']}, not {when['flow']}", "flow", when["flow"])
-        if when["labels"] and not self.labels & {label.casefold() for label in when["labels"]}:
-            named = ", ".join(when["labels"])
-            return Why(f"the issue has none of the labels {named}", "labels", named)
+        why = self._not_for_the_task(when)
+        if why:
+            return why
         if when["paths"]:
             patterns = [pattern(glob) for glob in when["paths"]]
             if not any(one.fullmatch(name) for tree in self.trees for name in tree.changed(*self._branch(tree)) for one in patterns):
                 named = ", ".join(when["paths"])
                 return Why(f"no changed file matches {named}", "paths", named)
+        if step.get("of") and self._passed_before(action, step):
+            return Why("it passed before, and the documents are the same", "unchanged")
         return None
+
+    # What passed for documents that have not changed since
+
+    def _documents(self, step):
+        """A digest of the files that the step is about and the branch changed; None when there is no such file."""
+        patterns = [pattern(glob) for glob in step["of"]]
+        held = sorted((name, blob) for name, blob in self.harness.added(*self._branch(self.harness))
+                      if any(one.fullmatch(name) for one in patterns))
+        if not held:
+            return None
+        return "sha256:" + hashlib.sha256(json.dumps(held).encode()).hexdigest()
+
+    def _passed_before(self, action, step):
+        """Whether a commit of the branch says that the step, or a later one of its action about the same documents, passed
+        for them as they are now. A later step counts when it is one of this task's flow."""
+        digest_now = self._documents(step)
+        if not digest_now:
+            return False
+        later = action["steps"][action["steps"].index(step) + 1:]
+        names = [step["name"], *(one["name"] for one in later
+                                 if one.get("of") == step["of"] and self._not_for_the_task(one["when"]) is None)]
+        said = {f"{PASSED} {name} {digest_now}" for name in names}
+        return any(line.strip() in said for message in self.harness.messages(*self._branch(self.harness))
+                   for line in message.splitlines())
+
+    def _committed(self, step):
+        """Refuse to pass a step about documents while a file is not committed: its digest is of a commit."""
+        if step.get("of") and self._now()[1]:
+            raise Misuse(f"commit or remove these files first; {step['id']} passes only for a commit: {_some(self._now()[1])}")
+
+    def _not_for_the_task(self, when):
+        """Why the flow or the labels of the task do not let a step with these conditions run; None when they do."""
+        if when["flow"] is not None:
+            named = when["flow"] if isinstance(when["flow"], list) else [when["flow"]]
+            if self.journal["flow"] not in named:
+                said = ", ".join(named)
+                return Why(f"the flow is {self.journal['flow']}, not {said}", "flow", said)
+        if when["labels"] and not self.labels & {label.casefold() for label in when["labels"]}:
+            named = ", ".join(when["labels"])
+            return Why(f"the issue has none of the labels {named}", "labels", named)
+        return None
+
+    def _no_flow(self):
+        """Whether a preset with named flows waits to know which one this task has."""
+        return bool(self.flows) and self.journal["flow"] == "default"
+
+    def _without_pull_request(self):
+        """Whether flow and labels leave the task no step that opens a pull request: each default step of `open-pr` fails
+        one of the two, and no step that replaces them passed. A condition on paths does not count, and a task that came
+        back has a pull request."""
+        steps = self.actions.get("open-pr", {}).get("steps", [])
+        return (bool(self.flows) and self.journal["returned"] is None
+                and all(self._not_for_the_task(step["when"]) for step in steps if step["part"] == "default")
+                and not any(self.journal["marks"].get(step["id"], {}).get("result") == "passed"
+                            for step in steps if step["part"] == "replace"))
 
     # The calls
 
@@ -458,6 +537,9 @@ class _Runner:
             self._go_on()
             self._drop_other_commits()
             found = self._open_step()
+            if found == NAME_THE_FLOW:
+                journal["current"] = None
+                return 0, self._ask_for_flow()
             if found is None:
                 journal["current"] = None
                 if journal["column"] == "implement":
@@ -473,7 +555,7 @@ class _Runner:
                 lines.append(f"The flow begins here. When your task is past the column To do already, call `{self.program} at <column>` first."
                              + (f" When it is past To do, then also call `{self.program} flow <name>` with the flow that choose-flow chose."
                                 if self._unchosen() else ""))
-            if action["action"] in CHECKED and self._now()[1]:
+            if (action["action"] in CHECKED or step.get("of")) and self._now()[1]:
                 lines.append(f"Commit or remove these files first; it passes only for a commit: {_some(self._now()[1])}.")
             if action["action"] == "choose-flow":
                 lines.append(f"It chooses the flow: call `{self.program} flow <name>` with the one that was chosen, before the next step.")
@@ -498,7 +580,14 @@ class _Runner:
             how = f"Use the skill `{step['skill']}`."
         else:
             how = f"Read {self.folder / step['read']} and do what it says."
+        if step["skills"] and step["runs"] == "conversation" and step["kind"] == "prompt":
+            named = ", ".join(f"`task-flow:{skill}`" for skill in step["skills"])
+            how += f" The skills that it names are those of this task's flow: use {named}."
         return [f"{how} {minutes}", f"Then call `{me} done {name}`, or `{me} failed {name} <reason>`."]
+
+    def _ask_for_flow(self):
+        return (f"wait: name the flow\nCall `{self.program} flow <name>` with the flow that choose-flow chose, one of "
+                f"{', '.join(self.flows)}, then `{self.program} next`.")
 
     def _end_of_stage(self):
         column = self.journal["column"]
@@ -507,6 +596,11 @@ class _Runner:
         if column in ("todo", "plan") and not self._without_plan():
             return (f"wait: hand in the plan\nHand it in as your instructions say, unless you did. When you may go on, call `{self.program} at implement` "
                     f"and then `{self.program} next`.")
+        if self._no_flow():
+            return self._ask_for_flow()
+        if self._without_pull_request():
+            return ("wait: report that the work is done\nCall the tool `report_done` with `succeeded` and what was done, "
+                    "without a pull request; then end the turn.")
         again = " again" if self.journal["returned"] else ""
         heads = "; ".join(f"{tree.path}, commit {self._now()[0][tree.label]}" for tree in self.trees)
         return (f"wait: report the pull request\nPush each branch first, unless `origin` has this commit, the one that passed: {heads}.\n"
@@ -568,8 +662,18 @@ class _Runner:
             journal["current"] = {**self._given(name), "begun": self._state()}
             return 0, f"begun: {name}\nStart the agent `{step['agent']}` now. Then call `{self.program} verdict {name} clean` or `changes`."
 
+    def _has_chosen(self, name):
+        """Refuse to end the step of `choose-flow` before the flow has a name."""
+        if self.steps[name][0]["action"] == "choose-flow" and self._no_flow():
+            raise Misuse(f"choose the flow first: call `{self.program} flow <name>` with one of {', '.join(self.flows)}")
+
     def verdict(self, name, found):
-        with self.opened(lambda: self._in_hand(name, ["review"])) as journal:
+        def check():
+            self._in_hand(name, ["review"])
+            if found == "clean":
+                self._committed(self.steps[name][1])
+
+        with self.opened(check) as journal:
             action, step = self.steps[name]
             if not journal["current"]["begun"]:
                 raise Misuse(f"no review of {name} began in this session: call `{self.program} begin {name}`")
@@ -577,10 +681,18 @@ class _Runner:
             if self._state() != journal["current"]["begun"]:
                 why = Why("the commit or a file changed during the review, so its verdict does not count", "review_changed")
                 return 0, self._again(action, step, why, seen=_seen(journal["current"]))
+            if self.flows:
+                rounds = journal.setdefault("rounds", {}).setdefault(name, {"clean": 0, "changes": 0})
+                rounds[found] += 1
             return self._passed(name) if found == "clean" else (0, self._failed(name, Why("the reviewer asks for changes", "changes")))
 
     def done(self, name):
-        with self.opened(lambda: self._in_hand(name, ["prompt", "skill"])):
+        def check():
+            self._in_hand(name, ["prompt", "skill"])
+            self._has_chosen(name)
+            self._committed(self.steps[name][1])
+
+        with self.opened(check):
             self._in_time(*self.steps[name])
             return self._passed(name)
 
@@ -596,18 +708,46 @@ class _Runner:
 
     def _then_next(self, past_todo=True):
         """What a worker whose task moved on calls now; past To do a lost choice of the flow is asked for first."""
+        unchosen = self._no_flow() if self.flows else self._unchosen()
         chosen = (f"This journal knows of no flow: call `{self.program} flow <name>` with the one that choose-flow chose. Then call"
-                  if past_todo and self._unchosen() else "Call")
+                  if past_todo and unchosen else "Call")
         return f"{chosen} `{self.program} next`."
 
-    def flow(self, name):
+    def flow(self, name, why=None):
         with self.opened(settle=False) as journal:
             current = journal["current"]
             action = self.steps[current["id"]][0]["action"] if current else journal["log"][-1]["action"] if journal["log"] else None
-            if action != "choose-flow" and not self._unchosen():
+            unknown = self._no_flow() if self.flows else self._unchosen()
+            if action != "choose-flow" and not unknown:
                 raise Misuse("the flow is chosen in choose-flow, and that is not the action in hand")
+            if self.flows:
+                if name not in self.flows:
+                    close = difflib.get_close_matches(name, self.flows, 1)
+                    raise Misuse(f'there is no flow "{name}"' + (f', did you mean "{close[0]}"?' if close else ""))
+                if why:
+                    journal["flow_why"] = why
             journal["flow"] = name
             return 0, f"flow: {name}"
+
+    def choose(self):
+        """In Plan: forget the flow, so that `choose-flow` and then Plan's steps are given anew."""
+        def check():
+            if not self.flows:
+                raise Misuse("this flow has no choice to change")
+            if self.journal["running"]:
+                raise Misuse("a step runs: wait for it, then call this again")
+            if self.journal["column"] != "plan":
+                raise Misuse("the flow is chosen anew in Plan: report the plan as invalid first")
+
+        with self.opened(check) as journal:
+            names = [name for name, action in self.actions.items() if name == "choose-flow" or action["column"] == "plan"]
+            anew = {step["id"] for name in names for step in self.actions[name]["steps"]}
+            for kept in (journal["marks"], journal["attempts"]):
+                for step in anew & kept.keys():
+                    del kept[step]
+            journal.update(current=None, flow="default", choosing=True)
+            journal.pop("flow_why", None)
+            return 0, f"choose: the flow is chosen anew\nCall `{self.program} next`."
 
     def returned(self, reason):
         if reason == MERGED:
@@ -646,12 +786,19 @@ class _Runner:
                     journal["current"]["since"] = clock()
             journal["planning"] = column == "plan"
             journal["planned"] = journal["planned"] or (self.fast_path and column == "plan")
-            return 0, f"at: {column}\n{self._then_next(column != 'todo')}"
+            anew = (f"\nWhen the flow itself does not fit the task, call `{self.program} choose` first."
+                    if column == "plan" and self.flows else "")
+            return 0, f"at: {column}\n{self._then_next(column != 'todo')}{anew}"
 
     def answered(self):
         with self.opened(settle=False) as journal:
             if not journal["stop"]:
-                raise Misuse("the flow is not stopped")
+                current = journal["current"]
+                # An answer that came late: the step that asked has its whole time again.
+                if not (self.flows and current and self.steps[current["id"]][1]["kind"] in ("prompt", "skill")):
+                    raise Misuse("the flow is not stopped")
+                current["since"] = clock()
+                return 0, f"answered\nCall `{self.program} next`."
             # Steps that went back together reach the limit together, and one answer is for all of them.
             journal["attempts"] = {step: count for step, count in journal["attempts"].items() if count < MOST_ATTEMPTS and step != journal["stop"]["id"]}
             journal["stop"] = None
