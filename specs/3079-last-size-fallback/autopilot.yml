@@ -12,8 +12,8 @@ model: opus
 supervised: false
 worktree_branch: task-1f5e7c99
 started: 2026-12-30
-phase: milestones
-next_step: "M3: wait for CI and merge its PR, then close"
+phase: close
+next_step: "close: tdd-verify, drift, status, review, PR"
 prs:
   - pr: 3265
     purpose: design
@@ -29,7 +29,8 @@ prs:
     sha: 883fbb4c7
   - pr: 3347
     purpose: M3
-    state: open
+    state: merged
+    sha: 99328fe4f
 milestones:
   - id: M1
     tasks: T001-T024
@@ -47,7 +48,7 @@ milestones:
     tasks: T032-T039
     tier: full
     deliverable: An open proposal for a larger size says that there is no room or that it is not known
-    state: running
+    state: merged
     pr: 3347
 tasks:
   - id: spec
