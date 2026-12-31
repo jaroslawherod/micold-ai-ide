@@ -546,10 +546,18 @@ where
         settings: micold_daemon::platform::catalog::wire_settings(&Settings::default()),
         plan_usage: None,
     };
-    // A failed send does not end the link here: the record is `online` already, and only the loop of
-    // `steady` turns a silent one `offline` at the deadline.
-    if let Err(error) = send_bounded(&mut framed, Frame::Control(welcome)).await {
-        tracing::debug!(daemon = %announcement.id, %error, "the welcome was not written");
+    // The record is `online` already, so a failed send must not leave it so (#3334).
+    match send_bounded(&mut framed, Frame::Control(welcome)).await {
+        Ok(()) => {}
+        // Silent for the whole deadline: `offline` now, and the link ends.
+        Err(error) if error.kind() == io::ErrorKind::TimedOut => {
+            shared.update(|registry| registry.reset(link));
+            return Err(error);
+        }
+        // The transport is gone: the loop of `steady` turns it `offline` at the deadline.
+        Err(error) => {
+            tracing::debug!(daemon = %announcement.id, %error, "the welcome was not written");
+        }
     }
 
     let Some(registered) = registered else {
