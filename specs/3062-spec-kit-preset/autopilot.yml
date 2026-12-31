@@ -290,7 +290,7 @@ handover: |
   - stand-in gh: crates/micold-orchestrator/tests/support/gh.py (executable), needs MICOLD_FAKE_GITHUB and GH_TOKEN=fake-good...; flow_named.rs links it as `gh`. The fake serves pulls/{n}, check-runs of a scripted head, actions/jobs/{id}/rerun, labels POST/DELETE, comment DELETE. flow_named.rs Task/spec_kit() are there for T022.
   - Playwright here: installed chromium is older than the package wants; run with a temporary config in apps/client that spreads playwright.config.ts (or playwright.real.config.ts) and sets launchOptions.executablePath /opt/pw-browsers/chromium. Real e2e: also point ws_support.rs `-c` at it for the run, then `git checkout` it; `pnpm run web:export:e2e` first. Delete both afterwards.
   - test targets: orchestrator `--test orchestrator`, core `--test main`. client types: scripts/dev/api-types.sh.
-  - scripts/tests/autopilot.test.sh "facts: caps the callers shown" fails now and then, also without this change. It was not run after T014 (rubrics/bug.md is a link now, rubrics/micold.md is new): run it before the reviews.
+  - scripts/tests/autopilot.test.sh "facts: caps the callers shown" fails now and then, also without this change. The suite passed after T014.
   - cargo: export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0; checkpoint.sh cannot measure context here.
 escalation: None.
 followups: []
