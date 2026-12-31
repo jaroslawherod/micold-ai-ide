@@ -12,8 +12,8 @@ model: opus
 supervised: false
 worktree_branch: task-4388f0b7
 started: 2026-12-30
-phase: M1
-next_step: "M1: T014, T015, then verify, review, PR (see handover)"
+phase: M2
+next_step: "M2: T016-T017 core, T018-T021 orchestrator and API, T022-T023 client, T024-T025, then verify, review, PR"
 prs:
   - pr: 3264
     purpose: design
@@ -21,18 +21,19 @@ prs:
     merge: 9e5f311bcec41e705393e4cfc06f5b15d4489cab
   - pr: 3293
     purpose: milestone M1
-    state: open
+    state: merged
+    merge: 68b7bd0e3ba3ebfa785bc05d0613750b5649591f
 milestones:
   - id: M1
     tasks: T001-T015
     tier: full
     deliverable: "An owner sets on a coordinator's settings view whether its merges need approval, and merge, board and agents follow it"
-    state: running
+    state: done
   - id: M2
     tasks: T016-T025
     tier: full
     deliverable: "An owner sets one task's approval from a button on its card, and required holds for linked tasks"
-    state: queued
+    state: running
   - id: M3
     tasks: T026-T031
     tier: full
@@ -354,6 +355,196 @@ tasks:
       - gate: sandbox-real-runtime
         status: excluded
         reason: no sandbox code changed
+  - id: T016
+    unit: M2
+    model: sonnet
+    effort: high
+    executes: autopilot-worker
+    state: running
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: pending
+      - gate: client-e2e
+        status: excluded
+        reason: no visible change in this task
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
+  - id: T017
+    unit: M2
+    model: sonnet
+    effort: high
+    executes: autopilot-worker
+    state: running
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: pending
+      - gate: client-e2e
+        status: excluded
+        reason: no visible change in this task
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
+  - id: T018
+    unit: M2
+    model: sonnet
+    effort: high
+    executes: autopilot-worker
+    state: running
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: pending
+      - gate: client-e2e
+        status: excluded
+        reason: no visible change in this task
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
+  - id: T019
+    unit: M2
+    model: sonnet
+    effort: high
+    executes: autopilot-worker
+    state: running
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: pending
+      - gate: client-e2e
+        status: excluded
+        reason: no visible change in this task
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
+  - id: T020
+    unit: M2
+    model: sonnet
+    effort: high
+    executes: autopilot-worker
+    state: running
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: pending
+      - gate: client-e2e
+        status: excluded
+        reason: no visible change in this task
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
+  - id: T021
+    unit: M2
+    model: sonnet
+    effort: high
+    executes: autopilot-worker
+    state: running
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: pending
+      - gate: client-e2e
+        status: excluded
+        reason: no visible change in this task
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
+  - id: T022
+    unit: M2
+    model: sonnet
+    effort: high
+    executes: autopilot-worker
+    state: running
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: pending
+      - gate: client-e2e
+        status: excluded
+        reason: no visible change in this task
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
+  - id: T023
+    unit: M2
+    model: sonnet
+    effort: high
+    executes: autopilot-worker
+    state: running
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: pending
+      - gate: client-e2e
+        status: run
+        result: pending
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
+  - id: T024
+    unit: M2
+    model: sonnet
+    effort: high
+    executes: autopilot-worker
+    state: running
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: pending
+      - gate: client-e2e
+        status: run
+        result: pending
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
+  - id: T025
+    unit: M2
+    model: sonnet
+    effort: high
+    executes: autopilot-worker
+    state: running
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: pending
+      - gate: client-e2e
+        status: run
+        result: pending
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
 decisions:
   - id: D1
     phase: spec
@@ -484,7 +675,7 @@ reviews:
     verdict: "CLEAN: 2 MINOR, both fixed in tasks.md only"
 declined: []
 handover: |
-  Part 5: T001-T013 done and ticked (T009 verified: orchestrator settings 45 passed). Branch pushed, draft PR open. Next: T014, T015 (docs in b2770d0d9), then verify, review, PR ready. Never merge.
+  M2 started: branch reset to origin/main (68b7bd0e3). Nothing implemented yet.
 escalation: None.
 followups: []
 phase_times:
