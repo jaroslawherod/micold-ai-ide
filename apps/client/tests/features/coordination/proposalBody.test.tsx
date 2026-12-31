@@ -440,6 +440,13 @@ it("warns that there is no room for now, and that it can still be confirmed", as
   expect(sent).toHaveBeenCalledWith("p1", "confirm", undefined);
 });
 
+it("asks about room for a larger memory request too", async () => {
+  const { mock, propose } = await desk();
+  mock.control.setProposalRoom("p1", "no_room");
+  await propose("p1", { setting: "memory_request", old_value: "2Gi", new_value: "4Gi" });
+  expect(card().getByTestId("proposal-room-p1")).toHaveTextContent(NO_ROOM, { exact: false });
+});
+
 it("says of no room only that a worker would wait, when none starts again for the proposal", async () => {
   const { mock, propose } = await desk();
   mock.control.setProposalRoom("p1", "no_room");
