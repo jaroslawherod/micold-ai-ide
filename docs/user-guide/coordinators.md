@@ -68,7 +68,15 @@ A green pull request waits in **Review and ship**. In the card's **⋮** menu on
 - **Ask for changes**: write a note; the task goes back to **Implement**.
 - **Reject**: closes the pull request; end the task or put it back in **To do**.
 
-A project can be set to merge without approval (**Settings › Projects**).
+A project (**Settings › Projects**) or a coordinator (**⋮ → Coordinator settings**) can be set to merge
+without approval. The coordinator's **Approval before a merge** goes first; on **Default** each project's setting
+holds, and where nobody set one, approval is required. The view and the board say where the value comes from.
+
+- Only an owner changes it, and only an owner adds a project to a coordinator set to **Not required**.
+- A change that lets merges go without approval asks you to confirm and lists what it reaches.
+- It holds from the next merge. Switching back to **Required** also stops an automatic merge not yet sent to
+  GitHub; a merge you approved still goes out.
+- No agent can change it.
 
 ## After the merge
 
@@ -82,11 +90,12 @@ through Handoff too.
 
 | What | Where |
 |---|---|
-| Model and effort of this coordinator and its new workers | **⋮ → Edit projects and models** |
+| Approval before a merge, for one coordinator | **⋮ → Coordinator settings** |
+| Model and effort of this coordinator and its new workers | **⋮ → Edit projects and models**; the workers' two also in **Coordinator settings** |
 | Default models for all | **Settings › Coordinators** |
-| Fix failed checks and conflicts without asking | The coordinator's **Details**; per task, **Fix automatically** on its card |
+| Fix failed checks and conflicts without asking | **⋮ → Coordinator settings**; per task, **Fix automatically** on its card |
 | Memory, CPU, start-up script, extra instructions of a project's workers | Ask the coordinator, or see **Worker settings** in the project's settings, where you can **Revert** a change |
-| Board limits and approval | **Settings › Projects** |
+| Board limits, and a project's approval | **Settings › Projects** |
 
 ## A worker that waits for room
 

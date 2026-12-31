@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/checks/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type CoordinatorChoicesWire, type QuestionRow, type ProposalOutcome, type WorkerChangeRow, type WorkerProposal, type WorkerSettingRow, type WorkerSettingsView, type ImplementationRules, type TaskRow, type FirstLacks, type FirstRoom, type RoomKind, type Taker, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PermissionResolution, type PendingConfirmation, type SessionInputView, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerPodView, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult, type TaskSteps, type ProjectFlow } from "../api";
+import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type CoordinatorChoicesWire, type QuestionRow, type ProposalOutcome, type WorkerChangeRow, type WorkerProposal, type WorkerSettingRow, type WorkerSettingsView, type ImplementationRules, type TaskRow, type FirstLacks, type FirstRoom, type RoomKind, type Taker, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PermissionResolution, type PendingConfirmation, type SessionInputView, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerPodView, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult, type TaskSteps, type ProjectFlow, type CoordinatorRow, type CoordinatorSettingsRow, type SettingCoordinator, type SettingInForce, type ApprovalChange, type ApprovalConfirmation, type ApprovalPreview } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Session, Snapshot } from "../types";
 import type { DecidedHead, ClaudeStateReport, MemorySnapshot, RepositoryView } from "../generated/client-api";
@@ -843,8 +843,49 @@ export function createMockApi(): { api: Api; control: MockControl } {
     set.add(cb);
     return () => set.delete(cb);
   };
-  const pushBatch = (inputs: ChangeInput[]) => {
-    const batch = inputs.map((c, i) => ({ ...c, seq: snap.seq + 1 + i }) as Change);
+  // #3247: what holds per coordinator and per task, from the coordinator's own value and the
+  // project's. The mock links no task to another and keeps no value on a task.
+  const approvalOf = (at: Snapshot, coordinator: string, project: string): SettingInForce => {
+    const own = at.coordinators?.find((c) => c.id === coordinator)?.settings?.approval.value;
+    if (own) return { in_force: own, source: { level: "coordinator" } };
+    const board = at.projectBoards?.find((b) => b.project === project);
+    return board ? { in_force: board.require_approval ? "required" : "not_required", source: { level: "project", id: project } } : { in_force: "required", source: { level: "installation" } };
+  };
+  const coordinatorSettings = (at: Snapshot, c: CoordinatorView): CoordinatorSettingsRow => {
+    const value = c.settings?.approval.value;
+    const fixes = c.auto_fix !== false;
+    return {
+      approval: { ...(value ? { value } : {}), projects: c.projects.map((project) => ({ project, ...approvalOf(at, c.id, project) })) },
+      auto_fix: { ...(fixes ? {} : { value: false }), projects: c.projects.map((project) => ({ project, in_force: fixes, source: { level: fixes ? "installation" : "coordinator" } })) },
+    };
+  };
+  const overriding = (at: Snapshot, project: string): SettingCoordinator[] =>
+    (at.coordinators ?? []).filter((c) => c.settings?.approval.value && c.projects.includes(project)).map(({ id, name }) => ({ id, name }));
+  const differs = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b);
+  /** The rows whose derived settings are not what `at` holds. Without `all`, only those that have none, so a test's own values stay. */
+  const derivedSettings = (at: Snapshot, all: boolean): ChangeInput[] => [
+    ...(at.coordinators ?? []).flatMap((c): ChangeInput[] => {
+      const settings = coordinatorSettings(at, c);
+      return (all || !c.settings) && differs(c.settings, settings) ? [{ kind: "upsert", entity: { type: "coordinator", value: { ...c, settings } } }] : [];
+    }),
+    ...(at.tasks ?? []).flatMap((t): ChangeInput[] => {
+      const settings = { approval: approvalOf(at, t.coordinator, t.project) };
+      return !ended(t) && (all || !t.settings) && differs(t.settings, settings) ? [{ kind: "upsert", entity: { type: "task", value: { ...t, settings } } }] : [];
+    }),
+    ...(at.projectBoards ?? []).flatMap((b): ChangeInput[] => {
+      const approval = overriding(at, b.project);
+      const { overridden_by: was, ...rest } = b;
+      const value: ProjectBoard = approval.length ? { ...rest, overridden_by: { approval } } : rest;
+      return (all || !was) && differs(was, value.overridden_by) ? [{ kind: "upsert", entity: { type: "project-board", value } }] : [];
+    }),
+  ];
+  const sequenced = (inputs: ChangeInput[]) => inputs.map((c, i) => ({ ...c, seq: snap.seq + 1 + i }) as Change);
+  snap = applyChanges(snap, sequenced(derivedSettings(snap, false)));
+  /** `rederive` after a change of a value: every row follows it, as the orchestrator's do. */
+  const pushBatch = (inputs: ChangeInput[], rederive = false) => {
+    const given = sequenced(inputs);
+    const derived = derivedSettings(applyChanges(snap, given), rederive);
+    const batch = sequenced([...inputs, ...derived]);
     snap = applyChanges(snap, batch);
     log.push(...batch);
     for (const cb of feeds) cb(batch);
@@ -873,6 +914,47 @@ export function createMockApi(): { api: Api; control: MockControl } {
     if (!view) throw new ApiError("not_found");
     return view;
   };
+  const sameSet = (a: string[] | undefined, b: string[]) => [...(a ?? [])].sort().join("\n") === [...b].sort().join("\n");
+  // #3247: as the core's `approval::preview`.
+  const approvalPreview = (change: ApprovalChange): ApprovalPreview => {
+    const open = (snap.tasks ?? []).filter((t) => !ended(t));
+    let after: Snapshot;
+    let reached: string[];
+    let addsToLoose = false;
+    if (change.kind === "coordinator") {
+      const view = coordinatorOf(change.coordinator);
+      const approval = { projects: [], ...(change.value ? { value: change.value } : {}) };
+      after = { ...snap, coordinators: (snap.coordinators ?? []).map((c) => (c === view ? { ...c, settings: { ...coordinatorSettings(snap, c), approval } } : c)) };
+      const theirs = [...view.projects, ...open.filter((t) => t.coordinator === view.id).map((t) => t.project)];
+      reached = theirs.filter((p) => approvalOf(snap, view.id, p).in_force !== approvalOf(after, view.id, p).in_force);
+    } else if (change.kind === "projects") {
+      const view = coordinatorOf(change.coordinator);
+      after = snap;
+      reached = change.projects.filter((p) => !view.projects.includes(p));
+      addsToLoose = view.settings?.approval.value === "not_required" && reached.length > 0;
+    } else {
+      after = { ...snap, projectBoards: (snap.projectBoards ?? []).map((b) => (b.project === change.project ? { ...b, require_approval: change.required } : b)) };
+      reached = (snap.projectBoards ?? []).some((b) => b.project === change.project && b.require_approval !== change.required) ? [change.project] : [];
+    }
+    const loosens = (coordinator: string, project: string) => approvalOf(snap, coordinator, project).in_force === "required" && approvalOf(after, coordinator, project).in_force === "not_required";
+    const loosened = open.filter((t) => loosens(t.coordinator, t.project));
+    const projects = [...new Set(reached)].sort();
+    return {
+      projects,
+      tasks: loosened.filter((t) => t.phase === "review_ship").map((t) => t.id).sort(),
+      no_checks_green: projects.filter((p) => snap.projectBoards?.find((b) => b.project === p)?.rules.no_checks_green),
+      needs_confirm: addsToLoose || loosened.length > 0 || (change.kind === "coordinator" && projects.some((p) => loosens(change.coordinator, p))),
+    };
+  };
+  /** The answer in place of a save whose confirmation is missing or names something else. */
+  const unconfirmed = (change: ApprovalChange, confirm: ApprovalConfirmation | undefined): { outcome: "confirmation_outdated"; preview: ApprovalPreview } | null => {
+    const preview = approvalPreview(change);
+    return preview.needs_confirm && !(confirm && sameSet(confirm.projects, preview.projects)) ? { outcome: "confirmation_outdated", preview } : null;
+  };
+  const ownerOnly = () => {
+    if (role !== "owner") throw new ApiError("refused", "owner_only");
+  };
+  const rowOf = ({ runtime: _runtime, ...row }: CoordinatorView): CoordinatorRow => structuredClone(row);
   // What a worker with a pod of its own would lose, as the feed last said (#2915).
   const lossOf = (child: ChildRow): WorkerLoss => {
     const away = child.pod?.state === "unreachable";
@@ -1861,7 +1943,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (patch.kanban !== undefined) pushBatch([{ kind: "upsert", entity: { type: "project-board", value: mockBoard(identity, patch.kanban) } }]);
         if (patch.requireApproval !== undefined) {
           const own = patch.kanban ?? snap.projectBoards?.find((b) => b.project === identity)?.own ?? {};
-          pushBatch([{ kind: "upsert", entity: { type: "project-board", value: mockBoard(identity, own, patch.requireApproval) } }]);
+          pushBatch([{ kind: "upsert", entity: { type: "project-board", value: mockBoard(identity, own, patch.requireApproval) } }], true);
         }
         if (patch.tracker !== undefined) entry.tracker = { ...patch.tracker, github: { ...patch.tracker.github } };
         if (patch.placements !== undefined) {
@@ -1959,7 +2041,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         const follows = (snap.tasks ?? []).filter((t) => t.coordinator === coordinator && (t.auto_fix?.value ?? "default") === "default");
         const tasks = follows.map((t): TaskRow => ({ ...t, auto_fix: { value: "default", in_force: on } }));
         if ((view.auto_fix ?? true) !== on) {
-          pushBatch([{ kind: "upsert", entity: { type: "coordinator", value: next } }, ...tasks.map((value): ChangeInput => ({ kind: "upsert", entity: { type: "task", value } }))]);
+          pushBatch([{ kind: "upsert", entity: { type: "coordinator", value: next } }, ...tasks.map((value): ChangeInput => ({ kind: "upsert", entity: { type: "task", value } }))], true);
         }
         const { runtime: _runtime, ...row } = next;
         return structuredClone(row);
@@ -1973,12 +2055,32 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (next[of] !== now[of]) pushBatch([{ kind: "default-models", defaultModels: next }]);
         return { ...next };
       },
-      async setCoordinatorProjects(coordinator, projects) {
+      async setCoordinatorProjects(coordinator, projects, confirm) {
         if (!isOwner) throw new ApiError("forbidden");
         const view = coordinatorOf(coordinator);
-        const next = { ...view, projects: mockSelection(projects) };
-        pushBatch([{ kind: "upsert", entity: { type: "coordinator", value: next } }]);
-        return { id: next.id, name: next.name, projects: next.projects };
+        const selection = mockSelection(projects);
+        if (view.settings?.approval.value === "not_required" && selection.some((p) => !view.projects.includes(p))) {
+          ownerOnly();
+          const outdated = unconfirmed({ kind: "projects", coordinator, projects: selection }, confirm);
+          if (outdated) return outdated;
+        }
+        pushBatch([{ kind: "upsert", entity: { type: "coordinator", value: { ...view, projects: selection } } }], true);
+        return { outcome: "saved", row: rowOf(coordinatorOf(coordinator)) };
+      },
+      async setCoordinatorSetting(coordinator, change, confirm) {
+        if (role === "viewer" || !isOwner) throw new ApiError("forbidden");
+        ownerOnly();
+        const view = coordinatorOf(coordinator);
+        const outdated = unconfirmed({ kind: "coordinator", coordinator, value: change.value }, confirm);
+        if (outdated) return outdated;
+        const settings = coordinatorSettings(snap, view);
+        const approval = { projects: [], ...(change.value ? { value: change.value } : {}) };
+        pushBatch([{ kind: "upsert", entity: { type: "coordinator", value: { ...view, settings: { ...settings, approval } } } }], true);
+        return { outcome: "saved", row: rowOf(coordinatorOf(coordinator)) };
+      },
+      async previewApproval(change) {
+        ownerOnly();
+        return approvalPreview(change);
       },
       startCoordinatorSession: async (coordinator) => startCoordinator(coordinator),
       startCoordinator: async (coordinator) => startCoordinator(coordinator),
@@ -2245,7 +2347,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (row.decision?.kind !== "approve") throw new ApiError("refused", row.phase === "done" && merged ? "already_merged" : "not_approved");
         if (row.decision.merging) throw new ApiError("refused", "merge_under_way");
         if (merged) throw new ApiError("refused", "already_merged");
-        if ((snap.projectBoards ?? []).some((b) => b.project === row.project && !b.require_approval)) throw new ApiError("refused", "merges_without_approval");
+        if (approvalOf(snap, row.coordinator, row.project).in_force === "not_required") throw new ApiError("refused", "merges_without_approval");
         const { decision: _decision, waiting: _waiting, ...rest } = row;
         const next: TaskRow = { ...rest, waiting: { cause: "decision" } };
         pushBatch([{ kind: "upsert", entity: { type: "task", value: next } }]);

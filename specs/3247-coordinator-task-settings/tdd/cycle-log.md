@@ -1,0 +1,57 @@
+# Cycle log: 3247
+
+`T` below is `scripts/dev/build-lock.sh cargo test -p micold-core --test main coordination_settings`.
+
+## 1. Resolver and coordinator settings (T001, T002)
+
+- Red: `T` -> `error[E0432]: unresolved import micold_core::coordination::settings` (and `no method named own found for enum AutoFix`).
+- Green: `T` -> `test result: ok. 7 passed; 0 failed`.
+
+## 2. Approval per task and preview (T001 `mod approval`, T007)
+
+- Red: `T` -> `error[E0432]: unresolved import micold_core::coordination::settings::approval`.
+- Green: `T` -> `test result: ok. 16 passed; 0 failed`.
+
+## 3. API (T008)
+
+- Red: `T` -> `error[E0432]: unresolved imports ...messages::ApprovalChange, ...CoordinatorSettingChange, ...` and `no variant named SetCoordinatorSetting`.
+- Green: `T` -> `test result: ok. 23 passed; 0 failed`.
+- `mise run api-types` -> schema, TypeScript and vectors written.
+- `mise run check` -> failed in `micold-orchestrator` (two matches over `RequestBody`). Both fixed; **not re-run**: free disk fell under 3 GB.
+
+## 4. Client API of the approval (T011, T012)
+
+- `npx jest packages/protocol` (in apps/client) with the mock filling settings -> 10 failed (board contract rows, coordinators save shape); tests adapted to the new save result and to mock-only `settings` -> `535 passed`.
+
+## 5. Coordinator settings view (T011, T012)
+
+- Red: `npx jest tests/features/coordination/settings.test` -> every case failed, `Unable to find an element with testID: coordinator-approval-default` / `desk-open-settings`.
+- Green: same command -> `Tests: 14 passed, 14 total`; `npm run typecheck` clean.
+
+## T012 follow-up: tests of the old place
+- Red: 9 tests in coordinatorChoices, coordinatorModels and desk/autoFix looked for the worker line and switch in the details panel.
+- Green: they open the settings view (31/31). e2e specs moved too (not run).
+
+## T012: project added to a coordinator that merges without approval
+- Red: 2 tests, no `approval-confirm` on the edit dialog's save.
+- Green: owner gets the server's preview, confirms, and `confirmation_outdated` asks again; an operator reads `owner_only`.
+
+## T011: the project's approval is the fallback
+- Red: the switch-off dialog did not ask `previewApproval`; no fallback note or names of coordinators with their own.
+- Green: the dialog shows the server's preview (13/13); `update_project` has no confirmation field, so the save is unchanged.
+
+## T013: board, card and Needs-you follow the task's value in force
+- Red: 3 tests; Approve and Withdraw followed the project's value, the board said nothing for a coordinator's own value.
+- Green: `approvalFor`/`mergesUnapproved` in board.ts; board mark with source, card mark where a task differs (95/95 in the three files).
+
+## T003/T004: the settings rows, `Loaded.settings` and the links of a task
+- Red: `tests/orchestrator/settings.rs` did not compile (no `coordination::settings_store`, no `Loaded.settings`).
+- Green: migration 0052, `settings_store.rs`, fixtures `v0052.sql`; `settings::`, `store_migrations::`, `auto_fix::`, `pr_monitors::` 103 passed, 1 ignored (SQLite; no PostgreSQL server here).
+
+## T005, T006, T009, T010: the setting, its guard and its readers
+- Red: `tests/orchestrator/settings*.rs` committed first (0ac5f13d8); they compiled and failed before T009 and T010.
+- Green: 45 orchestrator settings tests passed at T009 (d59535a39). Per-behaviour red output was not kept (pod restarts).
+
+## T014: end to end
+- No red run observed: the Rust case (18f87f546) and `coordinator-settings.spec.ts` were written after the behaviour.
+- Green: the 7 Chromium specs pass; they found Space not choosing a radio of `ChoiceGroup`, fixed in 69682dbd3.

@@ -1,7 +1,7 @@
 // A project's board as the page shows it (#2814, FR-050, FR-051): the columns, their counts and what
 // each item waits for, from the feed's `tasks` and `projectBoards`. The only place in the client that
 // counts, by `holds_slot`: an item paused for the task it comes after holds none (FR-019).
-import type { BlockCause, DecidedHead, FirstLacks, FirstRoom, FlowUnread, FullRoom, Outside, PrRow, ProjectBoard, Snapshot, TaskPhase, TaskRow, TokenReason, WaitCause } from "@micold/protocol";
+import type { BlockCause, DecidedHead, FirstLacks, FirstRoom, FlowUnread, FullRoom, Outside, PrRow, ProjectBoard, SettingInForce, Snapshot, TaskPhase, TaskRow, TokenReason, WaitCause } from "@micold/protocol";
 import type { MessageId } from "../../i18n/catalog";
 
 /** The columns, in board order. `done` also holds the other endings. */
@@ -95,6 +95,25 @@ export function openPrs(snapshot: Pick<Snapshot, "prs"> | null | undefined, task
 
 /** The commits a decision names. */
 export const headsOf = (prs: readonly PrRow[]): DecidedHead[] => prs.map((p) => ({ repository: p.repository, number: p.number, head: p.head_full ?? "" }));
+
+/** What holds for `coordinator` in `project`: its own value, else the project's (#3247, FR-016). */
+export function approvalFor(snapshot: Pick<Snapshot, "coordinators" | "projectBoards"> | null | undefined, coordinator: string, project: string): SettingInForce {
+  const set = snapshot?.coordinators?.find((c) => c.id === coordinator)?.settings?.approval;
+  const own = set?.projects.find((p) => p.project === project);
+  if (own) return own;
+  // Its value also holds for a project it no longer selects and still has tasks in.
+  if (set?.value) return { in_force: set.value, source: { level: "coordinator" } };
+  const required = snapshot?.projectBoards?.find((b) => b.project === project)?.require_approval !== false;
+  return { in_force: required ? "required" : "not_required", source: { level: "project", id: project } };
+}
+
+/** The words for where an approval comes from (#3247, FR-019). */
+export const approvalSourceId = ({ source }: SettingInForce): MessageId =>
+  source.level === "coordinator" ? "coordinatorSettings.source.coordinator" : source.level === "installation" ? "coordinatorSettings.source.installation" : "coordinatorSettings.source.project";
+
+/** Whether `task` merges without approval: the value in force for it, the project's where it has none. */
+export const mergesUnapproved = (board: ProjectBoard | undefined, task: TaskRow): boolean =>
+  task.settings?.approval ? task.settings.approval.in_force === "not_required" : board?.require_approval === false;
 
 /** Why `prs` cannot be approved by this caller, in words; null when they can (FR-041, FR-042). */
 export const approvalObstacle = (isOwner: boolean, prs: readonly PrRow[]): MessageId | null =>

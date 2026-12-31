@@ -152,6 +152,7 @@ const REASONS = [
   "task_finished",
   "not_blocked",
   "on_hold",
+  "owner_only",
   "waits_for_room",
   "held_dependency",
   "not_in_review",

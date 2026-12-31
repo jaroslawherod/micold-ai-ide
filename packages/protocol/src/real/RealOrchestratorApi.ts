@@ -9,7 +9,7 @@ import {
   type ApiErrorCode,
   type BranchRow,
   type ChildRow,
-  type CoordinatorRemoveResult,
+  type CoordinatorRemoveResult, type CoordinatorSaveResult, type CoordinatorSettingChange, type ApprovalChange, type ApprovalConfirmation, type ApprovalPreview,
   type WorkerDiscardResult,
   type TaskPlan, type TaskSteps, type ProjectFlow, type Period, type TokenSubject, type TokenUseView, type TokenRule, type MarkState,
   type AutoFix, type DecidedHead, type TaskDecision, type TaskFeedback, type TaskRow, type FirstRoom,
@@ -1172,8 +1172,18 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return reply.default_models;
   }
 
-  async setCoordinatorProjects(coordinator: string, projects: string[]): Promise<CoordinatorRow> {
-    return this.coordinatorRow({ type: "set_coordinator_projects", coordinator, projects: [...projects] });
+  async setCoordinatorProjects(coordinator: string, projects: string[], confirm?: ApprovalConfirmation): Promise<CoordinatorSaveResult> {
+    return this.coordinatorSave({ type: "set_coordinator_projects", coordinator, projects: [...projects], ...(confirm ? { confirm } : {}) });
+  }
+
+  async setCoordinatorSetting(coordinator: string, change: CoordinatorSettingChange, confirm?: ApprovalConfirmation): Promise<CoordinatorSaveResult> {
+    return this.coordinatorSave({ type: "set_coordinator_setting", coordinator, ...change, ...(confirm ? { confirm } : {}) });
+  }
+
+  async previewApproval(change: ApprovalChange): Promise<ApprovalPreview> {
+    const reply = await this.request({ type: "preview_approval", change });
+    if (reply.type !== "approval_preview") throw new ApiError("internal");
+    return reply.preview;
   }
 
   async startCoordinatorSession(coordinator: string, daemon?: string): Promise<void> {
@@ -1404,6 +1414,13 @@ export class RealOrchestratorApi implements OrchestratorApi {
     const reply = await this.request(ask);
     if (reply.type !== "coordinator") throw new ApiError("internal");
     return reply.coordinator;
+  }
+
+  private async coordinatorSave(ask: Record<string, unknown>): Promise<CoordinatorSaveResult> {
+    const reply = await this.request(ask);
+    if (reply.type === "confirmation_outdated") return { outcome: "confirmation_outdated", preview: reply.preview };
+    if (reply.type !== "coordinator") throw new ApiError("internal");
+    return { outcome: "saved", row: reply.coordinator };
   }
 
   /** A runtime request: its answer is the built runtime view, which can name a pod, so it is dropped; the feed carries the daemon-free state (#2778, FR-007). */

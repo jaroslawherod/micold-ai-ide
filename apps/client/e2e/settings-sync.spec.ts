@@ -4,19 +4,10 @@
 // one goes; one with a stored setting stays, marked placed nowhere, and is deleted after a
 // confirmation. Runs in chromium, firefox and webkit.
 import { expect, test, type Page } from "@playwright/test";
-import { openSettings, signIn } from "./helpers";
+import { addProject, openSettings, signIn } from "./helpers";
 
 const TOOL = "local:/srv/repos/sync-tool";
 const WEB = "remote:github.com/acme-org/sync-web";
-
-async function addProject(page: Page, by: "url" | "path", value: string): Promise<void> {
-  await page.getByTestId("add-project-action").first().click();
-  const dialog = page.getByTestId("add-project-dialog");
-  await dialog.getByRole("radio", { name: by === "url" ? "GitHub URL" : "Path on the daemon" }).click();
-  await page.getByTestId(`add-project-${by}`).fill(value);
-  await dialog.getByRole("button", { name: "Add" }).click();
-  await expect(dialog).toHaveCount(0);
-}
 
 async function forgetProject(page: Page, name: string): Promise<void> {
   await page.getByRole("button", { name: `More actions for ${name}` }).click();

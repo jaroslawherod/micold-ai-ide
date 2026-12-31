@@ -189,7 +189,14 @@ impl World {
         let unit = t.unit.unwrap();
         let registered = self
             .prs
-            .register("c1", &t.task.project, "repo", number, Some(&unit), self.now)
+            .register(
+                &t.task.coordinator,
+                &t.task.project,
+                "repo",
+                number,
+                Some(&unit),
+                self.now,
+            )
             .unwrap();
         let Registered::Monitor(m) = registered else {
             panic!("watched elsewhere");

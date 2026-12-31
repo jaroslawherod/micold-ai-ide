@@ -41,7 +41,7 @@ async fn restart(dir: Arc<tempfile::TempDir>, role: Role) -> Api {
 }
 
 /// Every coordinator in the data directory's store, read off the runtime's thread.
-async fn coordinators(data: &Path) -> Vec<CoordinatorRecord> {
+pub(crate) async fn coordinators(data: &Path) -> Vec<CoordinatorRecord> {
     let data = data.to_path_buf();
     tokio::task::spawn_blocking(move || {
         SqlCoordinatorStore::new(
@@ -94,15 +94,15 @@ pub(crate) async fn register(ws: &mut Ws, projects: &[&str]) {
     }
 }
 
-fn create(id: u64, name: &str, projects: &[&str]) -> Value {
+pub(crate) fn create(id: u64, name: &str, projects: &[&str]) -> Value {
     json!({"id":id,"type":"create_coordinator","name":name,"projects":projects})
 }
 
-fn set(id: u64, coordinator: &str, projects: &[&str]) -> Value {
+pub(crate) fn set(id: u64, coordinator: &str, projects: &[&str]) -> Value {
     json!({"id":id,"type":"set_coordinator_projects","coordinator":coordinator,"projects":projects})
 }
 
-fn made(reply: &Value) -> &str {
+pub(crate) fn made(reply: &Value) -> &str {
     assert_eq!(reply["type"], "coordinator", "{reply}");
     reply["coordinator"]["id"].as_str().expect("an id")
 }

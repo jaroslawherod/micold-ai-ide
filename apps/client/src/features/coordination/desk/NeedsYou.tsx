@@ -15,7 +15,7 @@ import { AppButton, AppCard, AppText } from "../../../ui";
 import { RelativeTime } from "../../../ui/RelativeTime";
 import { AllowNotifications } from "../../sessions/attention/AllowNotifications";
 import { useSnapshot } from "../../platform/sidebar/SnapshotProvider";
-import { mayWithdraw } from "../board";
+import { mayWithdraw, mergesUnapproved } from "../board";
 import { QuestionCard } from "../QuestionCard";
 import { useItemText } from "../useItemText";
 import { needsYouItems, workerTitle, type WaitingItem } from "./derive";
@@ -123,7 +123,7 @@ function OverdueCard({ task, onOpenBoard }: { task: TaskRow; onOpenBoard(): void
   const { wait, decision, error } = useItemText()(task);
   const { orchestrator } = useApi();
   const isOwner = useCallerRole() === "owner";
-  const merges = useSnapshot((s) => s.snapshot?.projectBoards?.find((b) => b.project === task.project)?.require_approval !== false);
+  const board = useSnapshot((s) => s.snapshot?.projectBoards?.find((b) => b.project === task.project));
   const { busy, failure, run } = useRequest();
   return (
     <View testID={`needs-you-review-${task.id}`} role="group" accessibilityLabel={task.title}>
@@ -149,7 +149,7 @@ function OverdueCard({ task, onOpenBoard }: { task: TaskRow; onOpenBoard(): void
             </AppText>
           ) : null}
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
-            {isOwner && merges && mayWithdraw(task) ? (
+            {isOwner && !mergesUnapproved(board, task) && mayWithdraw(task) ? (
               <AppButton emphasis="text" loading={busy} label={t("board.withdraw.short")} accessibilityLabel={t("board.withdraw.of", { title: task.title })} testID={`needs-you-withdraw-${task.id}`} onPress={() => run(() => orchestrator.withdrawApproval(task.id), () => {})} />
             ) : null}
             <AppButton emphasis="tonal" label={t("desk.overdue.board")} accessibilityLabel={t("desk.overdue.boardOf", { title: task.title })} testID={`needs-you-board-${task.id}`} onPress={onOpenBoard} />

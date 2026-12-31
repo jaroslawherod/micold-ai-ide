@@ -11,8 +11,8 @@ const OPENED = ["view", "question", "worker", "drawer", "file"] as const;
 
 const without = (params: Params, ...keys: readonly string[]): Params => Object.fromEntries(Object.entries(params).filter(([k]) => !keys.includes(k)));
 
-/** What the desk shows in the chat's place; the full desk only `state`, the rest being beside it. */
-export const DESK_VIEWS = ["needs", "board", "workers", "queue", "state"] as const;
+/** What the desk shows in the chat's place; the full desk only `state` and `settings`, the rest being beside it. */
+export const DESK_VIEWS = ["needs", "board", "workers", "queue", "state", "settings"] as const;
 export type DeskViewId = (typeof DESK_VIEWS)[number];
 
 export interface DeskAddress {

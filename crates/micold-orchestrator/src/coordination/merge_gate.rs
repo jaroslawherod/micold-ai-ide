@@ -238,7 +238,7 @@ fn withdraw_in(board: &mut Loaded, id: &str, now: i64) -> Result<String, Coordin
     if board.merges_alone(id) {
         return Err(refusal(
             "merges_without_approval",
-            "the project merges without an approval: withdrawing it would not stop the merge",
+            "the item merges without an approval: withdrawing it would not stop the merge",
         ));
     }
     let heads: Vec<String> = d
@@ -492,7 +492,7 @@ struct Claim {
 /// What the claim transaction found.
 enum Next {
     Merge(Claim),
-    /// A project without approval: this draft is made ready first (FR-056).
+    /// No approval is needed: this draft is made ready first (FR-056).
     Ready(String, u64),
     Wait,
 }
@@ -535,7 +535,7 @@ fn step(env: &GateEnv<'_>, id: &str) -> Result<Step, CoordinatorCallError> {
         Next::Merge(claim) => {
             let pr = format!("{}#{}", claim.repository, claim.number);
             let held = (claim.since, pr);
-            let Some(sent) = send(env, &claim, sender) else {
+            let Some(sent) = send(env, id, &claim, sender) else {
                 // GitHub did not fail: the next run starts again at once.
                 env.change(|b| {
                     b.edit_decision(id, |d| {
@@ -549,8 +549,8 @@ fn step(env: &GateEnv<'_>, id: &str) -> Result<Step, CoordinatorCallError> {
     }
 }
 
-/// Checks every condition again on the read just stored, and the project's setting, and claims the
-/// merge. Without an approval the runtime decides here (FR-049), also before it makes a draft ready.
+/// Checks every condition again on the read just stored, and the item's approval in force, and
+/// claims the merge. Without an approval the runtime decides here (FR-049), also before it makes a draft ready.
 fn claim(env: &GateEnv<'_>, id: &str) -> Result<Next, CoordinatorCallError> {
     let now = (env.clock)();
     env.change(|board| {
@@ -593,7 +593,16 @@ fn claim(env: &GateEnv<'_>, id: &str) -> Result<Next, CoordinatorCallError> {
         let Some(head) = head else {
             return Next::Ready(repository, number);
         };
-        board.edit_decision(id, |d| d.merging = Some((now, pr)));
+        // #3247 R8: the audit entry names where the value of this claim came from.
+        let source = board
+            .task(id)
+            .map(|t| board.approval_of(t).source.as_text());
+        board.edit_decision(id, |d| {
+            if d.decision.kind == DecisionKind::Auto {
+                d.approval_source = source;
+            }
+            d.merging = Some((now, pr));
+        });
         Next::Merge(Claim {
             since: now,
             repository,
@@ -623,15 +632,22 @@ fn sender<'a>(env: &GateEnv<'a>, id: &str) -> Result<Option<Sender<'a>>, Coordin
 }
 
 /// Sends the claimed merge while the claim is young: another run takes it over at 60 s, and a
-/// request may take 30. None when it is too old by the time it would go out, or when the claim names
-/// another repository than `sender`, as the item changed in between.
-fn send(env: &GateEnv<'_>, claim: &Claim, sender: Option<Sender<'_>>) -> Option<Sent> {
+/// request may take 30. None when it is too old by the time it would go out, when the claim names
+/// another repository than `sender`, as the item changed in between, or when the runtime's own merge
+/// needs an approval by now (#3247, FR-015).
+fn send(env: &GateEnv<'_>, id: &str, claim: &Claim, sender: Option<Sender<'_>>) -> Option<Sent> {
     let sender = sender.filter(|s| s.repository == claim.repository)?;
     let (target, method) = match sender.with {
         Ok(with) => with,
         Err(reason) => return Some(Sent::Unsent(reason.as_str().to_owned())),
     };
     if (env.clock)() - claim.since > SEND_SECS {
+        return None;
+    }
+    // Read once more, directly before the request; a board that cannot be read sends nothing.
+    let board = env.board().ok()?;
+    let own = |d: &StoredDecision| d.decision.kind == DecisionKind::Auto;
+    if board.decision(id).is_some_and(own) && !board.merges_alone(id) {
         return None;
     }
     let (gh, repo) = (&*target.gh, &target.repo);
@@ -668,6 +684,7 @@ fn record(
         board.edit_decision(id, |d| {
             let by = d.by.clone();
             let kind = d.decision.kind;
+            let source = d.approval_source.clone();
             let at = |h: &&mut DecidedPr| h.key() == claim.1;
             let Some(entry) = d.decision.heads.iter_mut().find(at) else {
                 d.merging = None;
@@ -694,10 +711,15 @@ fn record(
                     merged = Some(Merged {
                         actor: by.map_or(RUNTIME_ACTOR.to_owned(), |(user, _)| user),
                         detail: match kind {
-                            DecisionKind::Auto => format!(
-                                "{}@{} setting: approval before merge is off",
-                                claim.1, entry.head
-                            ),
+                            DecisionKind::Auto => {
+                                let source = source.map(|s| format!(" source={s}"));
+                                format!(
+                                    "{}@{} setting: approval before merge is off{}",
+                                    claim.1,
+                                    entry.head,
+                                    source.unwrap_or_default()
+                                )
+                            }
                             _ => format!("{}@{} approved", claim.1, entry.head),
                         },
                     });

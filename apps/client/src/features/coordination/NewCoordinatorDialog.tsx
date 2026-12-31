@@ -1,10 +1,13 @@
 // New coordinator, and a coordinator's project selection (#2778 US1, FR-002, FR-005): a name and the
 // registry's projects as checkboxes, each with its repository count. An empty name or no project
 // ticked is refused here; every server refusal shows in words and changes nothing. The registry is
-// read once when the dialog opens, never on a timer (FR-041).
+// read once when the dialog opens, never on a timer (FR-041). Adding a project to a coordinator that
+// merges without approval asks its owner first (#3247, FR-012).
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
 import type {
+  ApprovalConfirmation,
+  ApprovalPreview,
   CoordinatorChoicesWire,
   CoordinatorRow,
   CoordinatorView,
@@ -20,9 +23,15 @@ import { Choice } from "../../ui/Choice";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { useRequest } from "../../platform/api/useRequest";
+import { useCallerRole } from "../../platform/api/useMayChange";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
+import { ApprovalConfirm, confirmationOf } from "./settings/ApprovalConfirm";
 
 const CHOICES = ["model", "effort", "worker_model", "worker_effort"] as const;
+
+/** What the owner has to confirm before the save goes through. */
+type Asked = { preview: ApprovalPreview; outdated: boolean };
+type Saved = { row: CoordinatorRow } | { ask: Asked };
 
 export interface NewCoordinatorDialogProps {
   /** Editing an existing coordinator's selection; absent: a new one. */
@@ -52,7 +61,9 @@ export function NewCoordinatorDialog({
   // Whether the user toggled a project: an edit of the model alone leaves the selection be.
   const [touched, setTouched] = useState(false);
   const [local, setLocal] = useState<MessageId | null>(null);
-  const { busy, failure, run } = useRequest();
+  const [asked, setAsked] = useState<Asked | null>(null);
+  const owner = useCallerRole() === "owner";
+  const { busy, failure, run, clear } = useRequest();
   useEffect(() => {
     let current = true;
     orchestrator.listProjectRegistry().then(
@@ -79,6 +90,13 @@ export function NewCoordinatorDialog({
       return next;
     })
   );
+  const send = (confirm?: ApprovalConfirmation) => {
+    const selection = [...ticked].sort();
+    run(
+      async (): Promise<Saved> => (editing ? save(editing, selection, confirm) : { row: await create(selection) }),
+      (result) => ("ask" in result ? setAsked(result.ask) : onDone(result.row)),
+    );
+  };
   const submit = () => {
     if (busy) return;
     if (!editing && name.trim() === "")
@@ -86,8 +104,7 @@ export function NewCoordinatorDialog({
     if (ticked.size === 0 && (!editing || touched || !picksChanged(editing)))
       return setLocal("coordinator.form.noProject");
     setLocal(null);
-    const selection = [...ticked].sort();
-    run(() => (editing ? save(editing, selection) : create(selection)), onDone);
+    send();
   };
   const create = (selection: string[]) =>
     CHOICES.some((k) => choices[k])
@@ -96,11 +113,18 @@ export function NewCoordinatorDialog({
   const picksChanged = (of: CoordinatorView) =>
     CHOICES.some((k) => (choices[k] ?? null) !== (of.choices?.[k] ?? null));
   // Only what changed is sent; a save that changed nothing sends the projects, as before (#2811).
-  const save = async (of: CoordinatorView, selection: string[]) => {
+  const save = async (of: CoordinatorView, selection: string[], confirm?: ApprovalConfirmation): Promise<Saved> => {
     const picked = picksChanged(of);
     const moved = touched && selection.join("\n") !== of.projects.join("\n");
-    const projected = moved || !picked ? await orchestrator.setCoordinatorProjects(of.id, selection) : null;
-    return picked ? orchestrator.setCoordinatorChoices(of.id, choices) : projected!;
+    // An operator is not asked: the server refuses the save and says why.
+    const loosens = owner && of.settings?.approval.value === "not_required" && selection.some((p) => !of.projects.includes(p));
+    if (loosens && !confirm) {
+      const preview = await orchestrator.previewApproval({ kind: "projects", coordinator: of.id, projects: selection });
+      if (preview.needs_confirm) return { ask: { preview, outdated: false } };
+    }
+    const projected = moved || !picked ? await orchestrator.setCoordinatorProjects(of.id, selection, confirm) : null;
+    if (projected?.outcome === "confirmation_outdated") return { ask: { preview: projected.preview, outdated: true } };
+    return { row: picked ? await orchestrator.setCoordinatorChoices(of.id, choices) : projected!.row };
   };
   const pickers = (testID: string, model: "model" | "worker_model", effort: "effort" | "worker_effort") => (
     <SessionChoicePickers
@@ -119,6 +143,23 @@ export function NewCoordinatorDialog({
   };
   const shown = local ?? failure;
   const none = projects !== undefined && projects.length === 0;
+  // In place of the form, which keeps what was entered for when it is dismissed.
+  if (asked)
+    return (
+      <ApprovalConfirm
+        preview={asked.preview}
+        added
+        outdated={asked.outdated}
+        busy={busy}
+        failure={failure && t(failure)}
+        onConfirm={() => send(confirmationOf(asked.preview))}
+        onDismiss={() => {
+          if (busy) return;
+          clear();
+          setAsked(null);
+        }}
+      />
+    );
   return (
     <AppDialog
       visible

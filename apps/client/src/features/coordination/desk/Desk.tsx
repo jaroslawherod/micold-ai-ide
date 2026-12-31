@@ -25,6 +25,7 @@ import { composerState } from "../coordinatorCauseKey";
 import { NewCoordinatorDialog } from "../NewCoordinatorDialog";
 import { useCoordinatorTab, type CoordinatorTab } from "../useCoordinatorTab";
 import { useCoordinatorDrawer } from "./CoordinatorList";
+import { CoordinatorSettings } from "../settings/CoordinatorSettings";
 import { DeskChat } from "./DeskChat";
 import { useDeskBar } from "./DeskHeader";
 import { DeskNotifiers } from "./DeskNotifiers";
@@ -148,13 +149,14 @@ function usePaneWidth(): number {
 type Layout = "phone" | "compact" | "full";
 
 /** Which views a layout has: the full desk shows them all at the side or in a tab but `state`, compact has tabs for two. */
-const VIEWS: Record<Layout, readonly DeskViewId[]> = { phone: DESK_VIEWS, compact: ["needs", "queue", "state"], full: ["state"] };
+const VIEWS: Record<Layout, readonly DeskViewId[]> = { phone: DESK_VIEWS, compact: ["needs", "queue", "state", "settings"], full: ["state", "settings"] };
 const VIEW: Record<DeskViewId, { label: MessageId; icon: string }> = {
   needs: { label: "coordinator.page.needsYou", icon: "bell-outline" },
   board: { label: "needsYou.tabs.board", icon: "view-column-outline" },
   workers: { label: "needsYou.tabs.children", icon: "account-group-outline" },
   queue: { label: "desk.queue.title", icon: "format-list-numbered" },
   state: { label: "state.title", icon: "file-document-outline" },
+  settings: { label: "coordinatorSettings.title", icon: "cog-outline" },
 };
 
 function useDeskLayout(): Layout {
@@ -225,7 +227,7 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
     <StateView coordinator={c.id} file={address.file} onOpen={address.openFile} onBack={address.closeFile} />
   ) : view ? (
     <DeskView key={view} title={t(VIEW[view].label)}>
-      {{ needs, board, workers, queue }[view]}
+      {{ needs, board, workers, queue, settings: <CoordinatorSettings coordinator={c} /> }[view]}
     </DeskView>
   ) : chat ? (
     <>
