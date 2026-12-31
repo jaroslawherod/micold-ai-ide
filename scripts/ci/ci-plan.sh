@@ -33,7 +33,7 @@
 #   crates       changed workspace crates plus their reverse dependencies (path dependencies, dev included).
 #                Whole workspace: any micold-rust path outside a crate (Cargo.lock, Cargo.toml, toolchain,
 #                clippy.toml, .cargo/**, deploy/**, ...) or a build.rs in a crate. A path only the shell
-#                suites read (scripts/**, site/**, evals/**, .claude/**, docs/user-guide/**) selects no
+#                suites read (scripts/**, site/**, evals/**, .claude/**, docs/user-guide/**, docs/admin-guide/**) selects no
 #                crate unless a file under crates/ names it or its file name (#2463). flow/** selects the two
 #                crates whose tests read it, micold-core and micold-orchestrator (#3060).
 #   run_lint     crates is not empty.   run_mutants: a .rs file changed.
@@ -231,7 +231,7 @@ for p in "${paths[@]}"; do
     case "$p" in
       apps/client/* | ci/*) ;;
       flow/*) changed_crates+=("micold-core" "micold-orchestrator") ;;
-      scripts/* | site/* | evals/* | .claude/* | docs/user-guide/*)
+      scripts/* | site/* | evals/* | .claude/* | docs/user-guide/* | docs/admin-guide/*)
         if crate_reads "$p"; then whole_rust=true; notes+=("a crate names $p"); fi ;;
       *) whole_rust=true ;;
     esac

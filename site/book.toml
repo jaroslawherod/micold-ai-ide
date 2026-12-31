@@ -34,7 +34,7 @@ git-repository-url = "https://github.com/jaroslawherod/micold-ai-ide"
 # fails the render rather than the icon.
 git-repository-icon = "fab-github"
 # `edit-url-template` is deliberately absent. mdBook fills its `{path}` from the tree it rendered,
-# which here is the staging copy — so the best it can produce is `site/build/src/daemon.md`, a path
+# which here is the staging copy — so the best it can produce is `site/build/src/install.md`, a path
 # that exists on the machine that built the site and in no commit. Both source links are therefore
 # rendered from `{{ path }}` directly: the pencil in the app bar in `theme/index.hbs`, pointing at
 # the default branch because a reader who spots a typo wants the file they can change; and the
@@ -57,11 +57,6 @@ runnable = false
 enable = true
 limit-results = 20
 use-boolean-and = true
-
-# The design notes are records, not the guide. Indexed, their long pages outrank the guide page a
-# reader names in the search box (FR-026).
-[output.html.search.chapter]
-"design" = { enable = false }
 
 [output.html.fold]
 enable = true

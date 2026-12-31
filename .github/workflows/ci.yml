@@ -1263,8 +1263,8 @@ jobs:
           scripts/checks/check-doc-set-complete.sh "origin/${{ github.base_ref }}" HEAD
       - name: Required user-guide docs exist
         run: |
-          test -f docs/user-guide/kubernetes-daemons.md
-          test -f docs/user-guide/web-client.md
+          test -f docs/admin-guide/kubernetes-daemons.md
+          test -f docs/user-guide/coordinators.md
       - name: Required developer docs exist
         run: |
           # Feature 023 is developer-facing, so Principle VII is satisfied here rather than in the

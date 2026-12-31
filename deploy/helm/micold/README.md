@@ -56,7 +56,7 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `image.tag` | the chart's `appVersion` | CI and the kind harness use `dev` |
 | `image.pullPolicy` | `IfNotPresent` | |
 | `state.mode` | `file` | `file` or `postgres` (needs exactly one of `postgres.enabled`, `database.existingSecret` and `cloudnativepg.enabled`); anything else fails to render |
-| `provisioner.enabled` | `false` | `true`: the orchestrator may create daemon pods in `provisioner.namespace` (#1957). Renders a ServiceAccount `<release>-provisioner` (the orchestrator pod uses it and mounts its token), a `Role` and a `RoleBinding`. Needs `state.mode=postgres`, `orchestrator.enroll.enabled` and `link.enabled`; without them it fails to render (the orchestrator mints the daemons' enrollment tokens and they dial the link Service). Off, none of these exist. On, the orchestrator makes one daemon for the users by itself, which, with the `crd` backend, takes one of the template's `maxInstances` places and the size of its `coordinator` entry, and with the `pod` backend 2 CPU and 4 GiB of memory ([provisioned daemons](../../../docs/user-guide/provisioned-daemons.md#the-daemon-that-is-made-by-itself)) |
+| `provisioner.enabled` | `false` | `true`: the orchestrator may create daemon pods in `provisioner.namespace` (#1957). Renders a ServiceAccount `<release>-provisioner` (the orchestrator pod uses it and mounts its token), a `Role` and a `RoleBinding`. Needs `state.mode=postgres`, `orchestrator.enroll.enabled` and `link.enabled`; without them it fails to render (the orchestrator mints the daemons' enrollment tokens and they dial the link Service). Off, none of these exist. On, the orchestrator makes one daemon for the users by itself, which, with the `crd` backend, takes one of the template's `maxInstances` places and the size of its `coordinator` entry, and with the `pod` backend 2 CPU and 4 GiB of memory ([daemons](../../../docs/admin-guide/kubernetes-daemons.md)) |
 | `provisioner.namespace` | `""` | The one sessions namespace. Empty uses the release namespace |
 | `provisioner.advertiseUrl` | `""` | The in-cluster URL provisioned daemons dial; sets `MICOLD_PROVISION_ADVERTISE_URL`. Empty derives the link Service URL (`https://<release>-orchestrator-link.<namespace>.svc:<link.port>`) |
 | `provisioner.crd.onUnlinked` | `replace` | a coordinator's daemon unlinked for longer than `provisioner.crd.relinkSeconds` (`180`) is replaced by a new one; `keep` never replaces one for being unlinked (`deploy/environments/local/micold.yaml` sets it) |
@@ -115,7 +115,7 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `web.service.nodePort` | `0` | not `0`: the web Service is a `NodePort` on this node port; refused with `networkPolicy.enabled` |
 | `daemons.image` | `""` | the image of provisioned daemons (`packaging/orchestrator/Dockerfile --target daemon`: a shell and git); empty uses the orchestrator image, which has neither. A `daemonTemplates` entry's `image` overrides it. With `provisioner.backend=pod` the image of the template named by `provisioner.crd.template`, else this one, is given to the orchestrator as `MICOLD_PROVISION_POD_IMAGE` |
 | `daemons.env` | `[]` | extra environment of each provisioned daemon's container (tests only); a template's own `env` replaces it |
-| `workerLimits.memory.min` / `max` | `1Gi` / `12Gi` | the smallest and the largest memory a project may give its workers, at least `64Mi`; a `min` above its `max` is refused ([daemon templates](../../../docs/user-guide/daemon-templates.md)); written into every `DaemonTemplate`. A changed limit restarts nothing |
+| `workerLimits.memory.min` / `max` | `1Gi` / `12Gi` | the smallest and the largest memory a project may give its workers, at least `64Mi`; a `min` above its `max` is refused ([size and limits](../../../docs/admin-guide/kubernetes-daemons.md#size-and-limits)); written into every `DaemonTemplate`. A changed limit restarts nothing |
 | `workerLimits.cpu.min` / `max` | `500m` / `8` | the same for the processor, between `50m` and `64` |
 | `resources` | `{}` | the orchestrator container's requests and limits |
 
@@ -185,7 +185,7 @@ TCP 443, and to what `networkPolicy.daemons.exceptions` names; nobody may open o
 `192.168.0.0/16`, `100.64.0.0/10`, `169.254.0.0/16` and the ranges of `clusterCIDRs` stay closed on 443 too. It goes with node ports and without
 `networkPolicy.enabled`, and changing it restarts no pod. The values of an older release render as off (`--reuse-values`). It does not stop data
 sent to a public site on 443 or in DNS lookups, and it filters addresses, not names;
-[the guide](../../../docs/user-guide/kubernetes-install.md#limit-coordinator-and-worker-pods) has the whole list, the exceptions that
+[the guide](../../../docs/admin-guide/kubernetes-install.md#limit-coordinator-and-worker-pods) has the whole list, the exceptions that
 some clusters need and how to read the check. This tells whether the cluster really enforces it (Helm 3.18 or newer; release and namespace `micold`):
 
 ```sh
