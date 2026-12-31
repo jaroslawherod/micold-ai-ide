@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-ituxf5
 started: 2026-12-31
 phase: spec
-next_step: "Dispatch round 2 of the spec review (scoped, sonnet) with /tmp/scratch-3062/spec-review-2-prompt.txt, then the clarify unit"
+next_step: "Dispatch round 3 of the spec review (scoped, sonnet, the last counted round) with /tmp/scratch-3062/spec-review-3-prompt.txt, then the clarify unit"
 prs: []
 milestones: []
 tasks:
@@ -75,6 +75,24 @@ decisions:
     answer: "Yes, for one bug or chore run and one feature milestone run after the move; the milestones of this feature that follow the move count"
     by: agent-resolved
     evidence: "spec.md, What is proved where; the issue waits for the two board runs anyway"
+  - id: D9
+    phase: spec
+    question: "How do the milestones of a feature follow each other on the board?"
+    answer: "One task at a time: the hand-off names the next milestone and the coordinator queues it. `after` is not used, so the runtime does not change (FR-007)"
+    by: agent-resolved
+    evidence: "specs/2814-kanban-phase-capacity/spec.md, FR-017; crates/micold-core/src/coordination/board.rs, Item::after"
+  - id: D10
+    phase: spec
+    question: "Does a failure after a repeat count toward the limit of failed attempts?"
+    answer: "Yes, as today; the board's limit wins over the repeats (FR-009). Only option A of the open marker would change the runtime"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/coordination/board.rs, apply_to; specs/2814-kanban-phase-capacity/spec.md, FR-018 and FR-035"
+  - id: D11
+    phase: spec
+    question: "Who updates and closes an epic, and when are its acceptance lines checked?"
+    answer: "The hand-off that closes an issue of the epic; the acceptance lines with the last one (FR-027). The plan task is the named exception to #3060 FR-029"
+    by: agent-resolved
+    evidence: "tasks/issue.md, Done; scripts/autopilot/issue.sh, epic_after_done"
 reviews:
   - review: Spec review
     round: 1
@@ -82,7 +100,13 @@ reviews:
     snapshot: "79df171309d6923727c16a34f218ae64f079896b:98766b00cf977ae515984da9c8991e856df8a138"
     head: a219321fd9fc988a8947b4b5926101db849b2887
     verdict: "CHANGES: 5 MAJOR, 3 MINOR, all fixed"
+  - review: Spec review
+    round: 2
+    scope: design
+    snapshot: "d8a1ff2911fe37d5c7568f71d1285ed556566b4e:eee73b336062be0dbdea5fad90dd67128abb1929"
+    head: 1938824bf49ab25b1f571c009464e294649f1a3b
+    verdict: "CHANGES: 3 MAJOR, 1 MINOR, all fixed"
 declined: []
-handover: "Round 1 findings F1 to F8 are fixed in spec.md and pushed. Next: round 2 of the spec review (scoped to the fix diff, sonnet; prompt in /tmp/scratch-3062/spec-review-2-prompt.txt), record its verdict; then the clarify unit takes the two markers (FR-004, FR-009; FR-009 is the owner's decision D7 of #2675)."
+handover: "Round 2 findings F1 to F4 are fixed in spec.md and pushed. Next: round 3 of the spec review (scoped to the fix diff since snapshot d8a1ff2911fe37d5c7568f71d1285ed556566b4e:eee73b336062be0dbdea5fad90dd67128abb1929, sonnet, last counted round; a BLOCKER or MAJOR there is an escalation), record its verdict; then the clarify unit takes the two markers (FR-004, FR-009; both go to the owner, FR-009 is D7 of #2675)."
 escalation: None.
 followups: []
