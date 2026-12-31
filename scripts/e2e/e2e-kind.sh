@@ -255,6 +255,7 @@ for i in "${!par_pids[@]}"; do
 done
 [ "$par_rc" -eq 0 ] || { mkdir -p "$log_dir"; cp "$par_dir"/*.log "$log_dir"/ 2>/dev/null || true; exit 1; }
 rm -rf "$par_dir"; par_dir=""
+kind_mirror_docker_hub "$cluster" || exit 1
 kind_load_image "$cluster" "$IMAGE"
 if [ "$want_tokens" = 1 ] || [ "$want_prov" = 1 ] || [ "$want_lis" = 1 ] || [ "$want_workers" = 1 ]; then
   kind_load_image "$cluster" "$DAEMON_IMAGE"

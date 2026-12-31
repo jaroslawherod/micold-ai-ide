@@ -130,4 +130,46 @@ for c in "img:1=docker.io/library/img:1" "img=docker.io/library/img:latest" "org
   check "containerd_ref ${c%%=*}" "${c#*=}" "$(bash -c ". '$ROOT/scripts/lib/container-runtime.sh'; containerd_ref '${c%%=*}'")"
 done
 
+# kind_mirror_docker_hub (#3351): every node of the cluster gets a hosts.toml for docker.io.
+mkdir "$tmp/mirror"
+cat >"$tmp/mirror/kind" <<'STUB'
+#!/usr/bin/env bash
+[ -z "${NODES:-}" ] || printf '%s\n' $NODES
+STUB
+cat >"$tmp/mirror/docker" <<'STUB'
+#!/usr/bin/env bash
+echo "docker $*" >>"$STUB_LOG"
+case "$*" in
+  *"config dump"*) exit "${DUMP_RC:-0}" ;;
+  *hosts.toml*) cat >"$STUB_LOG.$3" ;;
+esac
+STUB
+chmod +x "$tmp/mirror/kind" "$tmp/mirror/docker"
+ln -s "$(command -v bash)" "$tmp/mirror/bash"
+# mirror <env...>: kind_mirror_docker_hub c; output in $tmp/mirror.out, exit code in rc.
+mirror() {
+  : >"$tmp/log"
+  env -i PATH="$tmp/mirror:$tmp/base" STUB_LOG="$tmp/log" "$@" bash -c \
+    "set -euo pipefail; . '$ROOT/scripts/lib/container-runtime.sh'; CONTAINER_RT=docker; kind_mirror_docker_hub c" >"$tmp/mirror.out" 2>&1 && rc=0 || rc=$?
+}
+mirror NODES="c-control-plane c-worker"
+if [ "$rc" = 0 ] && for n in c-control-plane c-worker; do
+  grep -qxF 'server = "https://registry-1.docker.io"' "$tmp/log.$n" && grep -qxF '[host."https://mirror.gcr.io"]' "$tmp/log.$n" || exit 1
+done; then pass "every node pulls docker.io through the mirror, Docker Hub staying the fallback"
+else fail "mirror: rc=$rc $(cat "$tmp/mirror.out" "$tmp/log")"; fi
+mirror
+if [ "$rc" != 0 ] && grep -q "names no node of cluster c" "$tmp/mirror.out"; then pass "a cluster with no node fails the mirror step"
+else fail "no node: rc=$rc $(cat "$tmp/mirror.out")"; fi
+mirror NODES=c-control-plane DUMP_RC=1
+if [ "$rc" != 0 ] && grep -q "does not read /etc/containerd/certs.d" "$tmp/mirror.out" && ! grep -q hosts.toml "$tmp/log"
+then pass "a containerd that would not read hosts.toml fails the mirror step"
+else fail "no config_path: rc=$rc $(cat "$tmp/mirror.out" "$tmp/log")"; fi
+
+# Every script that creates a cluster and deploys into it sets the mirror up (e2e-kind-local.sh's one
+# `kind create` is B3's cluster, which `up` must refuse: nothing is pulled into it).
+for f in e2e/e2e-kind.sh e2e/e2e-kind-prod.sh e2e/e2e-kind-policy.sh local-stack/local-stack-kind.sh; do
+  if grep -q 'kind_mirror_docker_hub "\$' "$ROOT/scripts/$f"; then pass "$f mirrors docker.io"
+  else fail "$f creates a cluster without the docker.io mirror"; fi
+done
+
 exit "$failures"
