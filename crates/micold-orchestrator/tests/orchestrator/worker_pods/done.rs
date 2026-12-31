@@ -182,6 +182,18 @@ impl Stand {
         rows.find(|w| w.unit == unit).unwrap()
     }
 
+    /// Close the unit of `row`, whose work is unsaved, and wait until its pod is kept: what `close_unit`
+    /// said of the pod. That is `checking` when the check outlasts its answer, as on a loaded machine
+    /// (#3331).
+    pub(super) async fn close_kept(&self, office: &Office, row: &WorkerRecord) -> String {
+        let said = self.close(office, row).await["pod"].clone();
+        let said = said.as_str().unwrap().to_owned();
+        assert!(["kept", "checking"].contains(&said.as_str()), "{said}");
+        let kept = |w: &WorkerRecord| w.state == WorkerState::Kept && w.unsaved.is_some();
+        self.row_that(&row.unit, "its pod is kept", kept).await;
+        said
+    }
+
     pub(super) async fn is_away(&self, row: &WorkerRecord) -> WorkerRecord {
         let away = |w: &WorkerRecord| w.pod == PodAt::Away;
         self.row_that(&row.unit, "its pod is given back", away)
