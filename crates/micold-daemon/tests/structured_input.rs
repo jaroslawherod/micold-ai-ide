@@ -2196,6 +2196,9 @@ async fn a_message_sent_now_in_a_turn_of_the_clis_own_is_received_after_it() {
     let dir = project.path();
     let (state, id) = started(dir, &structured::receipting());
     let (mut window, waiting) = waiting_behind_m1(&state, dir, id, &["q1", "q2"]).await;
+    // The stand-in must have started m1: before that it takes `own-turn` for the turn open now,
+    // leaves m1 queued and ignores the interrupt.
+    received_is(dir, &["m1"]).await;
     std::fs::write(dir.join("own-turn"), "").unwrap();
     let seen = window.sees(id, "busy", Seen::busy).await;
     let (turn, _) = busy_with(&seen).expect("busy");
@@ -2206,6 +2209,11 @@ async fn a_message_sent_now_in_a_turn_of_the_clis_own_is_received_after_it() {
         "q1",
     );
     delivered_is(dir, &["m1", "q1"]).await;
+    // q1 is queued behind the CLI's own turn before that turn ends.
+    stand_in_has("q1 queued", || {
+        structured::queued_texts(dir) == ["m1", "q1"]
+    })
+    .await;
     std::fs::remove_file(dir.join("own-turn")).unwrap();
     received_is(dir, &["m1", "q1"]).await;
     let seen = window

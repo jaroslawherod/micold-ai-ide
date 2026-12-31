@@ -98,7 +98,7 @@ see it back with the last size and the project's value unchanged; on kind, `t10`
 - [X] T036 [US3] Write failing jest tests in `apps/client/tests/features/coordination/proposalBody.test.tsx`: *room* and *not known* a muted mark; *no room* a warning banner that says it can still be confirmed, a worker would wait and can go on at its last size, and that it holds for now; loading; failed with retry; Confirm and Decline never disabled; asked on open and every 60 s; no line for a smaller size or another proposal
 - [X] T037 [US3] Write failing cases for the *no room* and *not known* proposals in `apps/client/e2e/coordinator-workers.spec.ts`
 - [X] T038 [US3] Implement `client/ProposalRoom.tsx` (new) and place it in `client/ProposalBody.tsx` by the "affects" line, with texts in `apps/client/src/i18n/en.json` and `pl.json`, after a wide and narrow mockup
-- [X] T039 [US3] Describe the three answers in `docs/user-guide/projects.md`, and that with today's rights "there is room" does not appear
+- [X] T039 [US3] Describe the three answers in `docs/user-guide/coordinators.md`, and that with today's rights "there is room" does not appear
 
 **Checkpoint**: all stories work.
 
