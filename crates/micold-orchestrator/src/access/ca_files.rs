@@ -80,7 +80,7 @@ pub fn load_or_create(
         _ => {
             return Err(io::Error::other(format!(
                 "{} holds only one of {CA_CERT} and {CA_KEY}; restore both from a backup \
-                 (docs/user-guide/orchestrator-ca.md) rather than let a new CA replace it",
+                 (docs/admin-guide/kubernetes-install.md) rather than let a new CA replace it",
                 dir.display()
             )))
         }

@@ -169,7 +169,7 @@ fn the_real_binary_refuses_another_or_a_missing_runtime_with_exit_2_before_it_bi
         assert!(
             stderr.contains(&format!(
                 "unsupported runtime \"{shown}\": Kubernetes is the only runtime (see \
-                 docs/user-guide/kubernetes-daemons.md)"
+                 docs/admin-guide/kubernetes-daemons.md)"
             )),
             "{config:?}: {stderr}"
         );

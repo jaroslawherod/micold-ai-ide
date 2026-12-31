@@ -2,7 +2,7 @@
 //! sessions run on it, written beside the lock file whenever the count changes, and where its
 //! orchestrator link stands (#1725, FR-012), rewritten whenever that changes.
 //!
-//! It is how an operator inside the pod reads the link's state (`docs/daemon.md`). It is written
+//! It is how an operator inside the pod reads the link's state. It is written
 //! atomically; a crash leaves the file of the dead process behind, so compare its pid.
 
 use std::io;

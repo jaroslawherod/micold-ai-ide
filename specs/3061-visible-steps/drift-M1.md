@@ -79,3 +79,10 @@ The short forms that the script calls missing: `orch-tests/flow_worker.rs`, `cor
   that skips the review from the fake GitHub or the stand that they share with the files that changed.
 - `crates/micold-e2e/tests/workers/flow/rules.json` (T022): its walk reports after the review already.
 - `flow_refusal_e2e.rs`, `data-model.md`, `contracts/steps.md`, `contracts/tools-and-client.md`: a task refers to them.
+
+Found at close (`plan-drift.sh` against `551f5da0d`):
+
+| Path | Why |
+|---|---|
+| `apps/client/tests/features/coordination/board.test.tsx`, `apps/client/tests/support/taskMenu.ts` | the card's menu has **Steps** (T028): existing tests open it |
+| `crates/micold-core/src/platform/client_api/mod.rs`, `crates/micold-core/src/platform/client_api/task_steps.rs` | the types of the new request (T012) |

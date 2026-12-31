@@ -91,7 +91,7 @@ advice() {
 Constitution Principle VII: a user-facing feature is not done until its documentation exists, and
 the Documentation gate requires the guide to be updated in the same pull request.
 
-Either update the page in docs/user-guide/ that this change makes wrong, or -- if it genuinely
+Either update the page in docs/user-guide/ or docs/admin-guide/ that this change makes wrong, or -- if it genuinely
 changes nothing a reader of the guide would notice -- apply the `docs-not-needed` label and push
 again. The label is a decision somebody signs, not a way to make the check quiet.
 EOF

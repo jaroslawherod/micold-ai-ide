@@ -730,6 +730,12 @@ async fn serve_queue(
     if tool == "start_task" {
         let task = args_of(&args)?;
         let task = text_arg(&task, "task")?.to_owned();
+        // Whatever comes of it, what was offered is new to the coordinator again (#3230 FR-015).
+        let (store, coordinator) = (Arc::clone(&coordination), id.as_str().to_owned());
+        let dropped = tokio::task::spawn_blocking(move || store.queue.forget_offers(&coordinator));
+        if let Ok(Err(error)) = dropped.await {
+            tracing::warn!(%error, "start_task: offers of room not removed");
+        }
         let started = start_task::run(shared, coordination, directory, id, rows, task).await?;
         return Ok(started.to_string());
     }

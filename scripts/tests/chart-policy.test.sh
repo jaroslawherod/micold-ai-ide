@@ -369,7 +369,7 @@ told "enforced: Helm's output and status, no verdict of its own" 0 "ok: a daemon
 told "not restricted: the pod's line is the verdict" 1 "NOT RESTRICTED: a daemon pod reached 10.1.2.3:8080" no
 told "a test pod that does not start prints no line: the command says that the test did not work" 1 "Pod rel1-policy-check-before pending" yes
 told "a test pod that does not finish: the same" 1 "Pod rel1-policy-check-daemon running" yes
-for doc in docs/user-guide/kubernetes-install.md deploy/helm/micold/README.md; do
+for doc in docs/admin-guide/kubernetes-install.md deploy/helm/micold/README.md; do
   # The documents name the release and the namespace micold; the rest is the notes' text.
   grep 'helm test' "$ROOT/$doc" | sed 's/^ *//; s/helm test micold -n micold /helm test rel1 -n ns1 /' >"$work/doc-command"
   [ -s "$work/command" ] && cmp -s "$work/doc-command" "$work/command" && ok "$doc has the same command" || fail "$doc has the same command"
