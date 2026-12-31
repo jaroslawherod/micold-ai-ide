@@ -11,7 +11,7 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-djknn9
 started: 2026-12-31
-phase: milestone
+phase: milestones
 next_step: "reviews A and B of stage S4, then the pull request of M1 with the label run-e2e"
 prs:
   - pr: 3320
@@ -277,13 +277,13 @@ decisions:
     by: agent-resolved
     evidence: "speckit-analyze findings C1, F1 to F7"
   - id: D25
-    phase: implement
+    phase: milestones
     question: "What does the move drop (T039, US5 scenario 4)?"
     answer: "Nothing: boardless runs keep every file until M4, and the pointer files still serve runs that began before the split of the skill; `dropped` is empty"
     by: agent-resolved
     evidence: ".claude/skills/speckit-autopilot/moved.toml; phases/1-spec.md; spec FR-019"
   - id: D26
-    phase: implement
+    phase: milestones
     question: "Which bug runs make the baseline (T044)?"
     answer: "None of the flow bug has its tokens recorded; one bugfix run (#2726) and five feature runs do"
     by: agent-resolved
