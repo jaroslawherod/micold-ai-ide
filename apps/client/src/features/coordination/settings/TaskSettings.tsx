@@ -31,7 +31,12 @@ function Refocus({ busy, pending, target }: { busy: boolean; pending: RefObject<
 /** The dialog of the task with this id; gone once it ended. */
 export function TaskSettings({ task: id, onClose }: { task: string; onClose(): void }) {
   const task = useSnapshot((s) => s.snapshot?.tasks?.find((one) => one.id === id));
-  return task && !isEnded(task) ? <OpenTaskSettings task={task} onClose={onClose} /> : null;
+  const open = task !== undefined && !isEnded(task);
+  // Closed for good, so that a retry of the task does not bring it back unasked.
+  useEffect(() => {
+    if (!open) onClose();
+  }, [open, onClose]);
+  return open ? <OpenTaskSettings task={task} onClose={onClose} /> : null;
 }
 
 function OpenTaskSettings({ task, onClose }: { task: TaskRow; onClose(): void }) {
