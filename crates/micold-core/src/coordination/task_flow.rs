@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use crate::platform::client_api::project_flow::PromptForm;
 use crate::platform::protocol::hashing::sha256_hex;
 
 /// The newest format of a bundle and of a context that this release reads. It reads every earlier one.
@@ -41,18 +42,6 @@ impl std::fmt::Display for Unusable {
             Self::Malformed(why) => write!(f, "{why}"),
         }
     }
-}
-
-/// The form of a project's `.micold/prompts/worker.md`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PromptForm {
-    /// The project has none.
-    None,
-    /// It goes behind the runtime's text.
-    Addition,
-    /// It takes the place of the runtime's text.
-    Replacement,
 }
 
 /// A project's text for its workers; its placeholders are not filled.

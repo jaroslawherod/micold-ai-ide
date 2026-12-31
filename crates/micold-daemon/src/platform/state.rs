@@ -11846,6 +11846,7 @@ impl DaemonState {
             hold,
             queue,
             handed: Some(handed),
+            interrupt_and_send: true,
         })
     }
 
@@ -12300,6 +12301,49 @@ impl DaemonState {
         drop(guard);
         self.after_turn_activity(activity);
         Ok(delivery)
+    }
+
+    /// **Interrupt and send now** from any window (#3218 FR-011 to FR-015), in one lock section:
+    /// refused, and nothing changed, as [`SessionInput::interrupt_and_send`] refuses, and as
+    /// [`Self::send_now`] when the process does not run. The interrupt to write when one was
+    /// asked, and the delivery the step made, both off the lock.
+    pub fn interrupt_and_send(
+        &self,
+        session: SessionId,
+        turn: micold_core::sessions::structured::TurnId,
+        entry: QueueEntryId,
+    ) -> Result<(Option<PendingInterrupt>, Option<Delivery>), QueueRefusal> {
+        let mut guard = self.lock();
+        let inner = &mut *guard;
+        let child = Self::structured_child(inner, session).filter(|child| child.is_running());
+        let (child, ask) = {
+            let mut queues = inner.queues.lock();
+            let held = queues.held();
+            let Some(child) = child else {
+                let why = if held {
+                    QueueRefusal::Held
+                } else {
+                    QueueRefusal::Refused(UserMessageRefusal::NotRunning)
+                };
+                return Err(why);
+            };
+            let input = queues.entry(session);
+            let ask = input.interrupt_and_send(turn, entry, held, &mut child.turn())?;
+            (child, ask)
+        };
+        let (delivery, activity) = Self::after_queue_change(inner, session);
+        drop(guard);
+        self.after_turn_activity(activity);
+        let pending = ask.map(|ask| {
+            let asked = AskedInterrupt {
+                session,
+                process: child.serial(),
+                turn,
+                ask,
+            };
+            PendingInterrupt { child, asked }
+        });
+        Ok((pending, delivery))
     }
 
     /// **Send queued** from any window (#941 FR-022): the hold cleared once and the head delivered

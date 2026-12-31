@@ -73,6 +73,37 @@ describe("orchestrator project registry (#2126 M4)", () => {
   });
 });
 
+// #3061 FR-019: what the flow is read from can change while the settings are open: the project's repositories and
+// the saved token that reads them. The group reads again then, and only then.
+describe("the flow is read again (#3061)", () => {
+  beforeEach(() => localeStore.getState().setLocale("en"));
+
+  it("when the project's token or repositories change, also from another window, and at no other save", async () => {
+    const mock = createMockApi();
+    const flow = jest.spyOn(mock.api.orchestrator, "getProjectFlow");
+    await openSettings(mock);
+    const readings = () => flow.mock.calls.filter(([project]) => project === APP).length;
+    const readAgain = async (change: () => Promise<unknown>) => {
+      const before = readings();
+      await change();
+      await act(async () => {});
+      return readings() > before;
+    };
+    expect(readings()).toBe(1);
+
+    expect(await readAgain(() => press(screen.getByRole("button", { name: "Use token a for app" })))).toBe(true);
+    await press(screen.getByRole("button", { name: "Replace token a" }));
+    await type("New value for a", "github_pat_new");
+    expect(await readAgain(() => press(screen.getByRole("button", { name: "Save token a" })))).toBe(true);
+    // Another window adds a repository: the feed tells it.
+    expect(await readAgain(() => act(async () => void (await mock.api.orchestrator.addProjectRepository(APP, "https://github.com/acme-org/lib", "trunk"))))).toBe(true);
+    expect(await readAgain(() => press(screen.getByRole("button", { name: "Make lib the harness" })))).toBe(true);
+
+    await type("Variable name for app", "SECRET_PROBE");
+    expect(await readAgain(() => press(screen.getByRole("button", { name: "Add variable to app" })))).toBe(false);
+  });
+});
+
 // #2175 T107a (US13, FR-044, FR-045, FR-047, FR-048): a project's environment allowlist, the
 // received-names view and the upgrade notice, in en and pl.
 describe("environment allowlist (#2175)", () => {

@@ -17,7 +17,7 @@ for topic in "Principles" "Spacing scale" "Type scale and roles" "Radius and ele
   grep -q "^#\+ $topic" "$doc" || bad "$doc has no section '$topic'"
 done
 
-for f in CLAUDE.md docs/development/client.md docs/development/client-theme.md; do
+for f in CLAUDE.md docs/development/client.md; do
   grep -q "ui-design-rules" "$f" || bad "$f does not link ui-design-rules"
 done
 grep -q "development/ui-design-rules.md" docs/SUMMARY.md || bad "docs/SUMMARY.md has no entry for the rules doc"

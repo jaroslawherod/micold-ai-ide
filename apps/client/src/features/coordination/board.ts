@@ -225,6 +225,7 @@ export const FLOW_UNREAD_KEY: Record<FlowUnread, MessageId> = {
   not_found: "board.flowRefusal.unread.notFound",
   labels_unread: "board.flowRefusal.unread.labelsUnread",
   check_failed: "board.flowRefusal.unread.checkFailed",
+  still_being_read: "board.flowRefusal.unread.stillBeingRead",
 };
 
 /** What the checks of an item say. An item on hold shows it too; for room it does not wait (#2956 FR-008). */

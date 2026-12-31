@@ -11,6 +11,6 @@ Check that your cluster's network enforces it (Helm 3.18 or newer):
   out=$(helm test {{ .Release.Name }} -n {{ .Release.Namespace }} --timeout 1m 2>&1); rc=$?; printf '%s\n' "$out"; [ $rc = 0 ] || case $out in *"NOT RESTRICTED"": a daemon pod"*) ;; *) echo "THE TEST DID NOT WORK";; esac; (exit $rc)
 {{- else if include "micold.provisionerOn" . }}
 WARNING: nothing limits what coordinator and worker pods can reach on the network. Set networkPolicy.daemons.enabled=true
-to keep them to DNS, the orchestrator, public addresses on port 443 and the services you name; docs/user-guide/kubernetes-install.md#limit-coordinator-and-worker-pods
+to keep them to DNS, the orchestrator, public addresses on port 443 and the services you name; docs/admin-guide/kubernetes-install.md#limit-coordinator-and-worker-pods
 tells how.
 {{- end }}

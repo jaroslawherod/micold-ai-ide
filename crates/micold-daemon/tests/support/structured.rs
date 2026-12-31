@@ -693,7 +693,22 @@ fn receipting(lines: &mpsc::Receiver<String>, out: &mut impl Write, file: &str, 
                     // The first message starts its turn, and what follows finds it running.
                     break;
                 }
-            } else if !open.is_empty() && interrupted(&line, out, stopped) {
+            } else if !open.is_empty() && line.contains("\"control_request\"") {
+                // #3218, research R4 *Remaining race*: the turn ended before the interrupt was
+                // read, and the CLI had started its next one with what it was handed.
+                if exists("interrupt-late") {
+                    for message in open.drain(..) {
+                        lifecycle(out, &message, "completed");
+                    }
+                    let _ = out.write_all(&std::fs::read(file).expect("read the fixture"));
+                    let _ = out.flush();
+                    open = std::mem::take(&mut queued);
+                    open.iter().for_each(|m| lifecycle(out, m, "started"));
+                    turn += 1;
+                }
+                if !interrupted(&line, out, stopped) {
+                    continue;
+                }
                 for message in open.drain(..) {
                     lifecycle(out, &message, "cancelled");
                 }

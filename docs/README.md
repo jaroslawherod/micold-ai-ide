@@ -1,53 +1,27 @@
 # Micold AI IDE
 
-Run AI coding sessions on several branches at once. Micold AI IDE gives each piece of work its own
-worktree and runs an AI CLI session beside the code, in a background service (the daemon) that keeps
-every session alive, driven from the web client through the orchestrator.
+Micold runs AI coding sessions on several branches at once. A coordinator takes your goal, gives the work to
+workers, each with its own git worktree and pod, and asks you when it needs a decision. You watch and steer
+them in a web client.
 
-[**Install**](install.md) · **Read the user guide** ·
-[Source on GitHub](https://github.com/jaroslawherod/micold-ai-ide)
+## User guide
 
-The desktop application was retired in #1959; the pages that described it are gone.
+For people who use the app.
 
-Documentation ships in the same change as the code it describes and is verified in CI, so what
-follows describes the version you are reading it from (constitution, Principle VII).
+1. [Coordinators](user-guide/coordinators.md): create one, tell it what you want, answer and approve.
+2. [The board and stuck tasks](user-guide/board.md).
+3. [Project flows](user-guide/project-flows.md), [sessions of your own](user-guide/sessions.md),
+   [agent tools](user-guide/agent-tools.md).
 
-## User Guide
+## Admin guide
 
-- [The web client and the local stack](user-guide/web-client.md)
-- [Tools for the AI in your sessions](user-guide/agent-tools.md) — what an assistant can do through
-  the app's tool server, and which AI CLIs report their sub-agent runs (Claude Code does; Copilot,
-  Pi, Codex and OpenCode have no known signal, and `claude --bg` is not covered).
-- [The daemon configuration file](user-guide/daemon-configuration.md) — every key of a daemon's
-  `daemon.toml`, its default, the rules a file must meet, and `micold-daemon config check`.
-- [Running the session service in a Kubernetes cluster](user-guide/kubernetes-daemons.md) — the pod, its
-  image and configuration, what to do when it will not start, and
-  [how to upgrade](user-guide/kubernetes-daemons.md#upgrading-from-the-removed-runtimes) from a release that
-  ran daemons in other ways.
-- [Enrolling daemons with certificates](user-guide/enrolling-daemons.md) — tokens, renewal and revoking.
+For people who install and run Micold.
 
-## Installing
+- [Install](install.md): [on one computer](admin-guide/local.md) or
+  [in a cluster](admin-guide/kubernetes-install.md).
+- [Daemons and their images](admin-guide/kubernetes-daemons.md),
+  [daemon configuration](admin-guide/daemon-configuration.md).
 
-- [Installing Micold AI IDE](install.md) — the local stack, a cluster install, and building the binaries
-  from source (Linux is the only supported platform).
+## Contributor guide
 
-## Development
-
-- [The CI pipeline](development/ci-pipeline.md) — why a change that touches only documentation or
-  specs skips the build entirely, where the documentation set is declared, the single status check
-  the default branch requires and the two properties that keep it honest, how to force a full run,
-  and what to do when the pipeline surprises you.
-- [Diff guardrails](development/diff-guardrails.md) — changed-line coverage (merge-blocking) and mutation testing
-  (advisory), what they cover, the two switches in `ci.yml`, and the opt-in `mise run` tasks.
-- [The documentation site](development/docs-site.md) — how a publication works: the five steps a
-  build runs in, what each pre-merge and pre-deploy check catches, what triggers a publication and
-  how to republish without cutting a release, what a failed publication leaves behind, and why the
-  fonts ship whole.
-
-## The session service (daemon)
-
-- [The Micold session daemon](daemon.md) — the background service that hosts your sessions so they
-  survive closing (or crashing) the window: what survives and what doesn't, bounded scrollback,
-  project/worktree operations running through the service, unattended crash supervision, how clients
-  reach a session and share it, half-open-connection detection, what a version mismatch looks like, how
-  sessions resume after a restart, the link to the orchestrator, and where the service logs.
+[CONTRIBUTING.md](https://github.com/jaroslawherod/micold-ai-ide/blob/main/CONTRIBUTING.md).

@@ -15,4 +15,4 @@ before): only a docs-only PR skips them, and `ci complete` names the skipped one
 3. **A red e2e job is red CI**: [red-ci.md](red-ci.md); never rerun to get green.
 
 Main and the nightly always run them, and a release waits for a green run of its commit
-(`docs/development/ci-pipeline.md`, *E2E on every code pull request*).
+(`docs/development/ci-pipeline.md`, *E2E by changed path*).

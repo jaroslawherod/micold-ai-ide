@@ -330,7 +330,7 @@ impl Window {
     }
 
     /// The outcomes of the turns shown, oldest first.
-    fn outcomes(&self) -> Vec<&Value> {
+    pub(crate) fn outcomes(&self) -> Vec<&Value> {
         self.entries
             .iter()
             .filter(|e| e["turn_end"] == true)

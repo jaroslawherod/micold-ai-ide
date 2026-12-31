@@ -6,7 +6,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ScrollView, type ScrollViewInstance, useWindowDimensions, View } from "react-native";
 import { useTheme } from "react-native-paper";
-import type { DaemonId, QueuedView, SessionId, SessionInputView } from "@micold/protocol";
+import type { DaemonId, HandedView, QueuedView, SessionId, SessionInputView } from "@micold/protocol";
 import { useApi } from "../../../platform/api/ApiProvider";
 import { errorKeyOf } from "../../../platform/api/errors";
 import { useMayChange } from "../../../platform/api/useMayChange";
@@ -23,7 +23,7 @@ import { HandedOver } from "./HandedOver";
 import { lastOpen } from "./opens";
 import { QueuedEdit } from "./QueuedEdit";
 import { QueueRow, type Focusable, type RowControl } from "./QueueRow";
-import { editRefused, editRequest, handedGroups, holdOf, isGone, needsReopen, offersSendAll, offersSendNow, settled, shownEdit, startEdit, startTake, takeLost, waitsForTurnEnd, type QueueEdit } from "./queue";
+import { editRefused, editRequest, handedGroups, holdOf, isGone, needsReopen, offersInterrupt, offersSendAll, offersSendNow, settled, shownEdit, startEdit, startTake, takeLost, waitsForTurnEnd, type QueueEdit } from "./queue";
 
 /** What the last action came to, when it did not do what was asked. */
 interface Notice {
@@ -44,6 +44,8 @@ export interface QueueCardProps {
   enabled: boolean;
   /** A command of the main agent runs: what is handed over is received when it finishes. */
   commandRuns: boolean;
+  /** A permission request or a question waits for an answer: an interrupt withdraws it. */
+  asked: boolean;
   /** Which open of a transcript `input` belongs to; a later open has a greater number. */
   opened: number;
   /** Little height is left for the view: the card starts folded to its header. */
@@ -66,7 +68,7 @@ export interface QueueCardProps {
   reopen(): void;
 }
 
-export function QueueCard({ daemon, sessionId, input, enabled, commandRuns, opened, tight = false, low = false, onEditing, giveWay = false, onWantsHeight, onLeastHeight, room = Infinity, focusComposer, reopen }: QueueCardProps) {
+export function QueueCard({ daemon, sessionId, input, enabled, commandRuns, asked, opened, tight = false, low = false, onEditing, giveWay = false, onWantsHeight, onLeastHeight, room = Infinity, focusComposer, reopen }: QueueCardProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const mayChange = useMayChange();
@@ -78,6 +80,8 @@ export function QueueCard({ daemon, sessionId, input, enabled, commandRuns, open
   const [notice, setNotice] = useDraft<Notice | null>(`queue-notice:${sessionId}`, null);
   const [removing, setRemoving] = useState<{ id: number; at: number; busy: boolean; failure: MessageId | null } | null>(null);
   const [releasing, setReleasing] = useState(false);
+  // The warning of Interrupt and send now, with the turn that was open when it opened.
+  const [interrupting, setInterrupting] = useState<{ turn: number; id: number; at: number; busy: boolean } | null>(null);
   // The messages whose Send now is on its way.
   const [sending, setSending] = useState<readonly number[]>([]);
   const [sendingAll, setSendingAll] = useState(false);
@@ -97,7 +101,7 @@ export function QueueCard({ daemon, sessionId, input, enabled, commandRuns, open
   const edit = storedEdit && mayChange ? shownEdit(storedEdit, input, enabled) : null;
 
   // The focus goes back to where the user was once the change is on screen (FR-021).
-  const controls = useRef({ send: new Map<number, Focusable>(), edit: new Map<number, Focusable>() });
+  const controls = useRef({ send: new Map<number, Focusable>(), edit: new Map<number, Focusable>(), more: new Map<number, Focusable>() });
   const register = (id: number) => (control: RowControl, node: Focusable | null) => {
     if (node) controls.current[control].set(id, node);
     else controls.current[control].delete(id);
@@ -260,6 +264,36 @@ export function QueueCard({ daemon, sessionId, input, enabled, commandRuns, open
     );
   };
 
+  const interrupts = (message: QueuedView | HandedView, at: number) => {
+    const turn = input?.turn;
+    if (!mayChange || turn?.phase !== "busy" || !offersInterrupt(input, message)) return undefined;
+    return () => {
+      setNotice(null);
+      setInterrupting({ turn: turn.turn, id: message.id, at, busy: false });
+    };
+  };
+  const interrupt = () => {
+    if (!interrupting) return;
+    const { turn, id, at } = interrupting;
+    setInterrupting({ ...interrupting, busy: true });
+    setSending((now) => [...now, id]);
+    const answered = () => {
+      setSending((now) => now.filter((other) => other !== id));
+      setInterrupting(null);
+    };
+    orchestrator.interruptAndSend(ref, turn, id).then(
+      () => {
+        focusNext.current = { entry: id, at, when: "sent" };
+        answered();
+      },
+      (err: unknown) => {
+        focusNext.current = isGone(err) ? { entry: id, at, when: "sent" } : { stays: () => controls.current.more.get(id) };
+        answered();
+        sendRefused(err);
+      },
+    );
+  };
+
   const drafting = draft.text !== "" || draft.pictures.length > 0;
   const open = !tight || unfolded || edit !== null;
   // A form below the first rows is brought to the top of the list, its buttons with it.
@@ -293,6 +327,7 @@ export function QueueCard({ daemon, sessionId, input, enabled, commandRuns, open
         }}
         onTakeBack={() => takeBack(q)}
         onRemove={() => setRemoving({ id: q.id, at, busy: false, failure: null })}
+        onInterrupt={interrupts(q, at)}
       />
     );
 
@@ -376,7 +411,7 @@ export function QueueCard({ daemon, sessionId, input, enabled, commandRuns, open
                 <ScrollView ref={list} testID="queue-list" style={{ flexGrow: 0, flexShrink: 1, minHeight: 0, maxHeight: listMost }}>
                   {tight ? holdHint : null}
                   {tight ? allHint : null}
-                  <HandedOver groups={handed} />
+                  <HandedOver groups={handed} interrupts={(m) => interrupts(m, 0)} enabled={(id) => enabled && !sending.includes(id)} register={(id, node) => register(id)("more", node)} />
                   {handed.length > 0 && (queue.length > 0 || form) ? <View testID="queue-divider" style={{ height: 1, marginVertical: spacing.xs, backgroundColor: colors.outlineVariant }} /> : null}
                   {queue.map(row)}
                   {form && !queue.some((q) => q.id === edit?.entry) ? form : null}
@@ -385,6 +420,23 @@ export function QueueCard({ daemon, sessionId, input, enabled, commandRuns, open
             </AppCard>
           ) : null}
         </ScrollView>
+      ) : null}
+      {interrupting ? (
+        <ConfirmDialog
+          testID="queue-interrupt-dialog"
+          title={t("queue.interrupt")}
+          body={asked ? `${t("queue.interruptBody")} ${t("queue.interruptWithdraws")}` : t("queue.interruptBody")}
+          confirmLabel={t("queue.interruptAction")}
+          cancelLabel={t("common.cancel")}
+          destructive
+          busy={interrupting.busy}
+          onConfirm={interrupt}
+          onDismiss={() => {
+            // The menu item that opened the dialog is gone with its menu.
+            focusNext.current = { stays: () => controls.current.more.get(interrupting.id) };
+            setInterrupting(null);
+          }}
+        />
       ) : null}
       {removing ? (
         <ConfirmDialog

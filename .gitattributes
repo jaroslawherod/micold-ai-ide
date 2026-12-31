@@ -229,6 +229,7 @@ packages/protocol/**                  micold-client
 # No path is declared `micold-user-facing` since the desktop app was retired (#1959), so the gate does
 # not fire until the web client's screens are declared.
 docs/user-guide/** micold-user-guide
+docs/admin-guide/** micold-user-guide
 
 # `micold-rust` marks paths that can change the Rust build, lint or tests (#2382): the `rust` output
 # of scripts/ci/classify-change.sh is true when ANY touched path carries it. The set is deliberately wide (an
@@ -277,6 +278,7 @@ packages/protocol/**                  micold-rust
 # Read by shell suites under scripts/tests (site stage and checks, docs and skill greps, the token
 # drift check, the autopilot eval, this file itself), so a change to them can change a result.
 /docs/user-guide/**                   micold-rust
+/docs/admin-guide/**                  micold-rust
 .claude/skills/**                     micold-rust
 site/**                               micold-rust
 evals/**                              micold-rust

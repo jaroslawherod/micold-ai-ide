@@ -16,7 +16,7 @@
 #                                   client_api_vectors.rs.
 #
 # API_TYPES_SCHEMA and API_TYPES_TS override the two checked paths (scripts/tests/api-types.test.sh).
-# Needs `pnpm install` for json2ts. See docs/development/api-types.md.
+# Needs `pnpm install` for json2ts. See docs/development/client.md.
 
 set -euo pipefail
 cd "$(dirname "$0")/../.."

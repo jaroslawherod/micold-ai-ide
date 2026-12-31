@@ -1,4 +1,4 @@
-//! #3218 (`specs/3218-send-now`, plan.md *Test strategy*, cases N1 to N8): over `/api/ws`, against
+//! #3218 (`specs/3218-send-now`, plan.md *Test strategy*, cases N1 to N9): over `/api/ws`, against
 //! a real daemon and a stand-in CLI that reports what it receives, a waiting message is sent now.
 // unix-only: the stand-in CLI of support/structured.rs is a POSIX shell script on PATH.
 #![cfg(unix)]
@@ -246,6 +246,10 @@ async fn a_daemon_without_send_now_is_refused_as_outdated() {
     let entry = one.waiting("q1").await;
     one.refused("send_now", json!({"entries":[entry]}), "send_now_outdated")
         .await;
+    let turn = one.busy().await;
+    let press = json!({"turn":turn,"entry":entry});
+    one.refused("interrupt_and_send", press, "send_now_outdated")
+        .await;
     assert_eq!(texts(&one.input), ["q1"]);
 }
 
@@ -373,4 +377,41 @@ async fn n8_a_stop_delivers_what_was_sent_now_once_and_holds_the_rest() {
     one.refused("send_now", json!({"entries":[waiting[1]]}), "session_held")
         .await;
     assert_eq!(texts(&one.input), ["q2"]);
+}
+
+/// N9, FR-011 to FR-015: the turn is marked interrupted, the same process gets the message next (a
+/// slash command too), the rest is on hold; a turn that had ended refuses and changes nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn n9_interrupt_and_send_stops_the_turn_and_the_message_is_answered_next() {
+    let rig = Rig::start(&receipting()).await;
+    let dir = rig.dir.path();
+    let mut one = rig.window().await;
+    let waiting = waiting_behind_m1(dir, &mut one, &["q1", "/context"]).await;
+    let turn = one.busy().await;
+    let input = one
+        .sees("offered", |i| i["interrupt_and_send"] == true)
+        .await;
+    assert_eq!(texts(&input), ["q1", "/context"]);
+    one.does(
+        "interrupt_and_send",
+        json!({"turn":turn,"entry":waiting[1]}),
+    )
+    .await;
+    received_is(dir, &["m1", "/context"]).await;
+    let input = one
+        .sees("received", |i| handed(i).is_empty() && texts(i) == ["q1"])
+        .await;
+    assert_eq!(input["hold"], true, "{input}");
+    one.until("m1 ended", |w| !w.outcomes().is_empty()).await;
+    assert_eq!(one.outcomes()[0]["interrupted"], true);
+    one.refused(
+        "interrupt_and_send",
+        json!({"turn":turn,"entry":waiting[0]}),
+        "turn_ended",
+    )
+    .await;
+    assert_eq!(texts(&one.input), ["q1"]);
+    rig.end_turn(2);
+    one.sees("idle", idle).await;
+    assert_eq!(delivered(dir), ["m1", "/context"]);
 }

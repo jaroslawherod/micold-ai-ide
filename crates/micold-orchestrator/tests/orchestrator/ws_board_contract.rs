@@ -2,7 +2,7 @@
 //! `/api/ws` answer every request of `packages/protocol/tests/vectors/board-scenarios.json` as
 //! written there, and the feed carries exactly the changes it lists. `client_api_vectors` checks the
 //! same file against the wire types and `mockBoardContract.test.ts` against the client's fake
-//! backend. `docs/development/api-types.md` describes the format.
+//! backend. `docs/development/client.md` describes the format.
 
 use std::collections::HashMap;
 use std::sync::Arc;
