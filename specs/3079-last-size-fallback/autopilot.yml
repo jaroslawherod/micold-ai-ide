@@ -328,13 +328,13 @@ handover: |
   push, record review verdicts for the new head (record-verdict.sh Review A/B, scope M1), premerge-check,
   report_pr 3310 more_follows, wait for CI, wait-merge.sh 3310. Then M2 (T025-T031), M3 (T032-T039), close, handoff,
   report_done. Builds: CARGO_BUILD_JOBS=4 CARGO_INCREMENTAL=0, one at a time, each call under 600s.
-escalation: None.
-followups: []
   Part 15 (kind run 52908091164, t10): choice refused not_waiting_for_room 20 s after the wait was shown.
   Root cause NOT found, nothing reproduced: the artifact logs start after t10, and no listener status read in
   the code explains it. Only diagnostics added (t10 asserts the wait is still shown after LEFT_ALONE, and prints
   child row, instance status, value in force). On the next red kind run read that output: child state tells
   a row flap (worker_resize waiting/worker_place) from asks_more_than (status.applied).
+escalation: None.
+followups: []
 phase_times:
   - phase: spec
     kind: work
