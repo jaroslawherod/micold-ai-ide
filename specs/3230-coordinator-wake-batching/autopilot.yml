@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: task-62c77695
 started: 2026-12-30
-phase: milestones
-next_step: "milestone M2 in progress"
+phase: close
+next_step: "close PR"
 prs:
   - pr: 3242
     purpose: design
@@ -119,7 +119,7 @@ tasks:
         result: "clean; 11 + 1 + 278 + 7 + 1 passed"
       - gate: "doc-set and criteria-observables"
         status: run
-        result: pending
+        result: "complete; pass, spec has no observables table"
       - gate: "kind stack, quickstart B; cargo-mutants; workspace suites"
         status: excluded
         reason: "no kind, kubectl or docker in the pod; CI runs the suites and mutants"
@@ -182,7 +182,7 @@ decisions:
     by: agent-resolved
     evidence: "plan review round 1 F3, F5, F6; research.md R5 and R10"
   - id: D10
-    phase: milestones
+    phase: close
     question: "The mandatory tdd.run hook needs tdd/test-list.md, which the tasks unit did not make. Run it?"
     answer: "No: the test tasks of tasks.md drive the work. The red was seen first for T001 and T002 only; T011 and T013 were committed after the code. Most tests of T005 to T015 were shown red afterwards, against the code without the behaviour (the two commits 'show … red'). Not shown red: T003 (a refactoring), the store tests of T004, the ten new tests that the second commit names, and every_briefing_says_that_an_event_can_come_late (T016)"
     by: agent-resolved
@@ -395,7 +395,6 @@ declined:
     review: Review B
     finding: "F4 MINOR (part): no case without pods for an acknowledgement while there is no room; F5 MINOR: the linked-daemon computation is untested"
     why: "the rule is judge's, tested in capacity_look.rs; the computation is one expression whose effect waits_for_daemons tests cover"
-handover: None.
   - milestone: close
     review: speckit-tdd-verify
     finding: "F4 MEDIUM: a removed test is not named in PR #3258"
@@ -408,6 +407,7 @@ handover: None.
     review: speckit-tdd-verify
     finding: "F6 MEDIUM: absence is asserted after a fixed 5 s sleep"
     why: "no signal tells that a line will not be typed; the sleep can only miss a failure, not cause one"
+handover: None.
 escalation: None.
 followups:
   - "#3323 and #3324: two flaky orchestrator tests seen under load"
