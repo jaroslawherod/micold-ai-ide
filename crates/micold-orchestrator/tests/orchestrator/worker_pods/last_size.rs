@@ -74,6 +74,10 @@ async fn the_choice_brings_the_worker_back_once_and_says_so() {
     let settings = stand.listener.settings.names();
     let spec = stand.listener.settings.spec(&settings[0]);
 
+    let mut window = stand.api.client().await;
+    let subscribed = window.ask(json!({"id": 2, "type": "subscribe"})).await;
+    assert_ne!(subscribed["type"], "error", "{subscribed}");
+
     let (first, second) = tokio::join!(stand.choose(&row.unit), stand.choose(&row.unit));
     assert_eq!(
         (&first["type"], &second["type"]),
@@ -86,6 +90,13 @@ async fn the_choice_brings_the_worker_back_once_and_says_so() {
         (chosen.state, chosen.resize),
         (WorkerState::Running, Resize::Starting)
     );
+    // A second window is told of the choice without asking.
+    let told = |change: &Value| change.to_string().contains("\"stage\":\"starting\"");
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        while !window.changes().await.iter().any(told) {}
+    })
+    .await
+    .expect("the choice is pushed");
     let by = chosen.choosing().expect("the choice").by.clone();
     let entries =
         crate::ws_coordinators::audited(stand.dir(), |action| action == "worker.last_size_chosen")
