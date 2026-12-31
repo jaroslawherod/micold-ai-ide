@@ -34,6 +34,8 @@ new_repo() {
   git -C "$d" config user.name t
   git -C "$d" config commit.gpgsign false
   cp "$ATTRS" "$d/.gitattributes"
+  echo 'crates/core/** micold-daemon-runtime' >>"$d/.gitattributes" # as micold-core here: it floors the e2e plan
+  echo 'crates/e2e/** micold-kube' >>"$d/.gitattributes"                # as micold-e2e: its tests are the kind suites
   mkdir -p "$d/scripts/tests"
   : >"$d/scripts/tests/alpha.test.sh"
   : >"$d/scripts/tests/beta.test.sh"
@@ -69,7 +71,7 @@ plan "leaf crate" '.full == false and .rust.crates == ["tool"] and .rust.run_lin
   and .rust.run_mutants and .client.jest == [] and .shell == [] and .kube == false' crates/tool/src/lib.rs
 # Shared crate: its reverse dependencies follow.
 plan "shared crate" '.rust.crates == ["core","daemon","e2e"] and (.full | not)' crates/core/src/lib.rs
-plan "middle crate" '.rust.crates == ["daemon","e2e"]' crates/daemon/tests/x.rs
+plan "middle crate" '.rust.crates == ["daemon","e2e"]' crates/daemon/src/x.rs
 # Non-source file of a crate: selected, no mutants.
 plan "crate non-source" '.rust.crates == ["tool"] and (.rust.run_mutants | not)' crates/tool/README.txt
 # Whole-workspace triggers.
@@ -107,21 +109,58 @@ f=crates/micold-e2e/src/sessions/fake_model.rs
 [ -f "$ROOT/$f" ] || { echo "FAIL  $f does not exist"; failures=$((failures + 1)); }
 plan "$f runs that job and the workers shard" '.e2e.images and .e2e.kube == ["core","workers"]' "$f"
 plan "mise.toml still builds the workspace" '.rust.crates == ["core","daemon","e2e","tool"]' mise.toml
-# seeded <name> <expr> <seed-path> <seed-text> <changed-path>: commit a seed file first, then change a path.
+# seeded <name> <expr> <seed-path> <seed-text> <changed-path>...: commit a seed file first, then change the paths.
 seeded() {
   local d out
   d="$(new_repo)"; mkdir -p "$d/$(dirname "$3")"; printf '%s\n' "$4" >"$d/$3"
   git -C "$d" add -A; git -C "$d" commit -qm seed2
-  mkdir -p "$d/$(dirname "$5")"; echo "$RANDOM" >>"$d/$5"; git -C "$d" add -A; git -C "$d" commit -qm change
+  local p
+  for p in "${@:5}"; do mkdir -p "$d/$(dirname "$p")"; echo "$RANDOM" >>"$d/$p"; done
+  git -C "$d" add -A; git -C "$d" commit -qm change
   out="$(cd "$d" && CI_PLAN_METADATA="$work/metadata.json" "$PLAN" HEAD~1 HEAD 2>/dev/null)"
   check "$1" "$2" "$out"
 }
-seeded "a script a crate reads builds the workspace" '.rust.crates == ["core","daemon","e2e","tool"]' \
+seeded "a script a crate test reads selects that crate alone (#3205)" '.rust.crates == ["core"] and (.full | not)' \
   crates/core/tests/t.rs 'include_str!("../../../scripts/alpha.sh")' scripts/alpha.sh
 seeded "a fixture naming only the file name builds no crate" '.rust.crates == [] and (.full | not)' \
   crates/core/tests/fixtures/f.jsonl 'Follow SKILL.md.' .claude/skills/x/SKILL.md
-seeded "a crate source joining the file name builds the workspace" '.rust.crates == ["core","daemon","e2e","tool"]' \
+seeded "a crate source joining the file name selects the crate and its dependents (#3205)" '.rust.crates == ["core","daemon","e2e"]' \
   crates/core/src/lib.rs 'dir.join("alpha.sh")' scripts/alpha.sh
+# #3205: a file crates read selects the readers; a reader outside every crate is a doubt: the workspace.
+seeded "a script a file of no crate names builds the workspace" '.rust.crates == ["core","daemon","e2e","tool"]' \
+  crates/shared/x.rs 'scripts/alpha.sh' scripts/alpha.sh
+seeded "a doc read by a test selects that crate alone" '.rust.crates == ["core"]' \
+  crates/core/tests/t.rs 'marked_section("docs/user-guide/agent-tools.md")' docs/user-guide/agent-tools.md
+seeded "a skill a crate source names by full path selects its readers" '.rust.crates == ["daemon","e2e"]' \
+  crates/daemon/src/lib.rs '".claude/skills/x/SKILL.md"' .claude/skills/x/SKILL.md scripts/beta.sh
+seeded "a skill a source names by file name only builds no crate" '.rust.crates == [] and (.full | not)' \
+  crates/core/src/lib.rs 'join("SKILL.md")' .claude/skills/x/SKILL.md scripts/beta.sh
+plan "protocol files no crate reads build no crate" '.rust.crates == [] and (.full | not) and (.shell | length) == 3' packages/protocol/src/api.ts
+seeded "a protocol schema read by a test selects that crate alone" '.rust.crates == ["core"]' \
+  crates/core/tests/t.rs '"../../packages/protocol/schema/s.json"' packages/protocol/schema/s.json
+# #3205: a crate's tests are no part of what its dependents build.
+plan "a test change selects its crate alone, and no e2e job" '.rust.crates == ["core"] and .rust.run_mutants and .e2e.kube == [] and (.e2e.images | not)' crates/core/tests/x.rs
+seeded "a test file another crate includes selects that crate too" '.rust.crates == ["core","tool"]' \
+  crates/tool/tests/main.rs '#[path = "../../core/tests/support/w.rs"]' crates/core/tests/support/w.rs
+seeded "and a file beside an included one (a nested module)" '.rust.crates == ["core","tool"]' \
+  crates/tool/tests/main.rs '#[path = "../../core/tests/support/w.rs"]' crates/core/tests/support/nested.rs
+seeded "a fixture another crate's source includes selects its dependents too" '.rust.crates == ["core","daemon","e2e","tool"]' \
+  crates/core/src/lib.rs 'include_str!("../../tool/tests/fixtures/s.json")' crates/tool/tests/fixtures/s.json
+seeded "a test file the crate's own source includes selects the dependents" '.rust.crates == ["core","daemon","e2e"] and .e2e.images' \
+  crates/core/src/lib.rs '#[path = "../tests/support/s.rs"]' crates/core/tests/support/s.rs
+seeded "a comment naming a test file or a script reads nothing" '.rust.crates == ["core"]' \
+  crates/tool/src/lib.rs '  //! see core/tests/x.rs and scripts/alpha.sh' crates/core/tests/x.rs scripts/alpha.sh
+plan "a test of the e2e crate is a kind suite: it keeps the kind jobs" '.e2e.images and (.e2e.kube | index("core") != null)' crates/e2e/tests/gateway/x.rs
+seeded "a test file a kind suite includes keeps the kind jobs" '.e2e.images' \
+  crates/e2e/tests/s/main.rs '#[path = "../../../core/tests/support/w.rs"]' crates/core/tests/support/w.rs
+# A file that includes an includer of the changed file compiles it too.
+d="$(new_repo)"; mkdir -p "$d/crates/daemon/tests/support" "$d/crates/tool/tests"
+echo '#[path = "../../../core/tests/support/w.rs"]' >"$d/crates/daemon/tests/support/c.rs"
+echo '#[path = "../../daemon/tests/support/c.rs"]' >"$d/crates/tool/tests/main.rs"
+git -C "$d" add -A; git -C "$d" commit -qm seed2
+mkdir -p "$d/crates/core/tests/support"; echo x >"$d/crates/core/tests/support/w.rs"; git -C "$d" add -A; git -C "$d" commit -qm change
+out="$(cd "$d" && CI_PLAN_METADATA="$work/metadata.json" "$PLAN" HEAD~1 HEAD 2>/dev/null)"
+check "a test file included through a third crate is followed" '.rust.crates == ["core","daemon","tool"]' "$out"
 seeded "a crate change runs the suites naming it" '.shell == ["beta.test.sh"] and .rust.crates == ["tool"]' \
   scripts/tests/beta.test.sh 'cargo build -p tool # crates/tool' crates/tool/src/lib.rs
 seeded "a crate change runs the suites naming a dependent" '.shell == ["beta.test.sh"]' \
@@ -243,9 +282,12 @@ done
 ENVV="EVENT=push" plan "a push that leaves the web client runs no spec" '.client.e2e == []' crates/tool/src/lib.rs
 ENVV="EVENT=push" plan "push plans a script's suite" '(.full | not) and .shell == ["alpha.test.sh"]' scripts/alpha.sh
 ENVV="EVENT=push" plan "push of a workflow is full" '.full and (.reason | startswith("CI configuration"))' .github/workflows/ci.yml
-for f in scripts/ci/ci-plan.sh scripts/ci/ci-plan-select.sh scripts/ci/ci-main-base.sh scripts/ci/classify-change.sh scripts/ci/ci-complete-verdict.sh scripts/ci/ci-kube-shards.json scripts/ci/ci-kind-checks.txt; do
+for f in scripts/ci/ci-plan.sh scripts/ci/ci-plan-select.sh scripts/ci/ci-main-base.sh scripts/ci/classify-change.sh scripts/ci/ci-complete-verdict.sh scripts/ci/ci-kube-shards.json; do
   ENVV="EVENT=push" plan "push of $f is full" '.full and (.reason | startswith("CI plan changed")) and .shell == ["alpha.test.sh","beta.test.sh","lib.test.sh"]' "$f"
 done
+# #3205: the list of kind checks decides what the kind jobs run and nothing else: every one of their shards, not the full plan.
+plan "a ci-kind-checks.txt change runs every kind shard, not the full plan" '(.full | not) and (.e2e.full | not) and (.e2e.kube | length) == 9 and .e2e.breakage
+  and (.e2e.prod or .e2e.local or .e2e.policy or .e2e.compose | not) and .e2e.browsers == ["chromium"] and (.shell | length) == 3' scripts/ci/ci-kind-checks.txt
 ENVV="EVENT=push" plan "push of an unknown path is full" '.full' mystery/new.bin
 ENVV="EVENT=push FORCE_FULL_CI=true" plan "push forced by ci:full is full" '.full' crates/tool/src/lib.rs
 # #3131: a merge group (the merge queue) is planned by path like a pull request: not everything, not nothing.
