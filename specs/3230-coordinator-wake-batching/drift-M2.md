@@ -24,6 +24,7 @@ file twice.
 | `crates/micold-orchestrator/src/coordination/host_room.rs`, `queue_store.rs` | the queue store keeps since when daemons are waited for and reaches the offers (T024) |
 | `crates/micold-core/tests/capacity_look.rs` | tests of the judgement of offers (T019, T021) |
 | `crates/micold-orchestrator/tests/orchestrator/worker_pods/room.rs` | the rig of the offer cases with worker pods (T021, T023) |
+| `crates/micold-orchestrator/tests/orchestrator/board.rs` | its cases of a coordinator refused again call `forget_offers`, as the coordinator's `start_task` does; `mark_capacity_refused` alone keeps the offers |
 
 ## Named and not changed
 
