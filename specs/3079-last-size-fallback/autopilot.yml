@@ -314,6 +314,18 @@ reviews:
     snapshot: "bc6dc4ec7eedfe7307d46954e97f33da26749b30:5e25f0f008bb08b40b229fe414c6c93c45dbec3a"
     head: d61af026a9e8fd097b83101dbf56a3e2ae2d138e
     verdict: "MINOR-ONLY: 1 minor, fixed"
+  - review: Review A
+    round: 8
+    scope: M1
+    snapshot: "c3892f3a2b0934ab27aeef930e9b11b222221062:366767bec7f3cf21ce45573db031ff3ca341bea6"
+    head: 366767bec7f3cf21ce45573db031ff3ca341bea6
+    verdict: CLEAN
+  - review: Review B
+    round: 8
+    scope: M1
+    snapshot: "c3892f3a2b0934ab27aeef930e9b11b222221062:366767bec7f3cf21ce45573db031ff3ca341bea6"
+    head: 366767bec7f3cf21ce45573db031ff3ca341bea6
+    verdict: CLEAN
 declined:
   - milestone: M1
     review: Review A
