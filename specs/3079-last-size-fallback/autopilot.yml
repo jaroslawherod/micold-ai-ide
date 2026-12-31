@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: task-1f5e7c99
 started: 2026-12-30
 phase: milestones
-next_step: "M1: PR CI and merge"
+next_step: "M2: PR #3328 open, wait for CI and merge"
 prs:
   - pr: 3265
     purpose: design
@@ -21,19 +21,24 @@ prs:
     sha: 6d4704ac9
   - pr: 3310
     purpose: M1
+    state: merged
+    sha: ce79aa973
+  - pr: 3328
+    purpose: M2
     state: open
 milestones:
   - id: M1
     tasks: T001-T024
     tier: full
     deliverable: Go on at the last size, in the orchestrator and through the client API
-    state: open
+    state: merged
     pr: 3310
   - id: M2
     tasks: T025-T031
     tier: full
     deliverable: The app shows the wait with both sizes and takes the choice
-    state: queued
+    state: open
+    pr: 3328
   - id: M3
     tasks: T032-T039
     tier: full
@@ -108,6 +113,22 @@ tasks:
       - gate: full gate, sandbox runtime, client-e2e, ui-review
         status: excluded
         reason: CI is the gate; no visual change in M1
+  - id: M2
+    unit: Milestone M2 3079
+    model: sonnet
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: targeted jest, typecheck, orchestrator last_size tests
+        status: run
+        result: "green: jest coordination, i18n, platform (911), protocol (549), tsc, orchestrator last_size 15/15, role_prompt, cargo fmt; clippy left to CI"
+      - gate: playwright coordinator-workers, ui lint, ui-review
+        status: run
+        result: "green: chromium 12/12 (firefox and webkit cannot launch here, CI), pnpm lint; ui-review CLEAN"
+      - gate: full gate, sandbox runtime
+        status: excluded
+        reason: CI is the gate
 decisions:
   - id: D1
     phase: spec
@@ -326,25 +347,60 @@ reviews:
     snapshot: "c3892f3a2b0934ab27aeef930e9b11b222221062:366767bec7f3cf21ce45573db031ff3ca341bea6"
     head: 366767bec7f3cf21ce45573db031ff3ca341bea6
     verdict: CLEAN
+  - review: Review A
+    round: 1
+    scope: M2
+    snapshot: "161e3e6e5806c17d62681f0da9ddcc6c6e570658:2c410991af431abe0ca4b862aba72aed3534da30"
+    head: 2c410991af431abe0ca4b862aba72aed3534da30
+    verdict: "CHANGES: 1 MAJOR, 3 MINOR, all fixed"
+  - review: Review B
+    round: 1
+    scope: M2
+    snapshot: "161e3e6e5806c17d62681f0da9ddcc6c6e570658:2c410991af431abe0ca4b862aba72aed3534da30"
+    head: 2c410991af431abe0ca4b862aba72aed3534da30
+    verdict: "CHANGES: 2 MAJOR, 2 MINOR; 3 fixed, 1 declined"
+  - review: UI review
+    round: 1
+    scope: M2
+    snapshot: "161e3e6e5806c17d62681f0da9ddcc6c6e570658:2c410991af431abe0ca4b862aba72aed3534da30"
+    head: 2c410991af431abe0ca4b862aba72aed3534da30
+    verdict: "CLEAN: 1 MINOR declined"
+  - review: Review A
+    round: 2
+    scope: M2
+    snapshot: "8d594cda743dcaa7d6e8293083b1cbbbbd9a90cf:6ee16883dfe33ec4bbafd4777cfdff4bf13ab592"
+    head: f8584cccaa2136e6d894a6b79994da735677d83c
+    verdict: CLEAN
+  - review: Review B
+    round: 3
+    scope: M2
+    snapshot: "e2d6edc07c420d22bbcd0896e177a9b340adcfdc:f8584cccaa2136e6d894a6b79994da735677d83c"
+    head: f8584cccaa2136e6d894a6b79994da735677d83c
+    verdict: CLEAN
+  - review: Review A
+    round: 3
+    scope: M2
+    snapshot: "a4184afcf24dbdb58ccc3bb0249b7207ae9705d0:b5264377d0fcd601512e5cc6d59856e488b319d0"
+    head: b5264377d0fcd601512e5cc6d59856e488b319d0
+    verdict: "MINOR-ONLY: 1 nit (pl wording), declined"
+  - review: Review B
+    round: 4
+    scope: M2
+    snapshot: "a4184afcf24dbdb58ccc3bb0249b7207ae9705d0:b5264377d0fcd601512e5cc6d59856e488b319d0"
+    head: b5264377d0fcd601512e5cc6d59856e488b319d0
+    verdict: "MINOR-ONLY: 1 nit (pl wording), declined"
+  - review: UI review
+    round: 2
+    scope: M2
+    snapshot: "a4184afcf24dbdb58ccc3bb0249b7207ae9705d0:b5264377d0fcd601512e5cc6d59856e488b319d0"
+    head: b5264377d0fcd601512e5cc6d59856e488b319d0
+    verdict: "MINOR-ONLY: 1 nit (pl wording), declined"
 declined:
   - milestone: M1
     review: Review A
     finding: "F2 MINOR: without a template the gate keeps a kept-stamped pod closed once the flag is dropped"
     why: "intended: the test without_a_template_the_gate_tells_a_kept_pod_from_the_larger_one asserts it; the values in force ask for the larger size"
-handover: |
-  2026-12-31, orchestrator. M1 (T001-T024) is in PR #3310 (ready). Design PR #3265 merged. Merging is approved
-  (coordinator: "#3265 and the milestone PRs when green").
-  CI on d80bedf96 failed one test from main: orchestrator nobody_waives_a_missing_step_and_ci_and_the_approval_stay
-  (flaky on main's code too, 4 of 6). Fixed in flow_steps.rs (read head before CI); origin/main merged
-  (docs/user-guide/agent-tools.md resolved onto main's shortened guide). Left for M1: run that test repeatedly,
-  push, record review verdicts for the new head (record-verdict.sh Review A/B, scope M1), premerge-check,
-  report_pr 3310 more_follows, wait for CI, wait-merge.sh 3310. Then M2 (T025-T031), M3 (T032-T039), close, handoff,
-  report_done. Builds: CARGO_BUILD_JOBS=4 CARGO_INCREMENTAL=0, one at a time, each call under 600s.
-  Part 15 (kind run 52908091164, t10): choice refused not_waiting_for_room 20 s after the wait was shown.
-  Root cause NOT found, nothing reproduced: the artifact logs start after t10, and no listener status read in
-  the code explains it. Only diagnostics added (t10 asserts the wait is still shown after LEFT_ALONE, and prints
-  child row, instance status, value in force). On the next red kind run read that output: child state tells
-  a row flap (worker_resize waiting/worker_place) from asks_more_than (status.applied).
+handover: None.
 escalation: None.
 followups: []
 phase_times:
