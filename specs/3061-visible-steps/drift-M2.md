@@ -19,3 +19,26 @@ changed paths that no task of T030 to T036 names in any form.
 | `mise.toml`, `docs/development/client.md` | say that `client-e2e-real` runs one case more (T032) |
 | `crates/micold-core/src/platform/client_api/flow_refusal.rs`, `crates/micold-core/tests/task_flow.rs`, `apps/client/src/features/coordination/board.ts`, `apps/client/tests/features/coordination/board.test.tsx`, `apps/client/tests/i18n/access-refusals.test.ts` | the reason `still_being_read` and its words (review A round 1, A-F1) |
 | `apps/client/src/features/workspaces/ProjectRepositories.tsx`, `apps/client/src/platform/api/useRead.ts`, `apps/client/src/features/workspaces/ProjectCard.tsx`, `apps/client/tests/features/workspaces/orchestratorProjects.test.tsx` | the flow is read again when the repositories or the token change (A-F2) |
+
+Named in the short form, and changed (found at close):
+
+- `apps/client/e2e/project-flow.spec.ts`
+- `apps/client/e2e/visual/screens.ts`
+- `apps/client/playwright.real.config.ts`
+- `apps/client/src/features/coordination/FlowMistakes.tsx`
+- `apps/client/src/features/coordination/StartRefusal.tsx`
+- `apps/client/src/features/workspaces/ProjectFlowGroup.tsx`
+- `apps/client/src/i18n/en.json`
+- `apps/client/src/i18n/pl.json`
+- `crates/micold-core/src/platform/client_api/project_flow.rs`
+- `crates/micold-orchestrator/src/coordination/operations/read_project_flow.rs`
+- `crates/micold-orchestrator/src/coordination/operations/start_task.rs`
+- `crates/micold-orchestrator/src/coordination/project_flow.rs`
+- `crates/micold-orchestrator/src/platform/ws.rs`
+- `crates/micold-orchestrator/tests/orchestrator/project_flow.rs`
+- `crates/micold-orchestrator/tests/orchestrator/project_flow_e2e.rs`
+- `packages/protocol/schema/client-api.schema.json`
+- `packages/protocol/src/generated/client-api.ts`
+- `packages/protocol/src/mock/index.ts`
+
+The short forms the script calls missing are those paths: `core/platform/client_api/project_flow.rs`, `orch-tests/project_flow.rs`, `orch-tests/project_flow_e2e.rs`, `orch/coordination/operations/read_project_flow.rs`, `orch/coordination/operations/start_task.rs`, `orch/coordination/project_flow.rs`, `orch/platform/ws.rs`. `data-model.md`, `design/screens.md` and `worker.md` are referred to, not to be changed.

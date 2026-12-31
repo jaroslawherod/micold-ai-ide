@@ -24,3 +24,12 @@ Wide and at 390 px, light and dark, English and Polish; two windows side by side
 4. Push another commit in CI. The results say that they are for an older commit.
 5. Settings › Projects: compare **Flow** with `micold-flow show` in a checkout of the same commit. Merge a mistake into the file, press **Read
    again**: the text is that of `micold-flow check`. Take the project's token away: the reason is shown, and no flow.
+
+## C. Results at close (2026-12-31, `963900a`)
+
+§A: every row run here passed but `client-e2e-real`, which was run with each milestone and is CI's; counts in
+[tdd/verification.md](tdd/verification.md).
+
+§B was not walked by eye against a real orchestrator. The card, the dialog **Steps** and **Flow** were looked at in the mock build
+(`board-steps`, `board-steps-dialog`, `settings-project-flow`; wide and 390 px, light and dark, English). Two windows, a real
+GitHub and Polish are held only by the automatic tests.
