@@ -79,6 +79,17 @@ impl Stand {
             .await;
     }
 
+    /// The pod of the kept, closed `row` dies and its volume goes: it is released without a word.
+    async fn released_in_silence(&self, office: &Office, row: &WorkerRecord) {
+        let daemon = row.instance.as_ref().unwrap();
+        self.listener.kill(daemon);
+        self.goes_offline(daemon).await;
+        self.volume_gone(row);
+        self.nothing_left(office).await;
+        assert_eq!(self.events_since(office).await, ["worker_kept"]);
+        assert_eq!(self.unit(row).await.record.state, UnitState::Done);
+    }
+
     /// The types of all worker events.
     async fn every_event(&self, office: &Office) -> Vec<String> {
         let told = self.told(office).await.into_iter();
@@ -383,14 +394,28 @@ async fn a_kept_pod_whose_volume_is_gone_is_released_in_silence() {
     let (stand, office) = Stand::with_clean_office(Turns::End).await;
     let row = stand.worker(&office, "feat/one").await;
     std::fs::write(stand.worktree(&row).join("draft"), "").unwrap();
-    assert_eq!(stand.close(&office, &row).await["pod"], "kept");
-    let daemon = row.instance.as_ref().unwrap();
-    stand.listener.kill(daemon);
-    stand.goes_offline(daemon).await;
-    stand.volume_gone(&row);
-    stand.nothing_left(&office).await;
-    assert_eq!(stand.events_since(&office).await, ["worker_kept"]);
-    assert_eq!(stand.unit(&row).await.record.state, UnitState::Done);
+    stand.close_kept(&office, &row).await;
+    stand.released_in_silence(&office, &row).await;
+}
+
+/// #3331: the check of what is unsaved outlasts the answer of `close_unit`, which says `checking`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pod_kept_after_the_close_answered_is_released_in_silence() {
+    // No deadline ends the read: it ends when the test lets it.
+    let (stand, office) = Stand::with_slow_reads().await;
+    let row = stand.worker(&office, "feat/one").await;
+    let at = stand.worktree(&row);
+    std::fs::write(at.join("draft"), "").unwrap();
+    let read = super::hold::HeldRead::of(&at);
+    let held = async {
+        read.begins().await;
+        // Longer than a close waits for the check.
+        tokio::time::sleep(Duration::from_secs(9)).await;
+        drop(read);
+    };
+    let (said, ()) = tokio::join!(stand.close_kept(&office, &row), held);
+    assert_eq!(said, "checking");
+    stand.released_in_silence(&office, &row).await;
 }
 
 /// #3185: the volume goes while what is unsaved in the kept pod is read. The dead daemon answers
@@ -402,7 +427,7 @@ async fn a_kept_pod_whose_volume_goes_under_a_read_is_released_at_once() {
     let row = stand.worker(&office, "feat/one").await;
     let at = stand.worktree(&row);
     std::fs::write(at.join("draft"), "").unwrap();
-    assert_eq!(stand.close(&office, &row).await["pod"], "kept");
+    stand.close_kept(&office, &row).await;
     stand.is_away(&row).await;
     let mut ws = stand.api.client().await;
     let started = ws

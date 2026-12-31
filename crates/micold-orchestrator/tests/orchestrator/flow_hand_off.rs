@@ -45,13 +45,28 @@ impl Stand {
     /// Waits until the ends of the hand-offs are settled: their issues are read and the coordinator is told
     /// what there is to tell. The board does that on its own, also after the pod of the worker is gone.
     pub(super) async fn is_settled(&self) {
-        until("its end is settled", async || {
+        let none_left = async || {
             let left = read(self.dir(), |db| {
                 SqlHandOffsStore::new(db, TenantId::default()).unsettled()
             });
             left.await.unwrap().is_empty()
-        })
-        .await;
+        };
+        // An issue that was not read is read again only after a while of the clock.
+        self.waits_over_time("its end is settled", none_left).await;
+    }
+
+    /// Waits until `holds`, and moves the clock on while it does not: for what is tried again after a while.
+    async fn waits_over_time(&self, what: &str, holds: impl AsyncFn() -> bool) {
+        for _ in 0..40 {
+            for _ in 0..40 {
+                if holds().await {
+                    return;
+                }
+                tokio::time::sleep(LOOK).await;
+            }
+            self.passes(30).await;
+        }
+        panic!("not in time: {what}");
     }
 }
 
@@ -175,8 +190,19 @@ async fn an_issue_that_cannot_be_read_is_told_after_ten_minutes() {
         if back {
             github.issue_is("acme/a", issue, "closed");
             github.fail(&path, 200);
+        } else {
+            // A read just before the ten minutes, as a slow look of the board makes it: the next one is due
+            // only after the clock of this test stops below.
+            let reads = || {
+                let all = github.requests();
+                all.iter().filter(|r| r.path == path).count()
+            };
+            let before = reads();
+            stand.leaps(35).await;
+            until("it is read again", async || reads() > before).await;
         }
-        stand.passes(60).await;
+        // To 620 s after the report.
+        stand.passes(if back { 60 } else { 25 }).await;
         stand.is_settled().await;
         stand.passes(60).await;
         let (open, given_up) = stand.hand_off_events(&office).await;
@@ -343,17 +369,10 @@ impl Stand {
 
     async fn is_put_away(&self, row: &WorkerRecord) {
         let is_away = |w: &WorkerRecord| w.unit == row.unit && w.pod == PodAt::Away;
-        for _ in 0..40 {
-            for _ in 0..40 {
-                if self.workers().await.iter().any(is_away) {
-                    return;
-                }
-                tokio::time::sleep(LOOK).await;
-            }
-            // What could not be read in time is read again after a while.
-            self.passes(30).await;
-        }
-        panic!("its files are not kept without a pod");
+        // What could not be read in time is read again after a while.
+        let away = async || self.workers().await.iter().any(is_away);
+        self.waits_over_time("its files are kept without a pod", away)
+            .await;
     }
 
     /// The pod of `row` is kept, with its session live and not parked, long after nothing ran in it.
