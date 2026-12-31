@@ -335,11 +335,12 @@ class SpecKit(unittest.TestCase):
     DESIGN = ["specify", "clarify", "review-spec", "design-plan", "review-design", "design-tasks", "review-tasks"]
     MILESTONE = ["implement-milestone", "close-spec", "review", "review-milestone"]
     STEPS = {
-        "bug": [*EVERY, "fix", "review", *AFTER, "hand-off"],
-        "bugfix": [*EVERY, "patch-spec", "review-patch", "fix", "review", *AFTER, "hand-off"],
+        "bug": [*EVERY, "fix", "review", *AFTER, "hand-off", "update-epic"],
+        "bugfix": [*EVERY, "patch-spec", "review-patch", "fix", "review", *AFTER, "hand-off", "update-epic"],
         "design": [*EVERY, *DESIGN, "review-documents", *AFTER, "hand-off-design"],
-        "milestone": [*EVERY, *MILESTONE, *AFTER, "hand-off-milestone"],
-        "chore": [*EVERY, "fix", "review-chore", *AFTER, "hand-off"],
+        "milestone": [*EVERY, *MILESTONE, *AFTER, "hand-off-milestone", "update-epic"],
+        "chore": [*EVERY, "fix", "review-chore", *AFTER, "hand-off", "update-epic"],
+        "plan": [*EVERY, "write-epic-plan", "review-epic", "seal-epic", *AFTER, "create-epic-issues"],
     }
 
     def test_each_flow_has_its_steps_in_their_order(self):
@@ -357,7 +358,8 @@ class SpecKit(unittest.TestCase):
             with self.subTest(step=step["name"]):
                 self.assertEqual(step["runs"], "agent" if step["kind"] == "review" else "conversation")
         self.assertEqual([s["name"] for s in steps if s["kind"] == "review"], ["review-plan", "review-patch", "review-spec", "review-design", "review-tasks",
-                                                                         "review", "review-chore", "review-milestone", "review-documents"])
+                                                                         "review", "review-chore", "review-milestone", "review-documents",
+                                                                         "review-epic"])
         # No model is stated: a step runs with the worker's (research.md R5).
         for agent in json.loads(result.bundle["agents"]).values():
             self.assertNotIn("model", agent)

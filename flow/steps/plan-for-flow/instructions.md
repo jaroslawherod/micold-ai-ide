@@ -9,6 +9,8 @@ is unclear or risky, and what the chosen flow asks for:
 - **bugfix**: the specification that owns the behaviour and what in it is wrong or missing; how the failure is
   reproduced; the test and the fix.
 - **chore**: the files that change; how the change is proven; why nothing a user sees changes.
+- **plan**: the milestones that you see and what each delivers, and the questions that the repository does not settle. An epic
+  that is one deliverable gets no plan: the flow is chosen anew (below).
 - **design**: which documents the task writes, the stories that the feature has, the doubts that the repository does not
   settle. A design writes no product code.
 - **milestone**: which milestone the task builds, from `micold-flow milestones <issue>` (the one the brief names, else the

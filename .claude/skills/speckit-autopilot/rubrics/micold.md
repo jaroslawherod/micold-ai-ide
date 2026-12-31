@@ -43,3 +43,8 @@ repository; what a point of one says here beyond that stands below.
   a reason. A gate left out without a reason is MAJOR.
 - **Leftovers** include `todo!()` and `dbg!`.
 
+## Epic plan
+
+- The reviewer reads the plan where it lives (`gh issue view <epic>` for `issue` mode, the PR's `plan.md` for `file` mode),
+  never a summary.
+- Each milestone fits one unit's cap (one PR; [../tasks/split-milestones.md](../tasks/split-milestones.md)).

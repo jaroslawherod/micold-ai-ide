@@ -133,6 +133,84 @@ What the reviews of the stage changed beside the files of its tasks:
 - flow/tests/fixtures/fr-003.md
 - specs/3062-spec-kit-preset/spec.md, specs/3062-spec-kit-preset/research.md, specs/3062-spec-kit-preset/contracts/helpers.md
 
+The files of the steps of S2, each by its full path:
+
+- flow/steps/clarify/instructions.md
+- flow/steps/clarify/step.toml
+- flow/steps/close-spec/instructions.md
+- flow/steps/close-spec/step.toml
+- flow/steps/design-plan/instructions.md
+- flow/steps/design-plan/step.toml
+- flow/steps/design-tasks/instructions.md
+- flow/steps/design-tasks/step.toml
+- flow/steps/hand-off-design/instructions.md
+- flow/steps/hand-off-design/step.toml
+- flow/steps/hand-off-milestone/instructions.md
+- flow/steps/hand-off-milestone/step.toml
+- flow/steps/implement-milestone/instructions.md
+- flow/steps/implement-milestone/step.toml
+- flow/steps/review-design/rubric.md
+- flow/steps/review-design/step.toml
+- flow/steps/review-documents/rubric.md
+- flow/steps/review-documents/step.toml
+- flow/steps/review-milestone/rubric.md
+- flow/steps/review-milestone/step.toml
+- flow/steps/review-spec/rubric.md
+- flow/steps/review-spec/step.toml
+- flow/steps/review-tasks/rubric.md
+- flow/steps/review-tasks/step.toml
+- flow/steps/specify/instructions.md
+- flow/steps/specify/step.toml
+- .claude/skills/speckit-autopilot/rubrics/spec.md: the link to the moved rubric
+- .claude/skills/speckit-autopilot/rubrics/plan.md: the link to the moved rubric
+- .claude/skills/speckit-autopilot/rubrics/tasks.md: the link to the moved rubric
+
+## Stage S3 (T033 to T037)
+
+The steps of T036, each a folder under `flow/steps/`, and the link to the rubric that moved:
+
+- flow/steps/write-epic-plan/instructions.md
+- flow/steps/write-epic-plan/step.toml
+- flow/steps/review-epic/rubric.md
+- flow/steps/review-epic/step.toml
+- flow/steps/seal-epic/instructions.md
+- flow/steps/seal-epic/step.toml
+- flow/steps/create-epic-issues/instructions.md
+- flow/steps/create-epic-issues/step.toml
+- flow/steps/update-epic/instructions.md
+- flow/steps/update-epic/step.toml
+- .claude/skills/speckit-autopilot/rubrics/epic-plan.md
+- .claude/skills/speckit-autopilot/rubrics/micold.md: the points of the rubric that only boardless runs rely on
+- flow/tests/fixtures/rubric-points.json
+
+What `epic` shares with `rerun` (whose comments and issues count), and the call in the program (T034):
+
+- flow/micold_flow/github.py
+- flow/micold_flow/rerun.py
+- flow/micold_flow/cli.py
+
+The fake GitHub serves sub-issues, blocked-by links, parents, timelines, the list of issues and a changed text (T035):
+
+- crates/micold-e2e/src/trackers/fake_github.rs
+- crates/micold-e2e/src/trackers/fake_github_epic.rs
+- crates/micold-e2e/src/trackers/mod.rs
+
+What the epic runs share with the other flow tests, and the step `update-epic` after each hand-off of the other flows:
+
+- crates/micold-orchestrator/tests/orchestrator/flow_named.rs: `helper` and `gh`, which `rerun` uses too
+- crates/micold-orchestrator/tests/orchestrator/flow_feature.rs
+- crates/micold-orchestrator/tests/orchestrator/worker_pods.rs
+- flow/tests/test_presets.py
+
+Steps of S1 and S2 that say what the flow `plan` asks of them:
+
+- flow/steps/plan-for-flow/instructions.md
+- flow/steps/hand-off-milestone/instructions.md
+
+`update-epic` tells the coordinator of a line that does not hold with `ask_coordinator`: the hand-off report brings no
+message when the task's own issue is closed (`hand_offs.rs`, `left`), and the plan adds no rule for the coordinator
+(D18).
+
 ## Named by a task and unchanged
 
 - crates/micold-orchestrator/src/coordination/operations/read_project_flow.rs (T010): it hands on what the core's

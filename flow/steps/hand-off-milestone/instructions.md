@@ -17,3 +17,5 @@ check that it holds on the default branch. Comment the result on the issue, nami
 every milestone. File an issue for each line that does not hold and for each follow-up. Close the issue when every line
 holds and no work is left, else leave it open and say what is left. Report that with `report_hand_off`; a change that this
 task's own scope still needs goes in `changes_needed`.
+
+Report the hand-off once `micold-flow next` gives no further step.

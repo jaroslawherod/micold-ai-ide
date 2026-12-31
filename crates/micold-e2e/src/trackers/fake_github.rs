@@ -77,6 +77,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
@@ -135,14 +136,14 @@ impl Request {
     }
 }
 
-struct Reply {
+pub(super) struct Reply {
     status: u16,
     headers: Vec<(String, String)>,
     body: Vec<u8>,
 }
 
 impl Reply {
-    fn json(status: u16, body: &Value) -> Self {
+    pub(super) fn json(status: u16, body: &Value) -> Self {
         Self {
             status,
             headers: vec![("Content-Type".into(), "application/json".into())],
@@ -534,7 +535,8 @@ fn route(request: &Request, authorization: &str, repos: &Path, private_git: bool
     if request.method == "POST" && path == "/graphql" {
         return graphql(&request.body);
     }
-    if let Some(reply) = file_issue(request).or_else(|| issue_request(request)) {
+    let filed = file_issue(request).or_else(|| super::fake_github_epic::epic_request(request));
+    if let Some(reply) = filed.or_else(|| issue_request(request)) {
         return reply;
     }
     if let Some(reply) = pull_write(request).or_else(|| check_runs(request)) {
@@ -905,6 +907,8 @@ static COMMENTS: Mutex<Vec<Value>> = Mutex::new(Vec::new());
 static ISSUES: Mutex<Vec<Value>> = Mutex::new(Vec::new());
 /// The number of the first filed issue: above those the fake answers by itself.
 const FIRST_FILED: u64 = 100;
+/// The number that the next filing takes.
+static NEXT_FILED: AtomicU64 = AtomicU64::new(FIRST_FILED);
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
@@ -1057,6 +1061,18 @@ fn failure_of(repos: &Path, path: &str) -> Option<u16> {
 }
 
 /// `POST /repos/{repo}/issues` (#2816); `None` for any other request.
+/// The numbers of the issues of `repo` that have a title of their own: scripted, filed or changed.
+pub(super) fn issues_of(repo: &str) -> Vec<u64> {
+    let issues = lock(&ISSUES);
+    let of_repo = issues.iter().filter(|i| i["repo"] == json!(repo));
+    let mut numbers: Vec<u64> = of_repo.filter_map(|i| i["number"].as_u64()).collect();
+    numbers.sort_unstable();
+    numbers
+}
+
+/// The titles whose next filing fails; see [`Running::refuse_filing`].
+static REFUSED_TITLES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
 fn file_issue(request: &Request) -> Option<Reply> {
     let repo = request
         .path()
@@ -1067,19 +1083,39 @@ fn file_issue(request: &Request) -> Option<Reply> {
     let Some(title) = asked["title"].as_str().filter(|t| !t.is_empty()) else {
         return Some(Reply::json(422, &json!({"message": "Validation Failed"})));
     };
+    {
+        let mut refused = lock(&REFUSED_TITLES);
+        if let Some(at) = refused.iter().position(|one| one == title) {
+            refused.remove(at);
+            return Some(Reply::json(502, &json!({"message": "Bad Gateway"})));
+        }
+    }
     let number = {
         let mut issues = lock(&ISSUES);
-        let last = issues.iter().filter_map(|i| i["number"].as_u64()).max();
-        let number = last.map_or(FIRST_FILED, |n| (n + 1).max(FIRST_FILED));
+        // Past the numbers filed before, and not past one that a test scripted for itself far above.
+        let taken = |n: u64| issues.iter().any(|i| i["number"] == json!(n));
+        let mut number = NEXT_FILED.fetch_add(1, Ordering::Relaxed);
+        while taken(number) {
+            number = NEXT_FILED.fetch_add(1, Ordering::Relaxed);
+        }
         issues.push(json!({"repo": repo, "number": number, "title": title,
             "body": asked["body"].as_str().unwrap_or_default(), "state": "open"}));
         number
     };
+    let labels: Vec<String> = asked["labels"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|l| l.as_str().map(str::to_owned))
+        .collect();
+    if !labels.is_empty() {
+        lock(&LABELS).insert((repo.to_owned(), number), labels);
+    }
     Some(Reply::json(201, &issue_read(repo, number)))
 }
 
 /// What GitHub's REST answers for one issue; one never scripted is open and has a title of its own.
-fn issue_read(repo: &str, number: u64) -> Value {
+pub(super) fn issue_read(repo: &str, number: u64) -> Value {
     let labels: Vec<Value> = lock(&LABELS)
         .get(&(repo.to_owned(), number))
         .into_iter()
@@ -1097,7 +1133,9 @@ fn issue_read(repo: &str, number: u64) -> Value {
         .iter()
         .filter(|c| c["repo"] == json!(repo) && c["number"] == json!(number))
         .count();
-    json!({"number": number, "title": known["title"], "body": known["body"],
+    json!({"number": number, "id": super::fake_github_epic::ID_BASE + number,
+        "title": known["title"], "body": known["body"], "created_at": "2026-11-01T09:00:00Z",
+        "author_association": "OWNER",
         "state": known["state"], "labels": labels, "comments": comments,
         "user": {"login": VIEWER}, "html_url": format!("https://github.com/{repo}/issues/{number}")})
 }
@@ -1126,21 +1164,25 @@ fn open_issues(repo: &str, text: Option<&str>) -> Vec<Value> {
         .collect()
 }
 
-/// The state that a request closes or opens an issue with.
-fn state_of(body: &[u8]) -> Option<String> {
-    let body: Value = serde_json::from_slice(body).ok()?;
-    let state = body["state"].as_str()?;
-    matches!(state, "open" | "closed").then(|| state.to_owned())
+/// The state that a request closes or opens an issue with, and the text that it gives it.
+fn changes_of(body: &[u8]) -> (Option<String>, Option<String>) {
+    let body: Value = serde_json::from_slice(body).unwrap_or_default();
+    let state = body["state"].as_str();
+    let state = state.filter(|state| matches!(*state, "open" | "closed"));
+    let text = body["body"].as_str();
+    (state.map(str::to_owned), text.map(str::to_owned))
 }
 
-/// The issue `number` of `repo` is `state` from now on; one never scripted keeps the title of its own.
-fn set_state(repo: &str, number: u64, state: &str) {
+/// The issue `number` of `repo` is `state` from now on, and has the text `body` when there is one;
+/// one never scripted keeps the title of its own.
+fn set_issue(repo: &str, number: u64, state: Option<&str>, body: Option<&str>) {
     let read = issue_read(repo, number);
     let mut issues = lock(&ISSUES);
     issues.retain(|i| !(i["repo"] == json!(repo) && i["number"] == json!(number)));
     issues.push(
         json!({"repo": repo, "number": number, "title": read["title"],
-        "body": read["body"], "state": state}),
+        "body": body.map_or_else(|| read["body"].clone(), |body| json!(body)),
+        "state": state.map_or_else(|| read["state"].clone(), |state| json!(state))}),
     );
 }
 
@@ -1188,12 +1230,12 @@ fn issue_request(request: &Request) -> Option<Reply> {
     let number: u64 = number.parse().ok()?;
     Some(match (request.method.as_str(), comments) {
         ("GET", false) => Reply::json(200, &issue_read(repo, number)),
-        ("PATCH", false) => match state_of(&request.body) {
-            Some(state) => {
-                set_state(repo, number, &state);
+        ("PATCH", false) => match changes_of(&request.body) {
+            (None, None) => Reply::json(422, &json!({"message": "Validation Failed"})),
+            (state, body) => {
+                set_issue(repo, number, state.as_deref(), body.as_deref());
                 Reply::json(200, &issue_read(repo, number))
             }
-            None => Reply::json(422, &json!({"message": "Validation Failed"})),
         },
         ("GET", true) => {
             let asked = |key: &str, default: usize| {
@@ -1775,7 +1817,29 @@ impl Running {
 
     /// The issue `number` of `repo` is `state`, `open` or `closed`. Every fake of the process shows it.
     pub fn issue_is(&self, repo: &str, number: u64, state: &str) {
-        set_state(repo, number, state);
+        set_issue(repo, number, Some(state), None);
+    }
+
+    /// Issue `number` of `repo` is open and has this title, text and labels. Every fake of the
+    /// process shows it.
+    pub fn file(&self, repo: &str, number: u64, title: &str, body: &str, labels: &[&str]) {
+        self.label(repo, number, labels);
+        let mut issues = lock(&ISSUES);
+        issues.retain(|i| !(i["repo"] == json!(repo) && i["number"] == json!(number)));
+        issues.push(
+            json!({"repo": repo, "number": number, "title": title, "body": body,
+            "state": "open"}),
+        );
+    }
+
+    /// The next filing of an issue with this title is not answered as GitHub would: 502.
+    pub fn refuse_filing(&self, title: &str) {
+        lock(&REFUSED_TITLES).push(title.to_owned());
+    }
+
+    /// The timeline of `issue` of `repo` says that the merged pull request `pr` names it.
+    pub fn referenced(&self, repo: &str, issue: u64, pr: u64) {
+        super::fake_github_epic::references(repo, issue, pr);
     }
 
     /// Pull request `number` of `repo` reads as `script` says, as after `POST /__pr`. Every fake of the

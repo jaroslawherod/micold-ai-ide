@@ -68,5 +68,18 @@
     {"point": "gate list of each task", "r12": "gate-list"},
     {"point": "no leftovers", "step": "review-milestone", "text": "No unfinished markers, debug output"},
     {"point": "no other feature's folder, no unrelated file", "step": "review-milestone", "text": "touches the folder of no other feature"}
+  ],
+  "epic-plan.md": [
+    {"point": "the reviewer reads the plan where it lives, never a summary", "step": "review-epic", "text": "Read the plan where it stands, never a summary"},
+    {"point": "goal, scope, out of scope, order, risks and decisions with their evidence", "step": "review-epic", "text": "each decision names its evidence"},
+    {"point": "text outside the plan markers is unchanged", "step": "review-epic", "text": "outside the plan markers is unchanged"},
+    {"point": "every milestone has goal, acceptance, tests, depends, a flow other than plan and an effort", "step": "review-epic", "text": "a flow that is not `plan` and an effort"},
+    {"point": "flow and effort fit what the milestone changes", "step": "review-epic", "text": "Flow and effort fit what the milestone changes"},
+    {"point": "each milestone builds with only what it depends on merged", "step": "review-epic", "text": "with only its `depends` merged it builds"},
+    {"point": "each milestone fits one pull request", "step": "review-epic", "text": "It fits one task and one pull request"},
+    {"point": "depends names earlier milestones only, no cycle", "step": "review-epic", "text": "names earlier milestones only, so there is no cycle"},
+    {"point": "the milestones cover the scope and nothing outside it", "step": "review-epic", "text": "nothing in scope belongs to no milestone"},
+    {"point": "ids unique, table, task list and section agree", "step": "review-epic", "text": "Ids are unique, and the milestone table"},
+    {"point": "no unresolved question hidden as a decision", "step": "review-epic", "text": "a guess is MAJOR"}
   ]
 }

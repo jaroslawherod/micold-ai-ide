@@ -110,11 +110,7 @@ impl Task {
                 .iter()
                 .map(|other| filled(remove).replace("<other>", other)),
         );
-        let path = format!(
-            "{}:{}",
-            self.bin.path().display(),
-            std::env::var("PATH").unwrap()
-        );
+        let path = self.path();
         for line in script {
             let ran = std::process::Command::new("sh")
                 .args(["-c", &line])
@@ -128,19 +124,20 @@ impl Task {
         }
     }
 
-    /// `micold-flow rerun` in the worker's checkout, with `gh` going to the fake GitHub.
-    fn reruns(&self, stand: &Stand, pull: u64, check: &[&str]) -> (Option<i32>, String) {
-        let path = format!(
-            "{}:{}",
-            self.bin.path().display(),
-            std::env::var("PATH").unwrap()
-        );
-        let pull = pull.to_string();
+    /// The `PATH` of the worker with the stand-in `gh` before all else.
+    fn path(&self) -> String {
+        let path = std::env::var("PATH").unwrap();
+        format!("{}:{path}", self.bin.path().display())
+    }
+
+    /// A helper of `micold-flow` in the worker's checkout, with `gh` going to the fake GitHub: the code
+    /// that it ends with, and what it says.
+    pub(super) fn helper(&self, stand: &Stand, args: &[&str]) -> (Option<i32>, String) {
         let ran = std::process::Command::new(self.launched.program())
-            .args(["rerun", &pull, "--repo", "acme/a", "--check", "test"])
-            .args(check)
+            .args(args)
+            .args(["--repo", "acme/a"])
             .current_dir(stand.worktree(&self.row))
-            .env("PATH", path)
+            .env("PATH", self.path())
             .env("MICOLD_FAKE_GITHUB", &stand.listener.github.base)
             .env("GH_TOKEN", "fake-good")
             .output()
@@ -148,6 +145,27 @@ impl Task {
         let wrong = String::from_utf8_lossy(&ran.stderr);
         let said = String::from_utf8(ran.stdout).unwrap() + &wrong;
         (ran.status.code(), said)
+    }
+
+    /// What `gh api` answers the worker for these arguments.
+    pub(super) fn gh(&self, stand: &Stand, args: &[&str]) -> Value {
+        let ran = std::process::Command::new(self.bin.path().join("gh"))
+            .arg("api")
+            .args(args)
+            .env("MICOLD_FAKE_GITHUB", &stand.listener.github.base)
+            .env("GH_TOKEN", "fake-good")
+            .output()
+            .unwrap();
+        let wrong = String::from_utf8_lossy(&ran.stderr);
+        assert!(ran.status.success(), "{args:?}: {wrong}");
+        serde_json::from_slice(&ran.stdout).unwrap()
+    }
+
+    /// `micold-flow rerun` for the check `test` of pull request `pull`.
+    fn reruns(&self, stand: &Stand, pull: u64, check: &[&str]) -> (Option<i32>, String) {
+        let pull = pull.to_string();
+        let args = [&["rerun", &pull, "--check", "test"], check].concat();
+        self.helper(stand, &args)
     }
 
     /// The pull request's check failed: the task comes back, and the worker stands at the step of `on-red`. What the
@@ -222,14 +240,7 @@ impl Task {
 
     /// The labels of the issue on GitHub.
     pub(super) fn labels(&self, stand: &Stand) -> Vec<String> {
-        let gh = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/support/gh.py");
-        let ran = std::process::Command::new(gh)
-            .args(["api", &format!("repos/acme/a/issues/{}", self.issue)])
-            .env("MICOLD_FAKE_GITHUB", &stand.listener.github.base)
-            .env("GH_TOKEN", "fake-good")
-            .output()
-            .unwrap();
-        let issue: Value = serde_json::from_slice(&ran.stdout).unwrap();
+        let issue = self.gh(stand, &[&format!("repos/acme/a/issues/{}", self.issue)]);
         let labels = issue["labels"].as_array().unwrap().iter();
         let mut labels: Vec<String> = labels
             .map(|label| label["name"].as_str().unwrap().to_owned())
@@ -407,7 +418,8 @@ async fn goes_to_merged(
     let prompt = stand.is_asked(&task.row, 1).await;
     spent_is_said(&prompt, &did);
     let launched = Launched::last_in(&at);
-    assert_eq!(all_names(&launched.walks(&["at", "done"])), ["hand-off"]);
+    let handed = all_names(&launched.walks(&["at", "done"]));
+    assert_eq!(handed, ["hand-off", "update-epic"]);
     // The one merge is the runtime's.
     no_merge_was_asked(&stand, number, 1);
     assert!(task.labels(&stand).contains(&format!("flow:{flow}")));

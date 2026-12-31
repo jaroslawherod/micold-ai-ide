@@ -59,9 +59,10 @@ A start is refused, and `check` fails, when `.claude/skills` lacks a skill that 
 | `design` | a feature that has no merged design | specification, plan and task list with milestones, each read by a fresh reviewer; no product code |
 | `milestone` | one milestone of a merged design | its code, tests and ticked tasks, a correctness and a conformance review |
 | `chore` | CI, build, tools, tests, documentation: nothing a user sees | the change and its review |
+| `plan` | an epic | the plan with its milestones, read by a fresh reviewer; no code, and a pull request only for a plan kept as a file |
 
 The worker chooses the flow in `choose-flow`, by the first of these that decides: what the task's brief names, the
-`flow:bug`, `flow:bugfix`, `flow:chore` or `flow:feature` label, the type label (`bug`, `enhancement`, `documentation`,
+`flow:bug`, `flow:bugfix`, `flow:chore`, `flow:plan` or `flow:feature` label, the type label (`bug`, `enhancement`, `documentation`,
 `chore`), the issue's text. A feature is `design` when its task list is not on the default branch, else `milestone`; both
 give the issue the label `flow:feature`.
 `effort:low` with `bug` means `bug`; `effort:high` with `bug` means `bugfix` when a specification owns the behaviour. A
@@ -92,6 +93,24 @@ A milestone is merged when its tasks are ticked on the default branch. To see th
 
 The documents of a step that passed are not reviewed again while they stay the same: the worker records this in an empty
 commit of its branch, so it also holds after a new session. Change a document and its review runs again.
+
+### An epic on the board
+
+Label an epic `flow:plan`. Its task writes a plan into the epic's text, between the lines `<!-- plan:start -->` and
+`<!-- plan:end -->`: goal, scope, order, risks, decisions and at most 12 milestones, each with a goal, acceptance lines,
+tests, a flow, an effort and the earlier milestones it depends on. Everything else in the epic stays as it was. With the
+label `plan:file` as well, the plan is `specs/<issue>-<name>/plan.md` and comes by a pull request.
+
+A fresh reviewer reads the plan. A fault is corrected and read again, and the plan is sealed as it was read: a text
+changed afterwards is reviewed anew. Then, after the merge for a plan in a file, the task creates one issue for each
+milestone, with labels, parent and what blocks it, lists them in the epic with the line `milestones: 0/<total>`, and
+leaves the epic open. Nothing is created twice when it runs again. Queue the issues as tasks in their order.
+
+Each task that closes one of those issues counts the closed ones on the epic. The last one checks the epic's acceptance
+lines on the default branch: when all hold it closes the epic with a comment that lists the merged pull requests, else
+the epic stays open, what is left becomes a further issue of it, and your coordinator is told.
+
+An epic that turns out to be one deliverable gets no plan: its flow is chosen anew.
 
 ### Red checks
 

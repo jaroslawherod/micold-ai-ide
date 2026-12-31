@@ -133,7 +133,12 @@ impl Stand {
 
     /// The task reports its pull request, the owner approves it, the runtime merges it, and its worker stands at
     /// the hand-off.
-    async fn goes_to_the_hand_off(&self, office: &Office, task: &Task, number: u64) -> Launched {
+    pub(super) async fn goes_to_the_hand_off(
+        &self,
+        office: &Office,
+        task: &Task,
+        number: u64,
+    ) -> Launched {
         let green = json!({"checks": [{"name": "test", "conclusion": "SUCCESS"}]});
         self.reports(&task.row, number, green).await;
         self.is_merged(office, &task.row, number).await;
@@ -331,7 +336,7 @@ pub(super) async fn a_feature_is_built(
     let launched = stand.goes_to_the_hand_off(office, &first, number + 1).await;
     assert_eq!(
         names(&launched.walks(&["at", "done"])),
-        ["hand-off-milestone"]
+        ["hand-off-milestone", "update-epic"]
     );
     let (next, list) = next_of(&launched, issue);
     assert_eq!(next, "M2");
@@ -361,7 +366,7 @@ pub(super) async fn a_feature_is_built(
         .await;
     assert_eq!(
         names(&launched.walks(&["at", "done"])),
-        ["hand-off-milestone"]
+        ["hand-off-milestone", "update-epic"]
     );
     assert_eq!(next_of(&launched, issue).0, "none");
     stand.listener.github.issue_is("acme/a", issue, "closed");
