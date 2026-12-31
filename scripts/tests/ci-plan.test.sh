@@ -34,6 +34,7 @@ new_repo() {
   git -C "$d" config user.name t
   git -C "$d" config commit.gpgsign false
   cp "$ATTRS" "$d/.gitattributes"
+  echo 'crates/core/** micold-daemon-runtime' >>"$d/.gitattributes" # as micold-core here: it floors the e2e plan
   mkdir -p "$d/scripts/tests"
   : >"$d/scripts/tests/alpha.test.sh"
   : >"$d/scripts/tests/beta.test.sh"
@@ -107,12 +108,14 @@ f=crates/micold-e2e/src/sessions/fake_model.rs
 [ -f "$ROOT/$f" ] || { echo "FAIL  $f does not exist"; failures=$((failures + 1)); }
 plan "$f runs that job and the workers shard" '.e2e.images and .e2e.kube == ["core","workers"]' "$f"
 plan "mise.toml still builds the workspace" '.rust.crates == ["core","daemon","e2e","tool"]' mise.toml
-# seeded <name> <expr> <seed-path> <seed-text> <changed-path>: commit a seed file first, then change a path.
+# seeded <name> <expr> <seed-path> <seed-text> <changed-path>...: commit a seed file first, then change the paths.
 seeded() {
   local d out
   d="$(new_repo)"; mkdir -p "$d/$(dirname "$3")"; printf '%s\n' "$4" >"$d/$3"
   git -C "$d" add -A; git -C "$d" commit -qm seed2
-  mkdir -p "$d/$(dirname "$5")"; echo "$RANDOM" >>"$d/$5"; git -C "$d" add -A; git -C "$d" commit -qm change
+  local p
+  for p in "${@:5}"; do mkdir -p "$d/$(dirname "$p")"; echo "$RANDOM" >>"$d/$p"; done
+  git -C "$d" add -A; git -C "$d" commit -qm change
   out="$(cd "$d" && CI_PLAN_METADATA="$work/metadata.json" "$PLAN" HEAD~1 HEAD 2>/dev/null)"
   check "$1" "$2" "$out"
 }
@@ -128,9 +131,9 @@ seeded "a script a file of no crate names builds the workspace" '.rust.crates ==
 seeded "a doc read by a test selects that crate alone" '.rust.crates == ["core"]' \
   crates/core/tests/t.rs 'marked_section("docs/user-guide/agent-tools.md")' docs/user-guide/agent-tools.md
 seeded "a skill a crate source names by full path selects its readers" '.rust.crates == ["daemon","e2e"]' \
-  crates/daemon/src/lib.rs '".claude/skills/x/SKILL.md"' .claude/skills/x/SKILL.md
+  crates/daemon/src/lib.rs '".claude/skills/x/SKILL.md"' .claude/skills/x/SKILL.md scripts/beta.sh
 seeded "a skill a source names by file name only builds no crate" '.rust.crates == [] and (.full | not)' \
-  crates/core/src/lib.rs 'join("SKILL.md")' .claude/skills/x/SKILL.md
+  crates/core/src/lib.rs 'join("SKILL.md")' .claude/skills/x/SKILL.md scripts/beta.sh
 plan "protocol files no crate reads build no crate" '.rust.crates == [] and (.full | not) and (.shell | length) == 3' packages/protocol/src/api.ts
 seeded "a protocol schema read by a test selects that crate alone" '.rust.crates == ["core"]' \
   crates/core/tests/t.rs '"../../packages/protocol/schema/s.json"' packages/protocol/schema/s.json
