@@ -170,7 +170,7 @@ impl Task {
 
     /// The pull request's check failed: the task comes back, and the worker stands at the step of `on-red`. What the
     /// worker is given to do there.
-    async fn comes_back_red(&self, stand: &Stand, office: &Office) -> String {
+    pub(super) async fn comes_back_red(&self, stand: &Stand, office: &Office) -> String {
         self.is_read(stand, office, |view| view["phase"] == "implement")
             .await;
         let told = stand.returned(&self.row).await;
@@ -347,7 +347,7 @@ async fn a_bug_with_a_red_check(
     (task, how)
 }
 
-fn red() -> Value {
+pub(super) fn red() -> Value {
     red_run(1)
 }
 

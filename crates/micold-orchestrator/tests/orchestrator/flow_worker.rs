@@ -114,6 +114,13 @@ impl Launched {
             .collect()
     }
 
+    /// Puts `folder` before all else in the `PATH` of the worker: what stands there is run by its steps.
+    pub(super) fn finds_first(&mut self, folder: &Path) {
+        let path = self.env["PATH"].clone();
+        self.env
+            .insert("PATH".to_owned(), format!("{}:{path}", folder.display()));
+    }
+
     pub(super) fn variable(&self, name: &str) -> &str {
         &self.env[name]
     }

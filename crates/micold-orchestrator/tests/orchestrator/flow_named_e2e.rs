@@ -2,8 +2,9 @@
 
 use super::flow_epic::{a_plan_is_written, plan, TWO};
 use super::flow_feature::a_feature_is_built;
-use super::flow_named::Task;
-use super::flow_worker::{commits, Launched};
+use super::flow_named::{red, spec_kit, Task};
+use super::flow_start::FLOW;
+use super::flow_worker::{commits, names, Launched};
 use super::*;
 
 /// US1.1, FR-014: a labelled bug from its start to merged, with the flow on its card and in the dialog Steps, and no
@@ -98,4 +99,103 @@ async fn a_plan_task_shows_its_flow_on_the_card_and_in_the_settings_in_the_brows
         .env("MICOLD_REAL_PROJECT", A);
     let ran = browser.spawn().expect("npx runs").wait().await.unwrap();
     assert!(ran.success(), "the browser's part failed: {ran}");
+}
+
+/// The files of a project with this repository's own flow: the fixture that becomes `.micold/flow/` with the switch.
+fn own_flow() -> Vec<(&'static str, String)> {
+    let folder =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/tests/fixtures/micold-flow");
+    let mut files = spec_kit("");
+    files.retain(|(path, _)| *path != FLOW);
+    let mut open = vec![folder.clone()];
+    while let Some(at) = open.pop() {
+        for entry in std::fs::read_dir(at).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                open.push(path);
+                continue;
+            }
+            let name = path.strip_prefix(&folder).unwrap().display();
+            let name = Box::leak(format!(".micold/flow/{name}").into_boxed_str());
+            files.push((name, std::fs::read_to_string(&path).unwrap()));
+        }
+    }
+    files
+}
+
+/// A stand-in program `name` in `folder`.
+fn stands_in(folder: &Path, name: &str, script: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let at = folder.join(name);
+    std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+    std::fs::write(&at, format!("#!/usr/bin/env bash\n{script}\n")).unwrap();
+    std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// A bug of a project with this repository's own flow, ready to implement. Its worktree has the scripts that the
+/// steps call, outside of Git: the scoped gate as it is, and a stand-in for the triage. The stand-in `cargo` of the
+/// folder that is given back fails while the file `fail` is beside it.
+async fn a_task_of_the_own_flow(
+    stand: &Stand,
+    office: &Office,
+    issue: u64,
+) -> (Task, tempfile::TempDir) {
+    stand.listener.github.label("acme/a", issue, &["flow:bug"]);
+    let (row, _) = stand.by_flow(office, &own_flow(), Some(issue)).await;
+    let mut task = Task::at_work(stand, row, issue);
+    let bin = tempfile::tempdir().unwrap();
+    let cargo = "[ -e \"$(dirname \"$0\")/fail\" ] && exit 101; exit 0";
+    stands_in(bin.path(), "cargo", cargo);
+    stands_in(bin.path(), "gh", "echo 1");
+    task.launched.finds_first(bin.path());
+
+    let at = stand.worktree(&task.row);
+    let gate = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/autopilot/scoped-gate.sh");
+    stands_in(&at, "scripts/autopilot/scoped-gate.sh", "");
+    std::fs::copy(gate, at.join("scripts/autopilot/scoped-gate.sh")).unwrap();
+    let verdict = "echo '{\"pr\":1,\"overall\": \"CODE\",\"jobs\":[]}'; exit 1";
+    stands_in(&at, "scripts/ci/ci-triage.sh", verdict);
+    let excluded = at.join(git(&at, &["rev-parse", "--git-path", "info/exclude"]));
+    std::fs::create_dir_all(excluded.parent().unwrap()).unwrap();
+    std::fs::write(excluded, "scripts/\n").unwrap();
+
+    task.launched.asks(&["next"]);
+    task.chooses(stand, "bug", "label", &[]);
+    task.launched.walks(&["next"]);
+    task.hands_in_the_plan(stand).await;
+    (task, bin)
+}
+
+/// US4.1 (#3062): a change in the client's sources gets the visual review and one elsewhere does not, and a failing
+/// test gives the check again. US4.2: the verdict CODE reaches the fix, and is no failed attempt of the triage.
+#[tokio::test(flavor = "multi_thread")]
+async fn this_repositorys_own_steps_run_by_what_changed_and_how_its_checks_fail() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (task, bin) = a_task_of_the_own_flow(&stand, &office, 3181).await;
+    let at = stand.worktree(&task.row);
+    commits(&at, "apps/client/src/blue.ts", "export const blue = 1;\n");
+    std::fs::write(bin.path().join("fail"), "").unwrap();
+    task.launched.asks(&["at", "implement"]);
+    let check = task.launched.walks_to("scoped-gate");
+    let (code, said) = task.launched.calls(&["run", &check]);
+    assert_eq!(code, Some(1), "{said}");
+    assert_eq!(task.launched.step().0, check, "the check is given again");
+    std::fs::remove_file(bin.path().join("fail")).unwrap();
+    let did = task.launched.walks(&["next"]);
+    assert!(names(&did).contains(&"visual-review"), "{did:?}");
+
+    stand.reports(&task.row, 3381, red()).await;
+    let how = task.comes_back_red(&stand, &office).await;
+    assert!(how.contains("run on-red/1"), "{how}");
+    let did = task.launched.walks(&["next"]);
+    assert_eq!(names(&did)[..2], ["ci-triage", "triage-red"], "{did:?}");
+    assert!(did[0].1.contains("\"overall\": \"CODE\""), "{did:?}");
+
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (task, _bin) = a_task_of_the_own_flow(&stand, &office, 3182).await;
+    commits(&stand.worktree(&task.row), "blue.txt", "blue\n");
+    let did = task.launched.walks(&["at", "implement"]);
+    let did = names(&did);
+    assert!(did.contains(&"scoped-gate"), "{did:?}");
+    assert!(!did.contains(&"visual-review"), "{did:?}");
 }
