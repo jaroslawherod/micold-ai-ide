@@ -226,3 +226,51 @@ message when the task's own issue is closed (`hand_offs.rs`, `left`), and the pl
 - crates/micold-orchestrator/src/coordination/operations/read_project_flow.rs (T010): it hands on what the core's
   `project_flow.rs` reads, so `flows` reaches `get_project_flow` by the change of T009. Proved by
   `flow["flows"] == show["flows"]` in `tests/orchestrator/project_flow.rs`.
+
+## The fix of the review of S3
+
+The runtime event `work_left` (a closed issue whose report names what remains), which the coordinator is to read and
+its instructions, tool and guide name:
+
+- crates/micold-core/prompts/coordinator.md
+- crates/micold-core/prompts/worker.md
+- crates/micold-core/src/coordination/wake.rs
+- crates/micold-core/src/platform/mcp/tools.rs
+- docs/user-guide/agent-tools.md
+
+## Stage S4 (T038 to T047)
+
+Tests, their stored input and the fixture, which the tasks name by folder or not at all:
+
+- scripts/tests/autopilot-epic-both-ways.test.sh (T041 asks for a test in `scripts/tests/`)
+- scripts/tests/autopilot.test.sh: the case of T040
+- scripts/tests/fixtures/autopilot-moved/before.txt: the stored list of T038
+- scripts/tests/fixtures/compare-runs/1-bugfix-2726.json
+- scripts/tests/fixtures/compare-runs/2-feature-2903.json
+- scripts/tests/fixtures/compare-runs/3-feature-2905.json
+- scripts/tests/fixtures/compare-runs/4-feature-3218.json
+- scripts/tests/fixtures/compare-runs/5-feature-3229.json
+- scripts/tests/fixtures/compare-runs/6-feature-3230.json
+- scripts/tests/fixtures/compare-runs/7-board-bug.json
+- scripts/tests/fixtures/compare-runs/8-board-feature.json
+- scripts/tests/fixtures/compare-runs/table.md
+- scripts/tests/fixtures/micold-flow/flow.toml
+- scripts/tests/fixtures/micold-flow/steps/ci-triage/step.toml
+- scripts/tests/fixtures/micold-flow/steps/docs-check/step.toml
+- scripts/tests/fixtures/micold-flow/steps/scoped-gate/step.toml
+- scripts/tests/fixtures/micold-flow/steps/title-rules/instructions.md
+- scripts/tests/fixtures/micold-flow/steps/title-rules/step.toml
+- scripts/tests/fixtures/micold-flow/steps/visual-review/step.toml
+
+The list of T039 is named in the skill's own page:
+
+- .claude/skills/speckit-autopilot/README.md
+
+Named by a task of S4 and unchanged: `issue.sh`, `plan-tasks.sh`, `plan.yml`, `flows/plan.md` and `plan-drift.sh` are
+what T039 lists as staying (the exception of FR-018, and the point that `rubrics/micold.md` already names).
+
+## Named by earlier tasks and unchanged
+
+The documents of this feature that tasks cite (`contracts/helpers.md`, `contracts/preset.md`, `contracts/runner.md`,
+`data-model.md`, `research.md`, `design/screens.md`), the pattern `autopilot*.test.sh` (read as `.test.sh`), and
+`flow_steps_e2e.rs`, `project_flow_e2e.rs` and `read_project_flow.rs`, which run or pass on the change unchanged.
