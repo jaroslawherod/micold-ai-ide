@@ -428,7 +428,7 @@ jobs:
   # export, in Chromium, Firefox and WebKit (screenshots in Chromium only). A job of its own so the
   # browser download does not count against the `client` job's ten minutes (SC-005); the browsers
   # are cached under ~/.cache/ms-playwright, keyed on the lockfile, which pins Playwright's version.
-  # `--with-deps` still installs the system packages each run (apt, not cacheable here).
+  # `--with-deps` still installs the system packages each run; their downloaded .debs are cached (#3202).
   # #2618: one job per browser (matrix), so the three run in parallel instead of one after the other
   # on two workers (main, 2026-12-15: 20.8 min of Playwright, job ~23 min; per browser 12 to 16 min of
   # test time). `client-e2e-stack` stays unsharded: a shard would rebuild the daemon per browser.
@@ -462,8 +462,28 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ matrix.browser }}-${{ hashFiles('pnpm-lock.yaml') }}
+      # #3202: the browsers' system packages, so a slow Ubuntu mirror has little or nothing to deliver.
+      # A new runner image restores the previous one's cache and downloads only what changed. Saved on
+      # main only: the repository's cache is full, and a pull request reads main's.
+      - name: Runner image, for the package cache key
+        id: image
+        run: echo "id=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: debs
+        with:
+          path: ~/.cache/apt-debs
+          key: apt-debs-${{ matrix.browser }}-${{ steps.image.outputs.id }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: apt-debs-${{ matrix.browser }}-
       - name: Playwright browsers
+        env:
+          PLAYWRIGHT_DEB_CACHE: /home/runner/.cache/apt-debs
         run: scripts/ci/playwright-install.sh ${{ matrix.browser }}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' && steps.debs.outputs.cache-hit != 'true'
+        continue-on-error: true
+        with:
+          path: ~/.cache/apt-debs
+          key: ${{ steps.debs.outputs.cache-primary-key }}
       - name: Mock web export
         run: pnpm --filter @micold/client web:export:mock
       # #2382: the specs the plan selected (changed spec files only), every spec for `*` or any doubt, none
