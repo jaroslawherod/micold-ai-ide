@@ -21,7 +21,7 @@ PARTS = ("Goal", "Scope", "Out of scope", "Dependency order", "Risks", "Decision
 WRITES = 3
 _BULLET = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(.*)")
 # A span of code, which is text also where it holds a comment's mark, or else a comment.
-_COMMENT = re.compile(r"(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n).)+?(?<!`)\1(?!`)|<!--.*?-->", re.S)
+_COMMENT = re.compile(r"(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n|\n[ \t]*(?:[-*+]|\d+[.)])\s).)+?(?<!`)\1(?!`)|<!--.*?-->", re.S)
 _RULE = re.compile(r"^\s*([-*_])(?:\s*\1){2,}\s*$")
 _ITEM = re.compile(r"^\s*- \[[ xX]\] #(\d+)")
 _SEAL = re.compile(r"^<!-- plan:reviewed ([0-9a-f]{64}) -->\n?", re.M)
