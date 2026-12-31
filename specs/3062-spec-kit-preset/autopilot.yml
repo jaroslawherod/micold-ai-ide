@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-ituxf5
 started: 2026-12-31
-phase: spec
-next_step: "Dispatch round 3 of the spec review (scoped, sonnet, the last counted round) with /tmp/scratch-3062/spec-review-3-prompt.txt, then the clarify unit"
+phase: clarify
+next_step: "Plan unit: speckit-plan on spec.md; settle the nine concerns at its end"
 prs: []
 milestones: []
 tasks:
@@ -21,16 +21,26 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: scoped-gate
         status: excluded
         reason: "a spec only, no code; the fresh review is its check"
+  - id: CLARIFY
+    unit: Clarify 3062
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: "a spec only, no code"
 decisions:
   - id: D1
     phase: spec
     question: "How does #2719 come first when it is open?"
-    answer: "It is built in the framework: on-red classes each failure (FR-009). Its repeat policy (D7) is a marker for the clarify unit"
+    answer: "It is built in the framework: on-red classes each failure (FR-009). Its repeat policy is decision D13"
     by: agent-resolved
     evidence: "issue #3062, Scope, or are built in the framework instead"
   - id: D2
@@ -84,7 +94,7 @@ decisions:
   - id: D10
     phase: spec
     question: "Does a failure after a repeat count toward the limit of failed attempts?"
-    answer: "Yes, as today; the board's limit wins over the repeats (FR-009). Only option A of the open marker would change the runtime"
+    answer: "Yes, as today; the board's limit wins over the repeats (FR-009). The chosen policy (D13) needs no change of the runtime"
     by: agent-resolved
     evidence: "crates/micold-core/src/coordination/board.rs, apply_to; specs/2814-kanban-phase-capacity/spec.md, FR-018 and FR-035"
   - id: D11
@@ -93,6 +103,24 @@ decisions:
     answer: "The hand-off that closes an issue of the epic; the acceptance lines with the last one (FR-027). The plan task is the named exception to #3060 FR-029"
     by: agent-resolved
     evidence: "tasks/issue.md, Done; scripts/autopilot/issue.sh, epic_after_done"
+  - id: D12
+    phase: clarify
+    question: "Does a feature that fits one pull request also start with a design task?"
+    answer: "Yes, always; its documents merge first (FR-004). Chosen by the coordinator session, not by the owner, who can change it"
+    by: agent-resolved
+    evidence: "answer of the coordinator session, 2026-12-31"
+  - id: D13
+    phase: clarify
+    question: "How often may a failed check be run again (D7 of #2675)?"
+    answer: "CI trouble twice at once, the third failure asks the owner as the board does today; known flaky once; code never (FR-009). Chosen by the coordinator session, not by the owner, who can change it"
+    by: agent-resolved
+    evidence: "answer of the coordinator session, 2026-12-31; the recommendation in D7 of #2675 was three repeats with a wait"
+  - id: D14
+    phase: clarify
+    question: "When is a failure known flaky, and what about code failures not of this change?"
+    answer: "Known only by the project's record or an open issue; a failure that is on the default branch too goes to the coordinator (FR-009)"
+    by: agent-resolved
+    evidence: "ci/flakes.yaml; issue #2675, D3, D4 and D7"
 reviews:
   - review: Spec review
     round: 1
@@ -106,7 +134,13 @@ reviews:
     snapshot: "d8a1ff2911fe37d5c7568f71d1285ed556566b4e:eee73b336062be0dbdea5fad90dd67128abb1929"
     head: 1938824bf49ab25b1f571c009464e294649f1a3b
     verdict: "CHANGES: 3 MAJOR, 1 MINOR, all fixed"
+  - review: Spec review
+    round: 3
+    scope: design
+    snapshot: "0d5130b3bb77fad0e92027f008b8ce6a9f49accb:bf0dd6bdd34a5e958ea97066fc9cfa46b5f51ebe"
+    head: bf0dd6bdd34a5e958ea97066fc9cfa46b5f51ebe
+    verdict: "CLEAN: 3 MINOR, all fixed in the clarify unit"
 declined: []
-handover: "Round 2 findings F1 to F4 are fixed in spec.md and pushed. Next: round 3 of the spec review (scoped to the fix diff since snapshot d8a1ff2911fe37d5c7568f71d1285ed556566b4e:eee73b336062be0dbdea5fad90dd67128abb1929, sonnet, last counted round; a BLOCKER or MAJOR there is an escalation), record its verdict; then the clarify unit takes the two markers (FR-004, FR-009; both go to the owner, FR-009 is D7 of #2675)."
+handover: None.
 escalation: None.
 followups: []

@@ -23,6 +23,20 @@ The words of [#3060](../3060-project-flows/spec.md) (*flow*, *column*, *action*,
 - **Boardless run**: a run of today's skill without the Micold board: a Claude cloud thread, or a local session.
 - **Install**: a running Micold, with the framework version its images hold.
 
+## Clarifications
+
+### Session 2026-12-31
+
+- Q: Does a feature that fits one pull request also start with a design task of its own? → A: Yes, always; its documents merge first (FR-004) _(agent
+  decision of the coordinator session; the owner can change it)_
+- Q: How often may a failed check be run again, and with a wait before it (D7 of #2675)? → A: For CI trouble twice, each at once; the third failure
+  asks the owner as the board does today. For a known flaky test once. For code never (FR-009) _(agent decision of the coordinator session; the owner
+  can change it)_
+- Q: What makes a failure *known* flaky in a project without a triage step of its own? → A: Only the project's own record or an open issue that names
+  it; what merely looks unrelated is code (FR-009) _(agent-resolved: ci/flakes.yaml, every entry needs an issue; #2675, D3 and D4)_
+- Q: What happens with a failure that is code, but not of this change? → A: It is not repeated and not fixed unasked; the coordinator is asked with
+  the evidence (FR-009) _(agent-resolved: #2675, D7, "including reds outside the flow's code"; FR-008)_
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - A bug goes through the board with the preset (Priority: P1)
@@ -88,6 +102,8 @@ one closed issue.
    with its evidence; only what is left goes to the coordinator, in one batch.
 8. **Given** a design task whose coordinator or owner is slow to answer, **When** the worker has written what does not depend on the
    answer, **Then** its work is committed and it goes on from there after the answer.
+9. **Given** a feature that fits one pull request, **When** it runs, **Then** it is a design task and then one milestone task, which is the closing
+   one: two pull requests, the documents merged first.
 
 ---
 
@@ -200,7 +216,8 @@ board's other changes.
 1. **Given** a project whose own step gives a verdict on failed checks, **When** the task comes back for red checks, **Then** the
    worker acts on that verdict; **Given** a project without one, **Then** the preset's step decides from the logs.
 2. **Given** the class *code*, **When** the worker acts, **Then** it does not run the check again before a fix.
-3. **Given** the class *known flaky* and a second failure of the same check, **Then** it is handled as *code*.
+3. **Given** a failure that an open issue or the project's record names as flaky, **When** the worker acts, **Then** the check is repeated once, and a
+   second failure is handled as *code*; **Given** one that nothing names, **Then** it is *code* from the start.
 4. **Given** the class *CI trouble*, **When** the check is repeated, **Then** the worker ends its turn and no worker waits for the result; **When** it
    fails again and brings the task to the project's limit of failed attempts, **Then** the board asks the owner as today, and the evidence of each
    repeat stands on the pull request; **When** the allowed repeats are used up below that limit, **Then** the worker asks the coordinator with the
@@ -209,6 +226,10 @@ board's other changes.
 6. **Given** a check that was asked to run again, **When** the report is made while GitHub still shows only the old failure, **Then** the report is
    refused as today, the task stays in Implement, and neither a repeat nor a failed attempt is counted; the worker reports again once the new run is
    listed.
+7. **Given** the default limit of failed attempts and a first failure by *CI trouble*, **When** the check fails after each repeat, **Then** it was
+   repeated twice, each at once, and the third failure makes the board ask the owner.
+8. **Given** the class *code* and the same failure on the default branch without this change, **When** the worker acts, **Then** it changes nothing
+   for it and asks the coordinator with the evidence.
 
 ---
 
@@ -253,6 +274,8 @@ each milestone, an open epic, no pull request. Run its hand-off again: no new is
   merged; then the new list counts. A running milestone keeps its brief and its coordinator is told.
 - **A milestone task that ends without a merge** (rejected, cancelled, failed): no hand-off runs and no next milestone is named. The
   coordinator is told of the end as for any task, and queues this milestone again or asks the owner.
+- **A hand-off that was given up**: it named no next milestone. The coordinator is told of it (#3060 FR-031) and reads the next milestone and its brief
+  from the merged task list.
 - **A milestone that no longer fits the default branch**: the plan is reported invalid with the reason; the coordinator decides between
   a changed brief and a new design task.
 - **Two tasks of one feature at once**: only when the owner asks for it, and never with the closing one. Each ticks only its own milestone, and a
@@ -314,8 +337,9 @@ specification.
   After the choice the issue MUST have exactly one flow label, the one of the chosen flow: `flow:feature` for `design` and
   `milestone`, else the flow's own name. `choose-flow` alone writes it, also after an answer or a change of flow, and leaves type and
   effort labels as they are.
-- **FR-004**: [NEEDS CLARIFICATION: Does a feature that fits one pull request also start with a design task of its own, or may
-  one task write the documents and build it in the same pull request?]
+- **FR-004**: Every feature without a merged design MUST start with a design task of its own, also one that fits one pull request. Its documents MUST
+  be merged before a milestone task of it is queued. No task writes the documents and builds the feature in the same pull request. A small feature has
+  one milestone, which is then the closing one (FR-007).
 - **FR-005**: The actions of the preset MUST do the following. What is not said here is as in `light`:
 
   | Action | In the preset |
@@ -345,12 +369,14 @@ specification.
   - An epic that turns out to be one deliverable gets no plan: the flow is chosen anew.
 - **FR-027**: When a hand-off of the preset, of any flow, closes an issue that belongs to an epic with a finished plan, it MUST afterwards bring the
   epic up to date, as today's skill does:
-  - It counts the closed ones among the issues in the epic's list and writes the status line `milestones: <closed>/<total>`. Nothing else in the epic changes.
+  - It counts the closed ones among the issues in the epic's list and writes the status line `milestones: <closed>/<total>`. This step
+    changes nothing else in the epic.
   - When all are closed it checks each acceptance line of the epic against the default branch and comments the result with the merged pull requests.
     When all hold it closes the epic. Else the epic stays open, what is left is filed as a further issue of the epic and added to its list, and the
     coordinator is told. The check is new against today's skill, which closes the epic unchecked; it is the one that `plan` leaves out (FR-026).
-  - The count is read after the own issue was closed, so of two hand-offs at once the later one sees all. Run again, it closes, comments and files
-    nothing twice. An issue without an epic, or whose epic has no finished plan, changes nothing here.
+  - The count is read after the own issue was closed, so of two hand-offs at once the later one sees all. Nothing is closed, commented or filed twice,
+    neither when a hand-off runs again nor when two run at once and both see all issues closed. An issue without an epic, or whose epic has no
+    finished plan, changes nothing here.
 - **FR-006**: What today's flow for an epic, bug, bugfix, feature and chore requires as proof (a failing test first, the reviews and their rubrics, at most
   three rounds, evidence for each acceptance line, the test audit at the end) MUST be required by the preset too. A requirement
   that is dropped or replaced by the board MUST be listed in the design with its reason.
@@ -359,29 +385,29 @@ specification.
   only when the one before is Done and its hand-off has ended or was given up. So each starts from a default branch that holds all earlier ones. This
   needs nothing new of the board: `after` is not used between milestones, because it names one task only and lets the later one start when that is in
   CI, before its merge (#2814 FR-017). The hand-off of every milestone task but the closing one MUST leave the issue open and tell the coordinator the
-  next milestone from the task list on the default branch, so nothing rests on what the coordinator remembers. All these tasks are of the same issue,
-  and one task MUST stay one pull request in each repository. The *closing* milestone is the one that is queued when no other is left; its brief says
-  so. Its pull request also closes the specification, and its hand-off closes the issue as in #3060 FR-029. When a milestone is added while the
-  closing one runs, the added one becomes the closing one and takes over the closed status and the closing of the issue; the earlier one then does
-  neither.
+  next milestone with its brief, from the task list on the default branch. After a hand-off that was given up, also that of the design, the
+  coordinator MUST take both from that task list itself, so nothing rests on what it remembers. The next milestone is the first one that is neither
+  merged nor on the board; one that is on the board already MUST NOT be named or queued again. All these tasks are of the same issue, and one task
+  MUST stay one pull request in each repository. The *closing* milestone is the one that is queued when no other is left; its brief says so. Its pull
+  request also closes the specification, and its hand-off closes the issue as in #3060 FR-029. When a milestone is added while the closing one runs,
+  the added one becomes the closing one and takes over the closed status and the closing of the issue; the earlier one then does neither.
 - **FR-008**: The preset MUST NOT merge, approve, wait for CI, hold, or close another task; these stay with the runtime and the owner. What
   today's skill asks its user MUST go to the coordinator, with options, a recommendation and the evidence, in one batch where possible.
 - **FR-009**: `on-red` MUST class each failed check as code, known flaky or CI trouble before anything is changed or repeated, and act as in story 7.
-  What cannot be told MUST be *code*. A project MUST be able to give the verdict by a step of its own; this repository MUST do so with its existing
-  triage. This MUST take the place of #2719. The worker MUST NOT wait for the result of a repeat: it asks for the repeat, writes the class and its
-  evidence on the pull request, reports once GitHub lists the new run (queued is enough), ends its turn, and the runtime watches the checks as always.
-  A report that still reads the old failure is refused (#2814 FR-018); the worker then reports again and MUST NOT ask for another repeat. Repeats are
-  counted for each check and commit, also across returns of the task. A check that fails after a repeat is a new failure and MUST count toward the
-  project's limit of failed attempts like any other (#2814 FR-035: with the default of 3, the third failure marks the task blocked, asks the owner and
-  starts no worker). So the board's limit always wins over the number of repeats: a project with a lower limit, or a task that already failed for its
-  code, gets fewer. When the owner lets the worker go on, the repeats for *CI trouble* start anew; those for *known flaky* do not. *Code* MUST never
-  be repeated before a fix. A check MUST be repeated at most [NEEDS CLARIFICATION: How often may a failed check be run again for *known flaky* and for
-  *CI trouble*, and with a wait before it? This is the open decision D7 of #2675. In both options known flaky is repeated once. **A**: CI trouble
-  three times after 5, 15 and 30 minutes, as recommended there. It needs new work in the runtime, twice: a timed return of a task, with a text on the
-  card and a rule that it is not flagged as stuck, because a worker may not wait; and failures after a repeat that do not count toward the limit,
-  because else the third failure stops the task before the third repeat. It outlasts an outage of up to 50 minutes without anyone. **B**
-  (recommended): CI trouble twice, each at once. Nothing new in the runtime: two repeats are what the default limit of 3 leaves, and the third failure
-  makes the board ask the owner. A longer outage reaches the owner each time.]
+  *Known flaky* MUST mean that the project's own record or an open issue names this test or check with this failure; one that only looks unrelated to
+  the change is not. *CI trouble* MUST rest on a line of the log that shows a runner, network or service that failed. What cannot be told MUST be
+  *code*. A *code* failure that is on the default branch too, without this change, MUST go to the coordinator with the evidence; the task does not fix
+  it unasked. A project MUST be able to give the verdict by a step of its own; this repository MUST do so with its existing triage. This MUST take the
+  place of #2719. The worker MUST NOT wait for the result of a repeat: it asks for the repeat, writes the class and its evidence on the pull request,
+  reports once GitHub lists the new run (queued is enough), ends its turn, and the runtime watches the checks as always. A report that still reads the
+  old failure is refused (#2814 FR-018); the worker then reports again and MUST NOT ask for another repeat. Repeats are counted for each check and
+  commit, also across returns of the task. A check that fails after a repeat is a new failure and MUST count toward the project's limit of failed
+  attempts like any other (#2814 FR-035: with the default of 3, the third failure marks the task blocked, asks the owner and starts no worker). So the
+  board's limit always wins over the number of repeats: a project with a lower limit, or a task that already failed for its code, gets fewer. When the
+  owner lets the worker go on, the repeats for *CI trouble* start anew; those for *known flaky* do not. *Code* MUST never be repeated before a fix. A
+  check MUST be repeated at most once for *known flaky* and at most twice for *CI trouble*, each time at once, without a wait before it. So with the
+  default limit the third failure for *CI trouble* makes the board ask the owner, and the runtime needs nothing new. A longer outage reaches the owner
+  each time.
 - **FR-010**: Nothing in the preset MAY name this repository, its languages, tools, folders or scripts, or assume more than Git, GitHub, Claude Code and
   Spec Kit. CI MUST check this.
 - **FR-011**: The Spec Kit skills themselves MUST come from the project. When one that the preset uses is missing, the start and the check MUST refuse, naming
@@ -422,10 +448,10 @@ specification.
     closed epic, and once to an epic that stays open because an acceptance line does not hold (FR-027). Each compares the steps given with those of
     the show command (SC-002);
   - a milestone that is on the board only after the one before it was merged and its hand-off ended, also with auto-start on, and a milestone that is
-    added on the way and is built before the issue closes (FR-007);
+    added on the way and is built before the issue closes; and a hand-off that was given up, after which the next milestone still follows (FR-007);
   - a design whose review finds a fault; a contradiction that is asked; a flow label that wins over a type label; the change of flow of story 1
     scenario 4; red checks of each class, with CI trouble that fails up to the project's limit and a report that still reads the old failure (story 7
-    scenarios 4 and 6);
+    scenarios 3, 4 and 6 to 8);
   - in the web client: the name of the chosen flow on the card, and that no step of another flow stands there (FR-014); the flow of each step in the
     project's settings (FR-015);
   - a project without Spec Kit that is refused; a project that chooses the preset with only the published files; and a task with this

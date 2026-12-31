@@ -13,8 +13,8 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
-- [ ] Requirements are testable and unambiguous
+- [x] No [NEEDS CLARIFICATION] markers remain
+- [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
 - [x] All acceptance scenarios are defined
@@ -24,14 +24,13 @@
 
 ## Feature Readiness
 
-- [ ] All functional requirements have clear acceptance criteria
+- [x] All functional requirements have clear acceptance criteria
 - [x] User scenarios cover primary flows
 - [x] Feature meets measurable outcomes defined in Success Criteria
 - [x] No implementation details leak into specification
 
 ## Notes
 
-- Two markers are open for the clarify unit: FR-004 (small features) and FR-009 (repeats of failed checks, decision D7 of #2675). The other two
-  open items wait for them.
+- The markers FR-004 and FR-009 (D7 of #2675) were answered in the clarify unit; the answers are in *Clarifications*.
 - Preset, flow, label, command and file names are the interface of project developers (#3060), not implementation details. *Concerns the
   plan must settle* names code facts on purpose and holds no requirement.
