@@ -73,8 +73,8 @@ before US2.
 
 **Goal**: a reviewed plan, one issue for each milestone, the last closes the epic. **Independent test**: `flow_epic.rs`.
 
-- [ ] T033 [US8] Write `flow/tests/test_epic.py` for `check`, `read`, `seal`, `issues`, `progress`, `close`, `left` (contracts/helpers.md): each fault of `check`; a text changed between review and seal and between seal and `issues`; a plan in a file (`read` names it, `seal` without `--reviewed`); more than 12 milestones; `issues`, `close` and `left` stopped after each write and run again; two hand-offs at once; `progress` on a closed or unfinished epic (FR-026, FR-027)
-- [ ] T034 [US8] Implement `flow/micold_flow/epic.py` and its subcommand on `github.py`
+- [X] T033 [US8] Write `flow/tests/test_epic.py` for `check`, `read`, `seal`, `issues`, `progress`, `close`, `left` (contracts/helpers.md): each fault of `check`; a text changed between review and seal and between seal and `issues`; a plan in a file (`read` names it, `seal` without `--reviewed`); more than 12 milestones; `issues`, `close` and `left` stopped after each write and run again; two hand-offs at once; `progress` on a closed or unfinished epic (FR-026, FR-027)
+- [X] T034 [US8] Implement `flow/micold_flow/epic.py` and its subcommand on `github.py`
 - [ ] T035 [US8] Write `crates/micold-orchestrator/tests/orchestrator/flow_epic.rs`: a plan in the issue and as a file, a plan changed after its review reviewed again, no pull request and its hand-off run twice, two issues' tasks to the status line and the closed epic, one acceptance line that does not hold, an epic that is one deliverable (US8 scenarios 1 to 8)
 - [ ] T036 [US8] Write the steps `write-epic-plan`, `review-epic`, `seal-epic`, `create-epic-issues`, `update-epic`, add `plan` to `spec-kit.toml`, move `rubrics/epic-plan.md` with a link (removed points to `rubrics/micold.md`), add its points to the fixture of T012, and add the epic to the guide
 - [ ] T037 [US8] Add the epic to `flow_named_e2e.rs` (card and settings of a `plan` task)

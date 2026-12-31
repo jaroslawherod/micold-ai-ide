@@ -87,6 +87,7 @@ def _options(arguments):
     again.add_argument("--issue", type=int, help="the open issue that names the flaky test")
     again.add_argument("--go-on", action="store_true", help="the owner let the task go on")
     again.add_argument("--repo", help="<owner>/<name> on GitHub (that of origin)")
+    _epic_commands(commands)
     for name, (wanted, said) in CALLS.items():
         made = commands.add_parser(name, help=said, description=said)
         for argument in wanted:
@@ -94,6 +95,59 @@ def _options(arguments):
             made.add_argument(argument, nargs=given, choices=CHOICES.get(argument))
         made.set_defaults(command=_call, call=name, wanted=wanted)
     return parser.parse_args(arguments)
+
+
+def _epic_commands(commands):
+    epic = commands.add_parser("epic", help="the plan of an epic, its issues and its end",
+                               description="the plan of an epic, its issues and its end")
+    calls = epic.add_subparsers(required=True, metavar="call")
+
+    def call(name, said, number="epic"):
+        made = calls.add_parser(name, help=said, description=said)
+        made.add_argument("number", metavar=number, type=int, help=f"the number of the {number}")
+        made.add_argument("--root", default=".", help="a checkout of the harness repository (the current directory)")
+        made.add_argument("--repo", help="<owner>/<name> on GitHub (that of origin)")
+        made.set_defaults(command=_epic, what=name)
+        return made
+
+    call("check", "name every fault of the plan")
+    call("read", "print the plan and the digest that a review of it is for")
+    call("seal", "mark the plan as reviewed").add_argument("--reviewed", help="the digest that the reviewer named")
+    call("issues", "create one issue for each milestone")
+    call("progress", "count the epic's closed issues", "issue").add_argument(
+        "--pr", type=int, action="append", default=[], help="a merged pull request of the issue")
+    for name, said in [("close", "comment the result and close the epic"), ("left", "file what is left as a further issue")]:
+        made = call(name, said)
+        made.add_argument("--issue", type=int, required=True, help="the issue whose hand-off ends the epic")
+        made.add_argument("--result", required=True, help="a file with the result, a line for each acceptance line")
+        if name == "left":
+            made.add_argument("--title", required=True, help="the title of the issue for what is left")
+            made.add_argument("--body", required=True, help="a file with its text")
+
+
+def _epic(options):
+    from . import epic
+    from . import github
+    from .worktrees import GitFailed
+    root, what, number = _root(options), options.what, options.number
+    base = f"repos/{_repository(options)}"
+    calls = {"check": lambda: epic.check(root, base, number),
+             "read": lambda: epic.read(root, base, number),
+             "seal": lambda: epic.seal(root, base, number, options.reviewed),
+             "issues": lambda: epic.issues(root, base, number),
+             "progress": lambda: epic.progress(root, base, number, options.pr),
+             "close": lambda: epic.close(root, base, number, options.issue, options.result),
+             "left": lambda: epic.left(root, base, number, options.issue, options.result, options.title, options.body)}
+    try:
+        return 0, calls[what]()
+    except epic.Not as error:
+        return MISTAKES, str(error)
+    except epic.Misuse as error:
+        raise NotRun(error) from error
+    except github.Refused as error:
+        return MISTAKES, f"GitHub refused: {error}"
+    except (github.Silent, GitFailed) as error:
+        raise NotRun(error) from error
 
 
 def _repository(options):
