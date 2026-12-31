@@ -40,6 +40,8 @@ verify() {
     script="$(shard_script "$shard")"
     [ -f "$root/$script" ] || { echo "row $id: shard $shard has no script $script"; bad=1; continue; }
     grep -qE "(run_check|check_ok|check_skip|check_fail|check_row|row[[:space:]]+[a-z])[[:space:]]+\"?$id\\b" "$root/$script" || { echo "row $id has no check call in $script"; bad=1; }
+    # A part shard runs only its own `row <letter>` calls: another letter's row would be missing from its shard's run.
+    case "$shard" in local-[a-z]) grep -qE "(^|[[:space:]])row[[:space:]]+${shard##*-}[[:space:]]+$id\\b" "$root/$script" || { echo "row $id is not run by part ${shard##*-} of $script"; bad=1; } ;; esac
   done < <(grep -v '^#' "$reg")
   # The matrix (scripts/ci/ci-kube-shards.json) and the registry list the same shards (pending rows aside).
   matrix="$(jq -r '."kube-prod-e2e"[].shard' "$root/scripts/ci/ci-kube-shards.json" | tr '\n' ' ')"
@@ -234,6 +236,20 @@ mk; sed -i 's/^L15|local-b|/L15|local-e|/' "$tmp/t/scripts/e2e/e2e-inventory.txt
 expect_breach "a registry shard with no matrix leg fails" "registry shard local-e is not in the matrix"
 mk; sed -i 's/row b L15 /row b X15 /' "$tmp/t/scripts/e2e/e2e-kind-local.sh"
 expect_breach "a part's row without a check call fails" "row L15 has no check call"
+
+mk; sed -i 's/row b L18 /row a L18 /' "$tmp/t/scripts/e2e/e2e-kind-local.sh"
+expect_breach "a row run by another part than its shard's fails" "row L18 is not run by part b"
+# #3355: L18 left part a, where L11 had just reset the stack; in part b a cluster and its data are still there.
+mkdir -p "$tmp/stub/scripts/local-stack"
+printf '#!/bin/sh\necho "$1" >>"%s"\n' "$tmp/stub/calls" >"$tmp/stub/scripts/local-stack/local-stack.sh"
+chmod +x "$tmp/stub/scripts/local-stack/local-stack.sh"
+(
+  ROOT="$tmp/stub"
+  up() { echo up >>"$tmp/stub/calls"; return 1; }
+  eval "$(sed -n '/^no_static_daemons() {/,/^}/p' "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)/scripts/e2e/e2e-kind-local.sh")"
+  no_static_daemons
+) >/dev/null 2>&1
+if [ "$(tr '\n' ' ' <"$tmp/stub/calls")" = "reset up " ]; then pass "L18 resets the stack before its start"; else fail "L18 does not reset the stack before its start: $(cat "$tmp/stub/calls" 2>&1)"; fi
 
 # #2850: the declarations. Each case breaks one thing in a copy.
 decl="$tmp/t/scripts/ci/ci-kind-checks.txt"
