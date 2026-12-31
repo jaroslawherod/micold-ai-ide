@@ -69,6 +69,11 @@ async function mounted(tab: CoordinatorTab) {
 
 const loss = (unit: string, over: Partial<WorkerLoss> = {}): WorkerLoss => ({ unit, project: PROJECT, branch: `task-${unit}`, in_turn: false, digest: "d1", unsaved: UNSAVED, ...over });
 
+const SIZE = { memory: "2Gi", memory_request: "2Gi", cpu: "2", cpu_request: "2" };
+const LARGER = { ...SIZE, memory: "4Gi", memory_request: "4Gi" };
+/** It waits for room for a larger pod and may go on at its last size (#3079). */
+const waiting = (over: Partial<NonNullable<WorkerPodView["last_size"]>> = {}): WorkerPodView => ({ ...AWAY, cause: "worker.pod.waiting_for_room", last_size: { stage: "waits", size: SIZE, waits_for: LARGER, can_choose: true, ...over } });
+
 describe("a worker's pod (#2915)", () => {
   beforeEach(() => localeStore.getState().setLocale("en"));
 
@@ -329,6 +334,98 @@ describe("a worker's pod (#2915)", () => {
     expect(sortChildren([row("busy", { last_activity: 9 }), kept]).map((c) => c.unit)).toEqual(["kept", "busy"]);
     expect(isFinished(kept)).toBe(false);
     expect(sortChildren([row("busy", { last_activity: 9 }), row("away", { pod: AWAY })]).map((c) => c.unit)).toEqual(["away", "busy"]);
+  });
+
+  it("shows both sizes of a worker that waits for room, what going on does, and offers it (#3079)", async () => {
+    const { child, push } = await mounted("children");
+    await push({ type: "child", value: child("u1", waiting()) });
+    expect(screen.getByTestId("child-pod-u1")).toHaveTextContent("Its worker waits for room for a pod of 4\u00a0GiB, 2 CPUs; its last one had 2\u00a0GiB, 2 CPUs", { exact: false });
+    expect(screen.getByTestId("kept-last-size-u1")).toHaveTextContent("Going on starts it with its last size now; the larger size waits for its next pod.");
+    const go = screen.getByTestId("kept-go-on-u1");
+    expect(go).toHaveTextContent("Go on with 2\u00a0GiB, 2 CPUs");
+    expect(go.props.accessibilityLabel).toMatch(/^Go on with 2\sGiB, 2 CPUs: the worker on .*app/);
+    expect(screen.queryByTestId("kept-out-of-memory-u1")).toBeNull();
+  });
+
+  // A raised request alone waits too: the limits of both read the same.
+  it("shows the requests when the limits of both sizes are the same (#3079)", async () => {
+    const { child, push } = await mounted("children");
+    await push({ type: "child", value: child("u1", waiting({ size: { ...LARGER, memory_request: "2Gi", cpu_request: "1" }, waits_for: LARGER })) });
+    expect(screen.getByTestId("child-pod-u1")).toHaveTextContent(
+      "a pod of 4\u00a0GiB, 2 CPUs (requests 4\u00a0GiB, 2 CPUs); its last one had 4\u00a0GiB, 2 CPUs (requests 2\u00a0GiB, 1 CPU)",
+      { exact: false },
+    );
+    expect(screen.getByTestId("kept-go-on-u1")).toHaveTextContent("Go on with 4\u00a0GiB, 2 CPUs (requests 2\u00a0GiB, 1 CPU)");
+  });
+
+  it("says of a chosen worker that cannot be reached that it cannot (#3079)", async () => {
+    const { child, push } = await mounted("children");
+    await push({ type: "child", value: child("u1", { ...AWAY, last_size: { stage: "starting", size: SIZE } }) });
+    expect(screen.getByTestId("child-pod-u1")).toHaveTextContent("Its worker cannot be reached", { exact: false });
+  });
+
+  it("says that it ran out of memory at its last size (#3079)", async () => {
+    const { child, push } = await mounted("children");
+    await push({ type: "child", value: child("u1", waiting({ out_of_memory: true })) });
+    expect(screen.getByTestId("kept-out-of-memory-u1")).toHaveTextContent("It ran out of memory at 2\u00a0GiB, 2 CPUs.");
+  });
+
+  it("offers a viewer no choice, and none when the last size is not known (#3079)", async () => {
+    const { mock, child, push } = await mounted("children");
+    await push({ type: "child", value: child("u1", waiting({ size: null, can_choose: false })) });
+    expect(screen.getByTestId("child-pod-u1")).toHaveTextContent("Its worker waits for room for a pod of 4\u00a0GiB, 2 CPUs", { exact: false });
+    expect(screen.getByTestId("kept-last-size-u1")).toHaveTextContent("Its last size is not known, so it cannot go on with it.");
+    expect(screen.queryByTestId("kept-go-on-u1")).toBeNull();
+    await push({ type: "child", value: child("u1", waiting()) });
+    await act(async () => mock.control.setRole("viewer"));
+    expect(screen.queryByTestId("kept-go-on-u1")).toBeNull();
+    expect(screen.getByTestId("kept-last-size-u1")).toBeTruthy();
+  });
+
+  it("sends the choice once, busy while it is sent, and says that the worker starts with its last size (#3079)", async () => {
+    const { mock, child, push } = await mounted("children");
+    let answer = () => {};
+    const send = jest.spyOn(mock.api.orchestrator, "continueAtLastSize").mockImplementation(() => new Promise<void>((resolve) => (answer = resolve)));
+    await push({ type: "child", value: child("u1", waiting()) });
+    await press(screen.getByTestId("kept-go-on-u1"));
+    expect(screen.getByTestId("kept-go-on-u1").props.accessibilityState).toMatchObject({ disabled: true, busy: true });
+    await press(screen.getByTestId("kept-go-on-u1"));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith("u1");
+    await act(async () => answer());
+    await push({ type: "child", value: child("u1", { state: "running", last_size: { stage: "starting", size: SIZE } }) });
+    expect(screen.getByTestId("child-pod-u1")).toHaveTextContent("Starts with its last size", { exact: false });
+    expect(screen.queryByTestId("kept-go-on-u1")).toBeNull();
+  });
+
+  it.each([
+    ["refused", new ApiError("refused", "has_room"), "There is room for the larger size now, so it starts with it."],
+    ["failed", new ApiError("internal"), en["error.internal"]],
+  ])("shows a choice that was %s in an error banner and keeps the button (#3079)", async (_how, error, said) => {
+    const { mock, child, push } = await mounted("children");
+    jest.spyOn(mock.api.orchestrator, "continueAtLastSize").mockRejectedValueOnce(error);
+    await push({ type: "child", value: child("u1", waiting()) });
+    await press(screen.getByTestId("kept-go-on-u1"));
+    expect(screen.getByTestId("kept-choice-failure-u1")).toHaveTextContent(said, { exact: false });
+    expect(screen.getByTestId("kept-go-on-u1")).toBeTruthy();
+  });
+
+  it("says that a choice was not stored, and keeps the button (#3079)", async () => {
+    const { child, push } = await mounted("children");
+    await push({ type: "child", value: child("u1", waiting({ not_stored: true })) });
+    expect(screen.getByTestId("kept-choice-failure-u1")).toHaveTextContent("The last choice was not stored. Choose again.", { exact: false });
+    expect(screen.getByTestId("kept-go-on-u1")).toBeTruthy();
+  });
+
+  it("announces politely that there was room after all (#3079)", async () => {
+    const { child, push } = await mounted("children");
+    await push({ type: "child", value: child("u1", { state: "running", last_size: { stage: "had_room", size: SIZE } }) });
+    const mark = screen.getByTestId("child-pod-u1");
+    expect(mark).toHaveTextContent("There was room for the larger size after all: it starts with it", { exact: false });
+    let at = mark.parent;
+    while (at && at.props.accessibilityLiveRegion === undefined) at = at.parent;
+    expect(at?.props.accessibilityLiveRegion).toBe("polite");
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("has words for every cause", () => {

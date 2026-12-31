@@ -34,6 +34,13 @@ file twice.
 | `crates/micold-orchestrator/tests/orchestrator/board.rs`, `crates/micold-orchestrator/tests/orchestrator/queue.rs`, `crates/micold-orchestrator/tests/orchestrator/worker_news.rs`, `crates/micold-orchestrator/tests/orchestrator/worker_pod_store.rs`, `crates/micold-orchestrator/tests/orchestrator/worker_pods/room.rs`, `crates/micold-orchestrator/tests/orchestrator/worker_tuning_evidence.rs` | expected a line when a grouped or quiet event was stored; they expect it when it is due (T009) |
 | `crates/micold-orchestrator/tests/orchestrator/go_on.rs` | calls the worker form of `store_event_for` (T003) |
 
+## Changed after the merge of `main` into the branch
+
+| Path | Why |
+|---|---|
+| `crates/micold-orchestrator/src/coordination/main_ci_watch.rs`, `crates/micold-orchestrator/src/coordination/rules.rs` | senders to a coordinator that T003 does not list by name; they take `CoordinatorEvent` |
+| `crates/micold-orchestrator/tests/orchestrator/main_ci.rs`, `crates/micold-orchestrator/tests/orchestrator/token_use_e2e.rs` | cases of those senders, changed for the times at which a line is typed |
+
 ## Named and not changed
 
 - `T/main.rs`: `coordinator_wake` is a module of `worker_pods.rs`, whose rig it uses.
