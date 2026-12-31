@@ -3,6 +3,7 @@
 
 use micold_core::coordination::last_size::Stage;
 use micold_core::coordination::worker_resize::Resize;
+use micold_orchestrator::fleet::provisioning::crd::InstanceApi;
 use micold_orchestrator::fleet::provisioning::fake_instances::KeepFault;
 
 use super::away::blocks;
@@ -73,6 +74,10 @@ async fn the_choice_brings_the_worker_back_once_and_says_so() {
     let settings = stand.listener.settings.names();
     let spec = stand.listener.settings.spec(&settings[0]);
 
+    let mut window = stand.api.client().await;
+    let subscribed = window.ask(json!({"id": 2, "type": "subscribe"})).await;
+    assert_ne!(subscribed["type"], "error", "{subscribed}");
+
     let (first, second) = tokio::join!(stand.choose(&row.unit), stand.choose(&row.unit));
     assert_eq!(
         (&first["type"], &second["type"]),
@@ -85,7 +90,24 @@ async fn the_choice_brings_the_worker_back_once_and_says_so() {
         (chosen.state, chosen.resize),
         (WorkerState::Running, Resize::Starting)
     );
-    assert_eq!(stand.audited("worker.last_size_chosen").await.len(), 1);
+    // A second window is told of the choice without asking.
+    let told = |change: &Value| change.to_string().contains("\"stage\":\"starting\"");
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        while !window.changes().await.iter().any(told) {}
+    })
+    .await
+    .expect("the choice is pushed");
+    let by = chosen.choosing().expect("the choice").by.clone();
+    let entries =
+        crate::ws_coordinators::audited(stand.dir(), |action| action == "worker.last_size_chosen")
+            .await;
+    let entry = (
+        by,
+        "worker.last_size_chosen".to_owned(),
+        row.unit.clone(),
+        format!("{A}: last size 4Gi memory, 1 CPU, size in force 8Gi memory, 100m CPU"),
+    );
+    assert_eq!(entries, [entry]);
     let shown = stand.diagnostics(&office, &row.unit).await;
     assert_eq!(shown["status"]["state"], "starting", "{shown}");
     assert_eq!(shown["status"]["last_size"], true, "{shown}");
@@ -466,6 +488,23 @@ async fn a_proposal_for_a_larger_size_says_whether_there_is_room() {
     let small = stand.proposal_of(&office, "10Gi").await;
     answered(&stand.room_of(&small).await, "unknown");
     let large = stand.proposal_of(&office, "12Gi").await;
+    // A suspended instance has no pod that waits: what its status still shows is no lack.
+    let instances = &stand.listener.instances;
+    let name = instance_name(row.instance.as_ref().unwrap());
+    let mut spec = instances.instance(&name).expect("the instance").spec;
+    spec.suspended = true;
+    // Its own daemon, which the played listener leaves alone: the status below stays.
+    spec.daemon_id = "suspended-daemon".into();
+    stand.listener.play_for(&spec.daemon_id, Play::Silent);
+    instances.create("suspended", &spec).await.unwrap();
+    let lacking = DaemonInstanceStatus {
+        message: Some(message.into()),
+        ..without_room("8Gi", Reason::Unschedulable)
+    };
+    instances.set_status("suspended", lacking.clone());
+    stand.says(&row, without_room("8Gi", Reason::Unschedulable));
+    answered(&stand.room_of(&large).await, "unknown");
+    stand.says(&row, lacking);
     answered(&stand.room_of(&large).await, "no_room");
     refused(&stand.room_of(&small).await, "not_open");
     refused(&stand.room_of("no-such-proposal").await, "not_open");

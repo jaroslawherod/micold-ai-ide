@@ -5,7 +5,7 @@ use micold_core::coordination::last_size::{view, Stage, FLAG_SETTLES_SECS};
 use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{
     step, Accepted, Bounds, Change, Effect, Ended, InstanceSeen, Seen, SessionSeen, StartStep,
-    Stepped, WorkerCause, WorkerRecord, WorkerState,
+    Stepped, TaskSeen, UnsavedSeen, WorkerCause, WorkerRecord, WorkerState,
 };
 use micold_core::coordination::worker_resize::{
     answer, restarts_for, Answer, Because, Confirmed, Counted, EndSeen, HeldSeen, HoldSeen, Resize,
@@ -1113,6 +1113,23 @@ fn a_wait_keeps_the_last_size_and_no_clock_chooses_it() {
 }
 
 #[test]
+fn a_wait_says_out_of_memory_only_after_a_kill_at_no_more_than_the_last_size() {
+    let down = WorkerRecord {
+        unlinked_since: Some(T0),
+        ..worker()
+    };
+    for killed_mib in [None, Some(LARGE.memory_mib)] {
+        let seen = Seen {
+            killed_mib,
+            ..no_room(T0 + 180)
+        };
+        let waits = run(&down, &seen).record;
+        assert!(waits.waits_for_room());
+        assert!(!waits.last_size.unwrap().out_of_memory, "{killed_mib:?}");
+    }
+}
+
+#[test]
 fn a_choice_asks_for_the_flag_and_is_unreachable_until_the_session_is_up() {
     let row = chosen();
     assert_eq!(
@@ -1184,6 +1201,20 @@ fn a_choice_is_over_when_nothing_larger_is_in_force_or_the_worker_goes() {
         let after = run(&ended, &pod_of(T0 + 510, SMALL, false, true));
         assert_eq!(stage(&after.record), Stage::Over);
         assert!(after.effects.contains(&Effect::DropLastSize));
+    }
+}
+
+#[test]
+fn a_hold_or_a_park_before_the_worker_is_back_ends_the_choice() {
+    for task in [TaskSeen::OnHold, TaskSeen::Parked] {
+        let seen = Seen {
+            task: Some(task),
+            unsaved: Some(UnsavedSeen::Unknown("[]".into())),
+            ..pod_of(T0 + 700, SMALL, false, true)
+        };
+        let after = run(&chosen(), &seen);
+        assert_eq!(stage(&after.record), Stage::Over, "{task:?}");
+        assert!(after.effects.contains(&Effect::DropLastSize), "{task:?}");
     }
 }
 

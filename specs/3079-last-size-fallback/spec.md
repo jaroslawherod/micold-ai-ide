@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-30
 
-**Status**: Draft
+**Status**: Closed 2026-12-31 — shipped in PRs #3265 (design), #3310, #3328, #3347
 
 **Input**: Issue #3079 "A worker waiting for room for a larger pod can go on at its old size". After a confirmed memory
 increase (2 GiB to 4 GiB), two workers that had to start again waited for room in the cluster and did no work, although
