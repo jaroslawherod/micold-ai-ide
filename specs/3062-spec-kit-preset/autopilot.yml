@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-djknn9
 started: 2026-12-31
 phase: milestones
-next_step: "reviews A and B of stage S4, then the pull request of M1 with the label run-e2e"
+next_step: "scoped re-review of the fix of stage S4 (cfa2f59b3 and the merge 29fbe71e2), then the pull request of M1 with the label run-e2e"
 prs:
   - pr: 3320
     purpose: "Design: spec, plan and tasks"
@@ -349,9 +349,27 @@ reviews:
     snapshot: "1ea22014c7c8af7061020877b7ca6ef77a97dd44:199619b9a071d587a5089d88044d11a9e45cdf3b"
     head: 6dcfd290cd83be668e0c6d728218e36372025cce
     verdict: "CHANGES: 1 BLOCKER, 2 MAJOR, 3 MINOR (reviews A and B), all fixed; the scoped re-review of the fix is not yet run"
+  - review: Stage S3 review
+    round: 2
+    scope: M1
+    snapshot: "8c9166f153a9f6f7fc2d80054c98c00bb1fce7f1:6dcfd290cd83be668e0c6d728218e36372025cce"
+    head: 6dcfd290cd83be668e0c6d728218e36372025cce
+    verdict: "MINOR-ONLY: scoped re-review of the S3 fix, 2 MINOR, both fixed in S4"
+  - review: Stage S4 review
+    round: 1
+    scope: M1
+    snapshot: "8b95849815f44958253393212a13b43d3c5471a1:aaef69f8bb563ef22d1828e6e75065ac263e20fe"
+    head: aaef69f8bb563ef22d1828e6e75065ac263e20fe
+    verdict: "CHANGES: reviews A and B, 3 MAJOR, 4 MINOR, all fixed in cfa2f59b3; the scoped re-review of the fix is not yet run"
+  - review: Stage S1 ui-review
+    round: 1
+    scope: M1
+    snapshot: "8b95849815f44958253393212a13b43d3c5471a1:aaef69f8bb563ef22d1828e6e75065ac263e20fe"
+    head: aaef69f8bb563ef22d1828e6e75065ac263e20fe
+    verdict: "CLEAN: the client changes of stage S1"
 declined: []
 handover: |
-  All of M1 (T001-T047) is implemented. S1 to S3 are reviewed; the minors of the re-review of the S3 fix are fixed in S4. Owed: reviews A and B of S4 (commits `git log --first-parent --no-merges 050308af6..HEAD`; prompts in /tmp/scratch-3062/s4-review{A,B}-prompt.txt), then the PR with the title and body in /tmp/scratch-3062/pr-title.txt and pr-body.md and the label run-e2e. No ui-review of the client changes of S1 is recorded, and visual-change.sh exits 0 for M1.
+  All of M1 (T001-T047) is implemented. S1 to S4 are reviewed and their findings fixed. Owed: the scoped re-review of the S4 fix (`git diff aaef69f8b cfa2f59b3`; the merge of origin/main after it resolved one conflict in scripts/tests/ci-plan.test.sh), then the PR with the title and body in /tmp/scratch-3062/pr-title.txt and pr-body.md and the label run-e2e.
   The S3 fix added the runtime event work_left (closed issue, report with remaining), a behaviour of #3060 too.
   Traps for later stages:
   - A step that gets `needs`: add the skill to SKILLS in orchestrator tests flow_named.rs, to the spec-kit case in project_flow.rs (build the path, a literal fails documentation_is_not_read), and to the list in the guide's "Install Spec Kit" section. The orchestrator reads them by FlowProgram::preset_needs.
