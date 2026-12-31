@@ -188,6 +188,16 @@ mod calls {
                 assert_eq!(values(&data).await, before, "{name} by {session}");
             }
         }
+        // The setters of the user's requests are no tool of an agent.
+        for name in ["set_task_setting", "set_coordinator_setting"] {
+            for session in [WORKER, SESSION] {
+                let args = json!({"task": task, "coordinator": coordinator,
+                    "setting": "approval", "value": "not_required"});
+                let asked = call(session, name, args).await;
+                assert!(asked.is_err(), "{name} by {session}: {asked:?}");
+            }
+        }
+        assert_eq!(values(&data).await, before);
     }
 }
 

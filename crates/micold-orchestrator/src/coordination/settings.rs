@@ -4,27 +4,91 @@
 use std::collections::BTreeSet;
 
 use micold_core::coordination::coordinator::CoordinatorError;
-use micold_core::coordination::settings::approval::{preview, ApprovalChange, ApprovalPreview};
+use micold_core::coordination::settings::approval::{
+    apply, preview, ApprovalChange, ApprovalPreview,
+};
 use micold_core::coordination::settings::{resolve, Approval, CoordinatorSetting};
 use micold_core::coordination::unit::CoordinatorId;
 use micold_core::fleet::store::CoordinatorStore as _;
 use micold_core::platform::client_api::messages::{
     ApprovalConfirmation, CoordinatorRow, CoordinatorSettingRow, CoordinatorSettingsRow,
-    SettingInProject,
+    SettingInProject, TaskRow,
 };
+use micold_core::platform::protocol::messages::CoordinatorCallError;
 
 use super::board_store::Loaded;
 use super::holds::stored;
+use super::operations::Asker;
+use crate::coordination::messages::Pointer;
 use crate::coordination::service::CoordinationService;
 use crate::trackers::tokens::TokenFailure;
 
 /// The audit action of a changed value of a coordinator's setting.
 pub const COORDINATOR_SETTING_SET: &str = "coordinator.setting_set";
 
-/// Whether `confirm` names the projects that `shown` reaches.
+/// The audit action of a changed override of a task.
+pub const TASK_SETTING_SET: &str = "task.setting_set";
+
+/// Whether `confirm` names the projects that `shown` reaches and, for a lift, the tasks.
 pub(super) fn confirms(confirm: Option<&ApprovalConfirmation>, shown: &ApprovalPreview) -> bool {
     let set = |ids: &[String]| ids.iter().cloned().collect::<BTreeSet<_>>();
-    confirm.is_some_and(|c| set(&c.projects) == set(&shown.projects))
+    confirm.is_some_and(|c| {
+        set(&c.projects) == set(&shown.projects)
+            && (!shown.lift || set(&c.tasks) == set(&shown.tasks))
+    })
+}
+
+/// How the audit log names a value of the approval, or that there is none.
+fn approval_text(value: Option<Approval>) -> &'static str {
+    value.map_or("none", Approval::as_str)
+}
+
+impl Loaded {
+    /// Sets `value` at the open task `id` with what follows from it, and audits it. Where that
+    /// lets a merge go without approval, or lifts a requirement, `confirm` has to name what is
+    /// reached: else nothing changes and this is what it reaches now. `at_ms` dates a
+    /// requirement, `now` the audit entry.
+    fn set_task_approval(
+        &mut self,
+        (actor, id): (&str, &str),
+        value: Option<Approval>,
+        confirm: Option<&ApprovalConfirmation>,
+        (at_ms, now): (i64, i64),
+    ) -> Option<ApprovalPreview> {
+        let change = ApprovalChange::Task {
+            task: id.to_owned(),
+            value,
+        };
+        let mut tasks = self.approval_tasks();
+        let shown = preview(&change, &tasks, &self.approval);
+        if shown.needs_confirm && !confirms(confirm, &shown) {
+            return Some(shown);
+        }
+        let before = self.approval_shown(id).and_then(|s| s.choice);
+        let done = apply(&mut tasks, &self.approval, id, value, at_ms);
+        if done.changed.is_empty() {
+            return None;
+        }
+        for (t, after) in self.tasks.iter_mut().zip(tasks) {
+            if done.changed.contains(&t.task.id) {
+                t.settings.approval_required = after.required;
+                t.settings.approval_waived = after.waived;
+            }
+        }
+        self.refresh_approvals();
+        let mut detail = format!(
+            "setting=approval before={} after={}",
+            approval_text(before),
+            approval_text(value)
+        );
+        let others = done.changed.iter().filter(|other| *other != id);
+        let lifted: Vec<&str> = others.map(String::as_str).collect();
+        if done.lift && !lifted.is_empty() {
+            detail = format!("{detail} lifted={}", lifted.join(","));
+        }
+        self.audit(actor, TASK_SETTING_SET, id, &detail, now);
+        None
+    }
 }
 
 /// What [`CoordinatorRow::settings`] says of coordinator `id`, which may use `projects`.
@@ -116,12 +180,11 @@ impl CoordinationService {
                 return;
             }
             b.set_approval(coordinator, value);
-            let text = |v: Option<Approval>| v.map_or("none", Approval::as_str);
             let setting = CoordinatorSetting::Approval(value.unwrap_or_default()).name();
             let detail = format!(
                 "setting={setting} before={} after={}",
-                text(before),
-                text(value)
+                approval_text(before),
+                approval_text(value)
             );
             b.audit(actor, COORDINATOR_SETTING_SET, coordinator, &detail, now);
         })?;
@@ -129,6 +192,33 @@ impl CoordinationService {
             Some(shown) => Err(shown),
             None => Ok(row),
         })
+    }
+
+    /// A user sets or removes the own approval of the open task `task` (`set_task_setting`).
+    /// Where `confirm` has to name what the change reaches and does not, nothing is changed and
+    /// the inner error is what it reaches now. The caller has checked that the user may approve.
+    /// **Blocking.**
+    pub fn set_task_setting(
+        &self,
+        actor: &str,
+        task: &str,
+        value: Option<Approval>,
+        confirm: Option<&ApprovalConfirmation>,
+    ) -> Result<Result<(TaskRow, Option<Pointer>), ApprovalPreview>, CoordinatorCallError> {
+        let env = self.queue_env();
+        let mut outdated = None;
+        let told = stored(&env, |b| {
+            Asker::User.open(b.task(task))?;
+            let at = (super::board::wall_ms(), env.now);
+            outdated = b.set_task_approval((actor, task), value, confirm, at);
+            Ok(())
+        });
+        let Some(shown) = outdated else {
+            return self.changed_by_user(task, told).map(Ok);
+        };
+        self.messages_changed();
+        self.outbox.park(self.now(), told?);
+        Ok(Err(shown))
     }
 
     /// What `change` reaches as the values are now (`preview_approval`); nothing is changed.
@@ -140,6 +230,11 @@ impl CoordinationService {
         let loaded = self.loaded_values()?;
         let values = &loaded.approval;
         match change {
+            ApprovalChange::Task { task, .. } => match loaded.task(task) {
+                None => return Err(TokenFailure::UnknownTask),
+                Some(task) if !task.is_open() => return Err(TokenFailure::TaskFinished),
+                Some(_) => {}
+            },
             ApprovalChange::Coordinator { coordinator, .. }
             | ApprovalChange::Projects { coordinator, .. } => {
                 if !values.coordinators.contains_key(coordinator) {

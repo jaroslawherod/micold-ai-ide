@@ -608,21 +608,30 @@ async fn a_client_hears_of_a_change_of_what_a_first_task_lacks() {
     let mut ws = rig.api.client().await;
     let subscribe = json!({"id": 1, "type": "subscribe"});
     let seen = ws.ask(subscribe).await["snapshot"]["tasks"].clone();
-    let of_first = |t: &&Value| t["id"] == *first;
-    let row = seen.as_array().unwrap().iter().find(of_first);
-    assert_eq!(row.unwrap()["first"]["lacks"]["cause"], "room");
+    let row = seen.as_array().unwrap().iter().find(|t| t["id"] == *first);
+    let mut row = row.cloned().unwrap_or_default();
+    lacks(&mut ws, &first, &mut row, "room").await;
 
     rig.runs(&web, OTHER, PodState::Failed).await;
+    lacks(&mut ws, &first, &mut row, "coordinator_stopped").await;
+}
+
+/// Waits until the board that `ws` holds says that `task`, whose row there is `row`, lacks `cause`.
+/// A new subscriber's snapshot may be a list of the board from before the last call (the feed lists
+/// by itself), so what it misses follows as changes.
+async fn lacks(ws: &mut ws_support::Ws, task: &str, row: &mut Value, cause: &str) {
     let told = tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            let changes = ws.changes().await;
-            let said = |c: &Value| c.to_string().contains("coordinator_stopped");
-            if changes.iter().any(said) {
-                return;
+        while row["first"]["lacks"]["cause"] != cause {
+            for change in ws.changes().await {
+                let value = &change["entity"]["value"];
+                if change["entity"]["type"] == "task" && value["id"] == task {
+                    *row = value.clone();
+                }
             }
         }
     });
-    told.await.expect("the client is told");
+    let told = told.await;
+    assert!(told.is_ok(), "the client is not told of {cause}: {row}");
 }
 
 /// US2, E4: two coordinators that ask all the time and auto-start never get the room of a first task.

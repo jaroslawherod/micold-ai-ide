@@ -43,13 +43,15 @@ export function ApprovalConfirm({ preview, added = false, outdated = false, busy
   const projects = useSnapshot((s) => s.snapshot?.projects);
   const tasks = useSnapshot((s) => s.snapshot?.tasks);
   const project = (identity: string) => projectLabel(identity, projects);
+  // A lift of a "required" of linked tasks (FR-014) is asked in its own words, also when it reaches no task now.
+  const lift = preview.lift === true;
   return (
     <ConfirmDialog
       testID="approval-confirm"
-      title={t("approvalConfirm.title")}
-      body={t(added ? "approvalConfirm.addedBody" : "approvalConfirm.body")}
+      title={t(lift ? "task.settings.lift.title" : "approvalConfirm.title")}
+      body={t(lift ? "task.settings.lift.body" : added ? "approvalConfirm.addedBody" : "approvalConfirm.body")}
       notice={outdated ? t("approvalConfirm.outdated") : null}
-      confirmLabel={t(added ? "approvalConfirm.addedConfirm" : "settings.project.approval.switchOff")}
+      confirmLabel={t(lift ? "task.settings.lift.confirm" : added ? "approvalConfirm.addedConfirm" : "settings.project.approval.switchOff")}
       cancelLabel={t("common.cancel")}
       busy={busy}
       failure={failure}
@@ -58,7 +60,7 @@ export function ApprovalConfirm({ preview, added = false, outdated = false, busy
     >
       <View style={{ gap: spacing.md }}>
         <Named testID="approval-confirm-projects" title={t(added ? "approvalConfirm.addedProjects" : "settings.orchestratorProjects.title")} names={preview.projects.map(project)} />
-        <Named testID="approval-confirm-tasks" title={t("approvalConfirm.tasks")} names={preview.tasks.map((id) => tasks?.find((x) => x.id === id)?.title ?? id)} />
+        <Named testID="approval-confirm-tasks" title={t(lift ? "task.settings.lift.tasks" : "approvalConfirm.tasks")} names={preview.tasks.map((id) => tasks?.find((x) => x.id === id)?.title ?? id)} />
         <Named testID="approval-confirm-no-checks" title={t("approvalConfirm.noChecksGreen")} names={preview.no_checks_green.map(project)} />
       </View>
     </ConfirmDialog>

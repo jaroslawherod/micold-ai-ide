@@ -10,6 +10,7 @@ use crate::platform::client_api::worker_tuning::{
 use crate::platform::mcp::binding::BindingNotice;
 pub use crate::platform::setting_wire::{
     Approval, ApprovalChange, ApprovalPreview, CoordinatorSetting, Source as SettingSource,
+    TaskSetting,
 };
 use crate::workspaces::unsaved::UnsavedWork;
 use schemars::JsonSchema;
@@ -1267,6 +1268,22 @@ pub enum RequestBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         confirm: Option<ApprovalConfirmation>,
     },
+    /// Choose one value for one open task before what its coordinator says, or take the choice back
+    /// (#3247, FR-006); answered `task`, or `invalid_setting` or `confirmation_outdated` with
+    /// nothing changed. A "required" holds for the tasks linked to it too (FR-038). The same choice
+    /// succeeds and is not audited. Owner and operator; the approval only an owner, refused
+    /// `owner_only` (FR-011). Refused `not_found` or `task_finished`.
+    SetTaskSetting {
+        /// The task's id.
+        task: String,
+        /// The setting and the choice; no value is "default".
+        #[serde(flatten)]
+        change: TaskSettingChange,
+        /// What the preview named, needed where the change lets merges go without approval or
+        /// lifts a "required" of linked tasks.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        confirm: Option<ApprovalConfirmation>,
+    },
     /// What a change of the approval reaches (#3247, FR-014); answered `approval_preview`.
     /// Nothing is changed. Owner only.
     PreviewApproval {
@@ -2351,6 +2368,7 @@ impl RequestBody {
             | Self::SetCoordinatorChoices { .. }
             | Self::SetCoordinatorAutoFix { .. }
             | Self::SetCoordinatorSetting { .. }
+            | Self::SetTaskSetting { .. }
             | Self::PreviewApproval { .. }
             | Self::SetDefaultModel { .. }
             | Self::StartCoordinator { .. }
@@ -3396,14 +3414,46 @@ impl CoordinatorSettingChange {
     /// The value to store, `None` to remove the stored one; the error is what it can be.
     pub fn value(&self) -> Result<Option<CoordinatorSetting>, Vec<&'static str>> {
         match self {
-            Self::Approval(None) => Ok(None),
-            Self::Approval(Some(text)) => match Approval::parse(text) {
-                Some(value) => Ok(Some(CoordinatorSetting::Approval(value))),
-                None => Err(vec![
-                    Approval::Required.as_str(),
-                    Approval::NotRequired.as_str(),
-                ]),
-            },
+            Self::Approval(text) => {
+                Ok(approval_of(text.as_deref())?.map(CoordinatorSetting::Approval))
+            }
+        }
+    }
+}
+
+/// The approval that `text` names, none without a text; the error is what it can be.
+fn approval_of(text: Option<&str>) -> Result<Option<Approval>, Vec<&'static str>> {
+    let choices = || vec![Approval::Required.as_str(), Approval::NotRequired.as_str()];
+    text.map(|text| Approval::parse(text).ok_or_else(choices))
+        .transpose()
+}
+
+/// The setting and choice of a `set_task_setting`; no value is "default". One variant per setting
+/// with a task level that is stored here, so another one is not a request (#3247, FR-001).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "setting", content = "value", rename_all = "snake_case")]
+pub enum TaskSettingChange {
+    /// Whether its merge needs the owner's approval. Text, so that another choice is answered
+    /// `invalid_setting` with the choices.
+    Approval(
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(with = "Option<Approval>")]
+        Option<String>,
+    ),
+}
+
+impl TaskSettingChange {
+    /// The setting's name.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Approval(_) => "approval",
+        }
+    }
+
+    /// The choice to store, `None` for "default"; the error is what it can be.
+    pub fn value(&self) -> Result<Option<TaskSetting>, Vec<&'static str>> {
+        match self {
+            Self::Approval(text) => Ok(approval_of(text.as_deref())?.map(TaskSetting::Approval)),
         }
     }
 }
@@ -3448,11 +3498,25 @@ pub struct CoordinatorSettingsRow {
     pub auto_fix: CoordinatorSettingRow<bool>,
 }
 
+/// One setting of a task: what its control shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TaskSettingRow<T> {
+    /// The choice shown; absent is "default". A "required" of a linked task is shown here too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choice: Option<T>,
+    /// The value in force.
+    pub in_force: T,
+    /// Its level.
+    pub source: SettingSource,
+    /// What choosing "default" would put in force.
+    pub default: SettingInForce<T>,
+}
+
 /// See [`TaskRow::settings`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct TaskSettingsRow {
     /// Whether its merge needs the owner's approval.
-    pub approval: SettingInForce<Approval>,
+    pub approval: TaskSettingRow<Approval>,
 }
 
 /// A coordinator that has a value of its own.

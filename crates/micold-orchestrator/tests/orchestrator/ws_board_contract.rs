@@ -110,7 +110,7 @@ fn seed_prs(dir: &std::path::Path, coordinator: &Value, prs: &Value) {
 }
 
 /// Writes the seed's task rows and plans as the store keeps them, ids included.
-fn seed_tasks(dir: &std::path::Path, tasks: &Value, plans: &Value) {
+pub(crate) fn seed_tasks(dir: &std::path::Path, tasks: &Value, plans: &Value) {
     let handle = StoreHandle::open_sqlite(dir).unwrap();
     for row in tasks.as_array().expect("the seed's tasks") {
         let text = |key: &str| row[key].as_str().map(str::to_owned);

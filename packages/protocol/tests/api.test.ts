@@ -119,6 +119,7 @@ function stubApi(): Api {
     setCoordinatorProjects: async () => ({ outcome: "saved", row: { id: "c", name: "c", projects: [] } }),
     setCoordinatorSetting: async () => ({ outcome: "saved", row: { id: "c", name: "c", projects: [] } }),
     previewApproval: async () => ({ projects: [], tasks: [], no_checks_green: [], needs_confirm: false }),
+    setTaskSetting: async () => ({ outcome: "confirmation_outdated", preview: { projects: [], tasks: [], no_checks_green: [], needs_confirm: true } }),
     setCoordinatorChoices: async () => ({ id: "c", name: "c", projects: [] }),
     setCoordinatorAutoFix: async () => ({ id: "c", name: "c", projects: [] }),
     setDefaultModel: async () => ({ coordinator: null, worker: null }),

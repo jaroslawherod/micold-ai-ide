@@ -29,6 +29,8 @@ for tool in docker kind kubectl helm helmfile node; do
 echo "$tool \$*" >>"\$STUB_LOG"
 case "$tool \$*" in
   "kind get clusters") printf '%s\n' \${STUB_CLUSTERS:-} ;;
+  "kind get nodes"*) echo micold-local-control-plane ;;
+  "docker exec -i "*hosts.toml*) cat >/dev/null; [ -z "\${STUB_MIRROR_FAIL:-}" ] || exit 1 ;;
   # A reader that exits before the writer's echo would hand the writer SIGPIPE and fail the script's pipelines: read it all.
   "kubectl"*"apply -f -") cat >/dev/null ;;
   kubectl*pg_dump*) [ -z "\${STUB_DUMP_FAIL:-}" ] || exit 1; echo DUMPDATA ;;
@@ -170,6 +172,10 @@ has "$l" "kind create cluster --retain --name micold-local --config " && pass "d
 has "$l" "docker build -f $ROOT/packaging/orchestrator/Dockerfile -t micold-orchestrator:local $ROOT" && has "$l" "docker build -f $ROOT/packaging/orchestrator/Dockerfile --target daemon -t micold-daemon:local $ROOT" \
   && has "$l" "docker build -f $ROOT/packaging/web/Dockerfile --build-arg EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:$api/api/ws -t micold-web:local $ROOT" && pass "the three images are built" || fail "images not built"
 [ "$(grep -c '^kind load image-archive --name micold-local ' "$l")" = 3 ] && pass "all three images loaded" || fail "images not loaded"
+has "$l" "docker exec -i micold-local-control-plane sh -c mkdir -p /etc/containerd/certs.d/docker.io" && pass "the node pulls docker.io through the mirror (#3351)" || fail "no docker.io mirror"
+run_fg "$tmp/nomirror" STUB_MIRROR_FAIL=1 MICOLD_LOCAL_DATA_DIR="$tmp/nomirror-data" && rc=0 || rc=$?
+all "a node that cannot take the mirror stops the stack and deletes the cluster" '[ "$rc" != 0 ]' \
+  'has "$tmp/nomirror" "kind delete cluster --name micold-local"' '! has "$tmp/nomirror" "tier=app"'
 # #2469: an image the node's CRI does not list after the loads stops the stack before helm, with the evidence.
 run_fg "$tmp/noimg" STUB_NO_DAEMON_IMAGE=1 && rc=0 || rc=$?
 all "a node without micold-daemon:local after kind load exits non-zero with the evidence, before helm" '[ "$rc" != 0 ]' \
