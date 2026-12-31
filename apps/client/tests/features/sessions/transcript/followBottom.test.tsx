@@ -49,6 +49,17 @@ describe("follow the bottom", () => {
     expect(result.current.away).toBe(false);
   });
 
+  // #3377: the layout comes a task later than the resize, so the shrunk view can report itself twice.
+  it("keeps following when the shrunk view reports twice before its layout", async () => {
+    const { hook, scrollToEnd } = await setup();
+    const shrunk = { nativeEvent: at(1500, 2000, 400) } as unknown as NativeSyntheticEvent<NativeScrollEvent>;
+    await act(async () => hook.onScroll(scrolled(1500)));
+    await act(async () => hook.onScroll(shrunk));
+    await act(async () => hook.onScroll(shrunk));
+    await act(async () => hook.onContentSizeChange());
+    expect(scrollToEnd).toHaveBeenCalledTimes(1);
+  });
+
   it("follows again after a send, while scrolled up", async () => {
     const { hook, scrollToEnd } = await setup();
     await act(async () => hook.onScroll(scrolled(200)));
