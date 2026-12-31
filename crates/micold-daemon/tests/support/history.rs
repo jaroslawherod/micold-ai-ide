@@ -165,20 +165,31 @@ pub fn service(project: &Path, sessions: Vec<Session>) -> Arc<DaemonState> {
 
 /// The catalog of [`service`].
 pub fn catalog(project: &Path, sessions: Vec<Session>) -> Catalog {
-    catalog_in(project, sessions, FakeProjectStore::loaded)
+    catalog_in(
+        project,
+        sessions,
+        FakeProjectStore::loaded,
+        FakeSettingsStore::new(),
+    )
 }
 
 /// [`catalog`] whose store refuses its next save: the daemon cannot forget a project.
 pub fn catalog_failing_save(project: &Path) -> Catalog {
-    catalog_in(project, Vec::new(), |workspace| {
-        FakeProjectStore::loaded(workspace).failing_save(std::io::ErrorKind::PermissionDenied)
-    })
+    catalog_in(
+        project,
+        Vec::new(),
+        |workspace| {
+            FakeProjectStore::loaded(workspace).failing_save(std::io::ErrorKind::PermissionDenied)
+        },
+        FakeSettingsStore::new(),
+    )
 }
 
 fn catalog_in(
     project: &Path,
     mut sessions: Vec<Session>,
     store: impl FnOnce(Workspace) -> FakeProjectStore,
+    settings: FakeSettingsStore,
 ) -> Catalog {
     // A fixture session is not running: `Session::start_new` says `Starting`, which counts as live
     // beside its siblings (feature 776, FR-013).
@@ -196,22 +207,20 @@ fn catalog_in(
         worktree_names: BTreeMap::new(),
         ..Default::default()
     };
-    // Environment-include off: the default sources `~/.bashrc`, and a machine without one (a
-    // worker pod, #3260) logs a warning at every session start.
-    let settings = Settings {
-        env_include_enabled: false,
-        ..Settings::default()
-    };
-    Catalog::load(
-        Box::new(store(workspace)),
-        Box::new(FakeSettingsStore::loaded(settings)),
-    )
+    Catalog::load(Box::new(store(workspace)), Box::new(settings))
 }
 
 /// [`service`] that keeps its saved histories in `history`, as a service started on the host does
 /// in its data directory. A second one on the same directory is the service after a restart.
 pub fn service_saving(project: &Path, sessions: Vec<Session>, history: &Path) -> Arc<DaemonState> {
-    let state = service(project, sessions);
+    // Environment-include off: the default sources `~/.bashrc`, and a machine without one (a
+    // worker pod, #3260) logs a warning at every session start.
+    let settings = FakeSettingsStore::loaded(Settings {
+        env_include_enabled: false,
+        ..Settings::default()
+    });
+    let catalog = catalog_in(project, sessions, FakeProjectStore::loaded, settings);
+    let state = Arc::new(DaemonState::new(catalog));
     state.set_history_store(HistoryStore::new(history.to_path_buf(), true));
     state
 }
