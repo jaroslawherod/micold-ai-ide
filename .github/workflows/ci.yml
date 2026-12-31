@@ -1208,11 +1208,11 @@ jobs:
     # Every shard is capped at 25 minutes (#2657 SC-008, T037: never a longer timeout; the target is 20), which the registry's test
     # pins. What does not fit moves to another shard: measured on recent main runs, `prod` took 3 min, `local` 24 to 27 and `upgrade`
     # 31 to 33, so each of those two is split in parts that run as shards of their own, each on its own kind cluster (per shard,
-    # `phase <name> <n>s` lines and a table at its end give the timing; ~15 to 17 min for `local-a`/`local-b`, ~14 for each `upgrade-*`).
+    # `phase <name> <n>s` lines and a table at its end give the timing; ~16 min for `local-a`, ~15 for `local-b`, ~14 for each `upgrade-*`).
     timeout-minutes: 25
     # #2657 M1, T037 (#2826 dropped the carry-over shards): one job, one matrix. `prod` is the production path (scripts/e2e/e2e-kind-prod.sh, rows
     # P1..P8); `local-a` to `local-d` the kind-mode local stack on the same chart (scripts/e2e/e2e-kind-local.sh, MICOLD_E2E_PART=a|b|c|d:
-    # a is S1..S4, L01..L09, L11..L14, L16, L17, L26, L27, B3; b is L25, L10, L15; c is L20, L21 and d is L22..L24, BUG-2829); scripts/e2e/e2e-inventory.txt lists the rows of each and
+    # a is S1..S4, L01..L09, L11..L14, L16, L17, L26, L27, B3; b is L25, L10, L15, L18; c is L20, L21 and d is L22..L24, BUG-2829); scripts/e2e/e2e-inventory.txt lists the rows of each and
     # scripts/tests/e2e-inventory.test.sh keeps the registry, the scripts, the matrix and the timeout together.
     strategy:
       fail-fast: false
@@ -1244,7 +1244,7 @@ jobs:
         env:
           MICOLD_NO_BUILD_LOCK: "1"
         run: scripts/e2e/e2e-kind-prod.sh
-      - name: Run the local stack end to end (part a rows S1..S4, L01..L09, L11..L14, L16, L17, L26, L27, B3, part b rows L25, L10, L15, part c rows L20, L21, part d rows L22..L24)
+      - name: Run the local stack end to end (part a rows S1..S4, L01..L09, L11..L14, L16, L17, L26, L27, B3, part b rows L25, L10, L15, L18, part c rows L20, L21, part d rows L22..L24)
         if: startsWith(matrix.shard, 'local-')
         env:
           MICOLD_NO_BUILD_LOCK: "1"

@@ -11,7 +11,7 @@ A matrix `shard: [prod, local-a, local-b, local-c, local-d, upgrade-a, upgrade-b
 |---|---|---|---|
 | `prod` | `scripts/e2e-kind-prod.sh` | `micold-prod` (`deploy/kind/prod.yaml`: Envoy Gateway, Gateway API, CloudNativePG) | P1..P8 |
 | `local-a` (T037) | `scripts/e2e-kind-local.sh` (`MICOLD_E2E_PART=a`) | `micold-local` (the script's own cluster and data mount) | S1..S4 (prelude steps), L01..L09, L11..L14, L16, L17, B3 |
-| `local-b` (T037) | `scripts/e2e-kind-local.sh` (`MICOLD_E2E_PART=b`) | `micold-local` (its own new cluster) | L10, L15, B1, B2 |
+| `local-b` (T037) | `scripts/e2e-kind-local.sh` (`MICOLD_E2E_PART=b`) | `micold-local` (its own new cluster) | L10, L15, L18 (#3355), B1, B2 |
 | `local-c` (BUG-2829) | `scripts/e2e-kind-local.sh` (`MICOLD_E2E_PART=c`) | `micold-local` (its own new cluster, no static daemon, a coordinator) | L20, L21 |
 | `local-d` (BUG-2829) | `scripts/e2e-kind-local.sh` (`MICOLD_E2E_PART=d`) | `micold-local` (its own new cluster, no static daemon, a coordinator; apart from `local-c` for the 25 minutes) | L22..L24 |
 | `upgrade-a` (M2, T037) | `scripts/e2e-kind-upgrade.sh` (`MICOLD_E2E_PART=a`) | `micold-local` (old stack, then the new one) | S5, M1..M7, M9 |
