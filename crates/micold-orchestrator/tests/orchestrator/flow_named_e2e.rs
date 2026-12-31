@@ -38,6 +38,14 @@ async fn a_labelled_bug_shows_its_flow_from_start_to_merge_in_the_browser() {
     let at = stand.worktree(&task.row);
     commits(&at, "blue.txt", "blue\n");
     task.launched.walks(&["at", "implement"]);
+    // US7.1: the check fails, the task comes back and goes by the step `triage-red`, which finds the code at fault.
+    let red = json!({"checks": [{"name": "test", "conclusion": "FAILURE"}]});
+    stand.reports(&task.row, PULL, red).await;
+    stand.returned(&task.row).await;
+    task.launched.asks(&["returned", "red"]);
+    commits(&at, "blue.txt", "bluer\n");
+    let did = task.launched.walks(&["next"]);
+    assert!(did.iter().any(|(name, _)| name == "triage-red"), "{did:?}");
     let green = json!({"checks": [{"name": "test", "conclusion": "SUCCESS"}]});
     stand.reports(&task.row, PULL, green).await;
     saw(2).await;

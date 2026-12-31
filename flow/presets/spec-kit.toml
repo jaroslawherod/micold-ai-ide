@@ -17,7 +17,7 @@ review.default = [
   { step = "review-chore", flow = "chore" },
 ]
 open-pr.default = { step = "open-flow-pr", flow = ["bug", "bugfix", "chore"] }
-on-red.default = { step = "on-red" }
+on-red.default = { step = "triage-red" }
 on-changes.default = { step = "on-changes" }
 on-conflict.default = { step = "on-conflict" }
 hand-off.default = { step = "hand-off" }

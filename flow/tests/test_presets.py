@@ -325,7 +325,7 @@ class SpecKit(unittest.TestCase):
     """The preset itself (contracts/preset.md, *Steps*)."""
 
     EVERY = ["ready", "choose-flow", "plan-for-flow", "review-plan"]
-    AFTER = ["open-flow-pr", "on-red", "on-changes", "on-conflict", "hand-off"]
+    AFTER = ["open-flow-pr", "triage-red", "on-changes", "on-conflict", "hand-off"]
     STEPS = {
         "bug": [*EVERY, "fix", "review", *AFTER],
         "bugfix": [*EVERY, "patch-spec", "review-patch", "fix", "review", *AFTER],

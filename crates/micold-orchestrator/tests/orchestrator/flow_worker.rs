@@ -299,7 +299,7 @@ impl Stand {
     }
 
     /// What the worker of `row` reads of its task that came back to it. It acknowledges it.
-    async fn returned(&self, row: &WorkerRecord) -> Value {
+    pub(super) async fn returned(&self, row: &WorkerRecord) -> Value {
         let mut found = None;
         within("its task comes back", async {
             while found.is_none() {
