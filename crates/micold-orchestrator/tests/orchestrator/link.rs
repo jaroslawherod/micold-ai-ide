@@ -97,3 +97,21 @@ async fn a_daemon_gone_before_it_reads_welcome_frees_its_id_at_once() {
     let _again = FakeDaemon::link(&orchestrator, &announcement("a")).await;
     record_when(&orchestrator, "a", |a| a["health"] == "online").await;
 }
+
+/// The `Welcome` of a daemon that is gone is not written. Its record is `online` since the link was
+/// confirmed, and still has to turn `offline` at the deadline.
+#[tokio::test]
+async fn a_daemon_gone_before_it_reads_welcome_is_offline_at_the_deadline() {
+    let orchestrator = Orchestrator::start().await;
+    let mut linked = FakeDaemon::dial(&orchestrator)
+        .await
+        .accepted(&announcement("a"))
+        .await;
+    linked.hello().await;
+    // On this one-threaded runtime the orchestrator reads the `Hello` only after the drop.
+    drop(linked);
+    record_when(&orchestrator, "a", |a| a["health"] == "online").await;
+
+    orchestrator.clock.advance(LIVENESS_DEADLINE);
+    record_when(&orchestrator, "a", |a| a["health"] == "offline").await;
+}

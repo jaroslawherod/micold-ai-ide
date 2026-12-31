@@ -14,6 +14,7 @@ use micold_core::workspaces::repository::{
 };
 use sqlx::Row as _;
 
+use crate::coordination::queue_store::SqlQueueStore;
 use crate::fleet::provisioning::PROVISIONED_ID_PREFIX;
 use crate::platform::store::StoreHandle;
 
@@ -258,6 +259,9 @@ impl SqlProjectStore {
         self.db.run(async {
             let mut tx = self.db.begin_write().await?;
             let (tenant, identity) = (self.tenant(), identity.to_owned());
+            if change.require_approval.is_some() {
+                crate::coordination::board_store::lock_board_in(&mut tx, &tenant).await?;
+            }
             if let Some(Some(token)) = &change.token {
                 let found: i64 = sqlx::query_scalar(
                     "SELECT count(*) FROM github_tokens WHERE tenant_id = $1 AND id = $2",
@@ -408,6 +412,9 @@ impl SqlProjectStore {
                 .await?;
             }
             if let Some(required) = change.require_approval {
+                // What is void under the old value stays void under the new one (#3247 R5).
+                let board = SqlQueueStore::new(Arc::clone(&self.db), self.tenant.clone());
+                board.settle_in(&mut tx).await?;
                 sqlx::query(
                     "UPDATE project_registry SET require_approval = $1 \
                      WHERE tenant_id = $2 AND identity = $3",

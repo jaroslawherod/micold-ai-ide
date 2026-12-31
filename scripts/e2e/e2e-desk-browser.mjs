@@ -40,6 +40,16 @@ async function details(check) {
   await expect(id("bar-details-panel")).toHaveCount(0);
 }
 
+/** Runs `check` in the selected coordinator's settings view (#3247), and goes back. */
+async function settings(check) {
+  await id("desk-menu").click();
+  await id("desk-open-settings").click();
+  await see(id("coordinator-settings"));
+  await check();
+  await id("desk-view-back").click();
+  await expect(id("coordinator-settings")).toHaveCount(0);
+}
+
 /** What a section of Settings asks the orchestrator for (#3109); the page around the sections sends none of it.
  * Not `list_provisioners`: the desk asks it too while no daemon is online. */
 const SECTION_READS = [
@@ -212,7 +222,7 @@ try {
   await pickDefaults({ coordinator: "Opus", worker: "Haiku" });
   say("the default models are stored in Settings");
   await create(NAMES[0]);
-  await details(() => expect(id("coordinator-worker-choices-shown")).toContainText("model Default (Haiku)"));
+  await settings(() => expect(id("coordinator-settings-worker-model")).toContainText("Model: Default (Haiku)"));
   await runs(NAMES[0]);
   await status();
   // A running session names its model alone, "Opus" or the version its CLI reported, never "Default (Opus)".

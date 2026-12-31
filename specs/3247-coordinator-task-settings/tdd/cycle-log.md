@@ -55,3 +55,24 @@
 ## T014: end to end
 - No red run observed: the Rust case (18f87f546) and `coordinator-settings.spec.ts` were written after the behaviour.
 - Green: the 7 Chromium specs pass; they found Space not choosing a radio of `ChoiceGroup`, fixed in 69682dbd3.
+
+## T016/T017: linked tasks, task overrides and the lift
+- Red: `cargo test -p micold-core --test main coordination_settings` with stubs -> `25 passed; 19 failed`, all assertion panics. One batch, not one cycle per behavior.
+- Green: same command -> `44 passed; 0 failed`; no refactor step. Clippy on `micold-core`, `mise run check`, fmt and the platform import check clean.
+
+## T018-T020: the task's override in the orchestrator store
+- Red: `cargo test -p micold-orchestrator --test orchestrator -- settings::overrides` with the `set_task_setting` stub -> `1 passed; 10 failed` (`not implemented: T020`; the 10,000-task budget passed). Run after the green step, by reverting `src`; one batch.
+- Green: `-- settings::` 43 passed; `merge_gate`, `board::`, `store_migrations::`, `ws_board_contract` 191 passed, 1 ignored. Whole crate: 2 timing failures (`sc005_a_view_of_a_large_history_is_shown_in_time`, `what_happens_to_workers_on_one_daemon_...`), both passed when run alone.
+
+## T021: the API of a task's setting
+- No red run when written: a node restart cut the unit between the code and its tests (57698c124).
+- Red, made afterwards with T021's source reverted (`git apply -R` of 57698c124's `src`): `-- settings::requests` -> `3 passed; 2 failed`, the two task-setting tests (`only_an_owner_chooses_the_approval_of_a_task`, `a_lift_is_confirmed_with_its_tasks_and_linked_rows_reach_a_subscriber`).  Both failed on `unknown_type`: "no request type 'set_task_setting'".
+- Green: `-- settings::` 45 passed; `ws_board_contract` in the 274 targeted tests.
+
+## T022/T023: the task's settings dialog
+- Red: the 8 new tests of `settings.test.tsx` failed first (no Settings button, no `setTaskSetting`, no auto-fix mark).
+- Green: `jest features/coordination tests/i18n` 48 suites, 818 passed; the review fix (dialog held by the board) has its own test.
+
+## T024: end to end
+- No red run observed: `settings_e2e.rs` and `coordinator-settings.spec.ts` were written after the behaviour.
+- Green: `hold_and_first -- settings_e2e` 3 passed; the three Chromium specs 31 passed, 1 skipped; they found the lost focus of the auto-fix switch in the dialog, fixed.

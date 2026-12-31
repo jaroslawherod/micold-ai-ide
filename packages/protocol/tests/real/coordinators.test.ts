@@ -150,6 +150,10 @@ describe("coordinators and repositories on the real client (#2778)", () => {
         { type: "coordinator", coordinator: row },
       ),
     ).toEqual({ outcome: "saved", row });
+    const lift = { setting: "approval", value: null } as const;
+    expect(await ask(() => api.setTaskSetting("t1", lift, confirm), { type: "set_task_setting", task: "t1", ...lift, confirm }, { type: "confirmation_outdated", preview })).toEqual({ outcome: "confirmation_outdated", preview });
+    const task = { id: "t1", coordinator: "c1", title: "t", project: P, phase: "todo", phase_since: 1, holds_slot: false, position: 1 };
+    expect(await ask(() => api.setTaskSetting("t1", lift), { type: "set_task_setting", task: "t1", ...lift }, { type: "task", task })).toEqual({ outcome: "saved", row: task });
     const choices = { model: "opus", worker_effort: "low" };
     await ask(
       () => api.createCoordinator("payments", [P], choices),

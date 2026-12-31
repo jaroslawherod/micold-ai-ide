@@ -9,7 +9,7 @@ import {
   type ApiErrorCode,
   type BranchRow,
   type ChildRow,
-  type CoordinatorRemoveResult, type CoordinatorSaveResult, type CoordinatorSettingChange, type ApprovalChange, type ApprovalConfirmation, type ApprovalPreview,
+  type CoordinatorRemoveResult, type CoordinatorSaveResult, type CoordinatorSettingChange, type TaskSaveResult, type TaskSettingChange, type ApprovalChange, type ApprovalConfirmation, type ApprovalPreview,
   type WorkerDiscardResult,
   type TaskPlan, type TaskSteps, type ProjectFlow, type Period, type TokenSubject, type TokenUseView, type TokenRule, type MarkState,
   type AutoFix, type DecidedHead, type TaskDecision, type TaskFeedback, type TaskRow, type FirstRoom,
@@ -1178,6 +1178,13 @@ export class RealOrchestratorApi implements OrchestratorApi {
 
   async setCoordinatorSetting(coordinator: string, change: CoordinatorSettingChange, confirm?: ApprovalConfirmation): Promise<CoordinatorSaveResult> {
     return this.coordinatorSave({ type: "set_coordinator_setting", coordinator, ...change, ...(confirm ? { confirm } : {}) });
+  }
+
+  async setTaskSetting(task: string, change: TaskSettingChange, confirm?: ApprovalConfirmation): Promise<TaskSaveResult> {
+    const reply = await this.request({ type: "set_task_setting", task, ...change, ...(confirm ? { confirm } : {}) });
+    if (reply.type === "confirmation_outdated") return { outcome: "confirmation_outdated", preview: reply.preview };
+    if (reply.type !== "task") throw new ApiError("internal");
+    return { outcome: "saved", row: reply.task };
   }
 
   async previewApproval(change: ApprovalChange): Promise<ApprovalPreview> {

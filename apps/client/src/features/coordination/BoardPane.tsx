@@ -11,12 +11,13 @@ import { ChoiceGroup } from "../../ui/ChoiceGroup";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
-import { approvalFor, approvalSourceId, boardOf, boardProjects, PHASE_KEY, reachedCap, type BoardColumnView, type ColumnId } from "./board";
+import { approvalFor, approvalSource, boardOf, boardProjects, PHASE_KEY, reachedCap, type BoardColumnView, type ColumnId } from "./board";
 import { BoardItem } from "./BoardItem";
 import { Mark } from "./Mark";
 import { projectLabel } from "./coordinatorCauseKey";
 import { DecisionDialog, type DecisionAsk } from "./DecisionDialog";
 import { RunFirstDialog } from "./RunFirstDialog";
+import { TaskSettings } from "./settings/TaskSettings";
 import { StepsDialog } from "./TaskSteps";
 import { useWorkerRestarts, type WorkerRestarts } from "./useWorkerRestarts";
 
@@ -39,6 +40,7 @@ export function BoardPane({ coordinator, projects, onOpenChild }: BoardPaneProps
   const [deciding, setDeciding] = useChangingState<Deciding | null>(null);
   const [first, setFirst] = useChangingState<TaskRow | null>(null);
   const [stepsOf, setStepsOf] = useState<string | null>(null);
+  const [settingsOf, setSettingsOf] = useState<string | null>(null);
   const restarts = useWorkerRestarts();
   return (
     <View testID="coordinator-board" role="region" accessibilityLabel={t("board.title")} style={{ gap: spacing.md }}>
@@ -49,11 +51,12 @@ export function BoardPane({ coordinator, projects, onOpenChild }: BoardPaneProps
         <AppText role="caption" tone="muted">{t("board.hint")}</AppText>
       </View>
       {boardProjects(snapshot, coordinator, projects).map((project) => (
-        <ProjectBoardView key={project} project={project} coordinator={coordinator} onOpenChild={onOpenChild} onDecide={(task, ask) => setDeciding({ task, ask })} onRunFirst={setFirst} onSteps={setStepsOf} restarts={restarts} />
+        <ProjectBoardView key={project} project={project} coordinator={coordinator} onOpenChild={onOpenChild} onDecide={(task, ask) => setDeciding({ task, ask })} onRunFirst={setFirst} onSteps={setStepsOf} onSettings={setSettingsOf} restarts={restarts} />
       ))}
       {deciding ? <DecisionDialog task={deciding.task} ask={deciding.ask} onDismiss={() => setDeciding(null)} /> : null}
       {first ? <RunFirstDialog task={first} onDismiss={() => setFirst(null)} /> : null}
       {stepsOf ? <StepsDialog task={stepsOf} onDismiss={() => setStepsOf(null)} /> : null}
+      {settingsOf ? <TaskSettings task={settingsOf} onClose={() => setSettingsOf(null)} /> : null}
     </View>
   );
 }
@@ -62,11 +65,12 @@ interface ProjectBoardViewProps extends Pick<BoardPaneProps, "coordinator" | "on
   project: string;
   onDecide(task: TaskRow, ask: DecisionAsk): void;
   onRunFirst(task: TaskRow): void;
+  onSettings(task: string): void;
   onSteps(task: string): void;
   restarts: WorkerRestarts;
 }
 
-function ProjectBoardView({ project, coordinator, onOpenChild, onDecide, onRunFirst, onSteps, restarts }: ProjectBoardViewProps) {
+function ProjectBoardView({ project, coordinator, onOpenChild, onDecide, onRunFirst, onSteps, onSettings, restarts }: ProjectBoardViewProps) {
   const t = useT();
   const snapshot = useSnapshot((s) => s.snapshot);
   const phone = useWindowDimensions().width < 600;
@@ -96,7 +100,7 @@ function ProjectBoardView({ project, coordinator, onOpenChild, onDecide, onRunFi
         wide={phone}
       >
         {c.items.map((task) => (
-          <BoardItem key={task.id} task={task} coordinator={coordinator} onOpenChild={onOpenChild} onDecide={onDecide} onRunFirst={onRunFirst} onSteps={onSteps} restart={restarts.of(task.id)} onRestart={restarts.restart} />
+          <BoardItem key={task.id} task={task} coordinator={coordinator} onOpenChild={onOpenChild} onDecide={onDecide} onRunFirst={onRunFirst} onSteps={onSteps} onSettings={onSettings} restart={restarts.of(task.id)} onRestart={restarts.restart} />
         ))}
       </BoardColumn>
     );
@@ -111,7 +115,7 @@ function ProjectBoardView({ project, coordinator, onOpenChild, onDecide, onRunFi
         <View>
           <Mark testID={`${id}-unapproved`} icon="shield-off-outline" text={t("board.mergesWithoutApproval")} />
           <AppText role="caption" tone="muted" testID={`${id}-unapproved-source`}>
-            {t(approvalSourceId(approval))}
+            {approvalSource(t, approval)}
           </AppText>
         </View>
       ) : null}
