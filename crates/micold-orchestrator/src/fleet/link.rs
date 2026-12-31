@@ -546,7 +546,11 @@ where
         settings: micold_daemon::platform::catalog::wire_settings(&Settings::default()),
         plan_usage: None,
     };
-    send_bounded(&mut framed, Frame::Control(welcome)).await?;
+    // A failed send does not end the link here: the record is `online` already, and only the loop of
+    // `steady` turns a silent one `offline` at the deadline.
+    if let Err(error) = send_bounded(&mut framed, Frame::Control(welcome)).await {
+        tracing::debug!(daemon = %announcement.id, %error, "the welcome was not written");
+    }
 
     let Some(registered) = registered else {
         return Ok(());
