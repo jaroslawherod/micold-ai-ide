@@ -1,5 +1,6 @@
 //! The bytes of a saved-history file (contracts/saved-history-file.md §2, §4, §5).
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;
 use std::io;
@@ -27,14 +28,15 @@ pub(super) const CHECKSUM_BYTES: usize = 32;
 
 /// The payload: every line, and each distinct style once (data-model §2).
 #[derive(Serialize, Deserialize)]
-struct SavedHistory {
+struct SavedHistory<'a> {
     styles: Vec<HistoryStyle>,
-    lines: Vec<SavedLine>,
+    lines: Vec<SavedLine<'a>>,
 }
 
 #[derive(Serialize, Deserialize)]
-struct SavedLine {
-    text: String,
+struct SavedLine<'a> {
+    /// Borrowed from the snapshot on the way out, so a save copies no line; owned once read.
+    text: Cow<'a, str>,
     runs: Vec<SavedRun>,
 }
 
@@ -45,15 +47,15 @@ struct SavedRun {
     style: u32,
 }
 
-impl SavedHistory {
-    fn of(snapshot: &HistorySnapshot) -> SavedHistory {
+impl<'a> SavedHistory<'a> {
+    fn of(snapshot: &'a HistorySnapshot) -> Self {
         let mut styles = Vec::new();
         let mut index_of: HashMap<HistoryStyle, u32> = HashMap::new();
         let lines = snapshot
             .lines
             .iter()
             .map(|line| SavedLine {
-                text: line.text.clone(),
+                text: Cow::Borrowed(line.text.as_str()),
                 runs: line
                     .runs
                     .iter()
@@ -97,7 +99,7 @@ impl SavedHistory {
             .lines
             .into_iter()
             .map(|line| LogicalLine {
-                text: line.text,
+                text: line.text.into_owned(),
                 runs: line
                     .runs
                     .iter()

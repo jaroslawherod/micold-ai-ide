@@ -117,19 +117,18 @@ struct LineBuilder {
 impl LineBuilder {
     /// Appends `row`'s characters. A row that does not wrap ends at its last non-blank cell.
     fn push_row(&mut self, row: &Row<Cell>, columns: usize, wraps: bool) {
-        let cells: Vec<&Cell> = (0..columns)
-            .map(|column| &row[Column(column)])
-            .filter(|cell| !is_spacer(cell))
-            .collect();
+        let cell = |column| &row[Column(column)];
         let shown = if wraps {
-            cells.len()
+            columns
         } else {
-            cells
-                .iter()
-                .rposition(|cell| !cell.is_empty())
+            (0..columns)
+                .rposition(|column| !is_spacer(cell(column)) && !cell(column).is_empty())
                 .map_or(0, |last| last + 1)
         };
-        for cell in &cells[..shown] {
+        // One allocation a row, not one per doubling: ten terminals are saved at once at a stop,
+        // and their threads can share an allocator arena (#3335).
+        self.line.text.reserve(shown);
+        for cell in (0..shown).map(cell).filter(|cell| !is_spacer(cell)) {
             self.push_cell(cell);
         }
     }
@@ -330,9 +329,14 @@ pub async fn save_all_live(
         return;
     }
     let mut saves = tokio::task::JoinSet::new();
+    // Each capture allocates for every line. More of them at once than there are CPUs only makes
+    // them wait on each other's allocator locks, on one CPU past the bound (#3335).
+    let cpus = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+    let turns = Arc::new(tokio::sync::Semaphore::new(cpus));
     for (id, pty) in terminals {
         let state = Arc::clone(state);
-        saves.spawn_blocking(move || state.save_final(id, &pty));
+        let turns = Arc::clone(&turns);
+        saves.spawn_blocking(move || state.save_final(id, &pty, &turns));
     }
     for id in streams {
         let state = Arc::clone(state);
