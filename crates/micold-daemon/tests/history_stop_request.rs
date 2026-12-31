@@ -216,6 +216,57 @@ async fn ten_busy_sessions_are_all_saved_within_the_bound() {
     }
 }
 
+/// #3335: the saves take turns to capture, at most one a CPU. A session
+/// whose save waits, for its gate or for its terminal, holds no turn: with more of them stuck than
+/// there are turns, the one that is free is still saved.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stuck_sessions_hold_no_turn_and_the_free_one_is_saved() {
+    fake_cli();
+    let project = tempfile::tempdir().unwrap();
+    let saved = tempfile::tempdir().unwrap();
+    let turns = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+    let sessions: Vec<_> = (0..2 * turns + 1).map(|_| ai_session()).collect();
+    let ids: Vec<_> = sessions.iter().map(|s| s.id).collect();
+    let state = service_saving(project.path(), sessions, saved.path());
+    script(project.path(), "lines 5 L\nwait\n");
+    for id in &ids {
+        state
+            .start_session_gated(
+                *id,
+                LaunchMode::Fresh,
+                micold_core::sessions::occupancy::Additional::Yes,
+            )
+            .expect("starts");
+    }
+    for id in &ids {
+        history_showing(&state, *id, "L5");
+    }
+    let (free, stuck) = ids.split_last().unwrap();
+    let (at_gate, at_terminal) = stuck.split_at(turns);
+    let mut gates = Vec::new();
+    for id in at_gate {
+        gates.push(state.session_gate(*id).lock_owned().await);
+    }
+    let ptys: Vec<_> = at_terminal
+        .iter()
+        .map(|id| state.primary_pty(*id).expect("live"))
+        .collect();
+    let terms: Vec<_> = ptys.iter().map(|pty| pty.term().lock()).collect();
+
+    unwind(&state, StopReason::Idle).await;
+
+    let lines = saved_lines(saved.path(), *free);
+    assert!(lines.iter().any(|l| l == "L5"), "{lines:?}");
+    for id in stuck {
+        assert!(
+            !history_file(saved.path(), *id).exists(),
+            "it was not stuck"
+        );
+    }
+    drop(terms);
+    drop(gates);
+}
+
 /// U79 on a real service: `SIGTERM`, `SIGINT` and `SIGHUP` each make it exit within 5 s with the
 /// last line it printed in the session's file (SR §6).
 #[cfg(unix)]

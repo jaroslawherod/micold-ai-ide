@@ -136,3 +136,8 @@ opt-level = 1
 opt-level = 1
 [profile.dev.package.alacritty_terminal]
 opt-level = 2
+# The saved-history encoding is micold-core's, and it runs inside the same stop bound. On one core,
+# unoptimised, `ten_busy_sessions_are_all_saved_within_the_bound` still missed it in some runs
+# (#3335).
+[profile.dev.package.micold-core]
+opt-level = 1
