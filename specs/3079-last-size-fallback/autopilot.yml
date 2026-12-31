@@ -266,6 +266,18 @@ reviews:
     snapshot: "bb7f496165c563c9d9014cffb0c6c5d87f08189f:b5bf66eddaa889c2c4789e64b6f90e69d34df82e"
     head: b5bf66eddaa889c2c4789e64b6f90e69d34df82e
     verdict: CLEAN
+  - review: Review A
+    round: 4
+    scope: M1
+    snapshot: "79a6baf7b1dfcd50964a76dfaa5769585c58c0a5:642e52016a86df0eaac2ee8def648e1ca802a4e2"
+    head: 642e52016a86df0eaac2ee8def648e1ca802a4e2
+    verdict: CLEAN
+  - review: Review B
+    round: 4
+    scope: M1
+    snapshot: "79a6baf7b1dfcd50964a76dfaa5769585c58c0a5:642e52016a86df0eaac2ee8def648e1ca802a4e2"
+    head: 642e52016a86df0eaac2ee8def648e1ca802a4e2
+    verdict: CLEAN
 declined:
   - milestone: M1
     review: Review A
