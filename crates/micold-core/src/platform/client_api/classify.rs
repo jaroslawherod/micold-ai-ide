@@ -155,6 +155,8 @@ pub const KINDS: &[&str] = &[
     "create_coordinator",
     "set_coordinator_choices",
     "set_coordinator_auto_fix",
+    "set_coordinator_setting",
+    "preview_approval",
     "set_default_model",
     "set_coordinator_projects",
     "start_coordinator_session",
@@ -313,6 +315,8 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::SetCoordinatorProjects { .. }
         | RequestBody::SetCoordinatorChoices { .. }
         | RequestBody::SetCoordinatorAutoFix { .. }
+        // #3247: an operator's write; the handler refuses the approval to all but an owner.
+        | RequestBody::SetCoordinatorSetting { .. }
         | RequestBody::SetDefaultModel { .. }
         // The coordinator runtime (#2460): starting a session and removing are user-only writes.
         | RequestBody::StartCoordinatorSession { .. }
@@ -345,6 +349,8 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::RetryMerge { .. } => Access::Write,
         // The orchestrator's token store (#2126, FR-004): settings writes, Owner only.
         RequestBody::AddGithubToken { .. }
+        // #3247: what a change of the approval reaches is read by who may make it.
+        | RequestBody::PreviewApproval { .. }
         | RequestBody::ReplaceGithubToken { .. }
         | RequestBody::RemoveGithubToken { .. }
         | RequestBody::MapProjectToken { .. }
@@ -543,6 +549,8 @@ pub fn changes_daemon(request: &RequestBody) -> Option<Changes<'_>> {
         | RequestBody::SetCoordinatorProjects { .. }
         | RequestBody::SetCoordinatorChoices { .. }
         | RequestBody::SetCoordinatorAutoFix { .. }
+        | RequestBody::SetCoordinatorSetting { .. }
+        | RequestBody::PreviewApproval { .. }
         | RequestBody::SetDefaultModel { .. }
         | RequestBody::StartCoordinator { .. }
         | RequestBody::RemoveCoordinator { .. }
@@ -683,6 +691,8 @@ pub fn sample(kind: &str) -> ClientRequest {
         "create_coordinator" => r#","name":"api","projects":["a"]"#,
         "set_coordinator_choices" => r#","coordinator":"c1","choices":{"model":"opus"}"#,
         "set_coordinator_auto_fix" => r#","coordinator":"c1","on":false"#,
+        "set_coordinator_setting" => r#","coordinator":"c1","setting":"approval""#,
+        "preview_approval" => r#","change":{"kind":"project","project":"a","required":false}"#,
         "set_task_auto_fix" => r#","task":"t","value":"off""#,
         "set_default_model" => r#","role":"worker","model":"haiku""#,
         "set_coordinator_projects" => r#","coordinator":"c","projects":["a"]"#,
@@ -883,6 +893,8 @@ mod tests {
             "get_proposal_room",
         ];
         const SETTINGS: &[&str] = &[
+            // #3247: the preview of an approval change is the owner's read.
+            "preview_approval",
             "add_github_token",
             "replace_github_token",
             "remove_github_token",

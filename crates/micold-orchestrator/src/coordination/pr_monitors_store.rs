@@ -434,6 +434,9 @@ impl SqlPrStore {
                     .bind(seq + 1)
                     .execute(&mut *tx)
                     .await?;
+                // The task's link to it, which never ends (#3247 R4).
+                let pr = format!("{repository}#{number}");
+                super::settings_store::link_unit_in(&mut tx, &self.tenant(), unit, &pr).await?;
             }
             tx.commit().await?;
             Ok(Some(id))

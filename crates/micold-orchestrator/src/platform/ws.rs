@@ -43,6 +43,7 @@ use crate::access::enroll_api;
 use crate::access::user_ops::wire_role;
 use crate::fleet::directory::{ApiError, CreateOptions, LinkDirectory};
 use crate::fleet::provisioned_store::{MadeFor, ProvisionedRow};
+use crate::platform::approval_consent::ApprovalConsent;
 use crate::platform::runtime::Services;
 use crate::platform::runtime::{self, Coordinating};
 use crate::sessions::lifecycle::{
@@ -55,12 +56,14 @@ use crate::trackers::tokens::TokenFailure;
 use crate::workspaces::setup::SetupHandle;
 use micold_core::access::auth::{Role, UserId};
 use micold_core::platform::client_api::attach::prompt_images;
+use micold_core::platform::client_api::messages::{CoordinatorRow, CoordinatorSettingChange};
 use micold_core::platform::client_api::messages::{
     GithubTokenRow, RegistryProject, UpstreamCredentialRow,
 };
 use micold_core::platform::limits::{KeyedLimiter, Limit, TokenBucket};
 use micold_core::platform::metrics::{Channel, Direction, Gauge, Metrics, RefusalKind};
 use micold_core::platform::ratelimit::{Limited, RateLimiter};
+use micold_core::platform::setting_wire::{ApprovalPreview, CoordinatorSetting};
 use micold_core::sessions::session::SessionId;
 
 use crate::access::auth_http::{self, AuthHttp};
@@ -2164,15 +2167,58 @@ impl Connection {
                 })
                 .await?
             }
+            RequestBody::SetCoordinatorSetting {
+                coordinator,
+                change,
+                confirm,
+            } => {
+                let approval = matches!(change, CoordinatorSettingChange::Approval(_));
+                if approval && !authz::may_approve(self.role()) {
+                    let why = "only the owner changes whether a merge needs an approval";
+                    return Err(Box::new(ServerMessage::refused(id, "owner_only", why)));
+                }
+                match change.value() {
+                    Err(choices) => ServerBody::InvalidSetting {
+                        setting: change.name().to_owned(),
+                        choices: choices.into_iter().map(str::to_owned).collect(),
+                    },
+                    Ok(value) => {
+                        let value = value.map(|CoordinatorSetting::Approval(value)| value);
+                        let actor = self.decider().0;
+                        self.token_store(id, move |s| {
+                            s.coordination
+                                .set_coordinator_setting(
+                                    &actor,
+                                    &coordinator,
+                                    value,
+                                    confirm.as_ref(),
+                                )
+                                .map(coordinator_or_outdated)
+                        })
+                        .await?
+                    }
+                }
+            }
+            RequestBody::PreviewApproval { change } => {
+                self.token_store(id, move |s| {
+                    s.coordination
+                        .preview_approval(&change)
+                        .map(|preview| ServerBody::ApprovalPreview { preview })
+                })
+                .await?
+            }
             RequestBody::SetCoordinatorProjects {
                 coordinator,
                 projects,
+                confirm,
             } => {
                 let actor = self.actor();
+                let owner = authz::may_approve(self.role());
+                let consent = ApprovalConsent { owner, confirm };
                 self.token_store(id, move |s| {
                     s.coordination
-                        .set_coordinator_projects(&actor, &coordinator, projects)
-                        .map(|coordinator| ServerBody::Coordinator { coordinator })
+                        .set_coordinator_projects(&actor, &coordinator, projects, consent)
+                        .map(coordinator_or_outdated)
                 })
                 .await?
             }
@@ -2870,6 +2916,14 @@ impl Connection {
                 out
             }
         }
+    }
+}
+
+/// The answer to a change of a coordinator that an approval's preview can turn down (#3247).
+fn coordinator_or_outdated(changed: Result<CoordinatorRow, ApprovalPreview>) -> ServerBody {
+    match changed {
+        Ok(coordinator) => ServerBody::Coordinator { coordinator },
+        Err(preview) => ServerBody::ConfirmationOutdated { preview },
     }
 }
 

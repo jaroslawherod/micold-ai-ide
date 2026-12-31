@@ -1614,6 +1614,12 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * What the owner confirmed, needed when the coordinator merges without approval and a
+       * project is added (#3247, FR-012): only an owner may then; refused `owner_only`, or
+       * answered `confirmation_outdated`.
+       */
+      confirm?: ApprovalConfirmation | null;
+      /**
        * The coordinator's id.
        */
       coordinator: string;
@@ -1644,6 +1650,27 @@ export type ClientRequest1 =
        */
       on: boolean;
       type: "set_coordinator_auto_fix";
+    }
+  | ({
+      setting: "approval";
+      value: Approval | null;
+    } & {
+      /**
+       * What the preview named, needed where the change lets merges go without approval.
+       */
+      confirm?: ApprovalConfirmation | null;
+      /**
+       * The coordinator's id.
+       */
+      coordinator: string;
+      type: "set_coordinator_setting";
+    })
+  | {
+      /**
+       * The change about to be made.
+       */
+      change: ApprovalChange;
+      type: "preview_approval";
     }
   | {
       /**
@@ -2142,6 +2169,47 @@ export type TrackerNotice = "githubIssuesTurnedOff";
  * Who decided a project's tracker (data-model.md).
  */
 export type TrackerOrigin = "default" | "migrated" | "user";
+/**
+ * Whether a merge needs the owner's approval.
+ */
+export type Approval = "required" | "not_required";
+/**
+ * A change of the approval that an owner is about to make.
+ */
+export type ApprovalChange =
+  | {
+      /**
+       * Its id.
+       */
+      coordinator: string;
+      kind: "coordinator";
+      /**
+       * The value; absent removes it.
+       */
+      value?: Approval | null;
+    }
+  | {
+      /**
+       * Its id.
+       */
+      coordinator: string;
+      kind: "projects";
+      /**
+       * The whole selection.
+       */
+      projects: string[];
+    }
+  | {
+      kind: "project";
+      /**
+       * Its registry identity.
+       */
+      project: string;
+      /**
+       * The value.
+       */
+      required: boolean;
+    };
 /**
  * Whose default model a `set_default_model` changes (#2992, FR-001).
  */
@@ -2865,6 +2933,31 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * What the change reaches.
+       */
+      preview: ApprovalPreview;
+      type: "approval_preview";
+    }
+  | {
+      /**
+       * What it reaches now.
+       */
+      preview: ApprovalPreview;
+      type: "confirmation_outdated";
+    }
+  | {
+      /**
+       * What it can be.
+       */
+      choices: string[];
+      /**
+       * The setting.
+       */
+      setting: string;
+      type: "invalid_setting";
+    }
+  | {
+      /**
        * The pair as stored.
        */
       default_models: DefaultModelsWire;
@@ -3350,6 +3443,37 @@ export type CoordinatorCause =
   | "session_ended"
   | "unavailable"
   | "unknown";
+/**
+ * Where a value in force comes from (FR-019). On the wire `{ level, id?, name? }`.
+ */
+export type SettingSource =
+  | {
+      level: "task";
+    }
+  | {
+      /**
+       * That task's id.
+       */
+      id: string;
+      level: "linked_task";
+      /**
+       * Its title.
+       */
+      name: string;
+    }
+  | {
+      level: "coordinator";
+    }
+  | {
+      /**
+       * Its registry identity.
+       */
+      id: string;
+      level: "project";
+    }
+  | {
+      level: "installation";
+    };
 /**
  * A worktree's state on disk (#2061 M4a).
  */
@@ -4825,6 +4949,19 @@ export interface CoordinatorChoicesWire {
   worker_model?: string | null;
 }
 /**
+ * What an owner confirmed, as the preview named it (#3247, FR-014).
+ */
+export interface ApprovalConfirmation {
+  /**
+   * The identities of the projects reached.
+   */
+  projects?: string[];
+  /**
+   * The ids of the tasks named; compared only where a "required" of linked tasks is lifted.
+   */
+  tasks?: string[];
+}
+/**
  * One mapping entry: an issue label and the worktree type it selects. Stored as
  * `{"label": …, "type": …}` (contract §3).
  */
@@ -5857,6 +5994,10 @@ export interface CoordinatorView {
    * Its runtime, daemon-free.
    */
   runtime: CoordinatorRuntime;
+  /**
+   * Its values of the settings, and what its tasks get per project (#3247, FR-017).
+   */
+  settings?: CoordinatorSettingsRow | null;
 }
 /**
  * A coordinator's runtime in the client's list and feed (#2778, data-model.md): the built
@@ -5880,6 +6021,80 @@ export interface CoordinatorRuntime {
    * `not_started`, `starting`, `running`, `recovering`, `failed`, `removing` or `removed`.
    */
   state: string;
+}
+/**
+ * See [`CoordinatorRow::settings`]: one field per setting with a coordinator level.
+ */
+export interface CoordinatorSettingsRow {
+  /**
+   * Whether merges need the owner's approval.
+   */
+  approval: CoordinatorSettingRow;
+  /**
+   * Whether workers fix failed checks and conflicts without being asked; `value` is absent
+   * while on.
+   */
+  auto_fix: CoordinatorSettingRow2;
+}
+/**
+ * One setting of a coordinator.
+ */
+export interface CoordinatorSettingRow {
+  /**
+   * What its tasks get per project it may use.
+   */
+  projects: SettingInProject[];
+  /**
+   * The coordinator's own value.
+   */
+  value?: Approval | null;
+}
+/**
+ * What a coordinator's tasks of one project get.
+ */
+export interface SettingInProject {
+  /**
+   * The value.
+   */
+  in_force: Approval;
+  /**
+   * The project's registry identity.
+   */
+  project: string;
+  /**
+   * Its level.
+   */
+  source: SettingSource;
+}
+/**
+ * One setting of a coordinator.
+ */
+export interface CoordinatorSettingRow2 {
+  /**
+   * What its tasks get per project it may use.
+   */
+  projects: SettingInProject2[];
+  /**
+   * The coordinator's own value.
+   */
+  value?: boolean | null;
+}
+/**
+ * What a coordinator's tasks of one project get.
+ */
+export interface SettingInProject2 {
+  /**
+   * The value.
+   */
+  in_force: boolean;
+  /**
+   * The project's registry identity.
+   */
+  project: string;
+  /**
+   * Its level.
+   */
+  source: SettingSource;
 }
 /**
  * The two default models of Settings (#2992): a model's name, or `null` for "Default".
@@ -5942,6 +6157,10 @@ export interface ProjectBoard {
    */
   limits: BoardLimits;
   /**
+   * The coordinators whose own value goes before the project's (#3247, FR-020).
+   */
+  overridden_by?: OverriddenBy;
+  /**
    * What the project sets itself; a missing value is the install's default.
    */
   own: KanbanOverride;
@@ -5950,7 +6169,8 @@ export interface ProjectBoard {
    */
   project: string;
   /**
-   * Whether a merge needs the owner's approval (FR-049).
+   * Whether a merge needs the owner's approval (FR-049). The project's own value: a
+   * coordinator or a task may say otherwise.
    */
   require_approval: boolean;
   /**
@@ -5978,6 +6198,28 @@ export interface BoardLimits {
    * REVIEW/SHIP.
    */
   review_ship: number;
+}
+/**
+ * See [`ProjectBoard::overridden_by`]: per project setting, who goes before the project.
+ */
+export interface OverriddenBy {
+  /**
+   * Coordinators of the project with their own approval.
+   */
+  approval?: SettingCoordinator[];
+}
+/**
+ * A coordinator that has a value of its own.
+ */
+export interface SettingCoordinator {
+  /**
+   * Its id.
+   */
+  id: string;
+  /**
+   * Its name.
+   */
+  name: string;
 }
 /**
  * The rules of a project's board (#2814 FR-011).
@@ -6654,6 +6896,10 @@ export interface TaskRow {
    */
   session?: string | null;
   /**
+   * The values in force for this task and their sources (#3247); absent once it ended.
+   */
+  settings?: TaskSettingsRow | null;
+  /**
    * It gave its place up because its worker is dead, and holds none until that runs again (#2904).
    */
   slot_released?: boolean;
@@ -6980,6 +7226,28 @@ export interface MissingStep {
    * Its name.
    */
   name: string;
+}
+/**
+ * See [`TaskRow::settings`].
+ */
+export interface TaskSettingsRow {
+  /**
+   * Whether its merge needs the owner's approval.
+   */
+  approval: SettingInForce;
+}
+/**
+ * A value in force and where it comes from (#3247, FR-019).
+ */
+export interface SettingInForce {
+  /**
+   * The value.
+   */
+  in_force: Approval;
+  /**
+   * Its level.
+   */
+  source: SettingSource;
 }
 /**
  * How the last start of a task ended without a worker (#2915 FR-010, FR-013).
@@ -8474,6 +8742,31 @@ export interface CoordinatorRow {
    * The projects it may use, sorted.
    */
   projects: string[];
+  /**
+   * Its values of the settings, and what its tasks get per project (#3247, FR-017).
+   */
+  settings?: CoordinatorSettingsRow | null;
+}
+/**
+ * What an [`ApprovalChange`] reaches (FR-014). Every list is sorted.
+ */
+export interface ApprovalPreview {
+  /**
+   * Whether the change needs the owner's confirmation.
+   */
+  needs_confirm: boolean;
+  /**
+   * The projects of `projects` that count pull requests without checks as green.
+   */
+  no_checks_green: string[];
+  /**
+   * The identities of the projects it reaches.
+   */
+  projects: string[];
+  /**
+   * The ids of the open tasks in REVIEW/SHIP that would no longer need the approval.
+   */
+  tasks: string[];
 }
 /**
  * A project settings warning (#2778, FR-095): a skill clash, a file that did not parse or an

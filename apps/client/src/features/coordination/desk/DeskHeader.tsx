@@ -1,24 +1,21 @@
 // The desk's part of the top bar (#2989 FR-006, 3069 FR-002, FR-005): the coordinator's name, its state
-// in words, the views Chat, Board and Workers, and in the details panel its projects and what it and its
-// new workers run on (#2811 FR-008, #2992 FR-013), and whether they fix failed checks unasked (#3072). One level down, at a worker or a view, the way back
-// and what is shown. Where the desk has no right column, the count of what waits.
+// in words, the views Chat, Board and Workers, and in the details panel its projects and what it runs on
+// (#2811 FR-008, #2992 FR-013); what can be set is in the view `settings` (#3247). One level down, at a worker
+// or a view, the way back and what is shown. Where the desk has no right column, the count of what waits.
 import React from "react";
 import { View } from "react-native";
 import type { ChildRow, CoordinatorView } from "@micold/protocol";
 import { useT } from "../../../i18n/IntlProvider";
-import { useApi } from "../../../platform/api/ApiProvider";
 import { useMayChange } from "../../../platform/api/useMayChange";
 import { spacing } from "../../../theme/tokens.generated";
 import { AppText } from "../../../ui/AppText";
 import type { OverflowMenuItem } from "../../../ui/OverflowMenu";
 import { useBarPart, type BarPart } from "../../platform/shell/barSlot";
 import { useSnapshot } from "../../platform/sidebar/SnapshotProvider";
-import { AutoFixSwitch } from "../AutoFixSwitch";
 import { needsYouCounts } from "../child";
-import { useModelLines } from "../CoordinatorModels";
+import { useModelLine } from "../CoordinatorModels";
 import { coordinatorMark, projectLabel } from "../coordinatorCauseKey";
 import type { CoordinatorTab } from "../useCoordinatorTab";
-import { useSavedValue } from "../useSavedValue";
 import { unfinishedWorkers, workerTitle } from "./derive";
 
 export interface DeskBarInput {
@@ -51,9 +48,7 @@ export function useDeskBar({ coordinator: c, worker, view, onNeeds = false, phon
   const workers = useSnapshot((s) => unfinishedWorkers(s.snapshot, c.id));
   const waiting = useSnapshot((s) => (onOpenNeeds ? (needsYouCounts(s.snapshot).get(c.id) ?? 0) : 0));
   const mayChange = useMayChange();
-  const lines = useModelLines(c);
-  const { orchestrator } = useApi();
-  const autoFix = useSavedValue(`coordinator-auto-fix:${c.id}`, c.auto_fix ?? true, (on) => orchestrator.setCoordinatorAutoFix(c.id, on));
+  const own = useModelLine(c);
   const mark = coordinatorMark(c.runtime.state);
   const below: BarPart | null = worker
     ? {
@@ -82,19 +77,8 @@ export function useDeskBar({ coordinator: c, worker, view, onNeeds = false, phon
                 {c.projects.map((identity) => projectLabel(identity, projects)).join(", ")}
               </AppText>
               <AppText role="caption" tone="muted" testID="coordinator-choices">
-                {lines.own}
+                {own}
               </AppText>
-              <AppText role="caption" tone="muted" testID="coordinator-worker-choices-shown">
-                {lines.workers}
-              </AppText>
-              <AutoFixSwitch
-                label={t("coordinator.autoFix.label")}
-                hint={t("coordinator.autoFix.hint")}
-                value={autoFix.shown}
-                disabled={autoFix.busy || !mayChange}
-                {...(autoFix.failure ? { failure: t("settings.saveFailed", { reason: t(autoFix.failure) }) } : {})}
-                onChange={autoFix.change}
-              />
             </View>
           ),
         }),

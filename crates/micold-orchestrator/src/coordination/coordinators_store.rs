@@ -4,6 +4,7 @@
 //! not only by the caller (FR-010).
 
 use std::collections::HashMap;
+use std::convert::Infallible;
 use std::future::Future;
 use std::sync::Arc;
 
@@ -11,12 +12,15 @@ use micold_core::coordination::coordinator::{
     unix_now, validate_set, ChoicesChange, CoordinatorChoices, CoordinatorError, CoordinatorRecord,
     NewCoordinator, ProjectChange, SessionPicks,
 };
+use micold_core::coordination::settings::{Approval, CoordinatorSettings};
 use micold_core::coordination::unit::CoordinatorId;
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::CoordinatorStore;
 use sqlx::any::AnyRow;
 use sqlx::Row as _;
 
+use crate::coordination::board_store::lock_board_in;
+use crate::coordination::settings_store::coordinator_rows_in;
 use crate::platform::store::StoreHandle;
 
 /// The coordinators of one tenant.
@@ -74,6 +78,79 @@ impl SqlCoordinatorStore {
                 row.try_get("worker_effort")?,
             ),
         })
+    }
+
+    /// [`CoordinatorStore::set_projects`] that writes only when `allow` accepts the coordinator's
+    /// stored approval and selection, both read in the writing transaction (#3247, research R7).
+    pub(super) fn set_projects_if<E>(
+        &self,
+        id: &CoordinatorId,
+        projects: Vec<String>,
+        allow: impl FnOnce(Option<Approval>, &[String]) -> Result<(), E>,
+    ) -> Result<Result<ProjectChange, E>, CoordinatorError> {
+        let after = validate_set(id, projects)?;
+        self.run(async {
+            let mut tx = self.db.begin_write().await?;
+            // First, as every change of the board's values: the approval does not move meanwhile.
+            lock_board_in(&mut tx, &self.tenant()).await?;
+            // The row lock: on PostgreSQL `begin_write` locks no row, so two sets of one
+            // coordinator would both read the same old list; this statement queues them.
+            let locked =
+                sqlx::query("UPDATE coordinators SET name = name WHERE tenant_id = $1 AND id = $2")
+                    .bind(self.tenant())
+                    .bind(id.as_str().to_owned())
+                    .execute(&mut *tx)
+                    .await?;
+            if locked.rows_affected() == 0 {
+                return Ok(Err(CoordinatorError::NotFound));
+            }
+            let name: String = sqlx::query_scalar(
+                "SELECT name FROM coordinators WHERE tenant_id = $1 AND id = $2",
+            )
+            .bind(self.tenant())
+            .bind(id.as_str().to_owned())
+            .fetch_one(&mut *tx)
+            .await?;
+            let before: Vec<String> = sqlx::query_scalar(
+                "SELECT project FROM coordinator_projects \
+                 WHERE tenant_id = $1 AND coordinator_id = $2 ORDER BY project",
+            )
+            .bind(self.tenant())
+            .bind(id.as_str().to_owned())
+            .fetch_all(&mut *tx)
+            .await?;
+            let mut rows = coordinator_rows_in(&mut tx, &self.tenant()).await?;
+            let own = rows.remove(id.as_str()).unwrap_or_default();
+            let own = own.iter().map(|(s, v)| (s.as_str(), v.as_str()));
+            let approval = CoordinatorSettings::read(own, true).0.approval;
+            if let Err(refused) = allow(approval, &before) {
+                return Ok(Ok(Err(refused)));
+            }
+            sqlx::query(
+                "DELETE FROM coordinator_projects WHERE tenant_id = $1 AND coordinator_id = $2",
+            )
+            .bind(self.tenant())
+            .bind(id.as_str().to_owned())
+            .execute(&mut *tx)
+            .await?;
+            for project in &after {
+                sqlx::query(
+                    "INSERT INTO coordinator_projects (tenant_id, coordinator_id, project) \
+                     VALUES ($1, $2, $3)",
+                )
+                .bind(self.tenant())
+                .bind(id.as_str().to_owned())
+                .bind(project.clone())
+                .execute(&mut *tx)
+                .await?;
+            }
+            tx.commit().await?;
+            Ok(Ok(Ok(ProjectChange {
+                name,
+                before,
+                after: after.clone(),
+            })))
+        })?
     }
 }
 
@@ -138,60 +215,11 @@ impl CoordinatorStore for SqlCoordinatorStore {
         id: &CoordinatorId,
         projects: Vec<String>,
     ) -> Result<ProjectChange, CoordinatorError> {
-        let after = validate_set(id, projects)?;
-        self.run(async {
-            let mut tx = self.db.begin_write().await?;
-            // The row lock: on PostgreSQL `begin_write` locks no row, so two sets of one
-            // coordinator would both read the same old list; this statement queues them.
-            let locked =
-                sqlx::query("UPDATE coordinators SET name = name WHERE tenant_id = $1 AND id = $2")
-                    .bind(self.tenant())
-                    .bind(id.as_str().to_owned())
-                    .execute(&mut *tx)
-                    .await?;
-            if locked.rows_affected() == 0 {
-                return Ok(Err(CoordinatorError::NotFound));
-            }
-            let name: String = sqlx::query_scalar(
-                "SELECT name FROM coordinators WHERE tenant_id = $1 AND id = $2",
-            )
-            .bind(self.tenant())
-            .bind(id.as_str().to_owned())
-            .fetch_one(&mut *tx)
-            .await?;
-            let before: Vec<String> = sqlx::query_scalar(
-                "SELECT project FROM coordinator_projects \
-                 WHERE tenant_id = $1 AND coordinator_id = $2 ORDER BY project",
-            )
-            .bind(self.tenant())
-            .bind(id.as_str().to_owned())
-            .fetch_all(&mut *tx)
-            .await?;
-            sqlx::query(
-                "DELETE FROM coordinator_projects WHERE tenant_id = $1 AND coordinator_id = $2",
-            )
-            .bind(self.tenant())
-            .bind(id.as_str().to_owned())
-            .execute(&mut *tx)
-            .await?;
-            for project in &after {
-                sqlx::query(
-                    "INSERT INTO coordinator_projects (tenant_id, coordinator_id, project) \
-                     VALUES ($1, $2, $3)",
-                )
-                .bind(self.tenant())
-                .bind(id.as_str().to_owned())
-                .bind(project.clone())
-                .execute(&mut *tx)
-                .await?;
-            }
-            tx.commit().await?;
-            Ok(Ok(ProjectChange {
-                name,
-                before,
-                after: after.clone(),
-            }))
-        })?
+        let allow = |_: Option<Approval>, _: &[String]| Ok::<(), Infallible>(());
+        match self.set_projects_if(id, projects, allow)? {
+            Ok(change) => Ok(change),
+            Err(never) => match never {},
+        }
     }
 
     fn set_choices(

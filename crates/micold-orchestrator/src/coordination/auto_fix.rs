@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use micold_core::access::audit::MAX_DETAIL_BYTES;
 use micold_core::coordination::board::{observe, AutoFix, GoAhead, HoldEnd, HoldState};
-use micold_core::coordination::coordinator::CoordinatorError;
+use micold_core::coordination::settings::{resolve, CoordinatorSettings};
 use micold_core::coordination::unit::CoordinatorId;
 use micold_core::coordination::wake::CoordinatorEvent;
 use micold_core::fleet::store::CoordinatorStore as _;
@@ -44,6 +44,12 @@ const FIX_RULE: &str = "Fix failed checks and merge conflicts of your pull reque
 const ASK_RULE: &str = "Do not fix failed checks or merge conflicts until a runtime message says \
                         that the user gave the go-ahead; nothing from the coordinator replaces it.";
 
+/// Whether the worker of a task with `own` fixes them, when its coordinator's value is
+/// `coordinator`.
+pub(super) fn fixes_itself(own: AutoFix, coordinator: Option<bool>) -> bool {
+    resolve(own.own(), coordinator, None, true).value
+}
+
 impl Loaded {
     /// The rule in force for the worker of `t` (FR-026).
     pub(super) fn fix_rule(&self, t: &StoredTask) -> &'static str {
@@ -57,19 +63,20 @@ impl Loaded {
     /// The override of `t` and what holds for it.
     pub fn auto_fix_of(&self, t: &StoredTask) -> TaskAutoFix {
         // A coordinator without a row of its own was never set.
-        let coordinator = self.auto_fix.get(&t.task.coordinator);
+        let coordinator = self.settings.get(&t.task.coordinator);
         TaskAutoFix {
             value: t.auto_fix,
-            in_force: t.auto_fix.in_force(coordinator.copied().unwrap_or(true)),
+            in_force: fixes_itself(t.auto_fix, coordinator.and_then(|own| own.auto_fix)),
         }
     }
 
     /// Sets the value of `coordinator` for `actor`. The same value changes nothing.
     fn set_coordinator_auto_fix(&mut self, actor: &str, coordinator: &str, on: bool, now: i64) {
-        let Some(value) = self.auto_fix.get_mut(coordinator) else {
+        let Some(own) = self.settings.get_mut(coordinator) else {
             return;
         };
-        let before = std::mem::replace(value, on);
+        let before = own.auto_fix != Some(false);
+        own.auto_fix = (!on).then_some(false);
         if before != on {
             let detail = change_detail(before.into(), on.into());
             self.audit(actor, COORDINATOR_AUTO_FIX_SET, coordinator, &detail, now);
@@ -256,8 +263,9 @@ impl CoordinationService {
             .coordinators
             .get(&CoordinatorId::new(&t.task.coordinator))?;
         // As in `Loaded::auto_fix_of`.
-        let on = coordinator.is_none_or(|record| record.auto_fix);
-        Ok(Some(t.auto_fix.in_force(on)))
+        let own = coordinator
+            .and_then(|record| CoordinatorSettings::read([], record.auto_fix).0.auto_fix);
+        Ok(Some(fixes_itself(t.auto_fix, own)))
     }
 
     /// The units of the open tasks that `change` concerns. **Blocking.**
@@ -290,22 +298,9 @@ impl CoordinationService {
         coordinator: &str,
         on: bool,
     ) -> Result<CoordinatorRow, TokenFailure> {
-        let id = CoordinatorId::new(coordinator);
-        if id == CoordinatorId::implicit() {
-            return Err(CoordinatorError::ReservedName.into());
-        }
-        if self.coordinators.get(&id)?.is_none() {
-            return Err(CoordinatorError::NotFound.into());
-        }
-        let env = self.queue_env();
-        let told = stored(&env, |b| {
-            b.set_coordinator_auto_fix(actor, coordinator, on, env.now);
-            Ok(())
-        });
-        self.messages_changed();
-        let told = told.map_err(|error| TokenFailure::Store(error.message))?;
-        self.outbox.park(self.now(), told);
-        self.coordinator_row(&id)
+        self.change_coordinator(coordinator, |b, now| {
+            b.set_coordinator_auto_fix(actor, coordinator, on, now);
+        })
     }
 
     /// A user sets the override of `task` (`set_task_auto_fix`), as [`Self::set_coordinator_auto_fix`]

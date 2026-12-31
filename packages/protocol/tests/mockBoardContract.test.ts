@@ -92,7 +92,9 @@ function fill<T>(value: T, bound: Record<string, unknown>): T {
 }
 
 /** The board's rows in order after `changes`: what the app shows. The orchestrator's feed also says where each row goes. */
-const rowsAfter = (rows: TaskRow[], changes: Change[]): TaskRow[] => applyChanges({ seq: 0, daemons: [], projects: [], locations: [], sessions: [], tasks: rows }, changes).tasks ?? [];
+/** The mock fills a task's `settings` (#3247); the orchestrator of the shared vectors sends none yet. */
+const unsettled = <T,>(value: T): T => JSON.parse(JSON.stringify(value ?? null, (key, at: unknown) => (key === "settings" ? undefined : at))) as T;
+const rowsAfter = (rows: TaskRow[], changes: Change[]): TaskRow[] => unsettled(applyChanges({ seq: 0, daemons: [], projects: [], locations: [], sessions: [], tasks: rows }, changes).tasks ?? []);
 
 const decoded = (changes: Json[]) => changes.map((c, at) => changeFromWire({ seq: at + 1, ...c } as unknown as WireChange));
 
@@ -148,7 +150,7 @@ describe("the fake backend keeps the board contract (#2814 FR-062)", () => {
       // The mock gives the app the same.
       control.setOwner(step.role === "owner");
       control.setRole(step.role);
-      expect(await outcome(call(api.orchestrator, send))).toEqual(expected);
+      expect(unsettled(await outcome(call(api.orchestrator, send)))).toEqual(unsettled(expected));
       const next = rowsAfter(rows, decoded(fill(step.changes, bound)));
       expect(rowsAfter(rows, seen.splice(0))).toEqual(next);
       rows = next;

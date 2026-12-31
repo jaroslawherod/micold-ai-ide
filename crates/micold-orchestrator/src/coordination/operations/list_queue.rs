@@ -19,7 +19,7 @@ pub fn run(
     let rows: Vec<Value> = mine.map(|t| task_value(t, &loaded)).collect();
     let boards: Vec<Value> = selection
         .iter()
-        .map(|project| board_value(project, &loaded))
+        .map(|project| board_value(coordinator, project, &loaded))
         .collect();
     Ok(json!({ "tasks": rows, "boards": boards }))
 }

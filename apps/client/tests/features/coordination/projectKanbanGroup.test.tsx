@@ -148,6 +148,29 @@ describe("approval before a merge (#2814 US6 s6, FR-049)", () => {
     expect(screen.queryByTestId("approval-dialog")).toBeNull();
   });
 
+  it("names what the server's preview reaches, not what a coordinator's own value keeps waiting", async () => {
+    const mock = await openSettings();
+    await act(async () => mock.control.pushBatch([task("a", "review_ship"), task("b", "review_ship")]));
+    const preview = jest.spyOn(mock.api.orchestrator, "previewApproval").mockResolvedValue({ projects: [APP], tasks: ["b"], no_checks_green: [], needs_confirm: true });
+    await press(toggle);
+    expect(preview).toHaveBeenCalledWith({ kind: "project", project: APP, required: false });
+    expect(screen.getByTestId("approval-dialog-body")).toHaveTextContent(/1 item is in Review and ship .*: Task b\./);
+    expect(screen.getByTestId("approval-dialog-body")).not.toHaveTextContent(/Task a/);
+  });
+
+  it("says it is the fallback, and names the coordinators that have their own", async () => {
+    const mock = await openSettings();
+    expect(screen.getByTestId(`approval-fallback-${APP}`)).toHaveTextContent("This applies where a coordinator sets no value of its own.");
+    expect(screen.queryByTestId(`approval-overridden-${APP}`)).toBeNull();
+    await act(async () => {
+      for (const name of ["alpha", "beta"]) {
+        const { id } = await mock.api.orchestrator.createCoordinator(name, [APP]);
+        await mock.api.orchestrator.setCoordinatorSetting(id, { setting: "approval", value: "required" });
+      }
+    });
+    expect(screen.getByTestId(`approval-overridden-${APP}`)).toHaveTextContent("Coordinators with their own setting: alpha, beta.");
+  });
+
   it("says when the orchestrator refuses, in the dialog", async () => {
     const mock = await openSettings();
     jest.spyOn(mock.api.orchestrator, "updateProject").mockRejectedValue(new ApiError("forbidden"));

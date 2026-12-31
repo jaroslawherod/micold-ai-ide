@@ -24,7 +24,7 @@ import { BREAKPOINT } from "../../theme/layout";
 import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../../platform/api/useRequest";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
-import { approvalObstacle, BLOCK_KEY, CHECK_WAITS, isEnded, mayDecide, mayRestart, mayRetry, mayWithdraw, movesOf, openPrs, PHASE_KEY } from "./board";
+import { approvalFor, approvalObstacle, BLOCK_KEY, CHECK_WAITS, isEnded, mayDecide, mayRestart, mayRetry, mayWithdraw, approvalSourceId, mergesUnapproved, movesOf, openPrs, PHASE_KEY } from "./board";
 import { projectLabel } from "./coordinatorCauseKey";
 import type { DecisionAsk } from "./DecisionDialog";
 import { workerHref } from "./desk/address";
@@ -89,8 +89,14 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
   const rejecting = mayDecide(task, true);
   const retrying = mayRetry(task);
   const restarting = restart !== undefined && !restart.failure;
-  // Only an owner takes back what only an owner gives; where the project merges alone it would stop nothing.
-  const withdrawable = isOwner && mayWithdraw(task) && snapshot?.projectBoards?.find((b) => b.project === task.project)?.require_approval !== false;
+  // Where the task merges without approval, approving is refused and taking it back would stop nothing.
+  const unapproved = mergesUnapproved(snapshot?.projectBoards?.find((b) => b.project === task.project), task);
+  const approvable = deciding && !unapproved;
+  // A task that differs from what the board says for its project says so itself (#3247, FR-016).
+  const differs = task.settings?.approval && task.settings.approval.in_force !== approvalFor(snapshot, coordinator, task.project).in_force;
+  const approvalText = task.settings?.approval ? t("board.approvalFrom", { value: t(unapproved ? "board.mergesWithoutApproval" : "board.needsApproval"), source: t(approvalSourceId(task.settings.approval)) }) : "";
+  // Only an owner takes back what only an owner gives.
+  const withdrawable = isOwner && mayWithdraw(task) && !unapproved;
   // Every action of the card, in its one menu (3069 FR-205); what it is in stays on the card.
   const items: OverflowMenuItem[] = [];
   const action = (name: "plan" | "open" | "restart" | "up" | "down" | "cancel" | "dependency" | "approve" | "changes" | "reject" | "withdraw" | "retry" | "hold" | "resume" | "first" | "unfirst", label: MessageId, disabled: boolean, onPress: () => void, destructive = false) =>
@@ -109,7 +115,7 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
     if (blockedByDependency) action("dependency", "board.removeDependencyShort", false, () => run(() => orchestrator.removeTaskDependency(id), () => {}));
     if (rejecting) {
       if (deciding) {
-        action("approve", "board.approve.short", noApproval !== null, () => onDecide(task, "approve"));
+        if (approvable) action("approve", "board.approve.short", noApproval !== null, () => onDecide(task, "approve"));
         action("changes", "board.changes.short", false, () => onDecide(task, "changes"));
       }
       action("reject", "board.reject.short", false, () => onDecide(task, "reject"), true);
@@ -197,6 +203,9 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
       <WorkerPodState pod={podOnBoard(task)} ended={task.pod ? null : task.start_cause} testID={`task-pod-${id}`} />
       {bounces > 0 ? <Mark testID={`task-bounces-${id}`} icon="undo-variant" text={t("board.bounces", { count: bounceCount })} /> : null}
       {task.returning ? <Mark testID={`task-returning-${id}`} icon="arrow-u-left-top" text={t("board.returning")} /> : null}
+      {differs ? (
+        <Mark testID={`task-approval-${id}`} icon={unapproved ? "shield-off-outline" : "shield-check-outline"} text={approvalText} />
+      ) : null}
       {task.merged_without_approval ? <Mark testID={`task-unapproved-${id}`} icon="shield-alert-outline" tone="danger" text={t("board.mergedWithoutApproval")} /> : null}
       {task.handoff ? (
         <Mark
@@ -236,7 +245,7 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
       ))}
       {prs.length === 0 ? <ReviewTaskButton task={id} /> : null}
       {isEnded(task) ? null : <TaskAutoFix task={task} />}
-      {mayChange && own && deciding && noApproval ? (
+      {mayChange && own && approvable && noApproval ? (
         <AppText role="caption" tone="muted" testID={`task-approve-why-${id}`}>
           {t(noApproval)}
         </AppText>
