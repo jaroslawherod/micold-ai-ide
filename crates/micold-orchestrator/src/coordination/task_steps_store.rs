@@ -108,6 +108,26 @@ impl SqlTaskStepsStore {
         })
     }
 
+    /// The last view that was stored for `task`, of whichever start, with the digest and the journal it
+    /// was read from: its review rounds count on in the next one (#3062 FR-023).
+    pub fn last(&self, task: &str) -> Result<Option<(String, i64, StepsView)>, StoreError> {
+        self.db.run(async {
+            let row = sqlx::query(
+                "SELECT digest, began, view FROM task_steps WHERE tenant_id = $1 AND task_id = $2",
+            )
+            .bind(self.tenant.as_str().to_owned())
+            .bind(task.to_owned())
+            .fetch_optional(self.db.pool())
+            .await?;
+            let Some(row) = row else {
+                return Ok(None);
+            };
+            let view = serde_json::from_str(&row.try_get::<String, _>("view")?)
+                .map_err(|e| sqlx::Error::Decode(e.into()))?;
+            Ok(Some((row.try_get("digest")?, row.try_get("began")?, view)))
+        })
+    }
+
     /// How far each task is with the steps of its present start, as the board shows it.
     pub fn short(&self) -> Result<BTreeMap<String, TaskStepsRow>, StoreError> {
         self.db.run(async {
@@ -323,16 +343,25 @@ pub(super) async fn over_in(
     .collect()
 }
 
-/// Forgets what an earlier start of `task` did and reported, in the caller's transaction.
+/// Forgets what an earlier start of `task` did and reported, in the caller's transaction. Steps with
+/// review rounds stay, hidden by their digest, until the next start tells its own: its rounds count on.
 pub(super) async fn forget_in(
     conn: &mut AnyConnection,
     tenant: &str,
     task: &str,
 ) -> Result<(), sqlx::Error> {
-    for sql in [
-        "DELETE FROM task_steps WHERE tenant_id = $1 AND task_id = $2",
-        "DELETE FROM step_reports WHERE tenant_id = $1 AND task_id = $2",
-    ] {
+    let view: Option<String> =
+        sqlx::query_scalar("SELECT view FROM task_steps WHERE tenant_id = $1 AND task_id = $2")
+            .bind(tenant.to_owned())
+            .bind(task.to_owned())
+            .fetch_optional(&mut *conn)
+            .await?;
+    let view = view.and_then(|view| serde_json::from_str::<StepsView>(&view).ok());
+    let steps = view
+        .is_none_or(|view| view.rounds.is_empty())
+        .then_some("DELETE FROM task_steps WHERE tenant_id = $1 AND task_id = $2");
+    let reports = "DELETE FROM step_reports WHERE tenant_id = $1 AND task_id = $2";
+    for sql in steps.into_iter().chain([reports]) {
         sqlx::query(sql)
             .bind(tenant.to_owned())
             .bind(task.to_owned())

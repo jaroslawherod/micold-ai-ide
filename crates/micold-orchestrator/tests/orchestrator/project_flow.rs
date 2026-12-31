@@ -58,8 +58,10 @@ fn as_in_the_settings(shown: &Value) -> Value {
         for key in ["paths", "labels"] {
             made[key] = step["when"][key].clone();
         }
-        if !step["when"]["flow"].is_null() {
-            made["flow"] = step["when"]["flow"].clone();
+        match &step["when"]["flow"] {
+            Value::Null => {}
+            names @ Value::Array(_) => made["flow"] = names.clone(),
+            name => made["flow"] = json!([name]),
         }
         made
     };
