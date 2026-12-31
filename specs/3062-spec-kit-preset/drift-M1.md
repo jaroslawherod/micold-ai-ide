@@ -1,0 +1,97 @@
+# Drift M1: the diff against the paths tasks.md names
+
+Stage S1 (T001 to T025). Each path is changed by a task of the stage although its line does not spell it out.
+
+## The tests that the client tasks (T015, T019) write first, their fixtures and their browser config
+
+- apps/client/e2e/named-flow.spec.ts
+- apps/client/e2e/project-flow.spec.ts
+- apps/client/e2e/stepsBoard.ts
+- apps/client/e2e/task-steps.spec.ts
+- apps/client/playwright.real.config.ts
+- apps/client/tests/features/workspaces/projectFlow.test.tsx
+
+## The card, its texts and the settings group of T015 and T019, which the tasks name by folder
+
+- apps/client/src/features/coordination/TaskSteps.tsx
+- apps/client/src/features/coordination/stepTexts.tsx
+- apps/client/src/features/workspaces/ProjectFlowGroup.tsx
+
+## The wire types and their generated files: `flow`, `flows` and `rounds` reach the client (T009, T014)
+
+- crates/micold-core/src/platform/client_api/messages.rs
+- packages/protocol/schema/client-api.schema.json
+- packages/protocol/src/generated/client-api.ts
+
+## Tests of named flows, format 2 and rounds beside the files that the tasks name (T008 to T024)
+
+- crates/micold-core/src/coordination/task_steps/tests.rs
+- crates/micold-core/tests/task_flow.rs
+- crates/micold-daemon/src/coordination/task_flows/tests.rs
+- crates/micold-orchestrator/tests/orchestrator/flow_worker.rs
+- crates/micold-orchestrator/tests/orchestrator/task_steps_store.rs
+- crates/micold-orchestrator/tests/orchestrator/worker_pods.rs
+
+## The fake GitHub serves check runs, job repeats and labels for T002, T011 and T022
+
+- crates/micold-e2e/src/trackers/fake_github.rs
+- crates/micold-e2e/src/trackers/fake_github_runs.rs
+
+## The orchestrator reads a preset's flows and needed skills, stores rounds and shows them (T009 to T018)
+
+- crates/micold-orchestrator/src/coordination/flow_program.rs
+- crates/micold-orchestrator/src/coordination/flow_source.rs
+- crates/micold-orchestrator/src/coordination/operations/start_task.rs
+- crates/micold-orchestrator/src/coordination/task_steps_store.rs
+
+## `rerun` reads the URL of `origin` through the one git helper (T021)
+
+- flow/micold_flow/worktrees.py
+
+## The steps of `bug`, `bugfix`, `chore` and `triage-red` (T013, T018, T023), which the tasks name as `flow/steps/`
+
+- flow/steps/choose-flow/instructions.md
+- flow/steps/choose-flow/step.toml
+- flow/steps/fix/instructions.md
+- flow/steps/fix/step.toml
+- flow/steps/open-flow-pr/instructions.md
+- flow/steps/open-flow-pr/step.toml
+- flow/steps/patch-spec/instructions.md
+- flow/steps/patch-spec/step.toml
+- flow/steps/plan-for-flow/instructions.md
+- flow/steps/plan-for-flow/step.toml
+- flow/steps/review-chore/step.toml
+- flow/steps/review-patch/step.toml
+- flow/steps/review-plan/step.toml
+- flow/steps/triage-red/instructions.md
+- flow/steps/triage-red/step.toml
+
+## The recorded answers of `light` (T001) and the example bundle of format 2 (T023)
+
+- flow/tests/bundles/2/bundle.json
+- flow/tests/bundles/2/context.json
+- flow/tests/bundles/2/journal.json
+- flow/tests/bundles/light-answers/none/bundle.json
+- flow/tests/bundles/light-answers/none/index.md
+- flow/tests/bundles/light-answers/none/next.txt
+- flow/tests/bundles/light-answers/none/show.json
+- flow/tests/bundles/light-answers/none/show.txt
+- flow/tests/bundles/light-answers/own/bundle.json
+- flow/tests/bundles/light-answers/own/index.md
+- flow/tests/bundles/light-answers/own/next.txt
+- flow/tests/bundles/light-answers/own/show.json
+- flow/tests/bundles/light-answers/own/show.txt
+
+## Tests and fixtures of the framework beside the files that the tasks name (T004 to T012)
+
+- flow/tests/fixtures/fr-003.md
+- flow/tests/runner/test_formats.py
+- flow/tests/runner/test_named.py
+- flow/tests/test_cli.py
+- flow/tests/test_combine.py
+
+## The CI job of T003 is also in the verdict and the missed-plan checks
+
+- scripts/ci/ci-complete-verdict.sh
+- scripts/ci/ci-plan-miss.sh
+- scripts/tests/ci-complete-verdict.test.sh

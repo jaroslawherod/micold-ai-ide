@@ -79,7 +79,7 @@ tasks:
     gates:
       - gate: targeted-tests
         status: run
-        result: "T011-T019: flow/tests 261 green; orchestrator flow_named, project_flow and the real browser e2e green; client typecheck, jest and Chromium mock specs green. T001-T007: flow/tests 248 green; micold-e2e fake_github 18 green; micold-core ci_gate green; ci-plan, ci-complete-verdict, ci-plan-miss suites green. T008-T010: micold-core task_steps, project_flow, task_flow green; orchestrator task_steps_store and settings-show green; clippy core and orchestrator green; client typecheck and jest (projectFlow, TaskSteps) green"
+        result: "T020-T025: flow/tests 281 green; orchestrator flow_* 83 and project_flow green after the merge of main; micold-core green but 4 permission tests that fail as root; daemon task_ 40 green; hand_offs unit green; client typecheck, jest and api-types check green; clippy of the four touched crates green. T011-T019: flow/tests 261 green; orchestrator flow_named, project_flow and the real browser e2e green; client typecheck, jest and Chromium mock specs green. T001-T007: flow/tests 248 green; micold-e2e fake_github 18 green; micold-core ci_gate green; ci-plan, ci-complete-verdict, ci-plan-miss suites green. T008-T010: micold-core task_steps, project_flow, task_flow green; orchestrator task_steps_store and settings-show green; clippy core and orchestrator green; client typecheck and jest (projectFlow, TaskSteps) green"
       - gate: scoped-gate
         status: excluded
         reason: "cloud thread: targeted tests and touched crates only; CI on the PR is the gate"
@@ -279,18 +279,17 @@ reviews:
     verdict: "CLEAN: 1 MINOR fixed, prose only"
 declined: []
 handover: |
-  Stage S1 (T001-T025): T001-T019 done, ticked, committed and pushed. Next: T020-T025; then reviews A and B (prompts to /tmp/scratch-3062/s1-reviewA-prompt.txt and s1-reviewB-prompt.txt, return REVIEW-NEEDED), plus a ui-review round (T015, T019 changed the client); no PR.
-  Traps:
-  - T023: point spec-kit.toml on-red at triage-red; change "on-red" in AFTER of flow/tests/test_presets.py SpecKit.
-  - After T023: record flow/tests/bundles/2 (preset spec-kit, review-plan skipped, worker addition, labels docs and Bug, journal mid-task; context format 1); let test_formats compare with combine.BUNDLE_FORMAT and runner.FLOW_FORMAT; loop crates/micold-core/tests/task_flow.rs and micold-daemon task_flows/tests.rs to BUNDLE_FORMAT for bundles (now CONTEXT_FORMAT).
-  - A step that gets `needs`: add the skill to SKILLS in orchestrator tests flow_named.rs and to the spec-kit case in project_flow.rs, and name it in the guide's "Install Spec Kit" section (T025; the mistake text in combine.py points at that heading). The orchestrator reads them by FlowProgram::preset_needs.
-  - T024: rounds of a task come from SqlTaskStepsStore::last(task) (any start); get() hides an earlier start's row, which forget_in keeps when it has rounds.
-  - `of` is parsed and checked only: behaviour is T027.
-  - `rounds` is written to the journal for a preset with named flows only (contracts/runner.md).
-  - stand-in gh: crates/micold-orchestrator/tests/support/gh.py (executable), needs MICOLD_FAKE_GITHUB and GH_TOKEN=fake-good...; flow_named.rs links it as `gh`. The fake serves pulls/{n}, check-runs of a scripted head, actions/jobs/{id}/rerun, labels POST/DELETE, comment DELETE. flow_named.rs Task/spec_kit() are there for T022.
-  - Playwright here: installed chromium is older than the package wants; run with a temporary config in apps/client that spreads playwright.config.ts (or playwright.real.config.ts) and sets launchOptions.executablePath /opt/pw-browsers/chromium. Real e2e: also point ws_support.rs `-c` at it for the run, then `git checkout` it; `pnpm run web:export:e2e` first. Delete both afterwards.
+  Stage S1 (T001-T025) is done, ticked, committed and pushed; origin/main is merged in (#3159, HANDOFF phase). Next: reviews A and B and the UI review of S1 (prompts in /tmp/scratch-3062/s1-reviewA-prompt.txt, s1-reviewB-prompt.txt, s1-ui-prompt.txt), their fixes, then stage S2 (T026-T032). No PR until M1 is done.
+  Traps for later stages:
+  - A step that gets `needs`: add the skill to SKILLS in orchestrator tests flow_named.rs, to the spec-kit case in project_flow.rs (build the path, a literal fails documentation_is_not_read), and to the list in the guide's "Install Spec Kit" section. The orchestrator reads them by FlowProgram::preset_needs.
+  - S2/S3: `of` is parsed and checked only, behaviour is T027; helpers call GitHub through flow/micold_flow/github.py (api, pages, origin), its tests stand in for github._gh.
+  - The hand-off since #3159: `report_hand_off(prs_merged, issue, body, changes_needed?, remaining?)`; write the hand-off steps of design and milestone for it (contracts/preset.md predates it).
+  - The guide has bug, bugfix and chore only; T032 and T037 add the other flows.
+  - In a red-check test a new failed run needs its own `url` and a later `started`, and the monitor reads again only every 20 s of real time (flow_named.rs, is_read).
+  - stand-in gh: crates/micold-orchestrator/tests/support/gh.py, needs MICOLD_FAKE_GITHUB and GH_TOKEN=fake-good...
+  - Playwright here: installed chromium is older than the package wants; run with a temporary config in apps/client that spreads playwright.config.ts (or playwright.real.config.ts) and sets launchOptions.executablePath /opt/pw-browsers/chromium. Real e2e: also point orchestrator tests/orchestrator/ws_support.rs `-c` at it for the run, then `git checkout` it; `pnpm run web:export:e2e` first. Delete both afterwards.
   - test targets: orchestrator `--test orchestrator`, core `--test main`. client types: scripts/dev/api-types.sh.
-  - scripts/tests/autopilot.test.sh "facts: caps the callers shown" fails now and then, also without this change. The suite passed after T014.
+  - As root, 4 permission tests of micold-core fail (settings_*, worktree_leftovers); scripts/tests/autopilot.test.sh "facts: caps the callers shown" fails now and then.
   - cargo: export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0; checkpoint.sh cannot measure context here.
 escalation: None.
 followups: []
