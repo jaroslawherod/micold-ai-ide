@@ -956,7 +956,7 @@ jobs:
       && needs.classify.outputs.docs_only != 'true'
       && needs.classify.outputs.run_e2e == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60 # TEMPORARY (#3207), for the two compiles
     # #3207: `actions: read` to find and download the binaries an earlier run compiled.
     permissions:
       contents: read
@@ -1004,11 +1004,11 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Compile the daemon (plain and with the e2e hook), the fakes and the e2e suites in the builder image
         run: |
-          # TEMPORARY (#3207): the old sequential compile and the new one, on one runner, from the same target dir.
-          git fetch -q --depth=1 origin main && git show FETCH_HEAD:scripts/e2e/e2e-images.sh > scripts/e2e/ab-sequential.sh
+          # TEMPORARY (#3207), so no `if: steps.reuse.outcome != 'success'`: the old sequential compile and the new one, on one runner, from the same target dir.
+          git fetch -q --depth=1 origin main && d=scripts/e2e; old="$d/ab-sequential.sh"; git show FETCH_HEAD:scripts/e2e/e2e-images.sh > "$old"
           nproc; lscpu | grep -E 'Model name|Thread|Core'
           [ ! -d target-e2e-images ] || cp -a target-e2e-images "$RUNNER_TEMP/target-before"
-          start=$(date +%s); bash scripts/e2e/ab-sequential.sh compile; echo "AB sequential $(($(date +%s) - start))s"
+          start=$(date +%s); bash "$old" compile; echo "AB sequential $(($(date +%s) - start))s"
           sudo rm -rf target-e2e-images e2e-bin; mv "$RUNNER_TEMP/target-before" target-e2e-images
           start=$(date +%s); scripts/e2e/e2e-images.sh compile; echo "AB parallel $(($(date +%s) - start))s"
       - name: Pack the binaries for later runs
