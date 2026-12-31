@@ -230,6 +230,14 @@ expect_breach "the desk's row without a check call fails" "row L26 has no check 
 # L26 drives a browser: its leg installs the client's packages and Chromium before the stack's script runs.
 leg="$(sed -n '/^  kube-prod-e2e:/,/^  kube-policy:/p' "$ROOT/.github/workflows/ci.yml")"
 if grep -q 'playwright-install.sh chromium' <<<"$leg" && grep -q "matrix.shard == 'local-a'" <<<"$leg"; then pass "the local-a leg installs a browser"; else fail "the local-a leg installs no browser for L26"; fi
+# #3368: its system packages come from the cache `client-e2e (chromium)` saves on main, not from the mirror.
+web="$(sed -n '/^  client-e2e:/,/^  client-e2e-real:/p' "$ROOT/.github/workflows/ci.yml")"
+for field in path key restore-keys; do
+  want="$(sed -n "/actions\/cache\/restore@/,/run:/ s/^ *$field: //p" <<<"$web" | sed 's/\${{ matrix\.browser }}/chromium/')"
+  got="$(sed -n "/actions\/cache\/restore@/,/run:/ s/^ *$field: //p" <<<"$leg")"
+  if [ -n "$want" ] && [ "$got" = "$want" ]; then pass "the local-a leg restores the package cache: $field"; else fail "the local-a leg's package cache $field is '$got', not '$want'"; fi
+done
+if grep -q 'PLAYWRIGHT_DEB_CACHE: /home/runner/.cache/apt-debs' <<<"$leg"; then pass "the local-a leg's install uses the package cache"; else fail "the local-a leg's install ignores the package cache"; fi
 mk; sed -i 's/^L15|local-b|/L15|local-e|/' "$tmp/t/scripts/e2e/e2e-inventory.txt"
 expect_breach "a registry shard with no matrix leg fails" "registry shard local-e is not in the matrix"
 mk; sed -i 's/row b L15 /row b X15 /' "$tmp/t/scripts/e2e/e2e-kind-local.sh"
