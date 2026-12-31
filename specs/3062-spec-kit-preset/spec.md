@@ -41,12 +41,13 @@ daemon to a merged pull request, and compare the steps given to the worker with 
 
 1. **Given** a project that names the preset and an issue with a bug label, goal, scope and acceptance, **When** its task runs, **Then** the
    bug flow is chosen, its steps and no step of another flow are given, and the task reaches a merged pull request.
-2. **Given** an issue with two flow labels, or with a label that contradicts its text, **When** the worker chooses, **Then** the coordinator
-   is asked once, with a recommendation, and no plan is written before the answer.
+2. **Given** an issue with a contradiction of FR-003, for example two flow labels, **When** the worker chooses, **Then** the coordinator
+   is asked once, with a recommendation, and no plan is written before the answer. **Given** `flow:bugfix` beside `enhancement`
+   and a text that fits `bugfix`, **Then** nothing is asked and the flow is `bugfix`.
 3. **Given** an issue without a type or flow label and with a clear text, **When** the worker chooses, **Then** it chooses by the text
-   and writes the label of its choice to the issue.
-4. **Given** a bug whose cause turns out to be a specification that is wrong, **When** the worker sees it, **Then** the plan is reported
-   invalid, the flow is chosen anew, and the card names the new flow.
+   and writes the flow label of its choice to the issue.
+4. **Given** a bug whose specification turns out to be wrong or to miss the behaviour, **When** the worker sees it, **Then** the plan is reported
+   invalid, the flow is chosen anew, and the card and the issue's flow label name the new flow.
 5. **Given** a review of the preset that finds faults, **When** they are fixed, **Then** a fresh reviewer reads the new commit, and after
    the third review with faults the coordinator is asked (#3060 FR-009).
 6. **Given** a task that needs a decision only the owner can take, **When** the worker reaches it, **Then** the question goes to the
@@ -57,8 +58,8 @@ daemon to a merged pull request, and compare the steps given to the worker with 
 ### User Story 2 - A feature goes through the board as a design task and milestone tasks (Priority: P1)
 
 The owner gives the coordinator a feature. The first task writes and reviews the documents and ends with their pull request. After its
-merge the coordinator queues one task for each milestone, each after the one before. The last one also closes the specification, and
-its hand-off closes the issue.
+merge the coordinator queues one task for each milestone, each after the one before. The closing one waits for all
+others; it also closes the specification, and its hand-off closes the issue.
 
 **Why this priority**: Today's feature flow opens several pull requests in one run, which the board cannot do. Without this split the
 preset serves only small work.
@@ -77,10 +78,11 @@ one closed issue.
    starts before the one it depends on is done.
 4. **Given** a milestone task, **When** it runs, **Then** the milestone flow is chosen, it builds only its milestone, both reviews of a milestone
    (correctness and conformance) pass for the pull request's commit, and the pull request is reported.
-5. **Given** the last milestone, **When** its task runs, **Then** its pull request also holds what closes the specification: the check for
+5. **Given** the closing milestone (FR-007), **When** all other milestones of the feature are done, also those
+   added after it was queued, **Then** its task starts, and not before; **When** it runs, **Then** its pull request also holds what closes the specification: the check for
    unbuilt work, the test audit and the closed status.
 6. **Given** the check of scenario 5 finds unbuilt behaviour, **When** it does not fit the pull request, **Then** a further milestone is
-   named to the coordinator and the issue stays open.
+   named to the coordinator, that one is now the closing one, and the specification and the issue stay open until it is done.
 7. **Given** a doubt in the specification that the repository settles, **When** the documents are written, **Then** the worker answers it
    with its evidence; only what is left goes to the coordinator, in one batch.
 8. **Given** a design task whose coordinator or owner is slow to answer, **When** the worker has written what does not depend on the
@@ -198,19 +200,43 @@ board's other changes.
    worker acts on that verdict; **Given** a project without one, **Then** the preset's step decides from the logs.
 2. **Given** the class *code*, **When** the worker acts, **Then** it does not run the check again before a fix.
 3. **Given** the class *known flaky* and a second failure of the same check, **Then** it is handled as *code*.
-4. **Given** the class *CI trouble*, **When** the allowed number of repeats is used up, **Then** the coordinator is asked with the evidence.
+4. **Given** the class *CI trouble*, **When** the check is repeated, **Then** the worker ends its turn and no worker waits for the result; **When** the allowed
+   number of repeats is used up, **Then** the coordinator is asked with the evidence.
 5. **Given** checks of several classes failed, **When** one is *code*, **Then** all are handled as *code*.
+
+---
+
+### User Story 8 - An epic goes through the board as a plan (Priority: P2)
+
+The owner gives the coordinator an epic. Its task writes a plan with milestones into the epic, has it reviewed, and creates one issue for each
+milestone. The epic stays open and carries the list. Each issue is later a task of its own.
+
+**Why this priority**: The larger work of this repository starts this way, but nothing in stories 1 to 3 needs it.
+
+**Independent Test**: Run an epic through the real orchestrator and daemon with a stand-in for GitHub: a reviewed plan in the epic, one issue for
+each milestone, an open epic, no pull request. Run its hand-off again: no new issue.
+
+**Acceptance Scenarios**:
+
+1. **Given** an epic labelled `flow:plan`, **When** its task runs, **Then** the plan with its milestones stands in the epic, the rest of the
+   epic's text is unchanged, a fresh reviewer has read it by the rubric for an epic's plan, and there is no pull request.
+2. **Given** a review that finds a fault in the plan, **When** the issues of the epic are looked at, **Then** none was created; they are created only after
+   a later review finds none.
+3. **Given** an epic labelled `plan:file`, **When** its review passes, **Then** a pull request holds the plan, and the issues are created only after its merge.
+4. **Given** the hand-off stopped after some of the issues, **When** it runs again, **Then** the missing ones are created and none twice.
+5. **Given** all issues are created, **When** the hand-off ends, **Then** the epic is open, lists each issue in order of dependency, and the coordinator is told.
+6. **Given** an epic that is one deliverable, **When** the worker sees it, **Then** no plan and no issue is written, and the flow is chosen anew.
 
 ### Edge Cases
 
 - **Empty input**: an issue without labels and with an empty text is not ready (#3060 FR-013). A project that states the preset and nothing
   else gets it unchanged; its check action does nothing until the project names a command.
-- **A task without an issue**: labels cannot choose; the flow is chosen by the brief. A feature without an issue goes back to To do with
-  the reason, because its documents and later tasks are held together by the issue's number.
+- **A task without an issue**: labels cannot choose; the flow is chosen by the brief. A feature or an epic without an issue goes back to To do
+  with the reason, because its documents and later tasks are held together by the issue's number.
 - **A label that changes while a task runs**: the flow chosen stays, as the labels of the start count (#3060 FR-004).
 - **Fast path**: a task that skips Plan still has its flow chosen before it builds.
-- **An epic**: its task writes the plan and creates its issues; it ends with a success report without a pull request, unless the plan is to be a
-  file of the repository. The steps for a pull request then do not apply, and nothing waits for one.
+- **An epic**: its task ends with a success report without a pull request, unless the plan is to be a file of the repository. The steps for
+  a pull request then do not apply, and nothing waits for one; the hand-off runs all the same (FR-026).
 - **A design that is rejected or changed after it was merged**: a further design task of the same issue. Milestone tasks not yet started get
   the new list; a running one keeps its brief and its coordinator is told.
 - **A milestone that no longer fits the default branch**: the plan is reported invalid with the reason; the coordinator decides between
@@ -244,47 +270,84 @@ specification.
 
   | Flow | For | Its pull request holds |
   |---|---|---|
-  | `bug` | broken behaviour whose specification is right or missing | a test that failed first, and the fix |
-  | `bugfix` | broken behaviour that a specification describes wrongly | the bug record, the corrected specification, test and fix |
+  | `bug` | broken behaviour that no specification covers, or whose specification is right and stays as it is | a test that failed first, and the fix |
+  | `bugfix` | broken behaviour that its specification describes wrongly or misses, or counts as built when it is not | the bug record, the corrected specification, test and fix |
   | `design` | a feature without a merged design | specification, plan and tasks with milestones |
-  | `milestone` | one milestone of a merged design | its code, tests and ticked tasks; the last one also the closing |
+  | `milestone` | one milestone of a merged design | its code, tests and ticked tasks; the closing one (FR-007) also what closes the specification |
   | `chore` | CI, build, tools, tests, documentation: nothing a user sees | the change |
   | `plan` | an epic | none, or the plan as a file when the issue asks for it |
 
-- **FR-003**: The choice MUST follow, in this order: what the brief names, the labels of the issue, the text. The labels are today's:
-  `flow:*`, `effort:*`, `bug`, `enhancement`, `documentation`. `flow:feature` and `enhancement` mean `design`, or
-  `milestone` when the brief names a milestone of a design that is on the default branch. A contradiction MUST be asked, once.
-  A choice from the text MUST be written to the issue as a label.
+- **FR-003**: The choice MUST follow, in this order, and the first that decides wins: what the brief names; the `flow:*` label; the type
+  label; the text. A type label counts only when there is no `flow:*` label. The labels are today's:
+
+  | Label | Means |
+  |---|---|
+  | `flow:bug`, `flow:bugfix`, `flow:chore`, `flow:plan` | the flow of that name |
+  | `flow:feature` | `milestone` when the brief names a milestone of a design that is on the default branch, else `design` |
+  | `plan:issue`, `plan:file` | for `plan`: where the plan is kept; the issue when neither is there |
+  | `bug` | `bug` or `bugfix`: `effort:low` means `bug`; `effort:high` means `bugfix` when a specification owns the behaviour, else ask; without either, the text decides between the two |
+  | `enhancement` | as `flow:feature` |
+  | `documentation`, `chore` | `chore` |
+  | `effort:low`, `effort:high` | no flow, except beside `bug` as above; for a `chore`, `effort:high` lifts the size limit, as today |
+  | any other | nothing |
+
+  These are contradictions, and MUST be asked, once and before a plan: two `flow:*` labels; both `effort:*` labels; without a `flow:*`
+  label, two type labels that mean different flows; a flow named by the brief or a label that plainly does not fit the text (a `bug` that
+  asks for new behaviour, a `chore` that changes what a user sees); a text that fits two flows, or a bug where it is unclear which
+  specification owns it. What the brief names over a label, and `flow:*` over a type label, is no contradiction. A brief that names a flow
+  settles two `flow:*` labels too.
+
+  After the choice the issue MUST have exactly one flow label, the one of the chosen flow: `flow:feature` for `design` and
+  `milestone`, else the flow's own name. `choose-flow` alone writes it, also after an answer or a change of flow, and leaves type and
+  effort labels as they are.
 - **FR-004**: [NEEDS CLARIFICATION: Does a feature that fits one pull request also start with a design task of its own, or may
   one task write the documents and build it in the same pull request?]
 - **FR-005**: The actions of the preset MUST do the following. What is not said here is as in `light`:
 
   | Action | In the preset |
   |---|---|
-  | `ready` | as `light`; a missing type or flow label is added, not refused |
+  | `ready` | as `light`; a missing type or flow label is no reason to refuse, and it writes none |
   | `choose-flow` | FR-003 |
-  | `write-plan` | the plan that the chosen flow asks for; for `design` what will be specified and which questions are open |
+  | `write-plan` | the plan that the chosen flow asks for; for `design` what will be specified and which questions are open; for `plan` which questions about the epic are open |
   | `review-plan` | a fresh reviewer with a rubric for the plan |
-  | `build` | the steps of the flow. `design`: specification, clarification, plan and tasks by the Spec Kit skills, each document with a fresh review by its own rubric before the next one is begun. `milestone`: the Spec Kit skill that implements, test first. `bug`, `chore`: test first for code. `bugfix`: the Spec Kit bug skills, a review of the patch, then as `bug` |
+  | `build` | the steps of the flow. `design`: specification, clarification, plan and tasks by the Spec Kit skills, each document with a fresh review by its own rubric before the next one is begun. `milestone`: the Spec Kit skill that implements, test first. `bug`, `chore`: test first for code. `bugfix`: the Spec Kit bug skills, a review of the patch, then as `bug`. `plan`: FR-026 |
   | `check` | nothing until the project names its command |
-  | `review` | by flow: correctness for all that change code; also conformance to the milestone for `milestone`; a check of truth and completeness for documents alone |
+  | `review` | by flow: correctness for all that change code; also conformance to the milestone for `milestone`; a check of truth and completeness for documents alone; for `plan` FR-026 |
   | `open-pr` | today's rules for title and text, without this repository's own |
   | `on-red` | FR-009 |
-  | `hand-off` | as `light`; for `design` and for further milestones FR-007; the use of tokens is named in the comment when the runtime has it |
+  | `hand-off` | as `light`; for `design` and for further milestones FR-007; for `plan` FR-026; the use of tokens is named in the comment when the runtime has it |
 
+- **FR-026**: The `plan` flow MUST do the following, and no step of it writes code or builds a milestone:
+  - `build` writes the plan of the epic: goal, scope, what is out, order, risks, decisions with their evidence, and at most 12
+    milestones. Each has a goal, acceptance, the tests that prove it, a flow other than `plan`, an effort and the earlier milestones it depends
+    on. The plan stands in a marked part of the epic's text, and everything outside it stays unchanged; or in a file when the issue asks for one.
+  - `review` has a fresh reviewer read the plan where it stands, by today's rubric for an epic's plan. Faults are fixed and read again as in every review.
+  - `hand-off` creates one issue for each milestone, with labels, parent and dependencies, only after a review without
+    faults, and, when the plan is a file, only after its pull request is merged. It runs also when there is no pull request. When it runs again,
+    also after a stop half way or for a changed plan, it creates only what is missing and never an issue twice.
+  - The epic stays open, with the plan and the list of its issues in it. Its acceptance lines are not checked yet, and no issue is filed for them.
+  - An epic that turns out to be one deliverable gets no plan: the flow is chosen anew.
 - **FR-006**: What today's flow for an epic, bug, bugfix, feature and chore requires as proof (a failing test first, the reviews and their rubrics, at most
   three rounds, evidence for each acceptance line, the test audit at the end) MUST be required by the preset too. A requirement
   that is dropped or replaced by the board MUST be listed in the design with its reason.
 - **FR-007**: After a design is merged its hand-off MUST leave the issue open and give the coordinator the milestones in order: for each its name, its
   brief, and what it depends on. The coordinator MUST queue one task for each, all of the same issue, unless the owner said otherwise. One task MUST
-  stay one pull request in each repository. The hand-off of the last milestone MUST close the issue as in #3060 FR-029.
+  stay one pull request in each repository. Exactly one milestone is the *closing* one: its pull request also closes the specification, and its
+  hand-off closes the issue as in #3060 FR-029. It MUST depend on every other milestone of the feature, also on those added later, so it
+  starts only when all of them are done. A milestone that is added after the closing one has started becomes the closing one itself, depends on all
+  others, and takes over the closed status and the closing of the issue; the earlier one then does neither.
 - **FR-008**: The preset MUST NOT merge, approve, wait for CI, hold, or close another task; these stay with the runtime and the owner. What
   today's skill asks its user MUST go to the coordinator, with options, a recommendation and the evidence, in one batch where possible.
 - **FR-009**: `on-red` MUST class each failed check as code, known flaky or CI trouble before anything is changed or repeated, and act as in story 7. What
   cannot be told MUST be *code*. A project MUST be able to give the verdict by a step of its own; this repository MUST do so with its
-  existing triage. This MUST take the place of #2719. A check MUST be repeated at most [NEEDS CLARIFICATION: How often may a failed check be run again
-  for *known flaky* and for *CI trouble*, and with what wait? This is the open decision D7 of #2675; recommended there: known flaky once; CI trouble
-  three times after 5, 15 and 30 minutes; code never.]
+  existing triage. This MUST take the place of #2719. The worker MUST NOT
+  wait for a repeat: it asks for it, reports and ends its turn, and the runtime watches the checks as always. Repeats are counted for each check and
+  commit, also across returns of the task, and MUST NOT count as failed attempts of the worker. *Code* MUST never be repeated before a fix. A check
+  MUST be repeated at most [NEEDS CLARIFICATION: How often may a failed check be run again for *known flaky* and for *CI trouble*, and with a wait
+  before it? This is the open decision D7 of #2675. In both options known flaky is repeated once. **A**: CI trouble three times after 5, 15 and 30
+  minutes, as recommended there. A worker may not wait, so the runtime must hold the wait: it needs a new timed return of a task, a text on the
+  card, and a rule that such a task is not flagged as stuck. It outlasts an outage of up to 50 minutes without anyone. **B**: CI trouble twice, each at once, then the
+  coordinator is asked. Nothing new in the runtime, but a longer outage reaches the coordinator each time.]
 - **FR-010**: Nothing in the preset MAY name this repository, its languages, tools, folders or scripts, or assume more than Git, GitHub, Claude Code and
   Spec Kit. CI MUST check this.
 - **FR-011**: The Spec Kit skills themselves MUST come from the project. When one that the preset uses is missing, the start and the check MUST refuse, naming
@@ -318,10 +381,19 @@ specification.
 
 **Proof and comparison**
 
-- **FR-022**: End-to-end tests through the real orchestrator and daemon MUST cover: a bug from its label to the merged pull request; a feature as design task, two
-  milestone tasks and one closed issue; a design whose review finds a fault; a contradiction that is asked; the change of flow of story 1 scenario 4; red checks of
-  each class; a project without Spec Kit that is refused; a project that chooses the preset with only the published files; and a task with this
-  repository's own flow files. Each test MUST fail when the behaviour it covers is taken away.
+- **FR-022**: End-to-end tests through the real path (web client, orchestrator and daemon) MUST cover:
+  - each named flow from its label to its end: `bug` and `chore` to the merged pull request; `bugfix` to the merged pull request with the bug record and the
+    corrected specification; a feature as `design` task, two `milestone` tasks and one closed issue; `plan` to an open epic with its
+    issues, once in the issue and once as a file, and its hand-off run twice. Each compares the steps given with those of the show command (SC-002);
+  - the closing milestone that waits for a milestone added after it was queued (FR-007);
+  - a design whose review finds a fault; a contradiction that is asked; a flow label that wins over a type label; the change of flow of
+    story 1 scenario 4; red checks of each class;
+  - in the web client: the name of the chosen flow on the card, and that no step of another flow stands there (FR-014); the flow of each step in the
+    project's settings (FR-015);
+  - a project without Spec Kit that is refused; a project that chooses the preset with only the published files; and a task with this
+    repository's own flow files.
+
+  Each test MUST fail when the behaviour it covers is taken away.
 - **FR-023**: Tokens by kind and review rounds MUST be available for every finished board task, from what the runtime recorded, in the units of the reports of today's skill.
 - **FR-024**: The comparison MUST be written down in this feature's folder: the baseline of story 6 with its sources, how each number is counted on both sides, the
   rows of the runs on the owner's board, and a conclusion. Until those runs happened their rows MUST say so.
@@ -339,14 +411,16 @@ does with its reports. They cannot prove that a real model follows the texts wel
 | Tokens and review rounds compared and written down | The baseline, the way of counting, FR-023 on recorded data | The rows of the two runs, and the conclusion |
 | Nothing that moved is left in a second copy | Fully: FR-017, FR-018 | - |
 | Another project can choose the preset without copying | Fully: FR-010, FR-022 with published files only | - |
+| Nothing breaks for boardless runs (FR-019, SC-007; the exception in the third line) | The suites of today's skill, the complete list (FR-017), and a test that every file a boardless run reads is where the skill looks for it, also for a run whose branch is from before the move | Nothing on the board. The first bug or chore run and the first feature milestone run in a cloud thread after the move. The milestones of this feature that follow the move are such runs; the bug or chore run is the next one of the owner's daily work |
 
-The issue MUST stay open until both real runs are recorded. The work that needs no owner's stack does not wait for them.
+The issue MUST stay open until both real runs on the board and the two boardless runs are recorded on it, each by its pull request. A boardless run that misses a
+file is a fault of this feature and is fixed first. The other flows of boardless runs are proved by the suites alone. The work that needs no owner's stack does not wait for them.
 
 ### Key Entities
 
 - **Preset**: its name, its named flows, and for each action its default steps, each for all flows or for some.
 - **Named flow of a task**: which one, chosen when and by what (brief, label, text or answer).
-- **Milestone list**: what a design hands to the coordinator: for each milestone its name, brief and dependencies.
+- **Milestone list**: what a design hands to the coordinator: for each milestone its name, brief and dependencies, and which one closes.
 - **List of moved files**: for each file of today's skill its kind (FR-017), where it is now, and the reason where it is kept.
 - **Comparison row**: a run or task, its flow, tokens by kind, review rounds, and the source of the numbers.
 
@@ -383,7 +457,7 @@ The issue MUST stay open until both real runs are recorded. The work that needs 
 - A project that wants Spec Kit installs it, with the two extensions the flows use (tests first, bug records), from their own sources. The approved design says so
   ("every project needs it installed first" is why `light` is the default).
 - The milestones of a feature share its issue, as today, and an issue with more tasks stays open (#3060, Edge Cases). An epic still gets one issue for each milestone.
-- The closing of a specification goes into the last milestone's pull request, not one of its own: one pull request fewer, by the owner's rule to bundle work.
+- The closing of a specification goes into the closing milestone's pull request, not one of its own: one pull request fewer, by the owner's rule to bundle work.
 - Named flows replace today's effort levels where these choose a flow. `effort:*` beyond that is a matter of the harness of steps and the coordinator's settings.
 - Local sessions count as boardless runs: M4 alone removes today's skill, so what only they use (waiting, merging, resuming) stays until then.
 - The ledger of today's skill is not used on the board; the runtime has the state, step results and tokens (#3061, #3141).
@@ -395,12 +469,13 @@ Known at specification time, and not requirements:
 
 1. **Several flows in one preset.** A preset names one default step for an action today, and the only flow name is `default`. Steps by flow, the checks of flow
    names, the card and required steps (#3061 FR-008) must agree on it. Stored flows and journals of running tasks must stay readable.
-2. **A flow without a pull request** (`plan`): the runner always leads to `open-pr` and waits for its report.
+2. **A flow without a pull request** (`plan`): the runner always leads to `open-pr` and waits for its report, and a hand-off follows a merge.
 3. **Changing the flow** after a plan was reported invalid: whether the runner accepts a second choice.
 4. **Where models are stated.** A step with a model runs as a fresh agent, which may not start further agents. Today planning runs on a strong model and
    building on a cheaper one, in agents that start reviewers. The plan must say what runs in the conversation.
 5. **Size**: the limits for one flow (files, index, agents) with six named flows in it.
 6. **Reading moved files in a boardless run**: the folder is in this checkout, but not on a branch from before the move.
 7. **Review rounds** of a finished task: the card keeps the attempts of the current visit only.
-8. **How the coordinator learns** the milestone list and queues it without a rule that only this preset knows.
+8. **How the coordinator learns** the milestone list and queues it without a rule that only this preset knows, and how a task
+   that is already queued gets one more dependency (FR-007).
 9. **Pull requests**: as few as the order of FR-020 allows, each milestone with an end-to-end test that would have caught its faults.
