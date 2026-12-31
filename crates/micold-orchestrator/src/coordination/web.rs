@@ -15,6 +15,7 @@ use super::coordinator_runtime::{self, Removal};
 use super::last_size;
 use super::merge_gate;
 use super::messages::{self, Pointer};
+use super::proposal_room;
 use super::service::CoordinationService;
 use super::worker_loss::{self, Accept};
 use crate::fleet::directory::ApiError;
@@ -155,6 +156,11 @@ impl Coordinating {
         unit: String,
     ) -> Result<ServerBody, ApiError> {
         last_size::choose(self.coordination, actor, unit).await
+    }
+
+    /// `get_proposal_room`.
+    pub(crate) async fn proposal_room(self, proposal: String) -> Result<ServerBody, ApiError> {
+        proposal_room::read(self.coordination, proposal).await
     }
 
     /// `start_worker_session`.

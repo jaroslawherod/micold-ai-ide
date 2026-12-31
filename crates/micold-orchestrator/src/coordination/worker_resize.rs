@@ -12,8 +12,7 @@ use micold_core::coordination::worker_resize::{
 use micold_core::coordination::worker_tuning::{memory_mib_of, EvidenceKind, WorkerFailure};
 use micold_core::fleet::daemon_instance::names::instance_name;
 use micold_core::fleet::daemon_instance::worker_settings::{
-    effective_cpu, effective_cpu_request, effective_memory, effective_request, EffectiveSize,
-    SizeOf,
+    effective_cpu, effective_memory, effective_request, EffectiveSize, SizeOf,
 };
 use micold_core::fleet::daemon_instance::DaemonInstanceStatus;
 use micold_core::platform::protocol::messages::HoldAnswer;
@@ -29,13 +28,7 @@ impl Cluster {
     /// The size that a worker's pod made now gets; `None` when one of both was not read.
     pub(super) fn in_force(&self) -> Option<Size> {
         self.values.as_ref()?;
-        let template = self.template.as_ref()?;
-        Some(Size {
-            memory_mib: effective_memory(self.spec(), template)?.size >> 20,
-            request_mib: effective_request(self.spec(), template)?.size >> 20,
-            cpu_milli: effective_cpu(self.spec(), template)?.size,
-            cpu_request_milli: effective_cpu_request(self.spec(), template)?,
-        })
+        Size::in_force(self.spec(), self.template.as_ref()?)
     }
 
     /// Which sizes of [`Self::in_force`] the project confirmed.

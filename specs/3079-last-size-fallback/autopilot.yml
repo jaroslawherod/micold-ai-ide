@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: task-1f5e7c99
 started: 2026-12-30
 phase: milestones
-next_step: "M2: PR #3328 open, wait for CI and merge"
+next_step: "M3: wait for CI and merge its PR, then close"
 prs:
   - pr: 3265
     purpose: design
@@ -25,6 +25,10 @@ prs:
     sha: ce79aa973
   - pr: 3328
     purpose: M2
+    state: merged
+    sha: 883fbb4c7
+  - pr: 3347
+    purpose: M3
     state: open
 milestones:
   - id: M1
@@ -37,13 +41,14 @@ milestones:
     tasks: T025-T031
     tier: full
     deliverable: The app shows the wait with both sizes and takes the choice
-    state: open
+    state: merged
     pr: 3328
   - id: M3
     tasks: T032-T039
     tier: full
     deliverable: An open proposal for a larger size says that there is no room or that it is not known
-    state: queued
+    state: running
+    pr: 3347
 tasks:
   - id: spec
     unit: Spec 3079
@@ -129,6 +134,40 @@ tasks:
       - gate: full gate, sandbox runtime
         status: excluded
         reason: CI is the gate
+  - id: M3
+    unit: Milestone M3 3079
+    model: sonnet
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo test micold-core cluster_room
+        status: run
+        result: 4 passed
+      - gate: cargo test micold-orchestrator last_size
+        status: run
+        result: 16 passed
+      - gate: cargo fmt --check
+        status: run
+        result: green
+      - gate: jest proposalBody
+        status: run
+        result: 55 passed (full client jest 3793 passed before the review text fix)
+      - gate: typecheck and ui lint
+        status: run
+        result: green
+      - gate: playwright coordinator-workers (Chromium)
+        status: run
+        result: 14 passed
+      - gate: ui-review
+        status: run
+        result: "CLEAN, 2 MINOR; F1 fixed, F2 declined"
+      - gate: playwright Firefox and WebKit
+        status: excluded
+        reason: left to CI
+      - gate: scoped-gate, full gate, sandbox runtime
+        status: excluded
+        reason: scoped-gate runs workspace tests with core changed; CI is the gate
 decisions:
   - id: D1
     phase: spec
@@ -395,11 +434,61 @@ reviews:
     snapshot: "a4184afcf24dbdb58ccc3bb0249b7207ae9705d0:b5264377d0fcd601512e5cc6d59856e488b319d0"
     head: b5264377d0fcd601512e5cc6d59856e488b319d0
     verdict: "MINOR-ONLY: 1 nit (pl wording), declined"
+  - review: "Code review (review A, high)"
+    round: 1
+    scope: M3
+    snapshot: "22220d48a9de96785ba0cc0135e4374e9a0a6c7b:0f62fae373226d6bfdcb00f406920fd1206bd553"
+    head: 0f62fae373226d6bfdcb00f406920fd1206bd553
+    verdict: "CHANGES: 2 MAJOR, 2 MINOR; F1-F3 fixed, F4 declined"
+  - review: Conformance review B
+    round: 1
+    scope: M3
+    snapshot: "22220d48a9de96785ba0cc0135e4374e9a0a6c7b:0f62fae373226d6bfdcb00f406920fd1206bd553"
+    head: 0f62fae373226d6bfdcb00f406920fd1206bd553
+    verdict: "CHANGES: 4 MAJOR; F1-F3 fixed, F4 (gate results) after ui-review"
+  - review: "Code review (review A, high)"
+    round: 2
+    scope: M3
+    snapshot: "bf76f4354124a64a9bce2f65aea7edf68b6b3a3a:a2bb9d37a7845145e1100c5cff8336f77a85bcbe"
+    head: a2bb9d37a7845145e1100c5cff8336f77a85bcbe
+    verdict: CLEAN
+  - review: Conformance review B
+    round: 2
+    scope: M3
+    snapshot: "bf76f4354124a64a9bce2f65aea7edf68b6b3a3a:a2bb9d37a7845145e1100c5cff8336f77a85bcbe"
+    head: a2bb9d37a7845145e1100c5cff8336f77a85bcbe
+    verdict: CLEAN
+  - review: UI review
+    round: 1
+    scope: M3
+    snapshot: "bf76f4354124a64a9bce2f65aea7edf68b6b3a3a:a2bb9d37a7845145e1100c5cff8336f77a85bcbe"
+    head: e15a21a1f2738a8ab98fa592f527b4c9c6c335dd
+    verdict: "MINOR-ONLY: 2 MINOR; F1 fixed, F2 declined"
+  - review: "Code review (review A, high)"
+    round: 3
+    scope: M3
+    snapshot: "2806429638aa2a79192f41847461b15020a189d9:e15a21a1f2738a8ab98fa592f527b4c9c6c335dd"
+    head: e15a21a1f2738a8ab98fa592f527b4c9c6c335dd
+    verdict: CLEAN
+  - review: Conformance review B
+    round: 3
+    scope: M3
+    snapshot: "2806429638aa2a79192f41847461b15020a189d9:e15a21a1f2738a8ab98fa592f527b4c9c6c335dd"
+    head: e15a21a1f2738a8ab98fa592f527b4c9c6c335dd
+    verdict: CLEAN
 declined:
   - milestone: M1
     review: Review A
     finding: "F2 MINOR: without a template the gate keeps a kept-stamped pod closed once the flag is dropped"
     why: "intended: the test without_a_template_the_gate_tells_a_kept_pod_from_the_larger_one asserts it; the values in force ask for the larger size"
+  - milestone: M3
+    review: Review A
+    finding: "F4 MINOR: applied of a restarting worker without a bound pod counts as given back"
+    why: "it only errs to unknown, never to a wrong there-is-room or no-room"
+  - milestone: M3
+    review: UI review
+    finding: "F2 MINOR: the no-room banner runs to 3 to 7 lines (R-BANNER-1)"
+    why: "the spec and plan require this content"
 handover: None.
 escalation: None.
 followups: []

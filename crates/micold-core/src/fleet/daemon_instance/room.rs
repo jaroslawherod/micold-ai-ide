@@ -34,6 +34,54 @@ pub fn unscheduled(status: &Value) -> Option<(Reason, String)> {
     Some((reason, message.to_owned()))
 }
 
+/// A resource that the scheduler says a node has too little of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lacked {
+    /// Memory.
+    Memory,
+    /// Processor.
+    Cpu,
+}
+
+/// The resources that every node lacks which is not closed to the pod, by the scheduler's words
+/// (#3079, research R5). Nothing when a node is refused for words that are not understood here.
+pub fn lacked_everywhere(message: &str) -> Vec<Lacked> {
+    // What preemption says is about pods that could be removed, not about what is free.
+    let said = message.split("preemption:").next().unwrap_or_default();
+    let Some((head, clauses)) = said.split_once(" nodes are available: ") else {
+        return Vec::new();
+    };
+    let Some(nodes) = head.rsplit('/').next().and_then(|n| n.parse::<u64>().ok()) else {
+        return Vec::new();
+    };
+    let (mut closed, mut memory, mut cpu) = (0, 0, 0);
+    for clause in clauses.split(", ").flat_map(|part| part.split(". ")) {
+        let Some((count, words)) = clause.trim().split_once(' ') else {
+            continue;
+        };
+        let Ok(count) = count.parse::<u64>() else {
+            continue;
+        };
+        match words.trim_end_matches(['.', ',']) {
+            "Insufficient memory" => memory += count,
+            "Insufficient cpu" => cpu += count,
+            words if closes_a_node(words) => closed += count,
+            _ => {}
+        }
+    }
+    [(Lacked::Memory, memory), (Lacked::Cpu, cpu)]
+        .into_iter()
+        .filter(|&(_, lacking)| lacking > 0 && lacking + closed == nodes)
+        .map(|(resource, _)| resource)
+        .collect()
+}
+
+/// Whether these words refuse a node to the pod whatever is free on it.
+fn closes_a_node(words: &str) -> bool {
+    words.starts_with("node(s) had untolerated taint")
+        || words.starts_with("node(s) were unschedulable")
+}
+
 /// What the quota said when the ReplicaSet of a Deployment of `status` could not make its pod.
 pub fn quota_refusal(status: &Value) -> Option<String> {
     status["conditions"]
@@ -175,6 +223,65 @@ mod tests {
             "",
         ] {
             assert!(!quota_counts_limit(none, "memory"), "{none}");
+        }
+    }
+
+    /// #3079, research R5: the scheduler names one reason that closes a node, or all resources
+    /// that an open node lacks.
+    #[test]
+    fn a_resource_is_lacked_everywhere_when_each_open_node_lacks_it() {
+        use Lacked::{Cpu, Memory};
+        for (message, lacked) in [
+            (
+                "0/1 nodes are available: 1 Insufficient memory.",
+                &[Memory][..],
+            ),
+            (
+                "0/1 nodes are available: 1 Insufficient memory. no new claims to deallocate, \
+                 preemption: 0/1 nodes are available: 1 No preemption victims found.",
+                &[Memory],
+            ),
+            (
+                "0/3 nodes are available: 1 node(s) had untolerated taint \
+                 {node-role.kubernetes.io/control-plane: }, 2 Insufficient memory. preemption: \
+                 0/3 nodes are available: 3 Preemption is not helpful for scheduling.",
+                &[Memory],
+            ),
+            (
+                "0/3 nodes are available: 1 node(s) were unschedulable, 2 Insufficient cpu.",
+                &[Cpu],
+            ),
+            (
+                "0/2 nodes are available: 2 Insufficient cpu, 2 Insufficient memory.",
+                &[Memory, Cpu],
+            ),
+            // One open node lacks only the processor, another only memory.
+            (
+                "0/2 nodes are available: 1 Insufficient cpu, 1 Insufficient memory.",
+                &[],
+            ),
+            (
+                "0/3 nodes are available: 2 Insufficient memory, 1 node(s) didn't match Pod's \
+                 node affinity/selector.",
+                &[],
+            ),
+            (
+                "0/3 nodes are available: 3 node(s) had untolerated taint(s).",
+                &[],
+            ),
+            // What preemption says does not count.
+            (
+                "0/1 nodes are available: 1 Too many pods. preemption: 0/1 nodes are available: \
+                 1 Insufficient memory.",
+                &[],
+            ),
+            (
+                "running PreBind plugin \"VolumeBinding\": context deadline exceeded",
+                &[],
+            ),
+            ("", &[]),
+        ] {
+            assert_eq!(lacked_everywhere(message), lacked, "{message}");
         }
     }
 
