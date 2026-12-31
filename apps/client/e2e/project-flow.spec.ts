@@ -217,6 +217,40 @@ test("a viewer reads the flow and may ask for it again", async ({ page }) => {
   await expect(group(page)).toContainText("at 9f8e7d6");
 });
 
+const PRESET = ["bug", "bugfix", "design", "milestone", "chore", "plan"];
+const NAMED = [
+  action("build", "implement", [
+    step("build/1", "specify", "prompt", "preset", { flow: ["design"] }),
+    step("build/2", "fix", "prompt", "preset", { flow: ["bug", "bugfix", "chore"] }),
+    step("build/3", "a-step-of-" + LONG, "prompt", "preset", { flow: PRESET }),
+  ]),
+];
+
+for (const [name, size] of SIZES) {
+  test(`${name}: the flows of a preset that has them stand above its steps, and each step says which`, async ({ page }) => {
+    await open(page, combined({ actions: NAMED, flows: PRESET }), size);
+    const shown = group(page);
+    await expect(shown.getByTestId(`project-flow-${APP}-flows`)).toHaveText("Flows of the preset: bug, bugfix, design, milestone, chore, plan");
+    await expect(stepRow(page, "build/1")).toContainText("prompt · preset · when the flow is design");
+    await expect(stepRow(page, "build/2")).toContainText("when the flow is bug, bugfix or chore");
+    await whole(shown);
+    await readable(page);
+    await tell(page, combined());
+    await again(page).click();
+    await expect(shown.getByTestId(`project-flow-${APP}-flows`)).toHaveCount(0);
+  });
+}
+
+test("in Polish the flows are listed in the language of the client", async ({ page }) => {
+  await startInLocale(page, "pl");
+  await page.setViewportSize(SIZES[1][1]);
+  await signInToDesk(page);
+  await tell(page, combined({ actions: NAMED, flows: PRESET }));
+  await openSettings(page, "projects");
+  await expect(group(page)).toContainText("Przepływy zestawu: bug, bugfix, design, milestone, chore, plan");
+  await expect(stepRow(page, "build/2")).toContainText("gdy przepływ to bug, bugfix lub chore");
+});
+
 test("the group is in the language of the client, and the project's own words stay as they are", async ({ page }) => {
   await startInLocale(page, "pl");
   await page.setViewportSize(SIZES[1][1]);

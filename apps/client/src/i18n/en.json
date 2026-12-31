@@ -1472,6 +1472,8 @@
   "settings.project.flow.when.paths": "when paths {paths}",
   "settings.project.flow.when.labels": "when labels {labels}",
   "settings.project.flow.when.flow": "when the flow is {flow}",
+  "settings.project.flow.flows": "Flows of the preset: {flows}",
+  "settings.project.flow.or": "{first} or {last}",
   "settings.project.kanban.title": "Board limits",
   "settings.project.kanban.hint": "How many items each phase of this project's board may hold. An empty field uses the default of this installation.",
   "settings.project.kanban.plan": "Items in Plan",

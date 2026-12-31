@@ -1472,6 +1472,8 @@
   "settings.project.flow.when.paths": "gdy ścieżki {paths}",
   "settings.project.flow.when.labels": "gdy etykiety {labels}",
   "settings.project.flow.when.flow": "gdy przepływ to {flow}",
+  "settings.project.flow.flows": "Przepływy zestawu: {flows}",
+  "settings.project.flow.or": "{first} lub {last}",
   "settings.project.kanban.title": "Limity tablicy",
   "settings.project.kanban.hint": "Ile elementów może mieć każda faza tablicy tego projektu. Puste pole oznacza wartość domyślną tej instalacji.",
   "settings.project.kanban.plan": "Elementy w fazie Plan",
