@@ -100,6 +100,20 @@ expect "with no draft run too, a running check's start counts" 0 "PR 7 STATE CI-
 fixture OPEN true MERGEABLE null "$LATE" '[]'
 AUTOPILOT_LIMIT_DRAFT=900 expect "a stuck draft: the wait marks it ready" 1 "PR 7 STATE DRAFT DWELL 1200 LIMIT 900 STUCK ACTION ready: wait-merge.sh"
 
+# #3391: a `labeled` run cancels the `opened` one; the cancelled run's checks stay on the head.
+relabeled() { # relabeled <newer run's conclusion>
+  jq -nc --arg t "$PUSH" --arg c "$1" 'def check($run; $n; $c): {name:$n,status:"COMPLETED",conclusion:$c,completedAt:$t,
+    detailsUrl:"https://x/actions/runs/\($run)/job/1"};
+    [check(80; "classify change"; "CANCELLED"), check(80; "ci complete"; "FAILURE"),
+     check(81; "classify change"; $c), check(81; "ci complete"; $c)]'
+}
+fixture OPEN false MERGEABLE null "$PUSH" "$(relabeled SUCCESS)"
+expect "a cancelled run a newer one replaced is not red" 0 "PR 7 STATE GREEN"
+fixture OPEN false MERGEABLE null "$PUSH" "$(relabeled FAILURE)"
+expect "the newer run's red still counts" 0 "PR 7 STATE CI-RED"
+fixture OPEN false MERGEABLE null "$PUSH" "$(relabeled SUCCESS | jq -c 'map(select(.detailsUrl | contains("/80/")))')"
+expect "a cancelled run nothing replaced is red" 0 "PR 7 STATE CI-RED"
+
 rm -f "$GH_FIXTURE"
 expect "gh failure" 2 "PR 7 STATE UNKNOWN"
 

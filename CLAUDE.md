@@ -151,6 +151,7 @@ skips the git-dir lock for a one-off run. When disk is short, use the `reclaim-d
 
 ## Merging and shared shells
 
+- A PR that needs a CI label (`run-e2e`, `full-ci`): `gh pr create --draft --label <label>`, then `gh pr ready` if it should be ready. Labeling a ready PR at creation leaves a failed `ci complete` (#3391).
 - Run `scripts/autopilot/premerge-check.sh <ledger> <pr>` before arming `wait-merge.sh`; act on its `reason=`.
 - `gh` unauthenticated: `gh auth status`, retry once. Confirm a merge in `git log origin/main`.
 - Red CI: triage it as code, flaky or infra first; infra goes to the parent as `blocked`.
