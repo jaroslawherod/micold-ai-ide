@@ -294,7 +294,6 @@ async fn n6_a_message_the_process_took_with_it_comes_back_marked_and_on_hold() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     one.sees("running again", idle).await;
-    // Nothing until a press: stdin keeps its order, so the exact list after the press proves it.
     one.does(
         "edit_queued",
         json!({"entry":waiting[1],"text":"q2 again","keep":[],"pictures":0}),
@@ -302,6 +301,9 @@ async fn n6_a_message_the_process_took_with_it_comes_back_marked_and_on_hold() {
     .await;
     let input = one.sees("edited", |i| texts(i) == ["q2 again", "q1"]).await;
     assert_eq!(input["queue"][0].get("unsure"), None, "{input}");
+    // Nothing until a press: the new process left the queue on hold and no turn open.
+    assert_eq!(input["hold"], true, "{input}");
+    assert!(idle(&input), "{input}");
     one.does("send_now", json!({"entries":[waiting[1]]})).await;
     delivered_is(dir, &["m1", "q2", "q2 again"]).await;
 }
