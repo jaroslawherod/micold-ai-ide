@@ -34,7 +34,7 @@ Chromium. Main, the nightly, a dispatch, a release and the `run-e2e` label run e
 
 ## Browser tests against a real orchestrator
 
-`client e2e real` runs the tests of a task's steps and a project's flow with a real orchestrator, real daemons and
+`client e2e real` runs the tests of a task's steps, a task's named flow and a project's flow with a real orchestrator, real daemons and
 the flow program, in Chromium (`mise run client-e2e-real` runs these and the others of the kind). A change under
 `crates/`, `flow/` or `apps/client/` runs it; a draft does not.
 

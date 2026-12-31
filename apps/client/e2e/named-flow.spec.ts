@@ -1,8 +1,9 @@
 // #3062 US1 (T015): under a preset with named flows the card of a task names its flow, and the dialog Steps says the
 // flow and its review rounds above the list, or that none is chosen yet. A task of `light`, which has no named flows,
 // looks as before (design/screens.md).
+import { appendFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
-import { startInLocale } from "./helpers";
+import { dialRealOrchestrator, openDeskPart, REAL, startInLocale, taskAction } from "./helpers";
 import { action, board, dialog, line, openSteps, readable, show, SIZES, step, stepRow, tell, toImplement, whole, type Row } from "./stepsBoard";
 
 const STEPS = [
@@ -84,4 +85,38 @@ test("in Polish the card and the dialog name the flow", async ({ page }) => {
   await expect(summary(page)).toHaveText("Przepływ bug · 3 rundy przeglądu");
   await expect(stepRow(page, "review/1")).toContainText("Przeszedł wcześniej, a dokumenty się nie zmieniły.");
   await whole(page.getByTestId("task-steps-list"));
+});
+
+// `crates/micold-orchestrator/tests/orchestrator/flow_named_e2e.rs` plays the installation and the worker, and runs this
+// with `playwright.real.config.ts`: each line that this writes lets the worker go on.
+test("against a real orchestrator: a labelled bug shows its flow from start to merge", async ({ page }) => {
+  test.skip(!REAL, "flow_named_e2e.rs runs this one");
+  test.setTimeout(120_000);
+  const task = process.env.MICOLD_REAL_TASK!;
+  await dialRealOrchestrator(page, REAL!);
+  await page.setViewportSize(SIZES[0][1]);
+  await page.goto("/");
+  await openDeskPart(page, "kanban");
+  const goOn = () => appendFileSync(process.env.MICOLD_REAL_SEEN!, "+");
+  const onCard = page.getByTestId(`task-steps-line-${task}`);
+  const openSteps = async () => {
+    await (await taskAction(page, task, "steps")).click();
+    await expect(dialog(page)).toBeVisible();
+  };
+
+  goOn();
+  await expect(onCard).toContainText(/Flow bug: \d+ of \d+ steps passed/, { timeout: 60_000 });
+  await openSteps();
+  await expect(summary(page)).toHaveText(/^Flow bug · 2 review rounds$/);
+  await expect(dialog(page)).toContainText("choose-flow");
+  for (const name of ["patch-spec", "review-patch", "review-chore"]) await expect(dialog(page)).not.toContainText(name);
+  await expect(stepRow(page, "review/1")).toContainText("passed");
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+
+  goOn();
+  await page.getByRole("button", { name: "Show Done" }).click({ timeout: 60_000 });
+  await openSteps();
+  await expect(stepRow(page, "hand-off/1")).toContainText("passed", { timeout: 30_000 });
+  await expect(summary(page)).toHaveText(/^Flow bug · /);
 });

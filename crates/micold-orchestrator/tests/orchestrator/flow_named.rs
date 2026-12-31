@@ -174,7 +174,7 @@ impl Task {
     }
 
     /// The plan is handed in and the worker goes on in Implement.
-    async fn hands_in_the_plan(&self, stand: &Stand) {
+    pub(super) async fn hands_in_the_plan(&self, stand: &Stand) {
         let plan = json!({"plan": "make it blue"});
         stand
             .worker_says(&self.row, "record_plan", plan)

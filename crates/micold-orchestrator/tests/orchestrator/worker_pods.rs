@@ -75,6 +75,8 @@ mod done;
 mod flow_hand_off;
 #[path = "flow_named.rs"]
 mod flow_named;
+#[path = "flow_named_e2e.rs"]
+mod flow_named_e2e;
 #[path = "flow_refusal_e2e.rs"]
 mod flow_refusal_e2e;
 #[path = "flow_start.rs"]
