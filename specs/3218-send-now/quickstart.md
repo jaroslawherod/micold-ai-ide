@@ -30,6 +30,7 @@ On the local kind stack, in a structured session:
 
 **§B was not run.** The close unit's machine has no signed-in Claude Code (`claude auth status`: `loggedIn: false`), no
 container runtime and no kind stack. Nothing below is a run with a real model.
+The user accepted closing the feature this way on 2026-12-31; T040 stays unticked.
 
 | Step | What stands in for it |
 |---|---|

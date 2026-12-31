@@ -138,7 +138,7 @@ Run with the `run-e2e` label. T040 is left to the close unit.
 
 The verdict is FAIL: T041 clears the blocking finding. M1's test order (D10) cannot be redone and has no task.
 
-- [ ] T041 [US1] F1: run `send_now_e2e` in CI, or record the user's acceptance that `in_the_browser` tests stay manual, at `crates/micold-orchestrator/tests/orchestrator/send_now_e2e.rs:16`; proof: `mise run client-e2e-real` on a fresh export
+- [x] T041 [US1] F1: run `send_now_e2e` in CI, or record the user's acceptance that `in_the_browser` tests stay manual, at `crates/micold-orchestrator/tests/orchestrator/send_now_e2e.rs:16`; proof: `mise run client-e2e-real` on a fresh export. Accepted by the user on 2026-12-31: `in_the_browser` tests stay manual in this feature; running them in CI is #3316
 - [x] T042 [US3] F3: daemon test of `interrupt_and_send` with a permission request waiting (withdrawn, message received once) in `crates/micold-daemon/tests/structured_input.rs`; proof: `scripts/dev/build-lock.sh cargo test -p micold-daemon --test structured_input interrupt_and_send`
 - [x] T043 [US1] F2: tie `SHOWN` to SC-005 or say in SC-005's test why 5 s is accepted, `crates/micold-orchestrator/tests/orchestrator/ws_send_now.rs:23`; proof: `scripts/dev/build-lock.sh cargo test -p micold-orchestrator --test orchestrator ws_send_now`
 - [x] T044 F4: replace the fixed sleeps with waits on a condition where one exists, `structured_input.rs:2100,2231,2254`, `ws_send_now.rs:295`; proof: the same two targets
