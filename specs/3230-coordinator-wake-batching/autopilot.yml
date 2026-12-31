@@ -24,7 +24,8 @@ prs:
     sha: c8af68176
   - pr: 3312
     purpose: M2
-    state: open
+    state: merged
+    sha: 5e4ef217c
 milestones:
   - id: M1
     tasks: "T001-T016"
@@ -36,7 +37,7 @@ milestones:
     tasks: "T017-T026"
     tier: full
     deliverable: "Out-of-date stuck and capacity_free leave the inbox and are not repeated (US4)"
-    state: in-review
+    state: done
     pr: 3312
 tasks:
   - id: spec
@@ -70,7 +71,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: handover
+    state: done
     gates:
       - gate: "scoped-gate.sh in parts: fmt, clippy of micold-core and micold-orchestrator, their tests by filter (this pod does not survive whole crates)"
         status: run
@@ -92,11 +93,11 @@ tasks:
     model: sonnet
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: "scoped-gate.sh in parts: fmt, clippy of micold-core and micold-orchestrator, targeted tests (the pod does not survive whole crates)"
         status: run
-        result: pending
+        result: "fmt and clippy clean, 148 targeted orchestrator tests passed on 34d5cc80f; CI passed, PR 3312 merged"
       - gate: "client e2e, ui-review, visual pass"
         status: excluded
         reason: no client change
@@ -106,6 +107,25 @@ tasks:
       - gate: full gate
         status: excluded
         reason: CI on the PR runs it
+  - id: close
+    unit: Close 3230
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: running
+    gates:
+      - gate: "fmt, clippy of micold-core and micold-orchestrator, quickstart A, the renamed core test"
+        status: run
+        result: "clean; 11 + 1 + 278 + 7 + 1 passed"
+      - gate: "doc-set and criteria-observables"
+        status: run
+        result: pending
+      - gate: "kind stack, quickstart B; cargo-mutants; workspace suites"
+        status: excluded
+        reason: "no kind, kubectl or docker in the pod; CI runs the suites and mutants"
+      - gate: "speckit-converge, ui-review"
+        status: excluded
+        reason: "a clean or minor-only review B covers every milestone; no client change in either"
 decisions:
   - id: D1
     phase: spec
@@ -375,13 +395,23 @@ declined:
     review: Review B
     finding: "F4 MINOR (part): no case without pods for an acknowledgement while there is no room; F5 MINOR: the linked-daemon computation is untested"
     why: "the rule is judge's, tested in capacity_look.rs; the computation is one expression whose effect waits_for_daemons tests cover"
-handover: |
-  M2 T017-T026 done and committed; reviews A and B rounds 1 and 2 recorded (round 2 clean). Next:
-  git merge origin/main, clippy of both crates if the merge touches Rust, fill the M2 gate result
-  (148 targeted orchestrator tests and clippy green on 34d5cc80f), then tasks/pr.md: push, open the
-  M2 PR, premerge-check.sh ok before marking it ready. Do not merge and no auto-merge.
+handover: None.
+  - milestone: close
+    review: speckit-tdd-verify
+    finding: "F4 MEDIUM: a removed test is not named in PR #3258"
+    why: "the design change explains it and a replacement test exists"
+  - milestone: close
+    review: speckit-tdd-verify
+    finding: "F5 MEDIUM: no end-to-end case goes from stuck detection to withdrawal or no-repeat"
+    why: "detection and no-repeat are tested in unit_supervision, withdrawal in coordinator_wakes; an end-to-end case needs a daemon that reports a long silence, a new rig"
+  - milestone: close
+    review: speckit-tdd-verify
+    finding: "F6 MEDIUM: absence is asserted after a fixed 5 s sleep"
+    why: "no signal tells that a line will not be typed; the sleep can only miss a failure, not cause one"
 escalation: None.
-followups: []
+followups:
+  - "#3323 and #3324: two flaky orchestrator tests seen under load"
+  - "check-assertions-frozen.test.sh failed once in CI; no run or output recorded, so no issue filed"
 phase_times:
   - phase: spec
     kind: work

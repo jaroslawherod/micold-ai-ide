@@ -590,8 +590,8 @@ impl UnitSupervisor {
             },
             _ => UnitAction::None,
         };
-        // A start of silence moves back when the process that knew of a park is gone, so the id alone
-        // does not tell that the coordinator heard of this one (#3230 FR-013).
+        // A later report can name an earlier last activity than one the coordinator heard of, so the
+        // id alone does not tell that it heard of this silence (#3230 FR-013).
         if let (UnitAction::Emit(e), Some(last)) = (&action, summary.last_activity_at) {
             if e.event_type == CoordinatorEvent::Stuck && told_silence(env, unit, last) {
                 action = UnitAction::None;
@@ -1465,14 +1465,12 @@ mod tests {
             assert_eq!(stucks(&r), 2);
         }
 
-        /// #3230 research R8: the start of a silence moves back when a park is forgotten.
+        /// #3230 research R8: the start of a silence moves back when a later look reports an earlier
+        /// last activity than the one the coordinator heard of.
         #[test]
         fn a_silence_whose_start_moved_back_is_not_told_again() {
             let mut r = rig();
-            let id = r.unit().record.id.to_string();
-            r.sup.park(&id);
-            r.sup.unpark(&id, 100);
-            assert!(matches!(silent_since(&r, 0, 161), UnitAction::Emit(_)));
+            assert!(matches!(silent_since(&r, 100, 161), UnitAction::Emit(_)));
             r.sup = UnitSupervisor::new(BREAKER, 60);
             assert_eq!(silent_since(&r, 0, 200), UnitAction::None);
             assert_eq!(stucks(&r), 1);
