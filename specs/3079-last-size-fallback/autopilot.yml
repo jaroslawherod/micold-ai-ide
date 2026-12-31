@@ -425,6 +425,10 @@ declined:
     review: Review A
     finding: "F2 MINOR: without a template the gate keeps a kept-stamped pod closed once the flag is dropped"
     why: "intended: the test without_a_template_the_gate_tells_a_kept_pod_from_the_larger_one asserts it; the values in force ask for the larger size"
+  - milestone: M3
+    review: Review A
+    finding: "F4 MINOR: applied of a restarting worker without a bound pod counts as given back"
+    why: "it only errs to unknown, never to a wrong there-is-room or no-room"
 handover: |
   Unit "Milestone M3 3079 part 2" handed over at 150k. T032-T039 done; review A and B round 1 done and their fixes
   committed and pushed (6512c9699, b5e62799a; orch last_size 16, cluster_room 4, proposalBody 55, typecheck, lint,

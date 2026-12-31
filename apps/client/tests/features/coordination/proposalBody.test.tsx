@@ -461,7 +461,7 @@ it("shows that it is asking about room, and takes either answer meanwhile", asyn
   const { mock, propose } = await desk();
   jest.spyOn(mock.api.orchestrator, "proposalRoom").mockImplementation(() => new Promise(() => {}));
   await propose("p1");
-  expect(card().getByLabelText("Loading room in the cluster…")).toBeTruthy();
+  expect(card().getByLabelText("Loading Room in the cluster…")).toBeTruthy();
   expect(screen.getByTestId("proposal-confirm-p1")).toBeEnabled();
   expect(screen.getByTestId("proposal-decline-p1")).toBeEnabled();
 });
@@ -470,11 +470,11 @@ it("says that room could not be asked about, and asks again on retry", async () 
   const { mock, propose } = await desk();
   mock.control.setProposalRoom("p1", "unavailable");
   await propose("p1");
-  expect(card().getByTestId("proposal-room-p1-failed")).toHaveTextContent(/room in the cluster unavailable: /);
+  expect(card().getByTestId("proposal-room-p1-failed")).toHaveTextContent(/Room in the cluster unavailable: /);
   expect(screen.getByTestId("proposal-confirm-p1")).toBeEnabled();
   expect(screen.getByTestId("proposal-decline-p1")).toBeEnabled();
   mock.control.setProposalRoom("p1", "no_room");
-  await act(async () => void fireEvent.press(card().getByLabelText("Retry loading room in the cluster")));
+  await act(async () => void fireEvent.press(card().getByLabelText("Retry loading Room in the cluster")));
   expect(card().getByTestId("proposal-room-p1")).toHaveTextContent(NO_ROOM, { exact: false });
   expect(card().queryByTestId("proposal-room-p1-failed")).toBeNull();
 });
