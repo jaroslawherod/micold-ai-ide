@@ -51,7 +51,8 @@ An entry names either `run` (one command line) or `step` (a folder of yours, or 
 Each start reads the files from the newest commit of the default branch of the harness repository. A project
 without them uses the preset. The task keeps the flow it got; later commits affect later tasks. A start is
 refused, and the task stays in **To do**, when the files have a mistake, or when GitHub could not be read
-(try again later). The coordinator reads the reason.
+(try again later). The coordinator reads the reason. When only the check of the files does not finish in time,
+a task that runs first or starts by itself stays marked and Micold tries it again.
 
 ## Required steps
 

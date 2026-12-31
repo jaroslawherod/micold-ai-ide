@@ -41,6 +41,7 @@ trap 'exit_rc=$?; rm -rf "$work"; finish_run "$exit_rc"' EXIT
 
 say "creating kind cluster $CLUSTER (deploy/kind/prod.yaml) while building the images"
 kind create cluster --name "$CLUSTER" --config "$ROOT/deploy/kind/prod.yaml" --wait 300s
+kind_mirror_docker_hub "$CLUSTER" || exit 1
 build_orchestrator_image "ghcr.io/jaroslawherod/micold-orchestrator:$IMAGE_TAG"
 build_image fake-idp "micold-fake-idp:$IMAGE_TAG" fake-idp
 

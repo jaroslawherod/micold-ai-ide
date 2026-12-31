@@ -25,12 +25,33 @@ the client jobs, the shell suites and the e2e jobs for the changed paths. Pushes
 and merge groups are planned the same way; a push to `main` that only repeats a tested pull request run
 skips the covered jobs.
 
+### What narrows the selection
+
+Every doubt still selects everything. A comment line in Rust names nothing. Each narrowing gives up something (#3205):
+
+| Change | Selects | Not run | Still catches it |
+|---|---|---|---|
+| a file under a crate's `tests/` or `benches/` | that crate and the crates that name its path; no kind job for it | the dependents' tests, which do not compile it | a path built from parts that the plan cannot read: the nightly |
+| a script, doc or `packages/protocol` file that crates name | the readers: a test's crate alone, a source's crate and dependents | other crates' tests | a path a crate builds from parts without the file name: the nightly |
+| a documentation path | readers of its full path only | a reader that joins the file name | `documentation_is_not_read.rs`, the nightly |
+| `scripts/ci/ci-kind-checks.txt` | every kind shard | the Rust workspace, Firefox, WebKit, `prod`, `policy`, `compose`, `local` | the push to `main` (e2e), the nightly |
+
 ## E2E by changed path
 
 `scripts/ci/ci-e2e-map.txt` maps paths to the kind jobs (`core`, `provisioning`, `auth2`, ...), `prod`,
 `policy`, `compose`, `local` and the web client browsers. A pull request runs what its paths need, in
 Chromium. Main, the nightly, a dispatch, a release and the `run-e2e` label run everything.
 [Declare a kind check](kube-e2e.md#declare-a-kind-check) explains how checks are split between jobs.
+
+## Build reuse
+
+`e2e images` compiles the e2e suites beside the release builds. It uploads the binaries as the artifact
+`e2e-bin-<hash of the compile inputs>` (3 days). A later run with the same inputs takes them from a run of
+`main` or of its own branch and only builds the images. A nightly or dispatched run always compiles.
+`scripts/ci/e2e-bin-reuse.sh` lists the inputs.
+
+The Actions cache holds 10 GB. On each push to `main`, `ci complete` deletes the entries a newer lockfile
+superseded (`scripts/ci/ci-cache-prune.sh`).
 
 ## Draft pull requests
 

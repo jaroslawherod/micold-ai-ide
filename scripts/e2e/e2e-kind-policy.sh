@@ -32,6 +32,7 @@ trap 'exit_rc=$?; rm -rf "$secrets"; outside_down "$CLUSTER"; finish_run "$exit_
 
 say "creating kind cluster $CLUSTER without a CNI (deploy/kind/policy.yaml)"
 kind create cluster --name "$CLUSTER" --config "$ROOT/deploy/kind/policy.yaml"
+kind_mirror_docker_hub "$CLUSTER" || exit 1
 
 say "installing Calico with the pod range of the cluster"
 helmfile_sync policy "kind-$CLUSTER" "$NS" -l tier=cluster

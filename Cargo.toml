@@ -132,8 +132,6 @@ debug = "line-tables-only"
 # optimised in debug and test builds so the tests measure the bound, not the compiler's settings.
 [profile.dev.package.micold-daemon]
 opt-level = 1
-[profile.dev.package.micold-orchestrator]
-opt-level = 1
 [profile.dev.package.alacritty_terminal]
 opt-level = 2
 # The saved-history encoding is micold-core's, and it runs inside the same stop bound. On one core,

@@ -1,9 +1,10 @@
-// #3247 US1, US3 (T014): the coordinator's settings view and its approval before a merge, with the keyboard,
-// with touch on a phone, as an operator and as a viewer, against the fake backend. That the runtime merges
+// #3247 US1-US3 (T014, T024): the coordinator's settings view, a task's settings dialog and the approval before
+// a merge, with the keyboard, with touch on a phone, as an operator and as a viewer, against the fake backend.
+// That the runtime merges
 // by the value is `crates/micold-orchestrator/tests/hold_and_first/settings_e2e.rs`.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addProject, createCoordinator, openAllSessions, provisionMock, signInToDesk, withCoordinatorSettings } from "./helpers";
+import { addProject, boardTask, createCoordinator, openAllSessions, provisionMock, pushChange, signInToDesk, withCoordinatorSettings } from "./helpers";
 
 const WIDE = { width: 1280, height: 900 };
 const PHONE = { width: 390, height: 844 };
@@ -14,6 +15,8 @@ const option = (page: Page, value: "default" | "required" | "not_required") => p
 const source = (page: Page) => page.getByTestId("coordinator-approval-source");
 const confirmDialog = (page: Page) => page.getByTestId("approval-confirm");
 const autoFix = (page: Page) => page.getByRole("switch", { name: "Fix failed checks and conflicts automatically" });
+const taskDialog = (page: Page) => page.getByTestId("task-settings-dialog");
+const taskOption = (page: Page, value: "default" | "required" | "not_required") => page.getByTestId(`task-setting-approval-${value}`);
 
 async function desk(page: Page, size = WIDE) {
   await page.setViewportSize(size);
@@ -112,6 +115,23 @@ test("a viewer reads the values and changes none", async ({ page }) => {
   });
 });
 
+// A task past To do: on a phone its column takes a press too, the longest way to its settings.
+test("a task's settings open and its approval is set with the keyboard in three presses (SC-004)", async ({ page }) => {
+  await desk(page);
+  await pushChange(page, boardTask("a", "ci", 0));
+  await press(page, page.getByTestId("coordinator-tab-kanban"));
+  await press(page, page.getByTestId("task-settings-a"));
+  await expect(taskDialog(page)).toContainText("Task settings: task a");
+  await expect(taskOption(page, "default")).toBeChecked();
+  await expect(taskOption(page, "default")).toHaveText("Default (Required)");
+  await axe(page, "task-settings-dialog");
+  await press(page, taskOption(page, "required"), "Space");
+  await expect(taskOption(page, "required")).toBeChecked();
+  await expect(page.getByTestId("task-setting-approval-source")).toHaveText("Set for this task.");
+  await press(page, page.getByTestId("task-settings-close"));
+  await expect(taskDialog(page)).toHaveCount(0);
+});
+
 test("adding a project to a coordinator that merges without approval asks, and names it (US3 3)", async ({ page }) => {
   await desk(page);
   await mergesWithoutApproval(page);
@@ -160,5 +180,24 @@ test.describe("on a touch phone", () => {
     await expect(option(page, "not_required")).toBeChecked();
     await page.getByTestId("desk-view-back").tap();
     await expect(page.getByTestId("coordinator-settings")).toHaveCount(0);
+  });
+
+  test("a task's approval is set after four taps, inside the window", async ({ page }) => {
+    await desk(page, PHONE);
+    await pushChange(page, boardTask("a", "ci", 0));
+    await page.getByTestId("desk-menu").tap();
+    await page.getByTestId("desk-open-board").tap();
+    await page.locator('[data-testid$="-show-ci"]').tap();
+    await page.getByTestId("task-settings-a").tap();
+    await insideWindow(taskDialog(page), PHONE.width);
+    for (const value of ["default", "required", "not_required"] as const) await insideWindow(taskOption(page, value), PHONE.width);
+    await axe(page, "task-settings-dialog");
+    await taskOption(page, "not_required").tap();
+    await insideWindow(confirmDialog(page), PHONE.width);
+    await page.getByTestId("approval-confirm-confirm").tap();
+    await expect(confirmDialog(page)).toHaveCount(0);
+    await expect(taskOption(page, "not_required")).toBeChecked();
+    await page.getByTestId("task-settings-close").tap();
+    await expect(taskDialog(page)).toHaveCount(0);
   });
 });

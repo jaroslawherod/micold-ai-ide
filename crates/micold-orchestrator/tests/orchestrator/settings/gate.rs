@@ -16,7 +16,7 @@ use crate::merge_gate::{Before, Hub};
 const C1: Of<'static> = Of::Coordinator("c1");
 
 /// The automatic merge of pull request `number`, whose value came from `source`.
-fn auto_merged(number: u64, source: &str) -> String {
+pub(super) fn auto_merged(number: u64, source: &str) -> String {
     format!(
         "micold item.merged repo#{number}@h1 setting: approval before merge is off source={source}"
     )
@@ -82,7 +82,7 @@ fn during(w: &World, hub: &Arc<Hub>, method: &str, then: &dyn Fn()) -> Vec<Strin
 
 /// Runs the gate with `then` called once, after the claim of `task` and before its send. No request
 /// goes to GitHub there, so the hook is the clock that the send reads for the claim's age.
-fn after_claim(w: &World, hub: &Arc<Hub>, task: &str, then: &dyn Fn()) -> Vec<String> {
+pub(super) fn after_claim(w: &World, hub: &Arc<Hub>, task: &str, then: &dyn Fn()) -> Vec<String> {
     let ran = Cell::new(false);
     let clock = || {
         if !ran.get() && claimed(w, task) {

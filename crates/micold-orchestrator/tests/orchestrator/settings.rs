@@ -5,6 +5,7 @@
 
 mod agents;
 mod gate;
+mod overrides;
 mod requests;
 
 use std::collections::BTreeSet;

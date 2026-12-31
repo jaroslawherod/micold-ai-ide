@@ -12,8 +12,8 @@ model: opus
 supervised: false
 worktree_branch: task-4388f0b7
 started: 2026-12-30
-phase: M1
-next_step: "M1: T014, T015, then verify, review, PR (see handover)"
+phase: M2
+next_step: "M2: ui-review, rerun Playwright specs, open the PR (see handover)"
 prs:
   - pr: 3264
     purpose: design
@@ -21,18 +21,19 @@ prs:
     merge: 9e5f311bcec41e705393e4cfc06f5b15d4489cab
   - pr: 3293
     purpose: milestone M1
-    state: open
+    state: merged
+    merge: 68b7bd0e3ba3ebfa785bc05d0613750b5649591f
 milestones:
   - id: M1
     tasks: T001-T015
     tier: full
     deliverable: "An owner sets on a coordinator's settings view whether its merges need approval, and merge, board and agents follow it"
-    state: running
+    state: done
   - id: M2
     tasks: T016-T025
     tier: full
     deliverable: "An owner sets one task's approval from a button on its card, and required holds for linked tasks"
-    state: queued
+    state: running
   - id: M3
     tasks: T026-T031
     tier: full
@@ -354,6 +355,196 @@ tasks:
       - gate: sandbox-real-runtime
         status: excluded
         reason: no sandbox code changed
+  - id: T016
+    unit: M2
+    model: sonnet
+    effort: high
+    executes: autopilot-worker
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "green at 86fa635dd: fmt, clippy -D warnings; core coordination_settings 45; orchestrator settings, merge_gate, store_migrations, board, ws_board_contract, queue 274; settings_e2e 3; client coordination and i18n 818"
+      - gate: client-e2e
+        status: excluded
+        reason: no visible change in this task
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
+  - id: T017
+    unit: M2
+    model: sonnet
+    effort: high
+    executes: autopilot-worker
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "green at 86fa635dd: fmt, clippy -D warnings; core coordination_settings 45; orchestrator settings, merge_gate, store_migrations, board, ws_board_contract, queue 274; settings_e2e 3; client coordination and i18n 818"
+      - gate: client-e2e
+        status: excluded
+        reason: no visible change in this task
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
+  - id: T018
+    unit: M2
+    model: sonnet
+    effort: high
+    executes: autopilot-worker
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "green at 86fa635dd: fmt, clippy -D warnings; core coordination_settings 45; orchestrator settings, merge_gate, store_migrations, board, ws_board_contract, queue 274; settings_e2e 3; client coordination and i18n 818"
+      - gate: client-e2e
+        status: excluded
+        reason: no visible change in this task
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
+  - id: T019
+    unit: M2
+    model: sonnet
+    effort: high
+    executes: autopilot-worker
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "green at 86fa635dd: fmt, clippy -D warnings; core coordination_settings 45; orchestrator settings, merge_gate, store_migrations, board, ws_board_contract, queue 274; settings_e2e 3; client coordination and i18n 818"
+      - gate: client-e2e
+        status: excluded
+        reason: no visible change in this task
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
+  - id: T020
+    unit: M2
+    model: sonnet
+    effort: high
+    executes: autopilot-worker
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "green at 86fa635dd: fmt, clippy -D warnings; core coordination_settings 45; orchestrator settings, merge_gate, store_migrations, board, ws_board_contract, queue 274; settings_e2e 3; client coordination and i18n 818"
+      - gate: client-e2e
+        status: excluded
+        reason: no visible change in this task
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
+  - id: T021
+    unit: M2
+    model: sonnet
+    effort: high
+    executes: autopilot-worker
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "green at 86fa635dd: fmt, clippy -D warnings; core coordination_settings 45; orchestrator settings, merge_gate, store_migrations, board, ws_board_contract, queue 274; settings_e2e 3; client coordination and i18n 818; packages/protocol tests 551, protocol and client typecheck"
+      - gate: client-e2e
+        status: excluded
+        reason: no visible change in this task
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
+  - id: T022
+    unit: M2
+    model: sonnet
+    effort: high
+    executes: autopilot-worker
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "green at 86fa635dd: fmt, clippy -D warnings; core coordination_settings 45; orchestrator settings, merge_gate, store_migrations, board, ws_board_contract, queue 274; settings_e2e 3; client coordination and i18n 818"
+      - gate: client-e2e
+        status: excluded
+        reason: no visible change in this task
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
+  - id: T023
+    unit: M2
+    model: sonnet
+    effort: high
+    executes: autopilot-worker
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "green at 86fa635dd: fmt, clippy -D warnings; core coordination_settings 45; orchestrator settings, merge_gate, store_migrations, board, ws_board_contract, queue 274; settings_e2e 3; client coordination and i18n 818"
+      - gate: client-e2e
+        status: run
+        result: "coordinator-settings, coordinator-auto-fix, coordinator-approval: 31 passed, 1 skipped (real orchestrator); chromium only"
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
+  - id: T024
+    unit: M2
+    model: sonnet
+    effort: high
+    executes: autopilot-worker
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "green at 86fa635dd: fmt, clippy -D warnings; core coordination_settings 45; orchestrator settings, merge_gate, store_migrations, board, ws_board_contract, queue 274; settings_e2e 3; client coordination and i18n 818"
+      - gate: client-e2e
+        status: run
+        result: "coordinator-settings, coordinator-auto-fix, coordinator-approval: 31 passed, 1 skipped (real orchestrator); chromium only"
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
+  - id: T025
+    unit: M2
+    model: sonnet
+    effort: high
+    executes: autopilot-worker
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "green at 86fa635dd: fmt, clippy -D warnings; core coordination_settings 45; orchestrator settings, merge_gate, store_migrations, board, ws_board_contract, queue 274; settings_e2e 3; client coordination and i18n 818"
+      - gate: client-e2e
+        status: run
+        result: "coordinator-settings, coordinator-auto-fix, coordinator-approval: 31 passed, 1 skipped (real orchestrator); chromium only"
+      - gate: full-workspace
+        status: excluded
+        reason: CI runs it
+      - gate: sandbox-real-runtime
+        status: excluded
+        reason: no sandbox code changed
 decisions:
   - id: D1
     phase: spec
@@ -482,9 +673,41 @@ reviews:
     snapshot: "cbbbe4d8c86ec5ed6702c3b12ccb111ca961b57a:b1179b489367833816ee8afa2da7e08157dc5c6d"
     head: 4ac3837f66ca60faa70fda0cf241e4de88e969e1
     verdict: "CLEAN: 2 MINOR, both fixed in tasks.md only"
+  - review: Review A M2
+    round: 1
+    scope: M2
+    snapshot: "c55e749f42b54bc6f87f49a6e4139df6cbe0f9eb:d3e711d3469442f2f2c6690bb65d0604016724a6"
+    head: 86fa635ddfce2fe0eccfe9ec03c2602ad0256ae2
+    verdict: "CHANGES: 1 MAJOR, 2 MINOR (F1 and F3 fixed; F2 declined)"
+  - review: Review A M2
+    round: 2
+    scope: M2
+    snapshot: "abfc80e9699422cfcfc0a6fc6d56445d4c522922:c483d05741c0da77980d9ebfd9c2bbccc99ea6d4"
+    head: c483d05741c0da77980d9ebfd9c2bbccc99ea6d4
+    verdict: "CLEAN: scoped round 2 (sonnet)"
+  - review: Review B M2
+    round: 1
+    scope: M2
+    snapshot: "abfc80e9699422cfcfc0a6fc6d56445d4c522922:c483d05741c0da77980d9ebfd9c2bbccc99ea6d4"
+    head: 398699fb972713f6b25dc87e4c2b123117f109de
+    verdict: "CHANGES: 3 MAJOR, 2 MINOR (all fixed or recorded)"
+  - review: Review B M2
+    round: 2
+    scope: M2
+    snapshot: "56f07596a8ee663b5dc262c0b50fdbb1399b182f:398699fb972713f6b25dc87e4c2b123117f109de"
+    head: 641336247d796d67afc7e87c4e42bf6da9635df9
+    verdict: "MINOR-ONLY: cycle-log wording, fixed"
 declined: []
 handover: |
-  Part 5: T001-T013 done and ticked (T009 verified: orchestrator settings 45 passed). Branch pushed, draft PR open. Next: T014, T015 (docs in b2770d0d9), then verify, review, PR ready. Never merge.
+  M2: T016-T025 done, committed and pushed. Scoped checks green (fmt, platform imports, clippy -D warnings, targeted
+  Rust and client tests). Review A (rounds 1-2) and Review B (rounds 1-2) recorded and clean. No PR yet.
+  Left, in order: (1) ui-review skill (visual-change.sh exits 0; screens: card Settings button and marks, task dialog
+  `task-settings` in e2e/visual/screens.ts, lift confirmation, coordinator settings view; recorded R-CARD-1 deviation;
+  chromium only; screenshots outside the repo); (2) rebuild dist-mock and rerun coordinator-settings,
+  coordinator-auto-fix and coordinator-approval specs (not rerun since 86fa635dd moved the dialog into BoardPane);
+  (3) merge origin/main, open the draft PR (tasks/pr.md, `Refs #3247`; name the R-CARD-1 deviation and drift-M2.md's
+  Deviations), record the PR number. Never merge or enable auto-merge.
+  Declined: Review A F2 (auto-fix failure shows only in the dialog, as for the board's other dialogs).
 escalation: None.
 followups: []
 phase_times:
@@ -508,6 +731,11 @@ phase_times:
     started_at: "2026-12-30T11:29:46Z"
     ended_at: "2026-12-30T13:13:53Z"
     wall_seconds: 6247
+  - phase: M1
+    kind: work
+    started_at: "2026-12-30T13:13:53Z"
+    ended_at: "2026-12-31T12:20:20Z"
+    wall_seconds: 83187
 tokens:
   - phase: spec
     kind: unit
@@ -1138,4 +1366,424 @@ tokens:
     wall_s: 136916
     tool_calls: 335
     rebuilds: 4
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: self
+    input: 400
+    cache_read: 45711745
+    cache_write: 1117835
+    output: 87245
+    cost_eq: 7243469
+    wall_s: 83019
+    tool_calls: 214
+    rebuilds: 5
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Milestone M2 3247 part 2 [a07444]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 48
+    cache_read: 2398131
+    cache_write: 147716
+    output: 26738
+    cost_eq: 558196
+    wall_s: 8176
+    tool_calls: 57
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Milestone M2 3247 [a19b24]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 40
+    cache_read: 1325709
+    cache_write: 225316
+    output: 18390
+    cost_eq: 506206
+    wall_s: 7587
+    tool_calls: 43
+    rebuilds: 1
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Write failing tests T005 and T006 [a240eb]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 48
+    cache_read: 2556437
+    cache_write: 163085
+    output: 41775
+    cost_eq: 668423
+    wall_s: 26552
+    tool_calls: 46
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "T014 M1 3247 e2e tests [a2cca2]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 48
+    cache_read: 1496757
+    cache_write: 103665
+    output: 18265
+    cost_eq: 370630
+    wall_s: 478
+    tool_calls: 37
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Review A M1 3247 [a3a56b]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 36
+    cache_read: 1576713
+    cache_write: 134051
+    output: 18658
+    cost_eq: 418561
+    wall_s: 31525
+    tool_calls: 23
+    rebuilds: 1
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Implement T009 and T010 [a501c7]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 56
+    cache_read: 3463269
+    cache_write: 185049
+    output: 46568
+    cost_eq: 810534
+    wall_s: 2302
+    tool_calls: 42
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Implement T009 setter and preview [a5c106]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 36
+    cache_read: 962926
+    cache_write: 84989
+    output: 27208
+    cost_eq: 338605
+    wall_s: 2906
+    tool_calls: 25
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Resolve origin/main merge for 3247 [a5f84c]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 32
+    cache_read: 880411
+    cache_write: 75596
+    output: 11097
+    cost_eq: 238053
+    wall_s: 654
+    tool_calls: 22
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "M2 T018-T020 orchestrator store [a67c27]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 48
+    cache_read: 2307639
+    cache_write: 151666
+    output: 29846
+    cost_eq: 569624
+    wall_s: 2351
+    tool_calls: 43
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Milestone M1 3247 part 4 [a6b681]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 56
+    cache_read: 1749491
+    cache_write: 80454
+    output: 14092
+    cost_eq: 346033
+    wall_s: 33490
+    tool_calls: 32
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Milestone M1 3247 part 3 [a7e4f7]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 14
+    cache_read: 223153
+    cache_write: 55158
+    output: 7079
+    cost_eq: 126672
+    wall_s: 25638
+    tool_calls: 14
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "M1 orchestrator A: migration and store [a7fa11]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 68
+    cache_read: 2474216
+    cache_write: 109805
+    output: 35394
+    cost_eq: 561716
+    wall_s: 5976
+    tool_calls: 48
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Milestone M1 3247 part 5 [a82d24]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 26
+    cache_read: 699545
+    cache_write: 67382
+    output: 8472
+    cost_eq: 196568
+    wall_s: 33902
+    tool_calls: 17
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Milestone M1 3247 part 2 [a8a900]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 44
+    cache_read: 1931413
+    cache_write: 152101
+    output: 17802
+    cost_eq: 472322
+    wall_s: 25506
+    tool_calls: 33
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "M1 client B: marks and confirmations [a9e8e4]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 92
+    cache_read: 3942659
+    cache_write: 136474
+    output: 40798
+    cost_eq: 768940
+    wall_s: 3950
+    tool_calls: 63
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "M2 T016-T017 core groups [aa8eca]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 54
+    cache_read: 2430210
+    cache_write: 137833
+    output: 59759
+    cost_eq: 714161
+    wall_s: 2132
+    tool_calls: 38
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "general-purpose [aad044]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 20
+    cache_read: 500127
+    cache_write: 83806
+    output: 7524
+    cost_eq: 192410
+    wall_s: 33107
+    tool_calls: 25
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Review B M1 3247 [aaffb0]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 18
+    cache_read: 416511
+    cache_write: 78988
+    output: 7070
+    cost_eq: 175754
+    wall_s: 31623
+    tool_calls: 15
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Milestone M1 3247 [ab18aa]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 50
+    cache_read: 2949892
+    cache_write: 34931
+    output: 14025
+    cost_eq: 408828
+    wall_s: 4158
+    tool_calls: 28
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "M2 T018-T020 implement from map [ab9b6a]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 32
+    cache_read: 1069048
+    cache_write: 106005
+    output: 26503
+    cost_eq: 371958
+    wall_s: 2537
+    tool_calls: 28
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Milestone M1 3247 part 6 [ab9bad]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 12
+    cache_read: 193891
+    cache_write: 60030
+    output: 2982
+    cost_eq: 109349
+    wall_s: 38237
+    tool_calls: 7
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "M1 client A: API layer, settings view [ac807b]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 74
+    cache_read: 3448628
+    cache_write: 160624
+    output: 61343
+    cost_eq: 852432
+    wall_s: 556
+    tool_calls: 57
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Write T015 user guide docs [ad7619]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 24
+    cache_read: 582416
+    cache_write: 74803
+    output: 10379
+    cost_eq: 203664
+    wall_s: 25638
+    tool_calls: 20
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 2246
+    cache_read: 116798161
+    cache_write: 6554715
+    output: 1190425
+    cost_eq: 26828827
+    wall_s: 668196
+    tool_calls: 1600
+    rebuilds: 18
+    review_rounds: "10"
+  - phase: M1
+    kind: model
+    unit: "model:haiku-5-5"
+    model_name: haiku-5-5
+    effort_level: -
+    executes: -
+    input: 132
+    cache_read: 6195752
+    cache_write: 302444
+    output: 79317
+    cost_eq: 1394347
+    wall_s: 24347
+    tool_calls: 85
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 212
+    cache_read: 7104579
+    cache_write: 1065763
+    output: 186745
+    cost_eq: 2976598
+    wall_s: 74933
+    tool_calls: 203
+    rebuilds: 7
+    review_rounds: -
+  - phase: M1
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 1902
+    cache_read: 103497830
+    cache_write: 5186508
+    output: 924363
+    cost_eq: 22457882
+    wall_s: 568916
+    tool_calls: 1312
+    rebuilds: 11
     review_rounds: -
