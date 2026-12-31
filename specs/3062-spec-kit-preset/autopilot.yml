@@ -245,7 +245,7 @@ reviews:
 declined: []
 handover: |
   Done: tasks.md (52 tasks, milestones M1 and M2), speckit-analyze run and fixed. Checklists all ticked. PR title and body are in /tmp/scratch-3062/.
-  Next: the orchestrator runs the tasks review with /tmp/scratch-3062/tasks-review-1-prompt.txt (opus); a unit records the verdict
+  Next: the orchestrator runs the tasks review (round 1, snapshot 114e4ecb969690294e2d4ea651d1cec2dfde4288:1700792248ea6d734a59d11ace1c27878212ccd8) with /tmp/scratch-3062/tasks-review-1-prompt.txt (opus); a unit records the verdict
   and fixes what it finds; then the orchestrator opens the design PR.
 escalation: None.
 followups: []
