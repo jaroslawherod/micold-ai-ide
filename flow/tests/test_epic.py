@@ -273,6 +273,14 @@ class Check(Case):
         said = self.body(self.tasks()[0])
         self.assertIn("## Acceptance\n\n- It does 1\n- It does 2\n- Tests: test_1\n", said)
 
+    def test_a_comment_mark_in_code_is_text(self):
+        written = "- It writes `<!--` first\n- It does 2 <!-- why -->\n- It writes `-->` last"
+        self.set_plan(section([milestone(1)]).replace("- It does 1", written))
+        self.sealed()
+        self.ran("issues", EPIC)
+        said = self.body(self.tasks()[0])
+        self.assertIn("## Acceptance\n\n- It writes `<!--` first\n- It does 2\n- It writes `-->` last\n", said)
+
     def test_every_fault_stands_in_one_answer(self):
         self.set_plan(section([milestone(1, goal="", tests=[])]))
         code, said = self.call("check", EPIC)

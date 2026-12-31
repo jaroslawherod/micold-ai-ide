@@ -11,7 +11,7 @@ from .worktrees import GitFailed, Worktree
 # The refs of the default branch of `origin`, in the order they are asked; `HEAD` is what a clone says it is.
 DEFAULT_REFS = ("refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remotes/origin/master")
 _HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
-_MILESTONE = re.compile(r"^(M\d+[a-z]?)\b\s*[—–:-]*\s*(.*)$")
+_MILESTONE = re.compile(r"^(M\d+(?:[a-z]\d*)*)\b\s*[—–:-]*\s*(.*)$")  # M1, M4c1, M5e6a
 _TASK = re.compile(r"^\s*- \[([ xX-])\] (T\d+[a-z]?)(?!\w)")
 
 

@@ -564,11 +564,15 @@ cat > "$d/g/tasks.md" <<'MD'
 - [ ] T001a One more
 - [-] T002 Withdrawn
 - [ ] T003 Three
+- [ ] T004 Four
 ## Milestones
 ### M1 — Lettered
 - **Tasks**: T001–T003
+### M1a2 — Numbered after its letter
+- **Tasks**: T004
 MD
 check "brief: a range holds its lettered task and not its withdrawn one" 0 '^ok$' bash -c "out=\$('$B' milestone '$d/g' M1); grep -q '^## Tasks of M1 (3 of 3)' <<<\"\$out\" && grep -q 'T001a One more' <<<\"\$out\" && ! grep -q 'Withdrawn\|Not found' <<<\"\$out\" && echo ok"
+check "brief: a milestone id with a number after its letter" 0 '^## Tasks of M1a2 \(1 of 1\)' "$B" milestone "$d/g" M1a2
 check "brief: section stops at a sibling heading" 0 '^ok$' bash -c "out=\$('$B' section '$d/f/spec.md' 'User Story 1'); grep -q 'click opens' <<<\"\$out\" && ! grep -q 'Story 2' <<<\"\$out\" && echo ok"
 check "brief: items by ID" 0 '^- \*\*SC-001' "$B" items "$d/f/spec.md" FR-002 SC-001
 check "brief: missing item fails" 1 'not found.*FR-009' "$B" items "$d/f/spec.md" FR-009

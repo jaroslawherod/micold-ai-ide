@@ -70,6 +70,13 @@ class Milestones(unittest.TestCase):
         self.assertEqual(self.states(answer), [("M1", "merged"), ("M2", "merged"), ("M3", "open")])
         self.assertEqual((answer["next"], answer["closing"]), ("M3", "M3"))
 
+    def test_a_number_after_the_letter_is_part_of_the_id(self):
+        more = "".join(f"\n### {one} — Refunds\n\n- **Tasks**: T00{at}\n- **Deliverable**: a refund.\n"
+                       for at, one in enumerate(("M1a2", "M5e6a"), 4))
+        answer = self.read(1, 2, more=more, tasks=task(4) + task(5))
+        self.assertEqual(self.states(answer), [("M1", "merged"), ("M2", "open"), ("M1a2", "open"), ("M5e6a", "open")])
+        self.assertEqual(answer["milestones"][1]["goal"], "the cart can be paid.")
+
     def test_some_tasks_ticked_is_part(self):
         answer = self.read(1)
         self.assertEqual(self.states(answer), [("M1", "part"), ("M2", "open")])

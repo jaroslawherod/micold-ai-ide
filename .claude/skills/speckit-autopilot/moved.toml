@@ -34,6 +34,12 @@ files = [
 ]
 
 [[own-step]]
+why = "This repository's measurement of the preset against today's skill (#3062 FR-024, comparison.md), which a person runs over both kinds of runs; no step and no run calls it."
+files = [
+    "scripts/autopilot/compare-runs.py",
+]
+
+[[own-step]]
 why = "Also a script of this repository's CI (scripts/ci/diff-coverage.py)."
 files = [
     "scripts/autopilot/lcov_diff.py",
@@ -159,7 +165,6 @@ files = [
     "scripts/autopilot/branch-start.sh",
     "scripts/autopilot/brief.py",
     "scripts/autopilot/checkpoint.sh",
-    "scripts/autopilot/compare-runs.py",
     "scripts/autopilot/context-hook.py",
     "scripts/autopilot/context.py",
     "scripts/autopilot/diff-class.sh",

@@ -32,7 +32,7 @@ The table is what `scripts/autopilot/compare-runs.py scripts/tests/fixtures/comp
 ## Baseline: what it covers and what it does not
 
 - **Features (5):** #2903, #2905, #3218, #3229, #3230, the finished feature runs whose ledgers have rows for the clarify or specify, plan, tasks and milestone phases with all four kinds. #3218, #3229 and #3230 also posted the same sums on their issue.
-- **Left out of the features:** #2414 (milestone rows only), #2449 (the last milestone and the close only), #2632 (one milestone and the close only) would count a part of a run as a whole one. #2996 has no split by kind in its rows.
+- **Left out of the features:** #2414 (milestone rows only), #2449 (the last milestone and the close only), #2632 (one milestone and the close only) would count a part of a run as a whole one. #2996 has no split by kind in its rows. #2904 is finished (PR #3165), but its ledger ends at the open pull request: its milestone rows (phase `implement`) add 5 279 output tokens to those of the tasks phase and hold 18 tool calls of the milestone unit, so it too would count a part of a run as a whole one.
 - **Bugs: none.** No `bug` run of the skill has its tokens recorded: the ledger of a bug is not committed, and the issues of the finished `bug` runs that were looked at (searched on GitHub for `Tokens` in comments of closed `flow:bug` issues) say not measured, not tracked or unknown.
 - **One `bugfix` run (#2726)** is the only run of a fix with numbers. Its review rounds were not recorded. It is not a `bug` run: `bugfix` patches a specification.
 - So a `bug` task on the board has no baseline of its own flow. The next boardless bug run after the move (SC-007) can give one: record its `Tokens:` line here.

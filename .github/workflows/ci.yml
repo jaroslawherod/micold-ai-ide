@@ -1323,11 +1323,11 @@ jobs:
       # #2476: the completeness check of a documentation-only change. Every file a touched spec
       # directory, skill or agent requires is still there; it judges no wording and takes seconds.
       # Its own cases first, as for the gates below. Pull requests only: a push to main was checked.
-      # #2913: here because this job has no path gate: a pattern goes stale by a move of files no suite is selected for.
       # #3062: what moved from the autopilot skill to flow/ exists once. Here because a change of documentation alone
       # (the skill, docs/) skips the `shell suites` job, and a second copy is such a change. Its cases are in it.
       - name: What moved to the flow framework has one copy
         run: scripts/tests/autopilot-moved.test.sh
+      # #2913: here because this job has no path gate: a pattern goes stale by a move of files no suite is selected for.
       - name: The CI path patterns check's own cases
         run: scripts/tests/check-ci-paths.test.sh
       - name: Every path pattern CI uses matches a tracked file

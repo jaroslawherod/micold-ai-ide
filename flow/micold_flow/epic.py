@@ -20,7 +20,8 @@ PARTS = ("Goal", "Scope", "Out of scope", "Dependency order", "Risks", "Decision
 # How often a text is written again that another changed at the same time.
 WRITES = 3
 _BULLET = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(.*)")
-_COMMENT = re.compile(r"<!--.*?-->", re.S)
+# A span of code, which is text also where it holds a comment's mark, or else a comment.
+_COMMENT = re.compile(r"(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n).)+?(?<!`)\1(?!`)|<!--.*?-->", re.S)
 _RULE = re.compile(r"^\s*([-*_])(?:\s*\1){2,}\s*$")
 _ITEM = re.compile(r"^\s*- \[[ xX]\] #(\d+)")
 _SEAL = re.compile(r"^<!-- plan:reviewed ([0-9a-f]{64}) -->\n?", re.M)
@@ -92,7 +93,7 @@ def _under(lines, title, level):
 def _section(lines):
     """Goal, acceptance and tests of the lines under a milestone's heading."""
     goal, lists, into, joins = [], {"Acceptance": [], "Tests": []}, None, False
-    for line in _COMMENT.sub("", "\n".join(lines)).split("\n"):
+    for line in _COMMENT.sub(lambda found: found[0] if found[1] else "", "\n".join(lines)).split("\n"):
         head = re.match(r"^\*\*(Acceptance|Tests)\*\*\s*$", line.strip())
         if head:
             into = lists[head[1]]

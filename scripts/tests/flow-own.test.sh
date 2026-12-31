@@ -30,6 +30,7 @@ stand_in scripts/checks/check-doc-set-complete.sh
 cat >"$P/scripts/ci/ci-triage.sh" <<'S'
 #!/usr/bin/env bash
 [ -z "${VERDICT:-}" ] || printf '{"pr":%s,"overall": "%s","jobs":[]}\n' "$1" "$VERDICT"
+[ "$END" = signal ] && kill -TERM $$
 exit "$END"
 S
 chmod +x "$P/scripts/ci/ci-triage.sh"
@@ -68,9 +69,13 @@ done
 step ci-triage 2 '' PR=7 VERDICT= END=2
 step ci-triage 2 '' PR=7 VERDICT=BOGUS END=0
 step ci-triage 2 'no open pull request of work' PR= VERDICT=CODE END=1
+for one in 101 127 signal; do step ci-triage 2 '' PR=7 VERDICT= "END=$one"; done
 
 g update-ref -d refs/remotes/origin/main
 step scoped-gate 2 'no merge base' END=0
+# The real completeness check: without a merge base it is the script that says it cannot run.
+cp "$ROOT/scripts/checks/check-doc-set-complete.sh" "$P/scripts/checks/"
+step docs-check 2 'base ref unavailable|no merge base' END=0
 
 checked() { # <name> <want-exit> <want-regex> <arg...>
   local name="$1" want="$2" re="$3"; shift 3
