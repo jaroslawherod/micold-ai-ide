@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 #[path = "stand_in_build.rs"]
 pub mod stand_in_build;
 
-use micold_core::platform::settings::FakeSettingsStore;
+use micold_core::platform::settings::{FakeSettingsStore, Settings};
 use micold_core::sessions::session::{AiCli, Session, SessionId, SessionLocation, TerminalMode};
 use micold_core::sessions::terminal_history::{HistorySnapshot, HistoryStore};
 use micold_core::workspaces::project::{Availability, Project};
@@ -196,9 +196,15 @@ fn catalog_in(
         worktree_names: BTreeMap::new(),
         ..Default::default()
     };
+    // Environment-include off: the default sources `~/.bashrc`, and a machine without one (a
+    // worker pod, #3260) logs a warning at every session start.
+    let settings = Settings {
+        env_include_enabled: false,
+        ..Settings::default()
+    };
     Catalog::load(
         Box::new(store(workspace)),
-        Box::new(FakeSettingsStore::new()),
+        Box::new(FakeSettingsStore::loaded(settings)),
     )
 }
 

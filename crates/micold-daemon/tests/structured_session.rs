@@ -216,14 +216,11 @@ fn a_structured_launch_forwards_subagent_text() {
     state
         .start_session(t, LaunchMode::Fresh)
         .expect("terminal starts");
-    // A terminal session gets the variable only as it inherits it from the test's own environment.
-    let inherited = match std::env::var("CLAUDE_CODE_FORWARD_SUBAGENT_TEXT") {
-        Ok(value) => format!("CLAUDE_CODE_FORWARD_SUBAGENT_TEXT={value}\n"),
-        Err(_) => "CLAUDE_CODE_FORWARD_SUBAGENT_TEXT\n".to_string(),
-    };
+    // A session's environment is explicit (#2175): the variable is unset in a terminal session,
+    // also when the test's own environment has it (a worker pod's, #3260).
     assert_eq!(
         record(dir, "forward-record"),
-        inherited,
+        "CLAUDE_CODE_FORWARD_SUBAGENT_TEXT\n",
         "a terminal session is launched as before"
     );
     assert!(state.stop_session(t));
