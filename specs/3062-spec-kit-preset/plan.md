@@ -206,7 +206,7 @@ three engines; **T** `scripts/tests`.
 | Requirement | Where | Tests | Milestone |
 |---|---|---|---|
 | FR-001 | 1 | F: bundle, index, `show` and answers of `light` against recorded ones from before; O: the suites of #3060 and #3061 unchanged | M1 |
-| FR-002 | 1, 3 | F: for each flow the walk of `next` equals `show --flow`; no other name; the end of Implement for each flow, with and without `plan:file`, first and after each of `returned red`, `changes`, `conflict` and `merged`: `report_done` only for `plan` without the label; O and B below | M1 to M3 |
+| FR-002 | 1, 3 | F: for each flow the walk of `next` equals `show --flow`; no other name; the end of Implement for each flow, with and without `plan:file`, first and after each of `returned red`, `changes`, `conflict` and `merged`: `report_done` only for `plan` without the label; `answered` with a prompt or skill step in hand and no stop gives it its whole time again, is refused for a command, a review or nothing in hand; with no flow chosen the answer asks for `flow <name>`, never `report_done`; O and B below | M1 to M3 |
 | FR-003 | preset.md, *Labels* | F: the text of `choose-flow` has each label and contradiction of the spec's table (read from spec.md); O: flow label over type label, a contradiction asked once with no plan before the answer, label written | M1 |
 | FR-004, FR-007 | 5 | F: `milestones` over lists with none, one, all merged and one added; O: design, two milestones, one issue; next one only after the hand-off, with auto-start on; one added on the way; a hand-off given up | M2 |
 | FR-005, FR-006 | 2; R12 | F: order and conditions of each action; F: each point of the old rubrics is in the new one or in R12's list; O | M1 to M3 |
@@ -214,7 +214,7 @@ three engines; **T** `scripts/tests`.
 | FR-009 | 6 | F: `rerun` over counts (flaky: first yes, second no; CI trouble: two yes, third no), commits, a lower limit, an owner's go-ahead, a check that is no Actions job; O: each class; a red `bug` whose check is run again, whose worker then reports the pull request with `report_pr` and is in CI again, never `report_done`; CI trouble to the board's limit; a report that reads the old failure | M1 |
 | FR-010 | 2 | F: `test_general.py` | M1 |
 | FR-011 | 2 | F: no skill, one missing, all missing: every name in one answer; O: refused start with the same text; B | M1 |
-| FR-012 | 1 | F: mistakes for flow names, `copy` of a preset's step; O: `get_project_flow` equals `show --json` | M1 |
+| FR-012 | 1 | F: mistakes for flow names, `skip` or an unconditional `replace` of `open-pr` under a preset with named flows, `copy` of a preset's step; O: `get_project_flow` equals `show --json` | M1 |
 | FR-013 | 2 | F: passed work kept over a new visit, a deleted journal and a changed document; O: a design whose worker gets a new pod | M2 |
 | FR-014 | 3, 4 | C: view and `missing` before and after the choice; O: a report with only the own flow's steps passed; W, B | M1 |
 | FR-015 | 4 | W, B | M1 |
@@ -252,6 +252,7 @@ spec asks what the owner sees. Each test is run once with its behaviour taken aw
 Why two: FR-020 needs the switch in its own pull request behind a release. All else ships together: a preset without `design` would send features nowhere, and
 without M4 the moved rubrics would exist twice on `main` (a link is set in the same commit as the move of each file, from M1 on). The feature flow's one milestone for each pull
 request is departed from as in #3060 and #3061, since the owner asks for few. Each milestone has its own commits, cheap checks and reviews A and B on the branch.
+In [tasks.md](tasks.md) a milestone is one pull request, so M1 to M4 above are the four stages of its M1, and M5 is its M2.
 
 **After PR 2** (owner's stack): one bug and one feature on the board and one bug or chore in a cloud thread; M5 itself is the feature milestone run after the move (SC-007). Their rows and the
 conclusion go into `comparison.md` in a last pull request of documents, which also closes the spec. The issue stays open until then.

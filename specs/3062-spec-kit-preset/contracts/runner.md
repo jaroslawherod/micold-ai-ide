@@ -22,7 +22,9 @@ today's answers word for word.
 | a step with `of` is given and files are uncommitted | the line that `check` and `review` have today |
 | `done` or `verdict clean` of a step with `of` | refused while files are uncommitted; else passed, and the commit to make now: `git commit --allow-empty` with the trailer `Micold-Flow-Passed: <step> <digest>` |
 
-**No pull request** holds when all of these do:
+**No flow chosen** (`flow` in the journal is `default` under a preset with named flows, for example after a lost journal): the answer is neither line above but the call `flow <name>`, as at `choose-flow`; `report_done` is never asked then.
+
+**No pull request** holds when a flow is chosen and all of these do:
 
 1. `returned` in the journal is null: a task that came back has a pull request, whatever steps this visit gave.
 2. Each step of `open-pr` with part `default` fails its condition for `flow` or for `labels`. A condition for `paths` does not count: a pull request without such a file is still one.

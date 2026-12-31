@@ -73,8 +73,8 @@ As [bundle.md](../../3060-project-flows/contracts/bundle.md) with: `format` 2; `
 | | `review-chore` | chore | r | 60 | correctness; for documents alone truth and completeness | tasks/docs-only.md |
 | | `review-milestone` | milestone | r | 60 | conformance to the milestone, its documents and the constitution | rubrics/conformance.md |
 | | `review-documents` | design | r | 60 | the documents together: truth, completeness, no product code | tasks/close.md, 4 |
-| | `review-epic` | plan | r | 60 | rubric epic-plan, read where the plan stands. With `$MICOLD_FLOW_PROGRAM` set it reads by `epic read <n>` and ends its answer with `Read: <digest>` | rubrics/epic-plan.md |
-| | `seal-epic` | plan | p | 30 | `epic seal <n> --reviewed <digest>` with the digest that the reviewer named. Refused because the text is another one: `failed`, then `git commit --allow-empty` and `next`, which gives `review-epic` again | new |
+| | `review-epic` | plan | r | 60 | rubric epic-plan, read where the plan stands. With `$MICOLD_FLOW_PROGRAM` set it reads by `epic read <n>` and ends its answer with `Read: <digest>` (a plan in a file: `epic read` names the file, which it reads) | rubrics/epic-plan.md |
+| | `seal-epic` | plan | p | 30 | `epic seal <n> --reviewed <digest>` with the digest that the reviewer named (a plan in a file: `epic seal <n>`, without `--reviewed`). Refused because the text is another one: `failed`, then `git commit --allow-empty` and `next`, which gives `review-epic` again | new |
 | open-pr | `open-flow-pr` | all but plan | p | 30 | title and text; asks `milestones` once more in `milestone` | tasks/pr.md |
 | | `open-flow-pr` | plan, label `plan:file` | p | 30 | the same | |
 | on-red | `triage-red` | all | p | 120 | class first, by the verdict of a project's step before it when there is one; then code, `rerun` or the coordinator | tasks/red-ci.md, ci.md |
