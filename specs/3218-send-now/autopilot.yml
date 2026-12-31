@@ -30,6 +30,9 @@ prs:
     purpose: M3
     state: merged
     sha: 963900a12
+  - pr: 3317
+    purpose: close
+    state: open
 milestones:
   - id: M1
     pr: 3241
@@ -386,6 +389,12 @@ reviews:
     scope: design
     snapshot: "b2d5bc018e35a13a350801ea4adff40eaa5adeab:10ef95fc61f8f1e89f10eaa4c1a7de94729d0662"
     head: 2f97c6b8d89b2c525d9fbe6709c491388e0f6d7d
+    verdict: "MINOR-ONLY: 1 MINOR, fixed"
+  - review: Close review
+    round: 2
+    scope: "3317"
+    snapshot: "7a0a11fa888a7910cc436ea18d9f472c1a413eff:c44dba1b3324237efe1ecd7510bf411c46c515d6"
+    head: 55e16e3f6cb2059184c38f0c8e2e256bc51356a7
     verdict: "MINOR-ONLY: 1 MINOR, fixed"
 declined:
   - milestone: close
