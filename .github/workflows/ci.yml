@@ -1003,8 +1003,14 @@ jobs:
           key: d15dd7a929bea33cff4ecfb2160c0bda6f84f3096fbe3d44da50ccff59f9648c # TEMPORARY, to measure (#3207)
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Compile the daemon (plain and with the e2e hook), the fakes and the e2e suites in the builder image
-        if: steps.reuse.outcome != 'success'
-        run: scripts/e2e/e2e-images.sh compile
+        run: |
+          # TEMPORARY (#3207): the old sequential compile and the new one, on one runner, from the same target dir.
+          git fetch -q --depth=1 origin main && git show FETCH_HEAD:scripts/e2e/e2e-images.sh > scripts/e2e/ab-sequential.sh
+          nproc; lscpu | grep -E 'Model name|Thread|Core'
+          [ ! -d target-e2e-images ] || cp -a target-e2e-images "$RUNNER_TEMP/target-before"
+          start=$(date +%s); bash scripts/e2e/ab-sequential.sh compile; echo "AB sequential $(($(date +%s) - start))s"
+          sudo rm -rf target-e2e-images e2e-bin; mv "$RUNNER_TEMP/target-before" target-e2e-images
+          start=$(date +%s); scripts/e2e/e2e-images.sh compile; echo "AB parallel $(($(date +%s) - start))s"
       - name: Pack the binaries for later runs
         if: steps.reuse.outcome != 'success'
         run: |
