@@ -32,10 +32,15 @@
 # Selection:
 #   crates       changed workspace crates plus their reverse dependencies (path dependencies, dev included).
 #                Whole workspace: any micold-rust path outside a crate (Cargo.lock, Cargo.toml, toolchain,
-#                clippy.toml, .cargo/**, deploy/**, ...) or a build.rs in a crate. A path only the shell
-#                suites read (scripts/**, site/**, evals/**, .claude/**, docs/user-guide/**, docs/admin-guide/**) selects no
-#                crate unless a file under crates/ names it or its file name (#2463). flow/** selects the two
-#                crates whose tests read it, micold-core and micold-orchestrator (#3060).
+#                clippy.toml, .cargo/**, deploy/**, ...) or a build.rs in a crate.
+#                A file under a crate's tests/ or benches/ (#3205) selects that crate and the crates that name its
+#                path, not the dependents: they do not compile it. A source that names it does bring its dependents.
+#                A path the shell suites or some crate read (scripts/**, site/**, evals/**, .claude/**, docs/user-guide/**,
+#                docs/admin-guide/**, packages/protocol/**) selects only the crates whose files name it or its file name
+#                (#2463, #3205), by the same rule for a test and a source; named outside every crate: the workspace.
+#                A comment line of a .rs file names nothing.
+#                A `micold-docs` path counts by its full path alone (documentation_is_not_read.rs holds crates to that).
+#                flow/** selects the two crates whose tests read it, micold-core and micold-orchestrator (#3060).
 #   run_lint     crates is not empty.   run_mutants: a .rs file changed.
 #   client.jest  changed files under apps/client/{src,app,tests}, for `jest --findRelatedTests`; "*" for
 #                config, packages/** or the pnpm files. client.e2e: changed spec files only when nothing
@@ -51,6 +56,7 @@
 #                dispatch, `CI_PLAN_E2E_FULL` (the `run-e2e` label) and every doubt; else the targets scripts/ci/ci-e2e-map.txt
 #                names for the changed paths (kube-e2e shards, prod, policy, compose, local) and chromium alone.
 #                A changed twin of a full-set check (scripts/ci/ci-kind-checks.txt) also selects the check's full-set shard (#2943).
+#                A change to that list itself selects every kube-e2e shard, which is all it decides (#3205).
 #                `breakage` (#2852) is no job: the `core` shard also runs the seeded chart breakages.
 #   full         forced, an event that is neither a pull request, a merge group nor a push, a .github/workflows or .github/actions
 #                change, a change to the scripts that make the plan, or any doubt.
@@ -177,16 +183,96 @@ suite_list=()
 changed_crates=()
 notes=()
 unknown=()
+leaf_crates=()
+kind_checks=false
+declare -A test_only=() followed=() refs_to=() refs_own=()
 
 add_suite() { suite_list+=("$1"); }
-# crate_reads <path>: a file under crates/ at the head names the path or its file name (a doubt is a yes).
+# dir_of <crate>: its directory.
+dir_of() { local row name dir; for row in "${crate_rows[@]}"; do IFS=$'\t' read -r name dir _ <<<"$row"; [ "$name" != "$1" ] || printf '%s' "$dir"; done; }
+# is_test <path> <crate dir>: a file of the crate that only its test and bench targets compile.
+is_test() { case "$1" in "$2"/tests/* | "$2"/benches/*) return 0 ;; esac; return 1; }
+# The greps below read crates/ of the head from a copy: `git grep <rev>` took half a second a call, and there is one or two
+# per path (#3205). head_tree makes it once; call it outside `$( )` so that its failure ends the plan.
+head_tree() {
+  [ ! -d "$work/head/crates" ] || return 0
+  mkdir -p "$work/head/crates" || full_plan "cannot copy crates/"
+  ! git cat-file -e "$head:crates" 2>/dev/null \
+    || git archive "$head" crates 2>/dev/null | tar -x -C "$work/head" 2>/dev/null || full_plan "cannot copy crates/"
+  # A comment reads nothing (documentation_is_not_read.rs's rule), and mentions of test files are common in them.
+  find "$work/head/crates" -name '*.rs' -exec sed -i -E '/^[[:space:]]*\/\//d' {} + || full_plan "cannot copy crates/"
+}
+# grep_head <grep args>: in that copy. Fails when the grep itself fails (no match is no failure).
+grep_head() {
+  (cd "$work/head" && grep -rI "$@")
+  [ "$?" -le 1 ]
+}
+# reads <file under crates/>: the file takes part in the change. A test brings its crate (and who names it), a source its crate
+# and the dependents (`built`), a file of no crate the workspace.
+reads() {
+  local c
+  c="$(owner "$1")"
+  if [ -z "$c" ]; then whole_rust=true; built=true; notes+=("$1 is in no crate")
+  elif is_test "$1" "$(dir_of "$c")"; then
+    # A test of a crate outside the daemon-runtime set (micold-e2e) is built into the kind jobs.
+    [ "$(git check-attr micold-daemon-runtime -- "$1")" = "$1: micold-daemon-runtime: set" ] || built=true
+    test_file "$1" "$c"
+  else changed_crates+=("$c"); built=true
+  fi
+}
+# test_file <path> <crate>: #3205. Its crate alone, plus every file that names it: another crate by `<crate dir>/tests/...`
+# (`#[path]`, include_str!, a joined path), the crate's own sources by `../tests/...`. A name of a directory covers its files,
+# a name of a .rs file its siblings too (nested modules).
+test_file() {
+  [ -z "${followed[$1]:-}" ] || return 0
+  followed[$1]=1
+  leaf_crates+=("$2")
+  local dir base rel own hits="" line file ref
+  head_tree
+  dir="$(dir_of "$2")"
+  base="${dir##*/}"
+  rel="$base/${1#"$dir"/}"
+  own="${1#"$dir"/}"
+  # One grep per crate, however many of its test files changed.
+  if [ -z "${refs_to[$2]+set}" ]; then
+    refs_to[$2]="$(grep_head -oE -e "$base/(tests|benches)[A-Za-z0-9_./-]*" crates)" || full_plan "grep failed"
+    if [ -d "$work/head/$dir/src" ]; then
+      refs_own[$2]="$(grep_head -ohE -e '\.\./(tests|benches)/[A-Za-z0-9_./-]*' "$dir/src")" || full_plan "grep failed"
+    fi
+  fi
+  hits="${refs_to[$2]}"
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    file="${line%%:*}"; ref="${line##*:}"
+    [[ "$file" != "$dir"/* ]] || continue
+    while [[ "$ref" == *[./] ]]; do ref="${ref%?}"; done
+    case "$ref" in *.rs) ref="${ref%/*}" ;; esac
+    [[ "$rel" != "$ref"* ]] || reads "$file"
+  done <<<"$hits"
+  hits="${refs_own[$2]:-}"
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    ref="${line##*../}"
+    case "$ref" in *.rs) ref="${ref%/*}" ;; esac
+    [[ "$own" != "$ref"* ]] || { changed_crates+=("$2"); built=true; }
+  done <<<"$hits"
+}
+# crate_reads <path>: take in the files under crates/ that name the path or its file name (a doubt is a yes).
 crate_reads() {
   # The full path counts anywhere under crates/. The bare file name (a join of segments) counts only in
-  # Rust sources: a fixture or README that says "SKILL.md" reads nothing (#2570).
-  git grep -qF -e "$1" "$head" -- crates 2>/dev/null
-  [ "$?" -ne 1 ] && return 0
-  git grep -qF -e "$(basename -- "$1")" "$head" -- 'crates/*.rs' 2>/dev/null
-  [ "$?" -ne 1 ]
+  # Rust sources: a fixture or README that says "SKILL.md" reads nothing (#2570). Documentation counts by full
+  # path alone (#3205): documentation_is_not_read.rs fails a source that reads it.
+  local hits more="" file
+  head_tree
+  hits="$(grep_head -lF -e "$1" crates)" || full_plan "grep failed"
+  if ! is "$1" micold-docs; then
+    more="$(grep_head -lF --include='*.rs' -e "${1##*/}" crates)" || full_plan "grep failed"
+  fi
+  while IFS= read -r file; do
+    [ -n "$file" ] || continue
+    notes+=("$file names $1")
+    reads "$file"
+  done < <(printf '%s\n%s\n' "$hits" "$more" | sort -u)
 }
 
 for p in "${paths[@]}"; do
@@ -197,8 +283,9 @@ for p in "${paths[@]}"; do
   case "$p" in .github/workflows/* | .github/actions/*) full_plan "CI configuration changed: $p" ;; esac
   # The scripts that decide what runs (#2578): a change to one is judged by nothing but a full run.
   case "$p" in
-    scripts/ci/ci-plan.sh | scripts/ci/ci-plan-select.sh | scripts/ci/ci-main-base.sh | scripts/ci/classify-change.sh | scripts/ci/ci-complete-verdict.sh | scripts/ci/ci-kube-shards.json | scripts/ci/ci-kind-checks.txt)
+    scripts/ci/ci-plan.sh | scripts/ci/ci-plan-select.sh | scripts/ci/ci-main-base.sh | scripts/ci/classify-change.sh | scripts/ci/ci-complete-verdict.sh | scripts/ci/ci-kube-shards.json)
       full_plan "CI plan changed: $p" ;;
+    scripts/ci/ci-kind-checks.txt) kind_checks=true ;;
   esac
 
   if is "$p" micold-docs; then placed=true; fi
@@ -208,7 +295,13 @@ for p in "${paths[@]}"; do
     placed=true
     case "$(basename -- "$p")" in
       build.rs) whole_rust=true; notes+=("build script $p selects the whole workspace") ;;
-      *) changed_crates+=("$c") ;;
+      *)
+        if is_test "$p" "$(dir_of "$c")"; then
+          built=false
+          test_file "$p" "$c"
+          # The tests of micold-e2e are the kind suites: only a daemon-runtime crate's test floors nothing.
+          if ! $built && is "$p" micold-daemon-runtime; then test_only[$p]=1; fi
+        else changed_crates+=("$c"); fi ;;
     esac
   elif is "$p" micold-rust; then
     placed=true
@@ -236,8 +329,7 @@ for p in "${paths[@]}"; do
     case "$p" in
       apps/client/* | ci/*) ;;
       flow/*) changed_crates+=("micold-core" "micold-orchestrator") ;;
-      scripts/* | site/* | evals/* | .claude/* | docs/user-guide/* | docs/admin-guide/*)
-        if crate_reads "$p"; then whole_rust=true; notes+=("a crate names $p"); fi ;;
+      scripts/* | site/* | evals/* | .claude/* | docs/user-guide/* | docs/admin-guide/* | packages/protocol/*) crate_reads "$p" ;;
       *) whole_rust=true ;;
     esac
   fi
@@ -275,11 +367,12 @@ if $whole_rust; then
 else
   changed_json="$(printf '%s\n' "${changed_crates[@]:-}" | sed '/^$/d' | jq -R . | jq -s 'unique')" \
     || fail "cannot list changed crates"
+  leaf_json="$(printf '%s\n' "${leaf_crates[@]:-}" | sed '/^$/d' | jq -R . | jq -s 'unique')" || fail "cannot list test crates"
   sel_json="$(jq -R 'split("\t") | {name: .[0], deps: ((.[2] // "") | split(",") | map(select(. != "")))}' \
-      <"$work/crates.tsv" | jq -s --argjson changed "$changed_json" '
+      <"$work/crates.tsv" | jq -s --argjson changed "$changed_json" --argjson leaf "$leaf_json" '
       . as $pk
       | def step: . as $s | ($s + [$pk[] | select(any(.deps[]; IN($s[]))) | .name]) | unique;
-      $changed | until(. == step; step)')" || fail "cannot compute reverse dependencies"
+      ($changed | until(. == step; step)) + $leaf | unique')" || fail "cannot compute reverse dependencies"
 fi
 n_crates="$(jq 'length' <<<"$sel_json")" || fail "cannot count crates"
 
@@ -345,6 +438,8 @@ else
     hit=false
     for t in $(map_targets "$p"); do hit=true; e2e_target[$t]=1; done
     $hit && continue
+    # #3205: no binary is built from a test file of a daemon-runtime crate, so it floors nothing.
+    [ -z "${test_only[$p]:-}" ] || continue
     # The crates and the manifests are both sets: they floor at `core`; a path only the kube set holds (chart, harness) at all.
     if is "$p" micold-daemon-runtime; then
       e2e_target[core]=1
@@ -368,6 +463,9 @@ else
       done
     done
   done <"$here/ci-kind-checks.txt"
+  if $kind_checks; then
+    for t in $KUBE_SHARDS breakage; do e2e_target[$t]=1; done
+  fi
   # #2830: the listener suite runs in two parts (shards `listener` and `listener2`); a map line names `listener` for both.
   [ -z "${e2e_target[listener]:-}" ] || e2e_target[listener2]=1
   # The breakages run in the `core` shard (#2852).

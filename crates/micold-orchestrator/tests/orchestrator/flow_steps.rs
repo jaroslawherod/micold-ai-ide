@@ -720,6 +720,9 @@ async fn a_report_that_github_does_not_answer_stores_nothing_and_can_be_repeated
 #[tokio::test(flavor = "multi_thread")]
 async fn a_success_waits_for_the_refused_pull_requests_that_it_names() {
     let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    // Two coordinators and a worker for each case below: when an earlier pod is given back is not what this is
+    // about, and a start must not depend on it (#3333).
+    stand.places(6);
     let mut ws = stand.api.client().await;
     let other = create(&mut ws, 7, "docs", &[A]).await;
     runtime_when(&mut ws, &other, |v| v["state"] == "running").await;
