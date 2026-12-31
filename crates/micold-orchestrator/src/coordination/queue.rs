@@ -15,7 +15,7 @@ use micold_core::coordination::message::{pointer_text, MessageKind, MessageStore
 use micold_core::coordination::queue::{
     capacity_free_for, covered, judge, Candidate, Looked, Room, StartRefusal, Task,
 };
-use micold_core::coordination::settings::InForce;
+use micold_core::coordination::settings::{CoordinatorSettings, InForce};
 use micold_core::coordination::task_flow::ContextIssue;
 use micold_core::coordination::task_steps::StepsView;
 use micold_core::coordination::unit::{StoredUnit, UnitState};
@@ -275,17 +275,24 @@ fn overridden_by(
     live: &[(CoordinatorRecord, Option<RuntimeRow>)],
     loaded: &Loaded,
 ) -> OverriddenBy {
-    let own_approval = live.iter().filter(|(c, _)| {
-        let own = loaded.settings.get(c.id.as_str());
-        own.is_some_and(|own| own.approval.is_some()) && c.projects.iter().any(|p| p == project)
-    });
-    OverriddenBy {
-        approval: own_approval
+    let having = |has: fn(&CoordinatorSettings) -> bool| {
+        live.iter()
+            .filter(|(c, _)| {
+                let own = loaded.settings.get(c.id.as_str());
+                own.is_some_and(has) && c.projects.iter().any(|p| p == project)
+            })
             .map(|(c, _)| SettingCoordinator {
                 id: c.id.to_string(),
                 name: c.name.clone(),
             })
-            .collect(),
+            .collect()
+    };
+    OverriddenBy {
+        approval: having(|own| own.approval.is_some()),
+        max_ci_bounces: having(|own| own.max_ci_bounces.is_some()),
+        auto_start: having(|own| own.auto_start.is_some()),
+        max_waiting_in_plan: having(|own| own.max_waiting_in_plan.is_some()),
+        review_reminder_hours: having(|own| own.review_reminder_hours.is_some()),
     }
 }
 
@@ -300,8 +307,12 @@ pub(super) fn in_force<T>(value: InForce<T>) -> SettingInForce<T> {
 /// The values in force for `t` and their sources, as an agent reads them (#3247); none once it
 /// ended.
 fn task_values(t: &StoredTask, loaded: &Loaded) -> Option<Value> {
-    t.is_open()
-        .then(|| json!({ "approval": in_force(loaded.approval_of(t)) }))
+    t.is_open().then(|| {
+        json!({
+            "approval": in_force(loaded.approval_of(t)),
+            "max_ci_bounces": in_force(loaded.task_pace(t).max_ci_bounces),
+        })
+    })
 }
 
 /// What the controls of the settings of `t` show (#3247, FR-018); none once it ended.
@@ -327,7 +338,18 @@ fn task_settings(t: &StoredTask, loaded: &Loaded) -> Option<TaskSettingsRow> {
             }
         }
     };
-    Some(TaskSettingsRow { approval })
+    let own = loaded.pace_in_force(&t.task.coordinator, &t.task.project);
+    let limit = loaded.task_pace(t).max_ci_bounces;
+    let max_ci_bounces = TaskSettingRow {
+        choice: t.settings.max_ci_bounces,
+        in_force: limit.value,
+        source: limit.source,
+        default: in_force(own.max_ci_bounces),
+    };
+    Some(TaskSettingsRow {
+        approval,
+        max_ci_bounces: Some(max_ci_bounces),
+    })
 }
 
 /// The reports of `t` that were not accepted and stand (#3061).
@@ -392,6 +414,7 @@ pub(super) fn board_value(coordinator: &str, project: &str, loaded: &Loaded) -> 
         .cloned()
         .unwrap_or_default();
     let pace = loaded.project_pace(project);
+    let own = loaded.pace_in_force(coordinator, project);
     json!({
         "project": project,
         "phases": phases,
@@ -405,7 +428,13 @@ pub(super) fn board_value(coordinator: &str, project: &str, loaded: &Loaded) -> 
             "max_waiting_in_plan": pace.max_waiting_in_plan,
         },
         "require_approval": !loaded.approval_off().contains(project),
-        "settings": { "approval": in_force(loaded.approval.in_force(coordinator, project)) },
+        "settings": {
+            "approval": in_force(loaded.approval.in_force(coordinator, project)),
+            "max_ci_bounces": in_force(own.max_ci_bounces),
+            "auto_start": in_force(own.auto_start),
+            "max_waiting_in_plan": in_force(own.max_waiting_in_plan),
+            "review_reminder_hours": in_force(own.review_reminder_hours),
+        },
         "global_cap": { "n": held.active(), "limit": loaded.board.global_cap },
     })
 }

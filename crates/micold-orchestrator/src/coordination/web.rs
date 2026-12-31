@@ -35,6 +35,12 @@ impl Coordinating {
         Ok(answer)
     }
 
+    /// A value of a setting changed, so other tasks may start now (#3247). **Blocking.**
+    pub(crate) fn capacity_changed(&self) {
+        let (store, daemons) = (&self.coordination, &*self.daemons);
+        super::queue::capacity_changed(store, daemons, &self.handle, false, false);
+    }
+
     /// `list_children`: a page of the workers of `coordinator`, those of the sessions `prompting`
     /// marked as waiting on the user. **Blocking.**
     pub(crate) fn children(

@@ -7,7 +7,9 @@ use micold_core::coordination::coordinator::CoordinatorError;
 use micold_core::coordination::settings::approval::{
     apply, preview, ApprovalChange, ApprovalPreview,
 };
-use micold_core::coordination::settings::{resolve, Approval, CoordinatorSetting};
+use micold_core::coordination::settings::{
+    resolve, Approval, CoordinatorSetting, CoordinatorSettings, InForce,
+};
 use micold_core::coordination::unit::CoordinatorId;
 use micold_core::fleet::store::CoordinatorStore as _;
 use micold_core::platform::client_api::messages::{
@@ -19,6 +21,7 @@ use micold_core::platform::protocol::messages::CoordinatorCallError;
 use super::board_store::Loaded;
 use super::holds::stored;
 use super::operations::Asker;
+use super::queue::{in_force, internal};
 use crate::coordination::messages::Pointer;
 use crate::coordination::service::CoordinationService;
 use crate::trackers::tokens::TokenFailure;
@@ -91,6 +94,68 @@ impl Loaded {
     }
 }
 
+/// The values of the pace that `own` holds, each under its setting's name.
+pub(super) fn pace_values(
+    own: &CoordinatorSettings,
+) -> [(&'static str, Option<CoordinatorSetting>); 4] {
+    use CoordinatorSetting as Value;
+    [
+        (
+            "max_ci_bounces",
+            own.max_ci_bounces.map(Value::MaxCiBounces),
+        ),
+        ("auto_start", own.auto_start.map(Value::AutoStart)),
+        (
+            "max_waiting_in_plan",
+            own.max_waiting_in_plan.map(Value::MaxWaitingInPlan),
+        ),
+        (
+            "review_reminder_hours",
+            own.review_reminder_hours.map(Value::ReviewReminderHours),
+        ),
+    ]
+}
+
+/// Puts `value` of the setting `name` of the pace into `own`; `None` removes it.
+fn put_pace(own: &mut CoordinatorSettings, name: &str, value: Option<CoordinatorSetting>) {
+    use CoordinatorSetting as Value;
+    match (name, value) {
+        ("max_ci_bounces", Some(Value::MaxCiBounces(n))) => own.max_ci_bounces = Some(n),
+        ("max_ci_bounces", _) => own.max_ci_bounces = None,
+        ("auto_start", Some(Value::AutoStart(on))) => own.auto_start = Some(on),
+        ("auto_start", _) => own.auto_start = None,
+        ("max_waiting_in_plan", Some(Value::MaxWaitingInPlan(n))) => {
+            own.max_waiting_in_plan = Some(n);
+        }
+        ("max_waiting_in_plan", _) => own.max_waiting_in_plan = None,
+        ("review_reminder_hours", Some(Value::ReviewReminderHours(n))) => {
+            own.review_reminder_hours = Some(n);
+        }
+        ("review_reminder_hours", _) => own.review_reminder_hours = None,
+        _ => {}
+    }
+}
+
+/// One setting of a coordinator: its `value`, and what `of` gives per project.
+fn coordinator_setting<T>(
+    value: Option<T>,
+    projects: &[String],
+    of: impl Fn(&str) -> InForce<T>,
+) -> CoordinatorSettingRow<T> {
+    let in_project = |project: &String| {
+        let shown = in_force(of(project));
+        SettingInProject {
+            project: project.clone(),
+            in_force: shown.in_force,
+            source: shown.source,
+        }
+    };
+    CoordinatorSettingRow {
+        value,
+        projects: projects.iter().map(in_project).collect(),
+    }
+}
+
 /// What [`CoordinatorRow::settings`] says of coordinator `id`, which may use `projects`.
 pub(super) fn settings_row(
     id: &str,
@@ -98,31 +163,24 @@ pub(super) fn settings_row(
     loaded: &Loaded,
 ) -> CoordinatorSettingsRow {
     let own = loaded.settings.get(id).cloned().unwrap_or_default();
-    let approval = projects.iter().map(|project| {
-        let value = loaded.approval.in_force(id, project);
-        SettingInProject {
-            project: project.clone(),
-            in_force: value.value,
-            source: value.source,
-        }
-    });
-    let auto_fix = projects.iter().map(|project| {
-        let value = resolve(None, own.auto_fix, None, true);
-        SettingInProject {
-            project: project.clone(),
-            in_force: value.value,
-            source: value.source,
-        }
-    });
+    let pace = |project: &str| loaded.pace_in_force(id, project);
     CoordinatorSettingsRow {
-        approval: CoordinatorSettingRow {
-            value: own.approval,
-            projects: approval.collect(),
-        },
-        auto_fix: CoordinatorSettingRow {
-            value: own.auto_fix,
-            projects: auto_fix.collect(),
-        },
+        approval: coordinator_setting(own.approval, projects, |project| {
+            loaded.approval.in_force(id, project)
+        }),
+        auto_fix: coordinator_setting(own.auto_fix, projects, |_| {
+            resolve(None, own.auto_fix, None, true)
+        }),
+        max_ci_bounces: coordinator_setting(own.max_ci_bounces, projects, |p| {
+            pace(p).max_ci_bounces
+        }),
+        auto_start: coordinator_setting(own.auto_start, projects, |p| pace(p).auto_start),
+        max_waiting_in_plan: coordinator_setting(own.max_waiting_in_plan, projects, |p| {
+            pace(p).max_waiting_in_plan
+        }),
+        review_reminder_hours: coordinator_setting(own.review_reminder_hours, projects, |p| {
+            pace(p).review_reminder_hours
+        }),
     }
 }
 
@@ -219,6 +277,82 @@ impl CoordinationService {
         self.messages_changed();
         self.outbox.park(self.now(), told?);
         Ok(Err(shown))
+    }
+
+    /// A user sets or removes the value `name` of the pace of `coordinator`
+    /// (`set_coordinator_setting`). **Blocking.**
+    pub fn set_coordinator_value(
+        &self,
+        actor: &str,
+        coordinator: &str,
+        name: &str,
+        value: Option<CoordinatorSetting>,
+    ) -> Result<CoordinatorRow, TokenFailure> {
+        let mut changed = false;
+        let row = self.change_coordinator(coordinator, |b, now| {
+            let Some(own) = b.settings.get_mut(coordinator) else {
+                return;
+            };
+            let held = |own: &CoordinatorSettings| {
+                let found = pace_values(own).into_iter().find(|(n, _)| *n == name);
+                found.and_then(|(_, value)| value)
+            };
+            let before = held(own);
+            put_pace(own, name, value);
+            if held(own) == before {
+                return;
+            }
+            changed = true;
+            let text = |value: Option<CoordinatorSetting>| {
+                value.map_or("none".into(), CoordinatorSetting::value_text)
+            };
+            let detail = format!(
+                "setting={name} before={} after={}",
+                text(before),
+                text(value)
+            );
+            b.audit(actor, COORDINATOR_SETTING_SET, coordinator, &detail, now);
+        })?;
+        if changed {
+            let bumped = self.queue_env().queue.bump_capacity();
+            bumped.map_err(|error| TokenFailure::Store(error.to_string()))?;
+            self.messages_changed();
+        }
+        Ok(row)
+    }
+
+    /// A user sets or removes the own limit of failed attempts of the open task `task`
+    /// (`set_task_setting`). **Blocking.**
+    pub fn set_task_max_ci_bounces(
+        &self,
+        actor: &str,
+        task: &str,
+        value: Option<u32>,
+    ) -> Result<(TaskRow, Option<Pointer>), CoordinatorCallError> {
+        let env = self.queue_env();
+        let mut changed = false;
+        let told = stored(&env, |b| {
+            Asker::User.open(b.task(task))?;
+            let Some(t) = b.tasks.iter_mut().find(|t| t.task.id == task) else {
+                return Ok(());
+            };
+            let before = std::mem::replace(&mut t.settings.max_ci_bounces, value);
+            if before != value {
+                changed = true;
+                let text = |v: Option<u32>| v.map_or("none".to_owned(), |v| v.to_string());
+                let detail = format!(
+                    "setting=max_ci_bounces before={} after={}",
+                    text(before),
+                    text(value)
+                );
+                b.audit(actor, TASK_SETTING_SET, task, &detail, env.now);
+            }
+            Ok(())
+        });
+        if changed && told.is_ok() {
+            env.queue.bump_capacity().map_err(internal)?;
+        }
+        self.changed_by_user(task, told)
     }
 
     /// What `change` reaches as the values are now (`preview_approval`); nothing is changed.

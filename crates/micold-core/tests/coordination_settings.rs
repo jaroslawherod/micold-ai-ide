@@ -1219,6 +1219,7 @@ mod api {
                     source: Source::Coordinator,
                 },
             },
+            max_ci_bounces: None,
         };
         let coordinator = json!({"in_force": "required", "source": {"level": "coordinator"}});
         assert_eq!(
@@ -1240,6 +1241,7 @@ mod api {
                 id: "c1".into(),
                 name: "api".into(),
             }],
+            ..OverriddenBy::default()
         };
         assert_eq!(
             serde_json::to_value(overridden).unwrap(),
@@ -1252,7 +1254,11 @@ mod api {
                 "approval": {"value": "not_required", "projects": [{"project": "a",
                     "in_force": "not_required", "source": {"level": "coordinator"}}]},
                 "auto_fix": {"projects": [{"project": "a", "in_force": true,
-                    "source": {"level": "installation"}}]}}});
+                    "source": {"level": "installation"}}]},
+                "max_ci_bounces": {"value": 4, "projects": []},
+                "auto_start": {"projects": []},
+                "max_waiting_in_plan": {"projects": []},
+                "review_reminder_hours": {"projects": []}}});
         let row: CoordinatorRow = serde_json::from_value(wire.clone()).unwrap();
         assert_eq!(serde_json::to_value(row).unwrap(), wire);
     }

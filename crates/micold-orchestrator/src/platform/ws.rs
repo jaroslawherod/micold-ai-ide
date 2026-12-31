@@ -2177,25 +2177,38 @@ impl Connection {
                 if matches!(change, CoordinatorSettingChange::Approval(_)) {
                     self.owners_approval(id)?;
                 }
+                let name = change.name();
                 match change.value() {
-                    Err(choices) => invalid_setting(change.name(), choices),
+                    Err(choices) => invalid_setting(name, choices),
                     Ok(value) => {
-                        let value = value.and_then(|value| match value {
-                            CoordinatorSetting::Approval(value) => Some(value),
-                            _ => None,
-                        });
                         let actor = self.decider().0;
-                        self.token_store(id, move |s| {
-                            s.coordination
-                                .set_coordinator_setting(
-                                    &actor,
-                                    &coordinator,
-                                    value,
-                                    confirm.as_ref(),
-                                )
-                                .map(coordinator_or_outdated)
-                        })
-                        .await?
+                        if let CoordinatorSettingChange::Approval(_) = change {
+                            let value = value.and_then(|value| match value {
+                                CoordinatorSetting::Approval(value) => Some(value),
+                                _ => None,
+                            });
+                            self.token_store(id, move |s| {
+                                s.coordination
+                                    .set_coordinator_setting(
+                                        &actor,
+                                        &coordinator,
+                                        value,
+                                        confirm.as_ref(),
+                                    )
+                                    .map(coordinator_or_outdated)
+                            })
+                            .await?
+                        } else {
+                            let reply = self
+                                .token_store(id, move |s| {
+                                    s.coordination
+                                        .set_coordinator_value(&actor, &coordinator, name, value)
+                                        .map(|coordinator| ServerBody::Coordinator { coordinator })
+                                })
+                                .await?;
+                            self.capacity_changed(id).await?;
+                            reply
+                        }
                     }
                 }
             }
@@ -2210,18 +2223,35 @@ impl Connection {
                 match change.value() {
                     Err(choices) => invalid_setting(change.name(), choices),
                     Ok(value) => {
-                        let value = value.and_then(|value| match value {
-                            TaskSetting::Approval(value) => Some(value),
-                            TaskSetting::MaxCiBounces(_) => None,
-                        });
                         let actor = self.decider().0;
-                        self.messages(id, move |c| {
-                            c.told(|s| {
-                                s.set_task_setting(&actor, &task, value, confirm.as_ref())
-                                    .map(task_or_outdated)
+                        if let TaskSettingChange::Approval(_) = change {
+                            let value = value.and_then(|value| match value {
+                                TaskSetting::Approval(value) => Some(value),
+                                TaskSetting::MaxCiBounces(_) => None,
+                            });
+                            self.messages(id, move |c| {
+                                c.told(|s| {
+                                    s.set_task_setting(&actor, &task, value, confirm.as_ref())
+                                        .map(task_or_outdated)
+                                })
                             })
-                        })
-                        .await?
+                            .await?
+                        } else {
+                            let value = value.and_then(|value| match value {
+                                TaskSetting::MaxCiBounces(limit) => Some(limit),
+                                TaskSetting::Approval(_) => None,
+                            });
+                            let reply = self
+                                .messages(id, move |c| {
+                                    c.told(|s| {
+                                        s.set_task_max_ci_bounces(&actor, &task, value)
+                                            .map(|(task, told)| (ServerBody::Task { task }, told))
+                                    })
+                                })
+                                .await?;
+                            self.capacity_changed(id).await?;
+                            reply
+                        }
                     }
                 }
             }
@@ -2863,6 +2893,15 @@ impl Connection {
         if let Some(coordinating) = Arc::clone(&self.directory).coordinating() {
             coordinating.ended(session).await;
         }
+    }
+
+    /// Offers and starts what a changed value of a setting makes room for.
+    async fn capacity_changed(&self, id: u64) -> Result<(), Box<ServerMessage>> {
+        let told = self.messages(id, |c| {
+            c.capacity_changed();
+            Ok(ServerBody::Ok)
+        });
+        told.await.map(drop)
     }
 
     /// The coordinators' operations, or the refusal where there are none.

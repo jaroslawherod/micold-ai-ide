@@ -26,7 +26,8 @@ use micold_core::coordination::settings::approval::{
     ProjectValues, Shown, Waiver,
 };
 use micold_core::coordination::settings::{
-    Approval, CoordinatorSettings, InForce, TaskSettings, APPROVAL_REQUIRED, APPROVAL_WAIVED,
+    Approval, CoordinatorSetting, CoordinatorSettings, InForce, PaceInForce, TaskSettings,
+    APPROVAL_REQUIRED, APPROVAL_WAIVED,
 };
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_place::PodAt;
@@ -45,6 +46,7 @@ use super::holds::HoldNote;
 use super::messages::BOUNCE_QUESTION;
 use super::pr_watch::CALL_LIMIT;
 use super::queue_store::{json_of, Failure, HandoffGiven, SqlQueueStore, StoredTask, COLUMNS};
+use super::settings::pace_values;
 use super::settings_store::{set_in, Of};
 use super::task_flows_store::FixedFlow;
 use super::task_steps_store::{
@@ -521,9 +523,22 @@ impl Loaded {
             .values()
     }
 
+    /// What the tasks of `coordinator` in `project` get, each value with its source (#3247).
+    pub fn pace_in_force(&self, coordinator: &str, project: &str) -> PaceInForce {
+        let none = CoordinatorSettings::default();
+        let own = self.settings.get(coordinator).unwrap_or(&none);
+        own.pace(project, self.overrides.get(project), &self.installation)
+    }
+
+    /// The pace in force for `t`, each value with its source (#3247).
+    pub fn task_pace(&self, t: &StoredTask) -> PaceInForce {
+        self.pace_in_force(&t.task.coordinator, &t.task.project)
+            .with_task(&t.settings)
+    }
+
     /// The pace in force for `t` (#3247).
     pub fn pace_of(&self, t: &StoredTask) -> Pace {
-        self.project_pace(&t.task.project)
+        self.task_pace(t).values()
     }
 
     pub(crate) fn item_mut(&mut self, id: &str) -> Option<&mut Item> {
@@ -723,6 +738,14 @@ impl Loaded {
     /// Puts the auto-fix value in force of each item, its record of trouble and `now` into its facts: a
     /// change of the caller may have set another value or answered the question (#3072).
     fn refresh_facts(&mut self, now: i64) {
+        // A value of the coordinator or the task may be another one than at the load (#3247).
+        let limits = self.tasks.iter();
+        let limits = limits.map(|t| (t.task.id.clone(), self.pace_of(t).max_ci_bounces));
+        for (id, limit) in limits.collect::<Vec<_>>() {
+            if let Some(item) = self.item_mut(&id) {
+                item.max_ci_bounces = limit;
+            }
+        }
         for t in &self.tasks {
             if let Some(facts) = self.facts.get_mut(&t.task.id) {
                 let coordinator = self.settings.get(&t.task.coordinator);
@@ -2257,7 +2280,12 @@ impl SqlQueueStore {
     ) -> Result<(), sqlx::Error> {
         let required = settings.approval_required.map(|at| at.to_string());
         let waived = some_json(settings.approval_waived.as_ref())?;
-        for (setting, value) in [(APPROVAL_REQUIRED, required), (APPROVAL_WAIVED, waived)] {
+        let limit = settings.max_ci_bounces.map(|limit| limit.to_string());
+        for (setting, value) in [
+            (APPROVAL_REQUIRED, required),
+            (APPROVAL_WAIVED, waived),
+            ("max_ci_bounces", limit),
+        ] {
             let (tenant, of) = (self.tenant(), Of::Task(task));
             set_in(&mut *conn, &tenant, of, setting, value.as_deref()).await?;
         }
@@ -2432,6 +2460,15 @@ impl SqlQueueStore {
                 let value = own.approval.map(Approval::as_str);
                 let of = Of::Coordinator(id);
                 set_in(&mut *conn, &self.tenant(), of, "approval", value).await?;
+            }
+            let none = CoordinatorSettings::default();
+            let before = pace_values(was.unwrap_or(&none));
+            for ((setting, value), (_, was)) in pace_values(own).into_iter().zip(before) {
+                if value != was {
+                    let text = value.map(CoordinatorSetting::value_text);
+                    let of = Of::Coordinator(id);
+                    set_in(&mut *conn, &self.tenant(), of, setting, text.as_deref()).await?;
+                }
             }
         }
         Ok(())

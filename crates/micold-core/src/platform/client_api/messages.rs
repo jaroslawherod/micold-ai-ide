@@ -3401,6 +3401,57 @@ pub enum CoordinatorSettingChange {
         #[schemars(with = "Option<Approval>")]
         Option<String>,
     ),
+    /// How often failed checks return a task before a user is asked. A JSON value, so that another
+    /// one is answered `invalid_setting` with the range.
+    MaxCiBounces(
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(with = "Option<u32>")]
+        Option<serde_json::Value>,
+    ),
+    /// Whether queued tasks start by themselves.
+    AutoStart(
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(with = "Option<OnOff>")]
+        Option<String>,
+    ),
+    /// The most items of a project that wait in PLAN before its tasks stop starting.
+    MaxWaitingInPlan(
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(with = "Option<u32>")]
+        Option<serde_json::Value>,
+    ),
+    /// Hours in REVIEW/SHIP after which the user is reminded of a task.
+    ReviewReminderHours(
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(with = "Option<u32>")]
+        Option<serde_json::Value>,
+    ),
+}
+
+/// The choices of `auto_start`.
+#[derive(JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[allow(dead_code)]
+enum OnOff {
+    On,
+    Off,
+}
+
+/// The value of the pace setting `name` that `value` names, none without one; the error is what it
+/// can be.
+fn pace_of_wire(
+    name: &str,
+    value: Option<String>,
+) -> Result<Option<CoordinatorSetting>, Vec<&'static str>> {
+    let choices = || match name {
+        "auto_start" => vec!["on", "off"],
+        "max_waiting_in_plan" => vec!["1..100"],
+        "review_reminder_hours" => vec!["1..720"],
+        _ => vec!["1..20"],
+    };
+    value
+        .map(|text| CoordinatorSetting::parse(name, &text).ok_or_else(choices))
+        .transpose()
 }
 
 impl CoordinatorSettingChange {
@@ -3408,6 +3459,10 @@ impl CoordinatorSettingChange {
     pub fn name(&self) -> &'static str {
         match self {
             Self::Approval(_) => "approval",
+            Self::MaxCiBounces(_) => "max_ci_bounces",
+            Self::AutoStart(_) => "auto_start",
+            Self::MaxWaitingInPlan(_) => "max_waiting_in_plan",
+            Self::ReviewReminderHours(_) => "review_reminder_hours",
         }
     }
 
@@ -3416,6 +3471,13 @@ impl CoordinatorSettingChange {
         match self {
             Self::Approval(text) => {
                 Ok(approval_of(text.as_deref())?.map(CoordinatorSetting::Approval))
+            }
+            Self::AutoStart(text) => pace_of_wire(self.name(), text.clone()),
+            Self::MaxCiBounces(number)
+            | Self::MaxWaitingInPlan(number)
+            | Self::ReviewReminderHours(number) => {
+                let text = number.as_ref().map(serde_json::Value::to_string);
+                pace_of_wire(self.name(), text)
             }
         }
     }
@@ -3440,6 +3502,13 @@ pub enum TaskSettingChange {
         #[schemars(with = "Option<Approval>")]
         Option<String>,
     ),
+    /// How often failed checks return it before a user is asked. A JSON value, so that another one
+    /// is answered `invalid_setting` with the range.
+    MaxCiBounces(
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(with = "Option<u32>")]
+        Option<serde_json::Value>,
+    ),
 }
 
 impl TaskSettingChange {
@@ -3447,6 +3516,7 @@ impl TaskSettingChange {
     pub fn name(&self) -> &'static str {
         match self {
             Self::Approval(_) => "approval",
+            Self::MaxCiBounces(_) => "max_ci_bounces",
         }
     }
 
@@ -3454,6 +3524,13 @@ impl TaskSettingChange {
     pub fn value(&self) -> Result<Option<TaskSetting>, Vec<&'static str>> {
         match self {
             Self::Approval(text) => Ok(approval_of(text.as_deref())?.map(TaskSetting::Approval)),
+            Self::MaxCiBounces(number) => number
+                .as_ref()
+                .map(|number| {
+                    TaskSetting::parse(self.name(), &number.to_string())
+                        .ok_or_else(|| vec!["1..20"])
+                })
+                .transpose(),
         }
     }
 }
@@ -3496,6 +3573,18 @@ pub struct CoordinatorSettingsRow {
     /// Whether workers fix failed checks and conflicts without being asked; `value` is absent
     /// while on.
     pub auto_fix: CoordinatorSettingRow<bool>,
+    /// How often failed checks return a task before a user is asked.
+    #[serde(default)]
+    pub max_ci_bounces: CoordinatorSettingRow<u32>,
+    /// Whether queued tasks start by themselves.
+    #[serde(default)]
+    pub auto_start: CoordinatorSettingRow<bool>,
+    /// The most items of a project that wait in PLAN before its tasks stop starting.
+    #[serde(default)]
+    pub max_waiting_in_plan: CoordinatorSettingRow<u32>,
+    /// Hours in REVIEW/SHIP after which the user is reminded of a task.
+    #[serde(default)]
+    pub review_reminder_hours: CoordinatorSettingRow<u32>,
 }
 
 /// One setting of a task: what its control shows.
@@ -3517,6 +3606,9 @@ pub struct TaskSettingRow<T> {
 pub struct TaskSettingsRow {
     /// Whether its merge needs the owner's approval.
     pub approval: TaskSettingRow<Approval>,
+    /// How often failed checks return it before a user is asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_ci_bounces: Option<TaskSettingRow<u32>>,
 }
 
 /// A coordinator that has a value of its own.
@@ -3534,12 +3626,31 @@ pub struct OverriddenBy {
     /// Coordinators of the project with their own approval.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub approval: Vec<SettingCoordinator>,
+    /// Those with their own limit of failed attempts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub max_ci_bounces: Vec<SettingCoordinator>,
+    /// Those with their own automatic start.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub auto_start: Vec<SettingCoordinator>,
+    /// Those with their own number of waiting tasks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub max_waiting_in_plan: Vec<SettingCoordinator>,
+    /// Those with their own hours until a reminder.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub review_reminder_hours: Vec<SettingCoordinator>,
 }
 
 impl OverriddenBy {
     /// Nobody goes before the project.
     pub fn is_empty(&self) -> bool {
-        self.approval.is_empty()
+        let lists = [
+            &self.approval,
+            &self.max_ci_bounces,
+            &self.auto_start,
+            &self.max_waiting_in_plan,
+            &self.review_reminder_hours,
+        ];
+        lists.iter().all(|list| list.is_empty())
     }
 }
 
