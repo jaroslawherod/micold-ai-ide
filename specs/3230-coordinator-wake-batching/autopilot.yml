@@ -22,6 +22,9 @@ prs:
     purpose: M1
     state: merged
     sha: c8af68176
+  - pr: 3312
+    purpose: M2
+    state: open
 milestones:
   - id: M1
     tasks: "T001-T016"
@@ -33,7 +36,8 @@ milestones:
     tasks: "T017-T026"
     tier: full
     deliverable: "Out-of-date stuck and capacity_free leave the inbox and are not repeated (US4)"
-    state: running
+    state: in-review
+    pr: 3312
 tasks:
   - id: spec
     unit: Spec 3230
@@ -326,6 +330,18 @@ reviews:
     snapshot: "b18e91351e528f03651025a3b6bdcdace61924cc:de640b8faebceaa32d628f1d2e153eba832443b9"
     head: 815a3fb24339c9ccdd8150cce302e86f136bac5a
     verdict: "MINOR-ONLY: 1 MINOR, fixed"
+  - review: Review A
+    round: 3
+    scope: M2
+    snapshot: "de640b8faebceaa32d628f1d2e153eba832443b9:adb315e61bf19ce43780e5be4e7351427b5e8ffc"
+    head: adb315e61bf19ce43780e5be4e7351427b5e8ffc
+    verdict: CLEAN
+  - review: Review B
+    round: 3
+    scope: M2
+    snapshot: "de640b8faebceaa32d628f1d2e153eba832443b9:adb315e61bf19ce43780e5be4e7351427b5e8ffc"
+    head: adb315e61bf19ce43780e5be4e7351427b5e8ffc
+    verdict: CLEAN
 declined:
   - milestone: M1
     review: speckit-analyze
