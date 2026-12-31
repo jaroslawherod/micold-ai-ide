@@ -11,10 +11,20 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-ituxf5
 started: 2026-12-31
-phase: plan
-next_step: "Round 2 of the plan review, scoped (prompt in the scratchpad, plan-review-2-prompt.txt), then the tasks unit"
+phase: tasks
+next_step: "Run the tasks review (prompt /tmp/scratch-3062/tasks-review-1-prompt.txt, opus), then open the design PR with /tmp/scratch-3062/pr-title and pr-body"
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    tasks: T001-T047
+    tier: full
+    deliverable: "The preset on the board for bugs, chores, features and epics, and what moved from the skill exists once"
+    state: queued
+  - id: M2
+    tasks: T048-T051
+    tier: full
+    deliverable: "This repository states the preset"
+    state: queued
 tasks:
   - id: SPEC
     unit: Spec 3062
@@ -41,11 +51,21 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: scoped-gate
         status: excluded
         reason: "documents only, no code; the fresh review is its check"
+  - id: TASKS
+    unit: Tasks 3062
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: running
+    gates:
+      - gate: doc-set-and-criteria
+        status: run
+        result: "both green"
 decisions:
   - id: D1
     phase: spec
@@ -179,6 +199,18 @@ decisions:
     answer: "No, they stay boardless exceptions until M4 of #3059; both kinds of runs share the markers, held by a test"
     by: agent-resolved
     evidence: "spec.md, FR-018; plan review round 1, F4; research.md R10"
+  - id: D23
+    phase: tasks
+    question: "How are the five milestones of the plan cut?"
+    answer: "Two, one for each pull request: M1 (plan M1 to M4, four stages with their own reviews) and M2 (the switch); the comparison rows are work of the close unit"
+    by: agent-resolved
+    evidence: "tasks.md, Milestones; the owner's rule of few, large pull requests; spec FR-020"
+  - id: D24
+    phase: tasks
+    question: "What did speckit-analyze change?"
+    answer: "No test reads specs/**; the move check also runs on a change of documentation alone; removed rubric points go to rubrics/micold.md for boardless runs; flow-own.test.sh runs on flow/** changes; a token without the right to repeat counts nothing. F4 declined: T004 and T005 parse of in Phase 2, T027 adds its behaviour"
+    by: agent-resolved
+    evidence: "speckit-analyze findings C1, F1 to F7"
 reviews:
   - review: Spec review
     round: 1
@@ -204,11 +236,17 @@ reviews:
     snapshot: "84526b2bd0355e51d94abb2dea3963519771e93a:3ede7f96f77d0385fae6f0811855223016eb8bab"
     head: 41a79fc4ea7c73571c306f7161d0bd78a78edca6
     verdict: "CHANGES: 1 BLOCKER, 5 MAJOR, 2 MINOR, all fixed"
+  - review: Plan review
+    round: 2
+    scope: design
+    snapshot: "06304ff25322f9a6f6dadefd7af0b165e9410d9a:66aa5b2766791562c937f57a2ff520585afd0cda"
+    head: 7895e13a12acf3ec3671e9b3fd319d3a18579eb6
+    verdict: "MINOR-ONLY: CLEAN with 3 MINOR, all fixed, prose only"
 declined: []
 handover: |
-  Done: round 1 of the plan review found 1 BLOCKER, 5 MAJOR and 2 MINOR; all are fixed in plan.md, research.md, data-model.md and contracts/.
-  Next: the orchestrator runs round 2, scoped, with /tmp/scratch-3062/plan-review-2-prompt.txt (sonnet); a unit records the verdict,
-  fixes what it finds, and sets next_step to tasks unit.
+  Done: tasks.md (52 tasks, milestones M1 and M2), speckit-analyze run and fixed. Checklists all ticked. PR title and body are in /tmp/scratch-3062/.
+  Next: the orchestrator runs the tasks review with /tmp/scratch-3062/tasks-review-1-prompt.txt (opus); a unit records the verdict
+  and fixes what it finds; then the orchestrator opens the design PR.
 escalation: None.
 followups: []
 phase_times:

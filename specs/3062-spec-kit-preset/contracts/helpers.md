@@ -53,4 +53,4 @@ the table `ID | Milestone | Flow, effort | Depends on | Task`, and `#### <ID> <t
 4. Writes the comment (class, evidence, which repeat it is), asks for the failed job again, waits up to 2 minutes until GitHub lists a newer run of the check. Prints `report the pull request again`. Not listed: the same, with the hint that the report
    may be refused once and no other repeat is to be asked for.
 
-A check that is no job of GitHub Actions cannot be repeated: exit 1, `ask your coordinator`. The comment comes first, so a repeat that was cut off counts.
+A check that is no job of GitHub Actions cannot be repeated: exit 1, `ask your coordinator`. So does a token that may not run a job again (403); the comment of step 4 is then removed, so nothing is counted. The comment comes first, so a repeat that was cut off counts.

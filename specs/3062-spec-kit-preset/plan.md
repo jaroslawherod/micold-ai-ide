@@ -165,7 +165,7 @@ journal. Today's skill keeps its own scripts for an epic until M4 of #3059 (7); 
 
 - The six rubrics become `rubric.md` of the preset's review steps, without what names this repository; the constitution, which each of them asks for, has
   most of that already. In their old place stands a **relative link** to the new file. So the skill, its prompts and a run whose texts were read before the move
-  find them, and there is one copy. A branch from before the move has its own old files, and gets links with its next merge of `main`.
+  find them, and there is one copy. What is removed from a rubric and boardless runs rely on (`plan-drift.sh`, the gate list, the points that name this repository) goes to the skill's `rubrics/micold.md`, which its review task gives beside the linked rubric (FR-019). A branch from before the move has its own old files, and gets links with its next merge of `main`.
 - **What an epic needs stays in the skill as a listed exception** (FR-018): `plan-tasks.sh`, the epic part of `issue.sh` (`plan`, and what `done` does to the epic),
   `render_plan` of `schema.py`, `schemas/plan.yml`, `tasks/plan-epic.md`, `tasks/create-tasks.md` and `flows/plan.md` do not change and have kind `boardless` in the list below. The reason stands there: a boardless
   run starts from a YAML template with a dry run, knows Jira (exit 3), has no step that seals, and closes the epic in the one call that closes the issue (`EPIC_CLOSED`), without the check of
@@ -192,7 +192,7 @@ scripts are not called bare; each wrapper is `run.sh` in its step's folder, and 
 | `open-pr` (before), `flow` all but `plan`; once more for `plan` with the label `plan:file` | `title-rules` | prompt, 10 minutes | the rules for titles |
 
 `triage-red` reads `CODE` as *code*, `KNOWN_FLAKE` as *known flaky* with the issue that the verdict names, `INFRA` as *CI trouble*; a failed check that the verdict lacks it classes itself. `.micold/prompts/worker.md`
-is removed: all it says is in the runtime's instructions or the preset. `flow.test.sh` runs `micold-flow check` on the folder with `flow/` of the same commit, and each wrapper against stand-ins for its script.
+is removed: all it says is in the runtime's instructions or the preset. `flow-own.test.sh`, which a change under `flow/` selects too, runs `micold-flow check` on the folder with `flow/` of the same commit, and each wrapper against stand-ins for its script.
 
 It is **pull request 2**, one commit to revert. It stays a draft whose first line says what it waits for: a release with the preset, and the owner's word that the
 install runs it.
@@ -207,7 +207,7 @@ three engines; **T** `scripts/tests`.
 |---|---|---|---|
 | FR-001 | 1 | F: bundle, index, `show` and answers of `light` against recorded ones from before; O: the suites of #3060 and #3061 unchanged | M1 |
 | FR-002 | 1, 3 | F: for each flow the walk of `next` equals `show --flow`; no other name; the end of Implement for each flow, with and without `plan:file`, first and after each of `returned red`, `changes`, `conflict` and `merged`: `report_done` only for `plan` without the label; `answered` with a prompt or skill step in hand and no stop gives it its whole time again, is refused for a command, a review or nothing in hand; with no flow chosen the answer asks for `flow <name>`, never `report_done`; O and B below | M1 to M3 |
-| FR-003 | preset.md, *Labels* | F: the text of `choose-flow` has each label and contradiction of the spec's table (read from spec.md); O: flow label over type label, a contradiction asked once with no plan before the answer, label written | M1 |
+| FR-003 | preset.md, *Labels* | F: the text of `choose-flow` has each label and contradiction of the spec's table (from a fixture of the table); O: flow label over type label, a contradiction asked once with no plan before the answer, label written | M1 |
 | FR-004, FR-007 | 5 | F: `milestones` over lists with none, one, all merged and one added; O: design, two milestones, one issue; next one only after the hand-off, with auto-start on; one added on the way; a hand-off given up | M2 |
 | FR-005, FR-006 | 2; R12 | F: order and conditions of each action; F: each point of the old rubrics is in the new one or in R12's list; O | M1 to M3 |
 | FR-008 | 2 | F: no text of the preset tells to merge, approve or wait for CI; O: `report_pr` leads to CI and the task stays the runtime's | M1 |
@@ -279,7 +279,7 @@ specs/3062-spec-kit-preset/
 ├── spec.md, plan.md, research.md, data-model.md, quickstart.md, autopilot.yml
 ├── contracts/  preset.md  runner.md  helpers.md
 ├── design/screens.md
-└── comparison.md                      # M4, rows after M5
+└── comparison.md                      # M4, rows after M5; its input in scripts/tests/fixtures/compare-runs/
 ```
 
 ### Source Code
