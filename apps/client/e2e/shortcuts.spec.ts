@@ -102,10 +102,10 @@ for (const scheme of ["light", "dark"] as const) {
     await blur(page);
     await page.keyboard.press("Shift+Slash");
     await expect(page.getByTestId("shortcut-sheet")).toBeVisible();
-    const result = await new AxeBuilder({ page })
+    const axe = new AxeBuilder({ page })
       .include('[data-testid="shortcut-sheet"]')
-      .withRules(["color-contrast", "button-name", "aria-allowed-attr", "aria-required-attr", "aria-required-children", "aria-required-parent", "aria-valid-attr-value", "aria-valid-attr", "list", "listitem"])
-      .analyze();
-    expect(result.violations).toEqual([]);
+      .withRules(["color-contrast", "button-name", "aria-allowed-attr", "aria-required-attr", "aria-required-children", "aria-required-parent", "aria-valid-attr-value", "aria-valid-attr", "list", "listitem"]);
+    // The sheet has faded in before its colours are read.
+    await expect.poll(async () => (await axe.analyze()).violations).toEqual([]);
   });
 }
