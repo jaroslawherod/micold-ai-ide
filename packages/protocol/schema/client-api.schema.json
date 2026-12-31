@@ -2627,6 +2627,43 @@
           "type": "object"
         },
         {
+          "description": "Interrupt turn `turn` and have the agent answer message `entry`, which waits or was sent\nnow, next; answered `ok`, also without interrupting when the turn was started for that\nmessage and it is not received yet. Refused `session_held`, `turn_ended`, `queue_gone`,\n`not_running` or `send_now_outdated`, and then nothing changes (#3218).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "entry": {
+              "description": "The entry, from the session's input.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "session": {
+              "description": "The session's id.",
+              "type": "string"
+            },
+            "turn": {
+              "description": "The turn, as the session's input names it.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "interrupt_and_send",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "session",
+            "turn",
+            "entry"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The whole input of a pending permission prompt, whose preview may be cut; answered\n`permission_input`, or refused `prompt_closed` (#3001 FR-016, FR-017).",
           "properties": {
             "daemon": {
@@ -4672,6 +4709,24 @@
           "required": [
             "type",
             "task"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "What the next task of a project runs (#3061 US3): its flow files of the default branch, combined;\nanswered `project_flow` within 10 s. It changes nothing, and every role may ask. Refused\n`not_found` for an unknown project.",
+          "properties": {
+            "project": {
+              "description": "The project's identity.",
+              "type": "string"
+            },
+            "type": {
+              "const": "get_project_flow",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "project"
           ],
           "type": "object"
         },
@@ -8072,6 +8127,26 @@
       ],
       "type": "object"
     },
+    "FlowLayer": {
+      "description": "Which files a step is from.",
+      "oneOf": [
+        {
+          "const": "framework",
+          "description": "The flow framework of this release.",
+          "type": "string"
+        },
+        {
+          "const": "preset",
+          "description": "The preset.",
+          "type": "string"
+        },
+        {
+          "const": "project",
+          "description": "The project's own files.",
+          "type": "string"
+        }
+      ]
+    },
     "FlowMistake": {
       "description": "One mistake in a project's flow files.",
       "properties": {
@@ -8222,6 +8297,11 @@
         {
           "const": "check_failed",
           "description": "The files were read, and the check of them did not come to an answer.",
+          "type": "string"
+        },
+        {
+          "const": "still_being_read",
+          "description": "The flows of other projects were still being read, and no time was left for this one.",
           "type": "string"
         }
       ]
@@ -10747,6 +10827,220 @@
       ],
       "type": "object"
     },
+    "ProjectFlow": {
+      "description": "What the next task of a project runs.",
+      "oneOf": [
+        {
+          "description": "The flow that its files combine to.",
+          "properties": {
+            "actions": {
+              "description": "Every action in the order of the flow.",
+              "items": {
+                "$ref": "#/definitions/ProjectFlowAction"
+              },
+              "type": "array"
+            },
+            "commit": {
+              "description": "The commit of the default branch they were read from.",
+              "type": "string"
+            },
+            "has_files": {
+              "description": "Whether it has flow files of its own; without them the light preset is the flow.",
+              "type": "boolean"
+            },
+            "kind": {
+              "const": "combined",
+              "type": "string"
+            },
+            "repository": {
+              "description": "The label of the harness repository, whose files these are.",
+              "type": "string"
+            },
+            "warnings": {
+              "description": "What `micold-flow check` warns of, in its words.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "worker_prompt": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/PromptForm"
+                }
+              ],
+              "description": "What its `.micold/prompts/worker.md` does to the worker's instructions."
+            }
+          },
+          "required": [
+            "kind",
+            "commit",
+            "repository",
+            "has_files",
+            "worker_prompt",
+            "actions",
+            "warnings"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Its files have mistakes, so there is no flow.",
+          "properties": {
+            "commit": {
+              "description": "The commit of the default branch they were read from.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "mistakes",
+              "type": "string"
+            },
+            "mistakes": {
+              "description": "Them, as a refused start keeps them.",
+              "items": {
+                "$ref": "#/definitions/FlowMistake"
+              },
+              "type": "array"
+            },
+            "more": {
+              "description": "How many there are beside them.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "commit",
+            "mistakes"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "What is needed could not be read or checked: no mistake of the project's is known.",
+          "properties": {
+            "detail": {
+              "description": "What could not be read, and the answer to it.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "unreadable",
+              "type": "string"
+            },
+            "reason": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/FlowUnread"
+                }
+              ],
+              "description": "What stood in the way."
+            }
+          },
+          "required": [
+            "kind",
+            "reason",
+            "detail"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ProjectFlowAction": {
+      "description": "One action of a project's flow.",
+      "properties": {
+        "action": {
+          "description": "Its name.",
+          "type": "string"
+        },
+        "column": {
+          "description": "The column it belongs to, as a task's `phase` is written.",
+          "type": "string"
+        },
+        "skipped": {
+          "description": "The project's reason, when it skips the action; the steps before and after it still run.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "steps": {
+          "description": "Its steps in the order they run.",
+          "items": {
+            "$ref": "#/definitions/ProjectFlowStep"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "action",
+        "column",
+        "steps"
+      ],
+      "type": "object"
+    },
+    "ProjectFlowStep": {
+      "description": "One step of an action, with the conditions on which it runs: each empty one always holds.",
+      "properties": {
+        "flow": {
+          "description": "It runs when the task's flow is this one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Its id in the flow.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "`prompt`, `skill`, `command` or `review`.",
+          "type": "string"
+        },
+        "labels": {
+          "description": "It runs when the issue has one of these labels.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "layer": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/FlowLayer"
+            }
+          ],
+          "description": "Which files it is from."
+        },
+        "name": {
+          "description": "Its name.",
+          "type": "string"
+        },
+        "part": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/StepPart"
+            }
+          ],
+          "description": "Where it stands in its action."
+        },
+        "paths": {
+          "description": "It runs when a changed file matches one of these.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "layer",
+        "part",
+        "paths",
+        "labels"
+      ],
+      "type": "object"
+    },
     "ProjectJira": {
       "description": "A project's Jira settings (#2126 M8, FR-023, FR-026): what the daemon keeps per project in its\n`settings.json` today, its connection and its issue-link base URL. Absent parts are unset; the\nempty value unsets both.",
       "properties": {
@@ -11052,6 +11346,26 @@
             "questions"
           ],
           "type": "object"
+        }
+      ]
+    },
+    "PromptForm": {
+      "description": "The form of a project's `.micold/prompts/worker.md`.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "The project has none.",
+          "type": "string"
+        },
+        {
+          "const": "addition",
+          "description": "It goes behind the runtime's text.",
+          "type": "string"
+        },
+        {
+          "const": "replacement",
+          "description": "It takes the place of the runtime's text.",
+          "type": "string"
         }
       ]
     },
@@ -14721,6 +15035,28 @@
           "type": "object"
         },
         {
+          "description": "The answer to `get_project_flow` (#3061).",
+          "properties": {
+            "flow": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ProjectFlow"
+                }
+              ],
+              "description": "The flow, or why there is none."
+            },
+            "type": {
+              "const": "project_flow",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "flow"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The answer to `list_prs` (#2778 M6), in registration order.",
           "properties": {
             "prs": {
@@ -15639,6 +15975,10 @@
         },
         "hold": {
           "description": "The daemon holds the queue: none of it is sent until it is released.",
+          "type": "boolean"
+        },
+        "interrupt_and_send": {
+          "description": "The daemon knows **Interrupt and send now** (#3218), which is offered only then.",
           "type": "boolean"
         },
         "queue": {

@@ -421,7 +421,9 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// 144 → 145 for #3061's steps of a task (`ClientMsg::{TaskSteps, ReadTaskSteps}`,
 /// `OperationResult::TaskSteps`).
 /// 145 → 146 for #2740 M2a's controls (`AiCliAvailability.capabilities`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 146;
+/// 146 → 147 for #3218's interrupt and send now (`ClientMsg::InterruptAndSend`,
+/// `StructuredInput.interrupt_and_send`).
+const FEATURE_026_PROTOCOL_VERSION: u32 = 147;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {
@@ -614,6 +616,19 @@ fn the_send_now_messages_are_in_the_hashed_source() {
         assert!(
             messages.contains(anchor),
             "`{anchor}` is not in messages.rs, so version 141's hash does not cover send now"
+        );
+    }
+}
+
+#[test]
+fn the_interrupt_and_send_messages_are_in_the_hashed_source() {
+    // #3218 (version 144, contracts/client-api.md *Daemon wire*).
+    let (messages, _grid, _envelope, _routing) = read_protocol_source();
+    let messages = canonicalize(&messages);
+    for anchor in ["InterruptAndSend {", "interrupt_and_send: bool,"] {
+        assert!(
+            messages.contains(anchor),
+            "`{anchor}` is not in messages.rs, so version 144's hash does not cover it"
         );
     }
 }

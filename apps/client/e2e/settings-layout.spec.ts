@@ -93,7 +93,7 @@ for (const [width, columns] of [[1920, 3], [1280, 3], [900, 2], [599, 1]] as con
     }
     await expect(page.getByTestId(`project-group-git-${APP}`)).toBeVisible();
     const { card, groups, columns: xs } = await projectGroups(page);
-    expect(groups.length).toBe(12);
+    expect(groups.length).toBe(13);
     expect(xs).toHaveLength(columns);
     // The columns reach the card's end, and none of them ends far above the tallest.
     expect(Math.max(...groups.map((g) => g.right))).toBeGreaterThanOrEqual(card.x + card.width - 17);

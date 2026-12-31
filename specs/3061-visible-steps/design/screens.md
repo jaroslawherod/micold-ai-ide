@@ -68,7 +68,7 @@ Plan
 
 ## The settings group Flow
 
-`SettingsCard` in `ProjectCard`, `weight` 6 after Kanban, loads by itself.
+`SettingsCard` in `ProjectCard`, `weight` 2 after Kanban (whose `weight` is 4, so both fit one column), loads by itself.
 
 ```text
 Flow                                                      [Read again]

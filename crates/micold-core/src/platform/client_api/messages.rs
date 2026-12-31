@@ -403,6 +403,20 @@ pub enum RequestBody {
         #[schemars(length(min = 1))]
         entries: Vec<u64>,
     },
+    /// Interrupt turn `turn` and have the agent answer message `entry`, which waits or was sent
+    /// now, next; answered `ok`, also without interrupting when the turn was started for that
+    /// message and it is not received yet. Refused `session_held`, `turn_ended`, `queue_gone`,
+    /// `not_running` or `send_now_outdated`, and then nothing changes (#3218).
+    InterruptAndSend {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+        /// The turn, as the session's input names it.
+        turn: u64,
+        /// The entry, from the session's input.
+        entry: u64,
+    },
     /// The whole input of a pending permission prompt, whose preview may be cut; answered
     /// `permission_input`, or refused `prompt_closed` (#3001 FR-016, FR-017).
     ReadPermissionInput {
@@ -1091,6 +1105,13 @@ pub enum RequestBody {
     GetTaskSteps {
         /// The task's id.
         task: String,
+    },
+    /// What the next task of a project runs (#3061 US3): its flow files of the default branch, combined;
+    /// answered `project_flow` within 10 s. It changes nothing, and every role may ask. Refused
+    /// `not_found` for an unknown project.
+    GetProjectFlow {
+        /// The project's identity.
+        project: String,
     },
     /// A coordinator's PR monitors (#2778 M6, FR-071, FR-079); answered `prs`. Read only: the
     /// client never writes to GitHub. Refused `not_found` for an unknown coordinator.
@@ -2186,6 +2207,7 @@ impl RequestBody {
             | Self::TakeQueued { daemon, .. }
             | Self::ReleaseQueue { daemon, .. }
             | Self::SendNow { daemon, .. }
+            | Self::InterruptAndSend { daemon, .. }
             | Self::ReadPermissionInput { daemon, .. }
             | Self::SetEffort { daemon, .. }
             | Self::SetModel { daemon, .. }
@@ -2271,6 +2293,7 @@ impl RequestBody {
             | Self::RetryMerge { .. }
             | Self::GetTaskPlan { .. }
             | Self::GetTaskSteps { .. }
+            | Self::GetProjectFlow { .. }
             | Self::ListPrs { .. }
             | Self::AnswerQuestion { .. }
             | Self::AnswerWorkerProposal { .. }
@@ -2946,6 +2969,11 @@ pub enum ServerBody {
         version: String,
         /// The steps, as the worker's daemon told them last.
         steps: crate::platform::client_api::task_steps::StepsView,
+    },
+    /// The answer to `get_project_flow` (#3061).
+    ProjectFlow {
+        /// The flow, or why there is none.
+        flow: crate::platform::client_api::project_flow::ProjectFlow,
     },
     /// The answer to `list_prs` (#2778 M6), in registration order.
     Prs {
@@ -6192,6 +6220,7 @@ mod tests {
             json!({"id":6,"type":"release_queue","daemon":"d1","session":"s9"}),
             json!({"id":7,"type":"read_permission_input","daemon":"d1","session":"s9","prompt":7}),
             json!({"id":8,"type":"send_now","daemon":"d1","session":"s9","entries":[4,2]}),
+            json!({"id":9,"type":"interrupt_and_send","daemon":"d1","session":"s9","turn":3,"entry":4}),
         ] {
             let request: ClientRequest =
                 serde_json::from_value(value.clone()).unwrap_or_else(|e| panic!("{value}: {e}"));

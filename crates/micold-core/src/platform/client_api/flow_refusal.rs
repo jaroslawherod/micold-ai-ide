@@ -75,6 +75,8 @@ pub enum FlowUnread {
     LabelsUnread,
     /// The files were read, and the check of them did not come to an answer.
     CheckFailed,
+    /// The flows of other projects were still being read, and no time was left for this one.
+    StillBeingRead,
 }
 
 impl FlowMistake {

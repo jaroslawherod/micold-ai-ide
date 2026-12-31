@@ -340,6 +340,7 @@ mod prompt_input {
                 hold: true,
                 queue: queue.clone(),
                 handed: Some(Vec::new()),
+                interrupt_and_send: true,
             });
         }
     }
@@ -352,12 +353,17 @@ mod prompt_input {
             "session": sid(), "phase": "Idle", "hold": false,
             "queue": [{ "id": 3, "text": "next", "attachments": [] }],
         }});
-        let DaemonMsg::StructuredInput { queue, handed, .. } =
-            serde_json::from_value(old).expect("decodes")
+        let DaemonMsg::StructuredInput {
+            queue,
+            handed,
+            interrupt_and_send,
+            ..
+        } = serde_json::from_value(old).expect("decodes")
         else {
             panic!("another message");
         };
         assert_eq!(handed, None);
+        assert!(!interrupt_and_send);
         assert!(!queue[0].unsure);
     }
 

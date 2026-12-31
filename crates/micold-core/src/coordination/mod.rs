@@ -15,6 +15,7 @@ pub mod message;
 pub mod placement;
 pub mod places;
 pub mod pr_monitor;
+pub mod project_flow;
 pub mod queue;
 pub mod role_prompt;
 pub mod task_flow;

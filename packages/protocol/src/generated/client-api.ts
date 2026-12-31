@@ -538,6 +538,25 @@ export type ClientRequest1 =
        */
       daemon: string;
       /**
+       * The entry, from the session's input.
+       */
+      entry: number;
+      /**
+       * The session's id.
+       */
+      session: string;
+      /**
+       * The turn, as the session's input names it.
+       */
+      turn: number;
+      type: "interrupt_and_send";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
        * The prompt's id, from `permission_requested`.
        */
       prompt: number;
@@ -1463,6 +1482,13 @@ export type ClientRequest1 =
        */
       task: string;
       type: "get_task_steps";
+    }
+  | {
+      /**
+       * The project's identity.
+       */
+      project: string;
+      type: "get_project_flow";
     }
   | {
       /**
@@ -2918,6 +2944,13 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * The flow, or why there is none.
+       */
+      flow: ProjectFlow;
+      type: "project_flow";
+    }
+  | {
+      /**
        * The monitors.
        */
       prs: PrRow[];
@@ -3550,7 +3583,8 @@ export type FlowRefusal =
 /**
  * Why a project's flow could not be read or checked.
  */
-export type FlowUnread = "not_on_github" | "no_answer" | "refused" | "not_found" | "labels_unread" | "check_failed";
+export type FlowUnread =
+  "not_on_github" | "no_answer" | "refused" | "not_found" | "labels_unread" | "check_failed" | "still_being_read";
 /**
  * What is known of a required step that did not pass for a commit.
  */
@@ -4097,6 +4131,71 @@ export type StepState =
   | {
       kind: "not_reached";
     };
+/**
+ * What the next task of a project runs.
+ */
+export type ProjectFlow =
+  | {
+      /**
+       * Every action in the order of the flow.
+       */
+      actions: ProjectFlowAction[];
+      /**
+       * The commit of the default branch they were read from.
+       */
+      commit: string;
+      /**
+       * Whether it has flow files of its own; without them the light preset is the flow.
+       */
+      has_files: boolean;
+      kind: "combined";
+      /**
+       * The label of the harness repository, whose files these are.
+       */
+      repository: string;
+      /**
+       * What `micold-flow check` warns of, in its words.
+       */
+      warnings: string[];
+      /**
+       * What its `.micold/prompts/worker.md` does to the worker's instructions.
+       */
+      worker_prompt: PromptForm;
+    }
+  | {
+      /**
+       * The commit of the default branch they were read from.
+       */
+      commit: string;
+      kind: "mistakes";
+      /**
+       * Them, as a refused start keeps them.
+       */
+      mistakes: FlowMistake[];
+      /**
+       * How many there are beside them.
+       */
+      more?: number;
+    }
+  | {
+      /**
+       * What could not be read, and the answer to it.
+       */
+      detail: string;
+      kind: "unreadable";
+      /**
+       * What stood in the way.
+       */
+      reason: FlowUnread;
+    };
+/**
+ * Which files a step is from.
+ */
+export type FlowLayer = "framework" | "preset" | "project";
+/**
+ * The form of a project's `.micold/prompts/worker.md`.
+ */
+export type PromptForm = "none" | "addition" | "replacement";
 /**
  * What came of a user's answer to a proposal (#2996 FR-016).
  */
@@ -6968,6 +7067,10 @@ export interface SessionInputView {
    */
   hold: boolean;
   /**
+   * The daemon knows **Interrupt and send now** (#3218), which is offered only then.
+   */
+  interrupt_and_send?: boolean;
+  /**
    * The messages that wait, in delivery order.
    */
   queue: QueuedView[];
@@ -8493,6 +8596,64 @@ export interface Standing {
    * Whether the flow stopped there until the coordinator answers.
    */
   stopped: boolean;
+}
+/**
+ * One action of a project's flow.
+ */
+export interface ProjectFlowAction {
+  /**
+   * Its name.
+   */
+  action: string;
+  /**
+   * The column it belongs to, as a task's `phase` is written.
+   */
+  column: string;
+  /**
+   * The project's reason, when it skips the action; the steps before and after it still run.
+   */
+  skipped?: string | null;
+  /**
+   * Its steps in the order they run.
+   */
+  steps: ProjectFlowStep[];
+}
+/**
+ * One step of an action, with the conditions on which it runs: each empty one always holds.
+ */
+export interface ProjectFlowStep {
+  /**
+   * It runs when the task's flow is this one.
+   */
+  flow?: string | null;
+  /**
+   * Its id in the flow.
+   */
+  id: string;
+  /**
+   * `prompt`, `skill`, `command` or `review`.
+   */
+  kind: string;
+  /**
+   * It runs when the issue has one of these labels.
+   */
+  labels: string[];
+  /**
+   * Which files it is from.
+   */
+  layer: FlowLayer;
+  /**
+   * Its name.
+   */
+  name: string;
+  /**
+   * Where it stands in its action.
+   */
+  part: StepPart;
+  /**
+   * It runs when a changed file matches one of these.
+   */
+  paths: string[];
 }
 /**
  * How the workers of a project run, and how that came about (#2996 FR-031).

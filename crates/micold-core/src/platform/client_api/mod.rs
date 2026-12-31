@@ -16,6 +16,7 @@ pub mod messages;
 pub mod models;
 pub mod origin;
 pub mod permission;
+pub mod project_flow;
 pub mod schema;
 pub mod session_input;
 pub mod task_steps;

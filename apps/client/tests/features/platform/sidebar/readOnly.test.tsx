@@ -289,7 +289,9 @@ describe("a viewer's Settings page", () => {
     const groups = await within(body).findAllByTestId(/^project-repositories-/);
     expect(groups.length).toBeGreaterThan(0);
     expect(within(body).getAllByTestId(/^project-repository-harness-/).length).toBe(groups.length);
-    expect(within(body).queryAllByRole("button")).toHaveLength(0);
+    // The one button is a flow's Read again, which only reads (#3061: every role has it).
+    await within(body).findAllByTestId(/^project-flow-.*-again$/);
+    expect(within(body).queryAllByRole("button").filter((b) => !/^project-flow-.*-again$/.test(b.props.testID))).toHaveLength(0);
     expect(within(body).queryAllByRole("textbox")).toHaveLength(0);
     expect(within(body).queryByTestId(/^project-group-(token|git|jira|prompt|mcp|env|placements)-/)).toBeNull();
   });
