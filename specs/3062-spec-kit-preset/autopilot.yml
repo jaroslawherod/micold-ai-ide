@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-ituxf5
 started: 2026-12-31
 phase: spec
-next_step: "Dispatch the spec reviewer with /tmp/scratch-3062/spec-review-1-prompt.txt, then act on its findings"
+next_step: "Dispatch round 2 of the spec review (scoped, sonnet) with /tmp/scratch-3062/spec-review-2-prompt.txt, then the clarify unit"
 prs: []
 milestones: []
 tasks:
@@ -63,8 +63,26 @@ decisions:
     answer: "The steps, their order and the board's part by end-to-end tests; the runs and their numbers stay with the owner's stack and hold the issue open"
     by: agent-resolved
     evidence: "the unit's prompt; spec.md, What is proved where"
-reviews: []
+  - id: D7
+    phase: spec
+    question: "Which label wins when a flow label and a type label differ?"
+    answer: "The flow label; a type label counts only without one. Contradictions are listed in FR-003"
+    by: agent-resolved
+    evidence: "flows/choose.md, table of labels and When to ask"
+  - id: D8
+    phase: spec
+    question: "Does the issue wait for the boardless runs of SC-007?"
+    answer: "Yes, for one bug or chore run and one feature milestone run after the move; the milestones of this feature that follow the move count"
+    by: agent-resolved
+    evidence: "spec.md, What is proved where; the issue waits for the two board runs anyway"
+reviews:
+  - review: Spec review
+    round: 1
+    scope: design
+    snapshot: "79df171309d6923727c16a34f218ae64f079896b:98766b00cf977ae515984da9c8991e856df8a138"
+    head: a219321fd9fc988a8947b4b5926101db849b2887
+    verdict: "CHANGES: 5 MAJOR, 3 MINOR, all fixed"
 declined: []
-handover: "Spec written, not reviewed. Next: round 1 of the spec review (prompt in /tmp/scratch-3062/spec-review-1-prompt.txt), fix its BLOCKER and MAJOR findings, record the verdict, push the branch without a PR, return DONE; then the clarify unit takes the two markers (FR-004, FR-009)."
+handover: "Round 1 findings F1 to F8 are fixed in spec.md and pushed. Next: round 2 of the spec review (scoped to the fix diff, sonnet; prompt in /tmp/scratch-3062/spec-review-2-prompt.txt), record its verdict; then the clarify unit takes the two markers (FR-004, FR-009; FR-009 is the owner's decision D7 of #2675)."
 escalation: None.
 followups: []
