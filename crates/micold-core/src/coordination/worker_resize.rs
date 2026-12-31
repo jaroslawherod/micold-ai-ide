@@ -14,8 +14,12 @@ use super::worker_pod::{
 use super::worker_tuning::{cpu_value, memory_mib_of, memory_value};
 use crate::fleet::daemon_instance::room::quota_counts_limit;
 use crate::fleet::daemon_instance::spec::parse_cpu_milli;
+use crate::fleet::daemon_instance::worker_settings::{
+    effective_cpu, effective_cpu_request, effective_memory, effective_request,
+};
 use crate::fleet::daemon_instance::{
-    AppliedSettings, DaemonInstanceStatus, EndReason, Phase, Reason,
+    AppliedSettings, DaemonInstanceStatus, DaemonTemplateSpec, EndReason, Phase, Reason,
+    WorkerSettingsSpec,
 };
 
 /// How far a worker's change to a pod of another size is.
@@ -69,6 +73,20 @@ pub struct Counted {
 }
 
 impl Size {
+    /// The size that a pod made now gets by the project's values and the template.
+    #[must_use]
+    pub fn in_force(
+        spec: Option<&WorkerSettingsSpec>,
+        template: &DaemonTemplateSpec,
+    ) -> Option<Self> {
+        Some(Self {
+            memory_mib: effective_memory(spec, template)?.size >> 20,
+            request_mib: effective_request(spec, template)?.size >> 20,
+            cpu_milli: effective_cpu(spec, template)?.size,
+            cpu_request_milli: effective_cpu_request(spec, template)?,
+        })
+    }
+
     /// The size that the listener wrote.
     #[must_use]
     pub fn of(applied: &AppliedSettings) -> Option<Self> {

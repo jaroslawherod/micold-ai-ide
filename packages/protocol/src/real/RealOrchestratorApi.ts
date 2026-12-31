@@ -17,7 +17,7 @@ import {
   type CoordinatorChoicesWire,
   type DefaultModelRole, CoordinatorRow,
   type ProposalAnswer,
-  type ProposalOutcome,
+  type ProposalOutcome, type RoomAnswer,
   type QuestionAnswer,
   type QuestionRow,
   type RevertOutcome,
@@ -1360,6 +1360,12 @@ export class RealOrchestratorApi implements OrchestratorApi {
     const reply = await this.request({ type: "answer_worker_proposal", proposal, answer, ...(note === undefined ? {} : { note }) });
     if (reply.type !== "worker_proposal_answered") throw new ApiError("internal");
     return { outcome: reply.outcome, question: reply.question };
+  }
+
+  async proposalRoom(proposal: string): Promise<{ answer: RoomAnswer; at: number }> {
+    const reply = await this.request({ type: "get_proposal_room", proposal });
+    if (reply.type !== "proposal_room") throw new ApiError("internal");
+    return { answer: reply.answer, at: reply.at };
   }
 
   async workerSettings(project: string, before?: string): Promise<WorkerSettingsView> {
