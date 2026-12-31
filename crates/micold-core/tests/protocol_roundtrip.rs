@@ -164,6 +164,12 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             session: sid(),
             entries: vec![micold_core::sessions::structured::QueueEntryId(7)],
         },
+        ClientMsg::InterruptAndSend {
+            req: 3219,
+            session: sid(),
+            turn: micold_core::sessions::structured::TurnId(3),
+            entry: micold_core::sessions::structured::QueueEntryId(7),
+        },
         ClientMsg::SessionInput {
             session: sid(),
             serial: 42,
@@ -1326,6 +1332,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
                     when: micold_core::platform::protocol::messages::HandOverTime::TurnEnd,
                 },
             ]),
+            interrupt_and_send: true,
         },
         // #2383: the memory state, and its absence.
         DaemonMsg::Memory {
@@ -1508,7 +1515,7 @@ fn the_minimum_compatible_version_stays_97() {
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
     assert_eq!(
         micold_core::platform::protocol::version::PROTOCOL_VERSION,
-        146
+        147
     );
 }
 

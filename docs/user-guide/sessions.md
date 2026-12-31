@@ -12,3 +12,8 @@ on a worktree shows its diff; comment on lines and **Send to session**. **Side b
 **Settings** holds your account, the theme and language, projects and tokens.
 
 If a session reports `Not logged in`, or nothing comes online, ask your administrator.
+
+## Interrupt the agent
+
+A message that cannot wait has **More actions → Interrupt and send now**. It cancels the running command, which may
+lose unfinished work, and the agent gets that message next.

@@ -49,6 +49,8 @@ pub struct CoordinationService {
     github_api: std::sync::OnceLock<String>,
     /// The trees and files of flows that starts have read (#3228).
     pub(crate) flow_objects: crate::coordination::flow_source::KeptObjects,
+    /// The turns of the readings of projects' flows for their settings (#3061).
+    pub(crate) flow_readings: Arc<tokio::sync::Semaphore>,
     /// The coordinators' task queues (#2778 M5, migration 0024).
     pub(crate) queue: Arc<crate::coordination::queue_store::SqlQueueStore>,
     /// The flow each task got at its start (#3060, migration 0047).
@@ -158,6 +160,9 @@ impl CoordinationService {
             worker_service: std::sync::OnceLock::new(),
             github_api: std::sync::OnceLock::new(),
             flow_objects: Default::default(),
+            flow_readings: Arc::new(tokio::sync::Semaphore::new(
+                crate::coordination::operations::read_project_flow::AT_ONCE,
+            )),
             queue: Arc::new(crate::coordination::queue_store::SqlQueueStore::new(
                 Arc::clone(&db),
                 tenant.clone(),

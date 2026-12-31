@@ -1424,6 +1424,7 @@ fn queue_refusal(kind: ErrorKind, detail: Option<String>) -> String {
         Some("gone") => "queue_gone".into(),
         Some("pictures_changed") => "queue_pictures_changed".into(),
         Some("needs_turn_end") => "needs_turn_end".into(),
+        Some("turn_ended") => "turn_ended".into(),
         Some("held") => "session_held".into(),
         _ => prompt_refusal(kind, detail),
     }
@@ -1436,7 +1437,8 @@ fn queue_deadline(change: &QueueChange) -> std::time::Duration {
         QueueChange::Edit { .. }
         | QueueChange::Remove(_)
         | QueueChange::Release
-        | QueueChange::SendNow(_) => LIST_DEADLINE,
+        | QueueChange::SendNow(_)
+        | QueueChange::InterruptAndSend { .. } => LIST_DEADLINE,
     }
 }
 
@@ -2718,9 +2720,13 @@ impl InProcess {
                 "the daemon is too old to edit a message with pictures",
             ));
         }
-        if matches!(change, QueueChange::SendNow(_))
-            && !self.announced(daemon, micold_core::coordination::work_order::CAP_SEND_NOW)
-        {
+        use micold_core::coordination::work_order::{CAP_INTERRUPT_AND_SEND, CAP_SEND_NOW};
+        let needs = match &change {
+            QueueChange::SendNow(_) => Some(CAP_SEND_NOW),
+            QueueChange::InterruptAndSend { .. } => Some(CAP_INTERRUPT_AND_SEND),
+            _ => None,
+        };
+        if needs.is_some_and(|capability| !self.announced(daemon, capability)) {
             return Err(ApiError::refused(
                 "send_now_outdated",
                 "the daemon is too old to send a waiting message now",
@@ -2757,6 +2763,12 @@ impl InProcess {
                 req: REQ,
                 session,
                 entries: entries.into_iter().map(QueueEntryId).collect(),
+            },
+            QueueChange::InterruptAndSend { turn, entry } => ClientMsg::InterruptAndSend {
+                req: REQ,
+                session,
+                turn: TurnId(turn),
+                entry: QueueEntryId(entry),
             },
         };
         let done = Self::operation_with(&mut conversation, &request, deadline, queue_refusal).await;

@@ -52,6 +52,7 @@ pub const KINDS: &[&str] = &[
     "take_queued",
     "release_queue",
     "send_now",
+    "interrupt_and_send",
     "read_permission_input",
     "answer_permission",
     "answer_confirmation",
@@ -134,6 +135,7 @@ pub const KINDS: &[&str] = &[
     "retry_merge",
     "get_task_plan",
     "get_task_steps",
+    "get_project_flow",
     "get_first_room",
     "answer_question",
     "answer_worker_proposal",
@@ -225,6 +227,8 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ListQueue { .. }
         | RequestBody::GetTaskPlan { .. }
         | RequestBody::GetTaskSteps { .. }
+        // What a project's flow combines to (#3061, FR-023): every role reads it.
+        | RequestBody::GetProjectFlow { .. }
         | RequestBody::GetFirstRoom { .. }
         | RequestBody::ListPrs { .. }
         | RequestBody::GetLabelMapping { .. }
@@ -271,6 +275,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::TakeQueued { .. }
         | RequestBody::ReleaseQueue { .. }
         | RequestBody::SendNow { .. }
+        | RequestBody::InterruptAndSend { .. }
         | RequestBody::AnswerPermission { .. }
         | RequestBody::AnswerConfirmation { .. }
         | RequestBody::SetEffort { .. }
@@ -441,6 +446,7 @@ pub fn changes_daemon(request: &RequestBody) -> Option<Changes<'_>> {
         | RequestBody::TakeQueued { .. }
         | RequestBody::ReleaseQueue { .. }
         | RequestBody::SendNow { .. }
+        | RequestBody::InterruptAndSend { .. }
         | RequestBody::ReadPermissionInput { .. }
         | RequestBody::AnswerPermission { .. }
         | RequestBody::AnswerConfirmation { .. }
@@ -513,6 +519,7 @@ pub fn changes_daemon(request: &RequestBody) -> Option<Changes<'_>> {
         | RequestBody::RetryMerge { .. }
         | RequestBody::GetTaskPlan { .. }
         | RequestBody::GetTaskSteps { .. }
+        | RequestBody::GetProjectFlow { .. }
         | RequestBody::GetFirstRoom { .. }
         | RequestBody::ListPrs { .. }
         | RequestBody::AnswerQuestion { .. }
@@ -572,6 +579,7 @@ pub fn sample(kind: &str) -> ClientRequest {
         "read_permission_input" => r#","daemon":"d","session":"s","prompt":1"#,
         "stop_session" | "release_queue" => r#","daemon":"d","session":"s""#,
         "send_now" => r#","daemon":"d","session":"s","entries":[1]"#,
+        "interrupt_and_send" => r#","daemon":"d","session":"s","turn":1,"entry":1"#,
         "answer_confirmation" => r#","daemon":"d","prompt":1,"allow":true"#,
         "set_effort" => r#","daemon":"d","session":"s","effort":"high""#,
         "set_model" => r#","daemon":"d","session":"s","model":"opus""#,
@@ -662,7 +670,7 @@ pub fn sample(kind: &str) -> ClientRequest {
         "list_state_files" => r#","coordinator":"c""#,
         "read_state_file" => r#","coordinator":"c","path":"memory.md""#,
         "write_state_file" => r#","coordinator":"c","path":"memory.md","content":"x""#,
-        "get_implementation_rules" => r#","project":"remote:x/y""#,
+        "get_implementation_rules" | "get_project_flow" => r#","project":"remote:x/y""#,
         "set_implementation_rules" => r#","project":"remote:x/y","text":"x","base":"v""#,
         "dismiss_question" => r#","request_id":"q""#,
         "create_coordinator" => r#","name":"api","projects":["a"]"#,
@@ -856,6 +864,7 @@ mod tests {
             "list_children",
             "get_task_plan",
             "get_task_steps",
+            "get_project_flow",
             "get_first_room",
             "list_queue",
             "list_prs",
@@ -1077,6 +1086,7 @@ mod tests {
             "take_queued",
             "release_queue",
             "send_now",
+            "interrupt_and_send",
         ] {
             assert!(KINDS.contains(&kind), "{kind} is a known request kind");
             assert_eq!(classify(&sample(kind)), Access::Write, "{kind}");

@@ -60,6 +60,11 @@ refused and the task stays in **Implement**. Nobody can waive a step for a runni
 worker and queue the work again. The results are what the worker reports, not proof; CI and your approval still
 decide the merge.
 
+## See the flow
+
+**Settings › Projects** shows each project's **Flow**: the actions and steps the next task runs, or the mistakes in the
+files. **Read again** asks GitHub again after you merged a change.
+
 ## Check your files
 
 Each release ships `micold-flow.pyz` (Python 3.11 or later). Run it in a checkout of the harness

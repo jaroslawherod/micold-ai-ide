@@ -1,7 +1,7 @@
 // The state machines of a waiting message's edit and take-back, and the shown hold (#3001, data-model.md).
 import { ApiError, type ContentEntry } from "@micold/protocol";
-import { appended, commandRuns, editBlock, editRefused, editRequest, handedGroups, holdOf, offersSendAll, offersSendNow, settled, shownEdit, startEdit, startTake, stillQueued, takeLost, waitsForTurnEnd } from "../../../../src/features/sessions/transcript/queue";
-import { busy, goes, handing, IDLE, input, refused, waits } from "../../../support/turnQueue";
+import { appended, commandRuns, editBlock, editRefused, editRequest, handedGroups, holdOf, offersInterrupt, offersSendAll, offersSendNow, settled, shownEdit, startEdit, startTake, stillQueued, takeLost, waitsForTurnEnd } from "../../../../src/features/sessions/transcript/queue";
+import { busy, goes, handing, interrupting, IDLE, input, refused, waits } from "../../../support/turnQueue";
 
 describe("edit of a waiting message", () => {
   const entry = waits(4, "fix it", "a.png", "b.png");
@@ -182,5 +182,25 @@ describe("Send now (#3218)", () => {
     // A turn that ended before its result will not get one.
     expect(commandRuns([entry(1, "tool_call", "t1"), entry(2, "text", undefined, { turn_end: true })], false)).toBe(false);
     expect(commandRuns([], false)).toBe(false);
+  });
+});
+
+describe("Interrupt and send now (#3218)", () => {
+  const q = waits(2, "a");
+
+  it("is offered with a turn open, on a waiting message and on a handed-over one", () => {
+    const view = interrupting(input(busy(), false, q), goes(1, "b"));
+    expect(offersInterrupt(view, q)).toBe(true);
+    expect(offersInterrupt(view, goes(1, "b"))).toBe(true);
+    expect(offersInterrupt(interrupting(input(busy("asked"), false, q)), q)).toBe(true);
+  });
+
+  it("is not offered on the message the turn was started for, which the worker receives next", () => {
+    const opener = goes(1, "b", "next");
+    expect(offersInterrupt(interrupting(input(busy(), false, q), opener), opener)).toBe(false);
+  });
+
+  it("is not offered without a turn, by a daemon that does not know it, or of an unknown input", () => {
+    for (const view of [interrupting(input(IDLE, true, q)), interrupting(input({ phase: "not_running" }, true, q)), handing(input(busy(), false, q)), input(busy(), false, q), null]) expect(offersInterrupt(view, q)).toBe(false);
   });
 });

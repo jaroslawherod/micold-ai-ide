@@ -96,6 +96,7 @@ const CAPABILITIES: &[&str] = &[
     micold_core::coordination::work_order::CAP_SEND_NOW,
     // It renders draft comments without sending them, and marks them sent (#3178).
     micold_core::coordination::work_order::CAP_REVIEW_RENDER,
+    micold_core::coordination::work_order::CAP_INTERRUPT_AND_SEND,
 ];
 
 /// The project identities a link announces: every catalog project's but a coordinator state
@@ -795,6 +796,12 @@ mod tests {
     #[test]
     fn the_announced_capabilities_include_send_now() {
         assert!(CAPABILITIES.contains(&"send-now/1"), "{CAPABILITIES:?}");
+    }
+
+    /// #3218 US3: without `send-now/2` the orchestrator refuses **Interrupt and send now**.
+    #[test]
+    fn the_announced_capabilities_include_interrupt_and_send() {
+        assert!(CAPABILITIES.contains(&"send-now/2"), "{CAPABILITIES:?}");
     }
 
     /// #2460 M5: the link announces `coordinator-area-restore/1`, the one thing that lets the
