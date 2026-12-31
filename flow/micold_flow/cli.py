@@ -4,6 +4,7 @@ None opens a connection."""
 import argparse
 import json
 import os
+import re
 import shlex
 import sys
 import tomllib
@@ -74,6 +75,14 @@ def _options(arguments):
     whole.add_argument("--variables", type=Path, help="a file with the names a worker of the project has, one a line")
     whole.add_argument("--commit", help="the commit the files are from")
     whole.add_argument("--project", help="the project's name")
+    again = command("rerun", _rerun, "run a failed check of a pull request again, as often as its class allows")
+    again.add_argument("pr", type=int, help="the number of the pull request")
+    again.add_argument("--check", required=True, help="the name of the failed check")
+    again.add_argument("--class", dest="kind", required=True, choices=["ci", "flaky"], help="what failed: CI or a flaky test")
+    again.add_argument("--evidence", required=True, help="the line that shows it")
+    again.add_argument("--issue", type=int, help="the open issue that names the flaky test")
+    again.add_argument("--go-on", action="store_true", help="the owner let the task go on")
+    again.add_argument("--repo", help="<owner>/<name> on GitHub (that of origin)")
     for name, (wanted, said) in CALLS.items():
         made = commands.add_parser(name, help=said, description=said)
         for argument in wanted:
@@ -81,6 +90,29 @@ def _options(arguments):
             made.add_argument(argument, nargs=given, choices=CHOICES.get(argument))
         made.set_defaults(command=_call, call=name, wanted=wanted)
     return parser.parse_args(arguments)
+
+
+def _repository(options):
+    from . import github
+    repo = options.repo or github.origin(options.root)
+    if not repo or not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
+        raise NotRun("no repository on GitHub: give --repo <owner>/<name>")
+    return repo
+
+
+def _rerun(options):
+    from . import github
+    from . import rerun
+    root = _root(options)
+    try:
+        return 0, rerun.rerun(root, _repository(options), options.pr, options.check, options.kind, options.evidence,
+                              options.issue, options.go_on)
+    except rerun.Not as error:
+        return MISTAKES, str(error)
+    except github.Refused as error:
+        return MISTAKES, f"GitHub refused: {error}"
+    except github.Silent as error:
+        raise NotRun(error) from error
 
 
 def _call(options):

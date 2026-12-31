@@ -50,8 +50,8 @@ before US2.
 
 **Goal**: each failed check is classed before anything changes. **Independent test**: `flow_named.rs` with stored logs of each class.
 
-- [ ] T020 [US7] Write `flow/tests/test_rerun.py`: counts per check and commit (flaky yes then no, CI trouble twice then no, `--go-on`), a lower limit, a check that is no Actions job, a token without the right to run a job again (exit 1, `ask your coordinator`, not counted), a newer run not yet listed, `--class flaky` without an issue or record line (FR-009; contracts/helpers.md)
-- [ ] T021 [US7] Implement `flow/micold_flow/github.py` (only `gh api`), `rerun.py` and the subcommand in `cli.py`
+- [x] T020 [US7] Write `flow/tests/test_rerun.py`: counts per check and commit (flaky yes then no, CI trouble twice then no, `--go-on`), a lower limit, a check that is no Actions job, a token without the right to run a job again (exit 1, `ask your coordinator`, not counted), a newer run not yet listed, `--class flaky` without an issue or record line (FR-009; contracts/helpers.md)
+- [x] T021 [US7] Implement `flow/micold_flow/github.py` (only `gh api`), `rerun.py` and the subcommand in `cli.py`
 - [ ] T022 [US7] Tests in `flow_named.rs` and `flow_named_e2e.rs` for story 7, scenarios 1 to 8: a project's verdict step before `on-red`; code is not repeated; known flaky once; CI trouble up to the board's limit; a report that still reads the old failure; a repaired bug is reported with `report_pr`, never `report_done`; a failure on the default branch goes to the coordinator
 - [ ] T023 [US7] Write the step `triage-red` in `flow/steps/` (class first, then code, `rerun` or the coordinator; FR-009)
 - [ ] T024 [US7] The hand-off's prompt line with tokens by kind and review rounds: unit test in `crates/micold-orchestrator` and a check in `flow_named.rs`, then `crates/micold-orchestrator/src/coordination/hand_offs.rs` (`words`) (FR-023)

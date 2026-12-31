@@ -49,7 +49,7 @@ the table `ID | Milestone | Flow, effort | Depends on | Task`, and `#### <ID> <t
 1. Reads the pull request's head and the check's latest run for it. Not failed: says so, exit 1.
 2. Counts its own comments `<!-- micold-rerun:<check>:<commit>:<class> -->`. 1 or more for `flaky` are there already: exit 1, `the repeats are used up: treat it as code`. 2 or more for `ci` since the last `<!-- micold-rerun:go-on -->` are there already: exit 1, `the repeats are used up: ask your coordinator`. So a known flaky check is run again once, CI trouble twice. `--go-on`, after the owner
    let the task go on, writes that mark once.
-3. `flaky` needs `--issue <number>` of an open issue, or a line of the project's record in the evidence.
+3. `flaky` needs `--issue <number>` of an open issue, or a line of the project's record in the evidence, written `<file>:<line>`: a file of the checkout that has that line.
 4. Writes the comment (class, evidence, which repeat it is), asks for the failed job again, waits up to 2 minutes until GitHub lists a newer run of the check. Prints `report the pull request again`. Not listed: the same, with the hint that the report
    may be refused once and no other repeat is to be asked for.
 

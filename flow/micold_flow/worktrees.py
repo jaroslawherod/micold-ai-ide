@@ -31,6 +31,10 @@ class Worktree:
     def _names(self, *arguments):
         return [os.fsdecode(name) for name in self._git(*arguments).split(b"\0") if name]
 
+    def origin(self):
+        """The URL of the remote `origin`."""
+        return self._git("remote", "get-url", "origin").decode("utf-8", "replace").strip()
+
     def head(self):
         return self._git("rev-parse", "HEAD").decode().strip()
 
