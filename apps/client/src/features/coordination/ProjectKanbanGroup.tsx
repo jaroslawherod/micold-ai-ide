@@ -16,6 +16,7 @@ import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 import { useGroupSave } from "../workspaces/useGroupSave";
+import { FIELD_MIN } from "./settings/NumberSetting";
 
 /** The whole-number fields, with their ranges (data-model.md, *Kanban configuration*). */
 const NUMBERS = [
@@ -28,8 +29,8 @@ const NUMBERS = [
   { table: "rules", name: "review_reminder_hours", label: "settings.project.kanban.reviewReminderHours", min: 1, max: 720 },
 ] as const satisfies readonly { table: "limits" | "rules"; name: string; label: MessageId; min: number; max: number }[];
 
-/** The narrowest a limit's field gets beside its button, in px. */
-const FIELD_MIN = 200;
+/** What a project's value is the fallback for (#3247, FR-020), under its field. */
+const FALLBACK: Partial<Record<string, MessageId>> = { max_ci_bounces: "settings.project.kanban.fallbackTask", review_reminder_hours: "settings.project.kanban.fallback" };
 const LABEL = "fast_path_label";
 const NO_CHECKS = "no_checks_green";
 const LABEL_MAX = 50;
@@ -175,6 +176,26 @@ function Fields({ project, board, beginSave }: GroupProps) {
     if (values[NO_CHECKS] !== "default") own.rules[NO_CHECKS] = values[NO_CHECKS] === "yes";
     save({ kanban: own as KanbanOverride }, () => setDone(true));
   };
+  const namesOf = (setting: keyof NonNullable<ProjectBoard["overridden_by"]>) => board.overridden_by?.[setting]?.map((c) => c.name).join(", ");
+  const fallback = (name: string) => {
+    const base = FALLBACK[name];
+    if (!base) return null;
+    const names = namesOf(name as "max_ci_bounces" | "review_reminder_hours");
+    return (
+      <AppText role="caption" tone="muted" testID={`kanban-fallback-${name}-${project.identity}`}>
+        {names ? `${t(base)} ${t("settings.project.kanban.overridden", { names })}` : t(base)}
+      </AppText>
+    );
+  };
+  // The two without a field here: who sets their own is all there is to say.
+  const unfielded = ([["auto_start", "settings.project.kanban.autoStartOwn"], ["max_waiting_in_plan", "settings.project.kanban.maxWaitingOwn"]] as const).map(([setting, id]) => {
+    const names = namesOf(setting);
+    return names ? (
+      <AppText key={setting} role="caption" tone="muted" testID={`kanban-overridden-${setting}-${project.identity}`}>
+        {t(id, { names })}
+      </AppText>
+    ) : null;
+  });
   const field = (name: string, title: string, hint: string, ok: boolean, problem: string, numeric: boolean) => (
     <View key={name}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm }}>
@@ -195,6 +216,7 @@ function Fields({ project, board, beginSave }: GroupProps) {
         </View>
         <AppButton label={t("settings.project.kanban.useDefaultShort")} compact disabled={busy || values[name] === ""} onPress={() => set(name, "")} testID={`kanban-default-${name}-${project.identity}`} accessibilityLabel={t("settings.project.kanban.useDefault", { field: title })} />
       </View>
+      {fallback(name)}
     </View>
   );
   return (
@@ -220,6 +242,7 @@ function Fields({ project, board, beginSave }: GroupProps) {
       />
       <AppText role="caption" tone="muted">{t("settings.project.kanban.now", { value: t(`settings.project.kanban.noChecksGreen.${board.rules.no_checks_green ? "yes" : "no"}`) })}</AppText>
       <AppText role="caption" tone="muted">{t("settings.project.kanban.cap", { limit: board.global_cap })}</AppText>
+      {unfielded}
       <View style={{ flexDirection: "row" }}>
         <AppButton label={t("settings.project.kanban.save", { project: project.name })} emphasis="tonal" compact disabled={busy || !valid || JSON.stringify(values) === stored} onPress={submit} testID={`kanban-save-${project.identity}`} />
       </View>

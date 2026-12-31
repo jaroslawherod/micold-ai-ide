@@ -1,5 +1,5 @@
 // The settings of one coordinator (#3247, FR-017), the desk's view `settings`: the approval before a merge,
-// whether its workers fix failed checks unasked (#3072) and what new workers run on (#2811, #2992). Each is
+// its pace, whether its workers fix failed checks unasked (#3072) and what new workers run on (#2811, #2992). Each is
 // saved as it is changed; only the approval can ask first.
 import React from "react";
 import { View } from "react-native";
@@ -15,15 +15,18 @@ import { AppBanner, AppCard, AppText } from "../../../ui";
 import { useSnapshot } from "../../platform/sidebar/SnapshotProvider";
 import { SessionChoicePickers } from "../../sessions/transcript/SessionChoicePickers";
 import { AutoFixSwitch } from "../AutoFixSwitch";
-import { projectLabel } from "../coordinatorCauseKey";
 import { useSavedValue } from "../useSavedValue";
+import { PaceCard } from "./PaceCard";
 import { SettingControl } from "./SettingControl";
+import { defaultOf } from "./standsFor";
 import { APPROVAL_NAMES, useApprovalSetting, type ApprovalChoice } from "./useApprovalSetting";
+import { useStandsFor } from "./useStandsFor";
 
 export function CoordinatorSettings({ coordinator: c }: { coordinator: CoordinatorView }) {
   return (
     <View testID="coordinator-settings" style={{ width: "100%", maxWidth: COLUMN_WIDTH, gap: spacing.lg }}>
       <ApprovalCard coordinator={c} />
+      <PaceCard coordinator={c} />
       <AutoFixCard coordinator={c} />
       <WorkersCard coordinator={c} />
     </View>
@@ -36,32 +39,16 @@ function ApprovalCard({ coordinator: c }: { coordinator: CoordinatorView }) {
   const isOwner = useCallerRole() === "owner";
   const mayChange = useMayChange();
   const boards = useSnapshot((s) => s.snapshot?.projectBoards);
-  const projects = useSnapshot((s) => s.snapshot?.projects);
 
   const stored = c.settings?.approval.value ?? null;
   // What "Default" stands for is each project's own value, whatever the coordinator says now.
   const own = c.projects.map((identity) => {
-    const board = boards?.find((b) => b.project === identity);
-    const value: Approval = board?.require_approval === false ? "not_required" : "required";
+    const value: Approval = boards?.find((b) => b.project === identity)?.require_approval === false ? "not_required" : "required";
     const installation = c.settings?.approval.projects.find((p) => p.project === identity)?.source.level === "installation";
-    return { identity, value, installation };
+    return { identity, value: t(APPROVAL_NAMES[value]), installation };
   });
-  const values = new Set(own.map((p) => p.value));
-  const fallback =
-    values.size === 0
-      ? t("coordinatorSettings.default.none")
-      : values.size === 1
-        ? t("coordinatorSettings.default", { value: t(APPROVAL_NAMES[own[0]!.value]) })
-        : t("coordinatorSettings.default.perProject");
-  const sourceOf = (installation: boolean) => t(installation ? "coordinatorSettings.source.installation" : "coordinatorSettings.source.project");
-  const source =
-    own.length === 0
-      ? [t("coordinatorSettings.noProjects")]
-      : stored
-        ? [t("coordinatorSettings.source.coordinator")]
-        : values.size === 1
-          ? [sourceOf(own.every((p) => p.installation))]
-          : own.map((p) => t("coordinatorSettings.source.of", { project: projectLabel(p.identity, projects), value: t(APPROVAL_NAMES[p.value]), source: sourceOf(p.installation) }));
+  const { standsFor, source } = useStandsFor(own, stored !== null);
+  const fallback = defaultOf(t, standsFor);
 
   const approval = useApprovalSetting({
     key: { scope: "coordinator-approval", id: c.id },

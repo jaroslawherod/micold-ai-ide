@@ -171,6 +171,19 @@ describe("approval before a merge (#2814 US6 s6, FR-049)", () => {
     expect(screen.getByTestId(`approval-overridden-${APP}`)).toHaveTextContent("Coordinators with their own setting: alpha, beta.");
   });
 
+  it("says the pace is the fallback, and names the coordinators that have their own", async () => {
+    const mock = await openSettings();
+    expect(screen.getByTestId(`kanban-fallback-max_ci_bounces-${APP}`)).toHaveTextContent("Used where no coordinator or task sets its own.");
+    expect(screen.getByTestId(`kanban-fallback-review_reminder_hours-${APP}`)).toHaveTextContent("Used where no coordinator sets its own.");
+    expect(screen.queryByTestId(`kanban-overridden-auto_start-${APP}`)).toBeNull();
+    await act(async () => {
+      const { id } = await mock.api.orchestrator.createCoordinator("alpha", [APP]);
+      for (const change of [{ setting: "max_ci_bounces", value: 5 }, { setting: "auto_start", value: "on" }] as const) await mock.api.orchestrator.setCoordinatorSetting(id, change);
+    });
+    expect(screen.getByTestId(`kanban-fallback-max_ci_bounces-${APP}`)).toHaveTextContent("Coordinators with their own value: alpha.", { exact: false });
+    expect(screen.getByTestId(`kanban-overridden-auto_start-${APP}`)).toHaveTextContent("alpha", { exact: false });
+  });
+
   it("says when the orchestrator refuses, in the dialog", async () => {
     const mock = await openSettings();
     jest.spyOn(mock.api.orchestrator, "updateProject").mockRejectedValue(new ApiError("forbidden"));

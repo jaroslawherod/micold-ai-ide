@@ -77,7 +77,8 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
   const manyRepositories = new Set(prs.map((p) => p.repository)).size > 1;
   const { wait, decision, error, hold, first, lacks, holders } = useItemText()(task);
   const bounces = task.bounces ?? 0;
-  const maxBounces = snapshot?.projectBoards?.find((b) => b.project === task.project)?.rules.max_ci_bounces;
+  // The task's own limit (#3247); an ended task carries no settings, so the board's holds.
+  const maxBounces = task.settings?.max_ci_bounces?.in_force ?? snapshot?.projectBoards?.find((b) => b.project === task.project)?.rules.max_ci_bounces;
   const bounceCount = maxBounces === undefined ? t("board.count", { count: bounces }) : t("board.countOfLimit", { count: bounces, limit: maxBounces });
   const blockedByDependency = (task.blocks ?? []).some((b) => b.cause === "dependency");
   const leftBy = task.go_ahead?.left_by;

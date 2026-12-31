@@ -957,13 +957,16 @@ export type ProvisionRemoveResult = { outcome: "removed"; leftovers: string[] } 
 export type CoordinatorSaveResult = { outcome: "saved"; row: CoordinatorRow } | { outcome: "confirmation_outdated"; preview: ApprovalPreview };
 
 /** One value of a coordinator (#3247): `null` removes it. */
-export type CoordinatorSettingChange = { setting: "approval"; value: Approval | null };
+export type CoordinatorSettingChange =
+  | { setting: "approval"; value: Approval | null }
+  | { setting: "max_ci_bounces" | "max_waiting_in_plan" | "review_reminder_hours"; value: number | null }
+  | { setting: "auto_start"; value: "on" | "off" | null };
 
 /** As [`CoordinatorSaveResult`], for one value of a task (#3247). */
 export type TaskSaveResult = { outcome: "saved"; row: TaskRow } | { outcome: "confirmation_outdated"; preview: ApprovalPreview };
 
 /** One value of a task (#3247): `null` is "default". */
-export type TaskSettingChange = { setting: "approval"; value: Approval | null };
+export type TaskSettingChange = { setting: "approval"; value: Approval | null } | { setting: "max_ci_bounces"; value: number | null };
 
 export type CoordinatorRemoveResult = { outcome: "removed" } | { outcome: "loss"; workers: WorkerLoss[] };
 

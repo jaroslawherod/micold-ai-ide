@@ -1,15 +1,20 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/checks/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type CoordinatorChoicesWire, type QuestionRow, type ProposalOutcome, type RoomAnswer, type WorkerChangeRow, type WorkerProposal, type WorkerSettingRow, type WorkerSettingsView, type ImplementationRules, type TaskRow, type FirstLacks, type FirstRoom, type RoomKind, type Taker, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PermissionResolution, type PendingConfirmation, type SessionInputView, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerPodView, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult, type TaskSteps, type ProjectFlow, type CoordinatorRow, type CoordinatorSettingsRow, type SettingCoordinator, type SettingInForce, type TaskSettingRow, type Approval, type ApprovalChange, type ApprovalConfirmation, type ApprovalPreview } from "../api";
+import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type CoordinatorChoicesWire, type QuestionRow, type ProposalOutcome, type RoomAnswer, type WorkerChangeRow, type WorkerProposal, type WorkerSettingRow, type WorkerSettingsView, type ImplementationRules, type TaskRow, type FirstLacks, type FirstRoom, type RoomKind, type Taker, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PermissionResolution, type PendingConfirmation, type SessionInputView, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerPodView, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult, type TaskSteps, type ProjectFlow, type CoordinatorRow, type CoordinatorSettingsRow, type SettingCoordinator, type SettingInForce, type TaskSettingRow, type TaskSettingsRow, type SettingSource, type Approval, type ApprovalChange, type ApprovalConfirmation, type ApprovalPreview } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Session, Snapshot } from "../types";
-import type { DecidedHead, ClaudeStateReport, MemorySnapshot, RepositoryView } from "../generated/client-api";
+import type { DecidedHead, OverriddenBy, ClaudeStateReport, MemorySnapshot, RepositoryView } from "../generated/client-api";
 import { modelValues } from "../model";
 import { applyChanges } from "../order";
 import { parsePromptTemplate } from "../promptTemplate";
 import { buildFixture, mockChanges, mockDiff, mockLargeDiff, mockContent, mockPrChanges, shownContent } from "./fixture";
 import { applyMarks, markKey, MOCK_NOTHING, MOCK_REMOVED_COORDINATOR, MOCK_ROWS, MOCK_RULES, type MockMarks, mockCoordinatorTokenUse, mockNothingSession, mockNothingView, mockProjectTokenUse, mockTokenUse } from "./tokenUse";
+
+/** The settings of the pace (#3247) and the largest number each takes. */
+const PACE_MAX = { max_ci_bounces: 20, max_waiting_in_plan: 100, review_reminder_hours: 720 } as const;
+const PACE = ["max_ci_bounces", "auto_start", "max_waiting_in_plan", "review_reminder_hours"] as const;
+type PaceName = (typeof PACE)[number];
 
 /** How long the mock's start stays on each step (#1957), so a test can walk it with a timer. */
 export const MOCK_PROVISION_STEP_MS = 200;
@@ -878,16 +883,52 @@ export function createMockApi(): { api: Api; control: MockControl } {
     } else choices.delete(t.id);
     return { choices, changed: true, lift };
   };
+  // The pace (#3247 M3): the coordinator's value, else the project's board; a task overrides its limit.
+  const paceOf = <N extends PaceName>(at: Snapshot, coordinator: string, project: string, name: N): { in_force: ProjectBoard["rules"][N]; source: SettingSource } => {
+    const own = at.coordinators?.find((c) => c.id === coordinator)?.settings?.[name]?.value;
+    if (own !== undefined && own !== null) return { in_force: own as ProjectBoard["rules"][N], source: { level: "coordinator" } };
+    const board = at.projectBoards?.find((b) => b.project === project) ?? mockBoard(project, {});
+    return { in_force: board.rules[name], source: board.own.rules?.[name] != null ? { level: "project", id: project } : { level: "installation" } };
+  };
+  /** The limits of failed attempts users chose at tasks. */
+  const taskLimits = new Map<string, number>();
+  const taskLimit = (at: Snapshot, t: TaskRow): NonNullable<TaskSettingsRow["max_ci_bounces"]> => {
+    const base = paceOf(at, t.coordinator, t.project, "max_ci_bounces");
+    const choice = taskLimits.get(t.id);
+    return choice === undefined ? { ...base, default: base } : { choice, in_force: choice, source: { level: "task" }, default: base };
+  };
   const coordinatorSettings = (at: Snapshot, c: CoordinatorView): CoordinatorSettingsRow => {
+    const pace = <N extends PaceName>(name: N) => {
+      const own = c.settings?.[name]?.value;
+      return { ...(own === undefined || own === null ? {} : { value: own as ProjectBoard["rules"][N] }), projects: c.projects.map((project) => ({ project, ...paceOf(at, c.id, project, name) })) };
+    };
     const value = c.settings?.approval.value;
     const fixes = c.auto_fix !== false;
     return {
       approval: { ...(value ? { value } : {}), projects: c.projects.map((project) => ({ project, ...approvalOf(at, c.id, project) })) },
       auto_fix: { ...(fixes ? {} : { value: false }), projects: c.projects.map((project) => ({ project, in_force: fixes, source: { level: fixes ? "installation" : "coordinator" } })) },
+      max_ci_bounces: pace("max_ci_bounces"),
+      auto_start: pace("auto_start"),
+      max_waiting_in_plan: pace("max_waiting_in_plan"),
+      review_reminder_hours: pace("review_reminder_hours"),
     };
   };
-  const overriding = (at: Snapshot, project: string): SettingCoordinator[] =>
-    (at.coordinators ?? []).filter((c) => c.settings?.approval.value && c.projects.includes(project)).map(({ id, name }) => ({ id, name }));
+  const overriding = (at: Snapshot, project: string): OverriddenBy =>
+    Object.fromEntries(
+      (["approval", ...PACE] as const).flatMap((setting) => {
+        const who = (at.coordinators ?? []).filter((c) => (c.settings?.[setting]?.value ?? null) !== null && c.projects.includes(project)).map(({ id, name }) => ({ id, name }));
+        return who.length ? [[setting, who]] : [];
+      }),
+    );
+  /** As the orchestrator, which answers `invalid_setting` for a value outside its choices. */
+  const paceNumber = (name: keyof typeof PACE_MAX, value: number | null) => {
+    if (value !== null && !(Number.isInteger(value) && value >= 1 && value <= PACE_MAX[name])) throw new ApiError("internal");
+    return value;
+  };
+  const onOff = (value: "on" | "off" | null) => {
+    if (value !== null && value !== "on" && value !== "off") throw new ApiError("internal");
+    return value === null ? null : value === "on";
+  };
   const differs = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b);
   /** The rows whose derived settings are not what `at` holds. Without `all`, only those that have none, so a test's own values stay. */
   const derivedSettings = (at: Snapshot, all: boolean): ChangeInput[] => [
@@ -896,13 +937,13 @@ export function createMockApi(): { api: Api; control: MockControl } {
       return (all || !c.settings) && differs(c.settings, settings) ? [{ kind: "upsert", entity: { type: "coordinator", value: { ...c, settings } } }] : [];
     }),
     ...(at.tasks ?? []).flatMap((t): ChangeInput[] => {
-      const settings = { approval: taskApproval(at, t, taskChoices) };
+      const settings = { approval: taskApproval(at, t, taskChoices), max_ci_bounces: taskLimit(at, t) };
       return !ended(t) && (all || !t.settings) && differs(t.settings, settings) ? [{ kind: "upsert", entity: { type: "task", value: { ...t, settings } } }] : [];
     }),
     ...(at.projectBoards ?? []).flatMap((b): ChangeInput[] => {
-      const approval = overriding(at, b.project);
+      const by = overriding(at, b.project);
       const { overridden_by: was, ...rest } = b;
-      const value: ProjectBoard = approval.length ? { ...rest, overridden_by: { approval } } : rest;
+      const value: ProjectBoard = Object.keys(by).length ? { ...rest, overridden_by: by } : rest;
       return (all || !was) && differs(was, value.overridden_by) ? [{ kind: "upsert", entity: { type: "project-board", value } }] : [];
     }),
   ];
@@ -1978,7 +2019,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (patch.envAllowlist !== undefined) entry.envAllowlist = mockEnvNames(patch.envAllowlist);
         if (patch.jira !== undefined) entry.jira = mockJira(patch.jira);
         if (patch.defaultPrompt !== undefined) entry.defaultPrompt = mockProjectPrompt(patch.defaultPrompt);
-        if (patch.kanban !== undefined) pushBatch([{ kind: "upsert", entity: { type: "project-board", value: mockBoard(identity, patch.kanban) } }]);
+        if (patch.kanban !== undefined) pushBatch([{ kind: "upsert", entity: { type: "project-board", value: mockBoard(identity, patch.kanban) } }], true);
         if (patch.requireApproval !== undefined) {
           const own = patch.kanban ?? snap.projectBoards?.find((b) => b.project === identity)?.own ?? {};
           pushBatch([{ kind: "upsert", entity: { type: "project-board", value: mockBoard(identity, own, patch.requireApproval) } }], true);
@@ -2106,9 +2147,17 @@ export function createMockApi(): { api: Api; control: MockControl } {
         return { outcome: "saved", row: rowOf(coordinatorOf(coordinator)) };
       },
       async setCoordinatorSetting(coordinator, change, confirm) {
-        if (role === "viewer" || !isOwner) throw new ApiError("forbidden");
-        ownerOnly();
+        if (role === "viewer") throw new ApiError("forbidden");
         const view = coordinatorOf(coordinator);
+        if (change.setting !== "approval") {
+          const value = change.setting === "auto_start" ? onOff(change.value) : paceNumber(change.setting, change.value);
+          const settings = coordinatorSettings(snap, view);
+          const next = { ...settings, [change.setting]: { projects: [], ...(value === null ? {} : { value }) } };
+          pushBatch([{ kind: "upsert", entity: { type: "coordinator", value: { ...view, settings: next } } }], true);
+          return { outcome: "saved", row: rowOf(coordinatorOf(coordinator)) };
+        }
+        if (!isOwner) throw new ApiError("forbidden");
+        ownerOnly();
         const outdated = unconfirmed({ kind: "coordinator", coordinator, value: change.value }, confirm);
         if (outdated) return outdated;
         const settings = coordinatorSettings(snap, view);
@@ -2118,8 +2167,15 @@ export function createMockApi(): { api: Api; control: MockControl } {
       },
       async setTaskSetting(task, change, confirm) {
         if (role === "viewer") throw new ApiError("forbidden");
-        ownerOnly();
         const row = liveTask(task);
+        if (change.setting !== "approval") {
+          const value = paceNumber(change.setting, change.value);
+          if (value === null) taskLimits.delete(task);
+          else taskLimits.set(task, value);
+          pushBatch([], true);
+          return { outcome: "saved", row: structuredClone(liveTask(task)) };
+        }
+        ownerOnly();
         const outdated = unconfirmed({ kind: "task", task, value: change.value }, confirm);
         if (outdated) return outdated;
         const { choices, changed } = choicesAfter(row, change.value);

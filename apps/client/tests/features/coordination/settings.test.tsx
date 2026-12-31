@@ -353,3 +353,116 @@ describe("a task's settings", () => {
     expect(screen.getByTestId("task-auto-fix-mark-a")).toHaveTextContent(en["task.settings.autoFix.off"], { exact: false });
   });
 });
+
+// T030: the pace of a coordinator and of a task.
+describe("the pace of a coordinator", () => {
+  type Name = "max_ci_bounces" | "max_waiting_in_plan" | "review_reminder_hours";
+  const field = (name: Name) => screen.getByTestId(`coordinator-${name}`);
+  const type = (name: Name, text: string) => act(async () => void fireEvent.changeText(field(name), text));
+  const enter = (name: Name) => act(async () => void fireEvent(field(name), "submitEditing"));
+  const source = (name: string) => screen.getByTestId(`coordinator-${name}-source`);
+  const held = async (mock: Mock, name: Name | "auto_start") => (await mock.api.orchestrator.listCoordinators())[0]!.settings?.[name]?.value ?? null;
+
+  it("shows each number empty with its range, what Default stands for and the source", async () => {
+    await view();
+    for (const [name, range, fallback] of [["max_ci_bounces", "1 to 20.", "3"], ["max_waiting_in_plan", "1 to 100.", "1"], ["review_reminder_hours", "1 to 720.", "24"]] as const) {
+      expect(field(name).props.value).toBe("");
+      expect(screen.getByTestId(`coordinator-${name}-note`)).toHaveTextContent(range);
+      expect(screen.getByTestId(`coordinator-${name}-default`)).toHaveTextContent(`Default (${fallback})`);
+      expect(source(name)).toHaveTextContent(en["coordinatorSettings.source.installation"]);
+    }
+  });
+
+  it("saves a number with Enter or its button, and Default removes it", async () => {
+    const { mock } = await view();
+    await type("max_ci_bounces", "5");
+    await enter("max_ci_bounces");
+    expect(await held(mock, "max_ci_bounces")).toBe(5);
+    expect(source("max_ci_bounces")).toHaveTextContent(en["coordinatorSettings.source.coordinator"]);
+    await type("review_reminder_hours", "4");
+    await press("coordinator-review_reminder_hours-save");
+    expect(await held(mock, "review_reminder_hours")).toBe(4);
+    await press("coordinator-max_ci_bounces-default");
+    expect(await held(mock, "max_ci_bounces")).toBeNull();
+    expect(field("max_ci_bounces").props.value).toBe("");
+  });
+
+  it("says why a number outside its range is not saved", async () => {
+    const { mock } = await view();
+    const sent = jest.spyOn(mock.api.orchestrator, "setCoordinatorSetting");
+    await type("max_ci_bounces", "21");
+    await enter("max_ci_bounces");
+    expect(screen.getByTestId("coordinator-max_ci_bounces-note")).toHaveTextContent("Enter a whole number from 1 to 20", { exact: false });
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("shows the values per project where they differ", async () => {
+    await view(async (mock, id) => {
+      const other = await otherProject(mock);
+      await mock.api.orchestrator.setCoordinatorProjects(id, [PROJECT, other]);
+      await mock.api.orchestrator.updateProject(other, { kanban: { rules: { max_ci_bounces: 7 } } });
+    });
+    expect(screen.getByTestId("coordinator-max_ci_bounces-default")).toHaveTextContent(en["coordinatorSettings.default.perProject"]);
+    expect(source("max_ci_bounces")).toHaveTextContent("web: 7.", { exact: false });
+  });
+
+  it("offers automatic start as On, Off and Default, and saves the choice", async () => {
+    const { mock } = await view();
+    const choice = (value: string) => screen.getByTestId(`coordinator-auto_start-${value}`);
+    expect(choice("default")).toHaveTextContent("Default (Off)");
+    await press("coordinator-auto_start-on");
+    expect(choice("on").props.accessibilityState.checked).toBe(true);
+    expect(await held(mock, "auto_start")).toBe(true);
+    expect(source("auto_start")).toHaveTextContent(en["coordinatorSettings.source.coordinator"]);
+    await press("coordinator-auto_start-default");
+    expect(await held(mock, "auto_start")).toBeNull();
+  });
+
+  it("is changed by an operator and only read by a viewer", async () => {
+    await view(undefined, "operator");
+    expect(screen.getByTestId("coordinator-auto_start-on").props.accessibilityState.disabled).toBeFalsy();
+    expect(field("max_ci_bounces").props.editable).not.toBe(false);
+  });
+
+  it("is disabled for a viewer", async () => {
+    await view(undefined, "viewer");
+    expect(screen.getByTestId("coordinator-auto_start-on").props.accessibilityState.disabled).toBe(true);
+    expect(field("max_ci_bounces").props.editable).toBe(false);
+  });
+});
+
+describe("a task's limit of failed attempts", () => {
+  async function board() {
+    const { mock, ids } = await withCoordinators("alpha");
+    const id = ids.alpha!;
+    await openDesk(mock, { id });
+    await press("coordinator-tab-kanban");
+    await push(mock, { type: "task", value: taskRow(id, "a", { phase: "ci", bounces: 1 }) });
+    return { mock, id };
+  }
+  const limit = () => screen.getByTestId("task-setting-max_ci_bounces");
+  const count = () => screen.getByTestId("task-bounces-a");
+
+  it("is set and removed in the task's dialog, and the card counts against it", async () => {
+    const { mock } = await board();
+    const sent = jest.spyOn(mock.api.orchestrator, "setTaskSetting");
+    expect(count()).toHaveTextContent(/1\/3$/);
+    await press("task-settings-a");
+    expect(screen.getByTestId("task-setting-max_ci_bounces-default")).toHaveTextContent("Default (3)");
+    await act(async () => void fireEvent.changeText(limit(), "1"));
+    await act(async () => void fireEvent(limit(), "submitEditing"));
+    expect(sent).toHaveBeenCalledWith("a", { setting: "max_ci_bounces", value: 1 });
+    expect(screen.getByTestId("task-setting-max_ci_bounces-source")).toHaveTextContent(en["task.settings.source.task"]);
+    expect(count()).toHaveTextContent(/1\/1$/);
+    await press("task-setting-max_ci_bounces-default");
+    expect(count()).toHaveTextContent(/1\/3$/);
+  });
+
+  it("counts on the card against the task's limit, not the board's", async () => {
+    const { mock, id } = await board();
+    const approval = { in_force: "required" as const, source: { level: "installation" as const }, default: { in_force: "required" as const, source: { level: "installation" as const } } };
+    const max_ci_bounces = { in_force: 8, source: { level: "coordinator" as const }, default: { in_force: 8, source: { level: "coordinator" as const } } };
+    await push(mock, { type: "task", value: taskRow(id, "a", { phase: "ci", bounces: 1, settings: { approval, max_ci_bounces } }) });
+    expect(count()).toHaveTextContent(/1\/8$/);
+  });
+});

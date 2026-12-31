@@ -109,7 +109,7 @@ export function approvalFor(snapshot: Pick<Snapshot, "coordinators" | "projectBo
 }
 
 /** The words for where an approval comes from (#3247, FR-019). */
-export const approvalSource = (t: ReturnType<typeof useT>, { source }: SettingInForce): string =>
+export const approvalSource = (t: ReturnType<typeof useT>, { source }: Pick<SettingInForce, "source">): string =>
   source.level === "linked_task"
     ? t("task.settings.source.linkedTask", { name: source.name })
     : t(source.level === "task" ? "task.settings.source.task" : source.level === "coordinator" ? "coordinatorSettings.source.coordinator" : source.level === "installation" ? "coordinatorSettings.source.installation" : "coordinatorSettings.source.project");

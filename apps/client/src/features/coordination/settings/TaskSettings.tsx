@@ -1,5 +1,5 @@
-// The settings of one task (#3247, FR-018), a dialog opened from its card: the approval before a merge and
-// whether its worker fixes failed checks and conflicts unasked (#3072). Each is saved as it is changed; a
+// The settings of one task (#3247, FR-018), a dialog opened from its card: the approval before a merge, how
+// often failed checks return it and whether its worker fixes failed checks and conflicts unasked (#3072). Each is saved as it is changed; a
 // viewer reads both and changes none.
 // What is inside the dialog is built here: its portal has no translator, API or snapshot.
 import React, { useEffect, useRef, type RefObject } from "react";
@@ -15,6 +15,7 @@ import { AppDialog, AppDialogScroll } from "../../../ui/AppDialog";
 import { useSnapshot } from "../../platform/sidebar/SnapshotProvider";
 import { approvalSource, isEnded } from "../board";
 import { useSavedValue } from "../useSavedValue";
+import { NumberSetting } from "./NumberSetting";
 import { SettingControl } from "./SettingControl";
 import { APPROVAL_NAMES, useApprovalSetting, type ApprovalChoice } from "./useApprovalSetting";
 
@@ -56,6 +57,9 @@ function OpenTaskSettings({ task, onClose }: { task: TaskRow; onClose(): void })
     save: (value, confirm) => orchestrator.setTaskSetting(task.id, { setting: "approval", value }, confirm),
   });
 
+  const limit = task.settings?.max_ci_bounces;
+  const limitSaved = useSavedValue(`task-max-ci-bounces:${task.id}`, String(limit?.choice ?? ""), (value) => orchestrator.setTaskSetting(task.id, { setting: "max_ci_bounces", value: value === "" ? null : Number(value) }));
+
   const coordinatorOn = useSnapshot((s) => s.snapshot?.coordinators?.find((c) => c.id === task.coordinator)?.auto_fix ?? true);
   const autoFix = useSavedValue(`task-auto-fix:${task.id}`, task.auto_fix?.value ?? "default", (value) => orchestrator.setTaskAutoFix(task.id, value));
   const own = autoFix.shown !== "default";
@@ -82,6 +86,19 @@ function OpenTaskSettings({ task, onClose }: { task: TaskRow; onClose(): void })
                 </AppText>
                 <SettingControl<ApprovalChoice> testID="task-setting-approval" label={t("settings.project.approval.title")} source={[approvalSource(t, held)]} {...approval.control} />
               </View>
+            ) : null}
+            {limit ? (
+              <NumberSetting
+                testID="task-setting-max_ci_bounces"
+                t={t}
+                label={t("settings.project.kanban.maxCiBounces")}
+                min={1}
+                max={20}
+                saved={limitSaved}
+                standsFor={String(limit.default.in_force)}
+                source={[approvalSource(t, limit)]}
+                disabled={!mayChange}
+              />
             ) : null}
             <View style={{ gap: spacing.xs }}>
               {autoFix.failure ? <AppBanner tone="error" testID={`task-auto-fix-failure-${task.id}`} text={t("settings.saveFailed", { reason: t(autoFix.failure) })} /> : null}
