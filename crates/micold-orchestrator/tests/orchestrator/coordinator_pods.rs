@@ -153,16 +153,34 @@ pub(crate) async fn runtime_when(
     .await
 }
 
-/// The provisioned daemons once there is at least one.
-async fn rows_when_some(service: &ProvisioningService) -> Vec<ProvisionedSummary> {
-    within("a provisioned daemon", async {
+/// The provisioned daemons once `want` holds of them.
+async fn rows_when(
+    service: &ProvisioningService,
+    what: &str,
+    want: impl Fn(&[ProvisionedSummary]) -> bool,
+) -> Vec<ProvisionedSummary> {
+    within(what, async {
         loop {
             let rows = service.rows().await.unwrap();
-            if !rows.is_empty() {
+            if want(&rows) {
                 return rows;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+    })
+    .await
+}
+
+/// The provisioned daemons once there is at least one.
+async fn rows_when_some(service: &ProvisioningService) -> Vec<ProvisionedSummary> {
+    rows_when(service, "a provisioned daemon", |rows| !rows.is_empty()).await
+}
+
+/// The provisioned daemons once there are `count`, each naming its coordinator. A row is listed
+/// before the coordinator's runtime row records it, and names no coordinator until then (#3315).
+async fn rows_when_owned(service: &ProvisioningService, count: usize) -> Vec<ProvisionedSummary> {
+    rows_when(service, "daemons that name their coordinators", |rows| {
+        rows.len() >= count && rows.iter().all(|row| row.coordinator.is_some())
     })
     .await
 }
@@ -332,7 +350,7 @@ async fn a_created_coordinator_runs_on_its_own_daemon_after_link_and_session() {
     register(&mut ws, &[A]).await;
     let c1 = create(&mut ws, 1, "release", &[A]).await;
 
-    let rows = rows_when_some(&service).await;
+    let rows = rows_when_owned(&service, 1).await;
     assert_eq!(rows.len(), 1, "{rows:?}");
     let owner = rows[0]
         .coordinator
@@ -492,16 +510,7 @@ async fn two_coordinators_each_run_on_a_daemon_of_their_own() {
     let c1 = create(&mut ws, 1, "api", &[]).await;
     let c2 = create(&mut ws, 2, "web", &[]).await;
 
-    let rows = within("two provisioned daemons", async {
-        loop {
-            let rows = service.rows().await.unwrap();
-            if rows.len() == 2 {
-                return rows;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await;
+    let rows = rows_when_owned(&service, 2).await;
     let daemon_of = |coordinator: &str| {
         rows.iter()
             .find(|row| {
