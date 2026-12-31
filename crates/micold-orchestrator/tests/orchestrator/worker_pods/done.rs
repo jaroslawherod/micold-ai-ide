@@ -2,13 +2,32 @@
 
 use super::room::{no_node, ENROL};
 use super::*;
+use micold_orchestrator::coordination::queue_store::SqlQueueStore;
 
 impl Stand {
-    /// A tool call of the worker of `row`.
+    /// A tool call of the worker of `row`; a refused one panics with the task's stored row (#3332).
     pub(super) async fn worker_calls(&self, row: &WorkerRecord, tool: &str, args: Value) {
+        let called = self.try_worker_call(row, tool, args).await;
+        called.unwrap_or_else(|refused| panic!("{refused}"));
+    }
+
+    /// [`Self::worker_calls`], with what a refused call says instead of a panic.
+    async fn try_worker_call(
+        &self,
+        row: &WorkerRecord,
+        tool: &str,
+        args: Value,
+    ) -> Result<(), String> {
         let (daemon, session) = (row.instance.as_ref().unwrap(), self.session(row).await);
-        let called = self.call_from(daemon, &session, tool, args).await;
-        called.unwrap_or_else(|e| panic!("{tool}: {}", e.message));
+        let Err(refused) = self.call_from(daemon, &session, tool, args).await else {
+            return Ok(());
+        };
+        let unit = row.unit.clone();
+        let task = read(self.dir(), move |db| {
+            SqlQueueStore::new(db, TenantId::default()).of_unit(&unit)
+        })
+        .await;
+        Err(format!("{tool}: {}\nits task: {task:#?}", refused.message))
     }
 
     /// A worker that committed a file and reported pull request 7 of its task, with the task.
@@ -180,6 +199,18 @@ impl Stand {
         self.until_row(what, |w| w.unit == unit && holds(w)).await;
         let mut rows = self.workers().await.into_iter();
         rows.find(|w| w.unit == unit).unwrap()
+    }
+
+    /// Close the unit of `row`, whose work is unsaved, and wait until its pod is kept: what `close_unit`
+    /// said of the pod. That is `checking` when the check outlasts its answer, as on a loaded machine
+    /// (#3331).
+    pub(super) async fn close_kept(&self, office: &Office, row: &WorkerRecord) -> String {
+        let said = self.close(office, row).await["pod"].clone();
+        let said = said.as_str().unwrap().to_owned();
+        assert!(["kept", "checking"].contains(&said.as_str()), "{said}");
+        let kept = |w: &WorkerRecord| w.state == WorkerState::Kept && w.unsaved.is_some();
+        self.row_that(&row.unit, "its pod is kept", kept).await;
+        said
     }
 
     pub(super) async fn is_away(&self, row: &WorkerRecord) -> WorkerRecord {
@@ -831,4 +862,19 @@ async fn a_task_that_ended_on_hold_has_its_session_started_again() {
     let started = start_session(&stand, &row.unit).await;
     assert_eq!(started["type"], "ok", "{started}");
     stand.is_back(&row).await;
+}
+
+/// #3332: the refusal of a worker call names the task's row, so that a failure that does not happen again on
+/// request says where the task stood.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_worker_call_says_where_the_task_stood() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, task) = stand.with_pull_request(&office).await;
+    let plan = json!({"plan": "again"});
+    let refused = stand.try_worker_call(&row, "record_plan", plan).await;
+    let refused = refused.unwrap_err();
+    assert!(refused.starts_with("record_plan: "), "{refused}");
+    assert!(refused.contains("a plan is recorded in PLAN"), "{refused}");
+    assert!(refused.contains("StoredTask {"), "{refused}");
+    assert!(refused.contains(&task), "{refused}");
 }
