@@ -83,3 +83,7 @@
 
 ## T027: the pace per coordinator (orchestrator)
 - Red: against the stubs of bb58dae38, `cargo test -p micold-orchestrator --test orchestrator settings::` -> `45 passed; 12 failed`, all of `settings::pace`, each an assertion (no automatic start, `bounce_limit` at the project's 3, no reminder at 4 hours, rows without the four values, `set_coordinator_setting` answering `malformed` for `max_ci_bounces`). The limit, wait and reminder scenarios passed with the same values set project-wide, so their setup holds.
+
+## T029: the pace per coordinator (orchestrator), green
+- `cargo test -p micold-orchestrator --test orchestrator settings::` -> `57 passed`; `board:: ws_board_contract merge_gate store_migrations:: queue` -> `233 passed; 1 ignored`; `--test hold_and_first` -> `17 passed; 1 ignored`; core `--test main coordination_settings` -> `52 passed`; platform imports, `fmt --check` and `clippy --workspace --all-targets -D warnings` clean; protocol and client `typecheck` clean.
+- Two test changes: `the_rows_carry_the_four_values_with_their_sources` waits for the feed, which can be one pass behind the last reply; core `the_rows_say_the_value_and_its_source` names the new fields.
