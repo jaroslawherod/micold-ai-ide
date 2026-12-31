@@ -1,5 +1,6 @@
 """`micold-flow milestones`: the milestones of an issue's task list and how far each is (contracts/helpers.md). A milestone
-is merged when its tasks are ticked in the list on the default branch, so the answer rests on no memory."""
+is merged when its tasks are ticked in the list on the default branch, so the answer rests on no memory. A task marked
+`[-]` is withdrawn: the list has it, and it counts for nothing."""
 
 import json
 import re
@@ -10,8 +11,8 @@ from .worktrees import GitFailed, Worktree
 # The refs of the default branch of `origin`, in the order they are asked; `HEAD` is what a clone says it is.
 DEFAULT_REFS = ("refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remotes/origin/master")
 _HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
-_MILESTONE = re.compile(r"^(M\d+)\b\s*[—–:-]*\s*(.*)$")
-_TASK = re.compile(r"^\s*- \[([ xX])\] (T\d+[a-z]?)(?!\w)")
+_MILESTONE = re.compile(r"^(M\d+[a-z]?)\b\s*[—–:-]*\s*(.*)$")
+_TASK = re.compile(r"^\s*- \[([ xX-])\] (T\d+[a-z]?)(?!\w)")
 
 
 class Not(Exception):
@@ -55,23 +56,39 @@ def field(block, name):
     return ""
 
 
-def ids(text, prefix):
+def ids(text, prefix, known=()):
     """The ids that `T001–T003, T090` names. A range may be written with a dash of any length, and its end without the
-    prefix; one that runs backwards gives its two ends."""
+    prefix; one that runs backwards gives its two ends. A range holds each id of `known` that stands between its ends,
+    also one with a letter; a number of it that `known` has in no form is given bare."""
     letter = re.escape(prefix)
     one = r"(?<!\w)" + letter + r"(\d+)([a-z]?)(?!\w)"
+    parts = {}
+    for name in known:
+        number, suffix = re.fullmatch(letter + r"(\d+)([a-z]?)", name).groups()
+        parts.setdefault(int(number), []).append((suffix, name))
     found = []
     for first, suffix, last, end in re.findall(one + r"(?:\s*[-–—]\s*(?:" + letter + r")?(\d+)([a-z]?)(?!\w))?", text):
         width = len(first)
-        found.append(f"{prefix}{first}{suffix}")
-        if last:
-            found += [f"{prefix}{number:0{width}d}" for number in range(int(first) + 1, int(last))]
+        if not last or int(last) < int(first):
+            found.append(f"{prefix}{first}{suffix}")
+            if last:
+                found.append(f"{prefix}{int(last):0{width}d}{end}")
+            continue
+        low, high = (int(first), suffix), (int(last), end or "{")  # "{" sorts behind every letter
+        if suffix:
+            found.append(f"{prefix}{first}{suffix}")
+        for number in range(low[0], high[0] + 1):
+            inside = [name for part, name in sorted(parts.get(number, [])) if low <= (number, part) <= high]
+            named = (suffix and number == low[0]) or (end and number == high[0])
+            found += inside or ([] if named else [f"{prefix}{number:0{width}d}"])
+        if end:
             found.append(f"{prefix}{int(last):0{width}d}{end}")
     return list(dict.fromkeys(found))
 
 
-def parse(text):
-    """The milestones of a task list in their order. None when it has no section `## Milestones`."""
+def parse(text, known=()):
+    """The milestones of a task list in their order; `known` are the ids of its tasks, for their ranges. None when it
+    has no section `## Milestones`."""
     lines = section(text.splitlines(), "Milestones")
     if lines is None:
         return None
@@ -84,23 +101,29 @@ def parse(text):
     made = []
     for number, (at, one, name) in enumerate(heads):
         block = lines[at + 1:heads[number + 1][0] if number + 1 < len(heads) else len(lines)]
-        made.append(Milestone(one, name, field(block, "Deliverable"), ids(field(block, "Tasks"), "T")))
+        made.append(Milestone(one, name, field(block, "Deliverable"), ids(field(block, "Tasks"), "T", known)))
     return made
 
 
 def ticked(text):
-    """Whether each task of the list is ticked, by its id."""
+    """Whether each task of the list is ticked, by its id; None for one that is withdrawn."""
     found = {}
     for line in text.splitlines():
         task = _TASK.match(line)
-        if task:
-            found[task[2]] = found.get(task[2], True) and task[1] != " "
+        if not task:
+            continue
+        mark, name = task.groups()
+        if mark == "-":
+            found.setdefault(name, None)
+        else:
+            found[name] = found.get(name) is not False and mark != " "
     return found
 
 
 def states(text, path):
     """Each milestone of the list at `path`: id, name, state, goal and path."""
-    found, done = parse(text), ticked(text)
+    done = ticked(text)
+    found = parse(text, done)
     if not found:
         raise Not(f"{path} has no milestone under \"## Milestones\"")
     made, unknown = [], []
@@ -110,8 +133,8 @@ def states(text, path):
         absent = [task for task in one.tasks if task not in done]
         if absent:
             unknown.append(f"{one.id} names tasks that the list does not have: {', '.join(absent)}")
-        count = sum(done.get(task, False) for task in one.tasks)
-        state = "merged" if count == len(one.tasks) else "part" if count else "open"
+        counted = [done[task] for task in one.tasks if done.get(task) is not None]
+        state = "merged" if all(counted) else "part" if any(counted) else "open"
         made.append({"id": one.id, "name": one.name, "state": state, "goal": one.goal, "path": path})
     if unknown:
         raise Not(f"{path}: " + "; ".join(unknown))

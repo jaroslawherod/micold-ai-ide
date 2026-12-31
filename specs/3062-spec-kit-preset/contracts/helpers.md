@@ -7,7 +7,8 @@ them as `"$MICOLD_FLOW_PROGRAM" epic …`.
 ## `milestones <issue> [--ref <ref>] [--json]`
 
 Reads `specs/<issue>-*/tasks.md` at the ref (default: the fetched default branch), section `## Milestones` in the form of today's `milestone-format.md`. One line each: id, name, `merged`, `open` or
-`part` (some tasks ticked), goal, path. Then `next: <id>` or `next: none`, and `closing: <id>` when one is left. A milestone is *merged* when all its tasks are ticked. Exit 1: no such file, or a
+`part` (some tasks ticked), goal, path. Then `next: <id>` or `next: none`, and `closing: <id>` when one is left. A milestone is *merged* when all its tasks are ticked; a task
+marked `[-]` is withdrawn: known, not counted. A range of tasks includes the lettered ones between its ends. Exit 1: no such file, or a
 milestone whose tasks do not exist.
 
 ## `epic`

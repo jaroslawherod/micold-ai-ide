@@ -260,7 +260,7 @@ impl Task {
     }
 
     /// The names of the steps that `show --flow` lists up to the first report of the pull request.
-    fn listed(&self, flow: &str) -> Vec<String> {
+    pub(super) fn listed(&self, flow: &str) -> Vec<String> {
         // The files that the start read; the worktree is a clone of another repository and has none of them.
         let root = tempfile::tempdir().unwrap();
         put(root.path(), &spec_kit(""));

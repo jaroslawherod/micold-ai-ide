@@ -320,7 +320,7 @@ specification.
   | Label | Means |
   |---|---|
   | `flow:bug`, `flow:bugfix`, `flow:chore`, `flow:plan` | the flow of that name |
-  | `flow:feature` | `milestone` when the brief names a milestone of a design that is on the default branch, else `design` |
+  | `flow:feature` | `milestone` when the design is on the default branch, else `design` |
   | `plan:issue`, `plan:file` | for `plan`: where the plan is kept; the issue when neither is there |
   | `bug` | `bug` or `bugfix`: `effort:low` means `bug`; `effort:high` means `bugfix` when a specification owns the behaviour, else ask; without either, the text decides between the two |
   | `enhancement` | as `flow:feature` |
@@ -333,6 +333,10 @@ specification.
   asks for new behaviour, a `chore` that changes what a user sees); a text that fits two flows, or a bug where it is unclear which
   specification owns it. What the brief names over a label, and `flow:*` over a type label, is no contradiction. A brief that names a flow
   settles two `flow:*` labels too.
+
+  The design of a feature is on the default branch when the task list there has milestones. When all of them are merged, nothing
+  is left to build: unless the brief asks for a further design, the worker MUST ask the coordinator, and MUST NOT design again by the
+  label alone.
 
   After the choice the issue MUST have exactly one flow label, the one of the chosen flow: `flow:feature` for `design` and
   `milestone`, else the flow's own name. `choose-flow` alone writes it, also after an answer or a change of flow, and leaves type and

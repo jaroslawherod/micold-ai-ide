@@ -11,6 +11,7 @@ repository; what a point of one says here beyond that stands below.
 ## Specification
 
 - Edge cases cover concurrency as multi-session safety (Principle II) and browser differences (Principle VI).
+- Each open `[NEEDS CLARIFICATION]` marker becomes a clarify question.
 
 ## Plan
 

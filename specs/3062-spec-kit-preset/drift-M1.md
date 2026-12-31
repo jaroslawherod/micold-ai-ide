@@ -105,6 +105,10 @@ The runner tests for `of` of T026 in a file of their own, and what T027 needs of
 - flow/micold_flow/cli.py
 - specs/3062-spec-kit-preset/contracts/runner.md
 
+The browser test of T032, beside `flow_named_e2e.rs` that the task names:
+
+- apps/client/e2e/named-flow.spec.ts
+
 What the feature run and the new steps of T028 to T030 need beside the files that they name:
 
 - crates/micold-orchestrator/tests/orchestrator/flow_worker.rs: a walk that does each step's work, parent folders for a commit
@@ -121,6 +125,13 @@ The steps that T029 and T030 name by their names, each a folder under `flow/step
 - flow/steps/{specify,clarify,review-spec,design-plan,review-design,design-tasks,review-tasks,review-documents,hand-off-design}
 - flow/steps/{implement-milestone,review-milestone,close-spec,hand-off-milestone}
 - flow/tests/fixtures/rubric-points.json
+
+What the reviews of the stage changed beside the files of its tasks:
+
+- .claude/skills/speckit-autopilot/rubrics/micold.md
+- flow/steps/close-spec/instructions.md, flow/steps/design-tasks/instructions.md
+- flow/tests/fixtures/fr-003.md
+- specs/3062-spec-kit-preset/spec.md, specs/3062-spec-kit-preset/research.md, specs/3062-spec-kit-preset/contracts/helpers.md
 
 ## Named by a task and unchanged
 

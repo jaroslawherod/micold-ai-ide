@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-djknn9
 started: 2026-12-31
 phase: milestone
-next_step: "Reviews A and B of M1 stage S2 (32539bf3d..head), then S3 (T033-T037), S4 (T038-T047)"
+next_step: "M1 stage S3 (T033-T037), then S4 (T038-T047)"
 prs:
   - pr: 3320
     purpose: "Design: spec, plan and tasks"
@@ -91,11 +91,11 @@ tasks:
     model: sonnet
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: targeted-tests
         status: run
-        result: "T026, T027: flow/tests 311 green; T028-T031: flow/tests 310 green (1 skipped), orchestrator flow_feature, flow_hand_off, flow_named, project_flow green. T032: orchestrator flow_* and project_flow 94 green, flow_named_e2e, flow_steps_e2e, project_flow_e2e green in Chromium, clippy of the orchestrator green, autopilot.test.sh green, client typecheck green"
+        result: "T026, T027: flow/tests 311 green; T028-T031: flow/tests 310 green (1 skipped), orchestrator flow_feature, flow_hand_off, flow_named, project_flow green. T032: orchestrator flow_* and project_flow 94 green, flow_named_e2e, flow_steps_e2e, project_flow_e2e green in Chromium, clippy of the orchestrator green, autopilot.test.sh green, client typecheck green. After reviews A and B: flow/tests 314 green (1 skipped), orchestrator flow_* and project_flow 94 green, flow_named_e2e 2 of 2 in Chromium, clippy of the orchestrator and fmt green, doc set complete; autopilot.test.sh 460 of 461 (facts: a 50-file diff, a git push in its scratch repository fails here; no script changed)"
       - gate: scoped-gate
         status: excluded
         reason: "cloud thread: targeted tests and touched crates only; CI on the PR is the gate"
@@ -295,7 +295,7 @@ reviews:
     verdict: "CLEAN: 1 MINOR fixed, prose only"
 declined: []
 handover: |
-  Stage S1 (T001-T025) is done and reviewed (reviews A, B and UI; their findings are fixed), committed and pushed; origin/main is merged in (#3159, HANDOFF phase). Stage S2 (T026-T032) is built, committed and pushed; next: its reviews A and B on 32539bf3d..head, then S3 (T033). No PR until M1 is done; give the PR the label run-e2e.
+  Stage S1 (T001-T025) is done and reviewed (reviews A, B and UI; their findings are fixed), committed and pushed; origin/main is merged in (#3159, HANDOFF phase). Stage S2 (T026-T032) is done and reviewed (reviews A and B on 32539bf3d..8a459ccd6; their findings are fixed in the commits after 8a459ccd6, which had a BLOCKER and MAJORs: a scoped round 2 on 8a459ccd6..head is the orchestrator's to dispatch, the unit had no Agent tool). Next: S3 (T033). No PR until M1 is done; give the PR the label run-e2e.
   Traps for later stages:
   - A step that gets `needs`: add the skill to SKILLS in orchestrator tests flow_named.rs, to the spec-kit case in project_flow.rs (build the path, a literal fails documentation_is_not_read), and to the list in the guide's "Install Spec Kit" section. The orchestrator reads them by FlowProgram::preset_needs.
   - S3: helpers call GitHub through flow/micold_flow/github.py (api, pages, origin), its tests stand in for github._gh.
@@ -308,7 +308,7 @@ handover: |
   - test targets: orchestrator `--test orchestrator`, core `--test main`. client types: scripts/dev/api-types.sh.
   - As root, 4 permission tests of micold-core fail (settings_*, worktree_leftovers); scripts/tests/autopilot.test.sh "facts: caps the callers shown" fails now and then.
   - cargo: export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0; checkpoint.sh cannot measure context here.
-  - S3: the preset's flows are bug, bugfix, design, milestone, chore; `plan` comes with T036, with its steps in test_presets.py STEPS, and its skills, if any, in the SKILLS lists. The fake GitHub is shared by the tests of a process: each orchestrator test needs its own issue and pull request numbers (flow_feature uses 3141-3145, 3241-3263).
+  - S3: the preset's flows are bug, bugfix, design, milestone, chore; `plan` comes with T036, with its steps in test_presets.py STEPS, and its skills, if any, in the SKILLS lists. The fake GitHub is shared by the tests of a process: each orchestrator test needs its own issue and pull request numbers (flow_feature uses 3141-3145, 3241-3272).
   - A task is Done only after `report_hand_off` (#3159): an e2e that waits for Done must send it.
 escalation: None.
 followups: []

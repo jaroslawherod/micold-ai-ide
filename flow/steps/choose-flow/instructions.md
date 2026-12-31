@@ -19,6 +19,10 @@ milestone that is not merged, the design is merged and the flow is `milestone`, 
 next one; a brief that asks for the first milestone that is not merged means that one. When it has no such list, the flow
 is `design`.
 
+When every milestone is merged (`next: none`), the feature is built and its design is not written again by itself: unless
+the brief asks for a further design, ask the coordinator, with the options to cancel this task, check the issue's
+acceptance lines on the default branch and close it (recommended), or a further design of this issue.
+
 ## In this order; the first that decides wins
 
 1. What the brief names.
@@ -29,7 +33,7 @@ is `design`.
 | Label | Means |
 |---|---|
 | `flow:bug`, `flow:bugfix`, `flow:chore`, `flow:plan` | the flow of that name |
-| `flow:feature` | `milestone` when the brief names a milestone of a design that is on the default branch, else `design` |
+| `flow:feature` | `milestone` when the design is on the default branch, else `design` |
 | `plan:issue`, `plan:file` | for `plan`: where the plan is kept; the issue when neither is there |
 | `bug` | `bug` or `bugfix`: `effort:low` means `bug`; `effort:high` means `bugfix` when a specification owns the behaviour, else ask; without either, the text decides between the two |
 | `enhancement` | as `flow:feature` |

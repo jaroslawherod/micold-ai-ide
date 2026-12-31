@@ -202,15 +202,28 @@ impl Launched {
     /// The worker does what the flow gives it until the step `stop`, by its id or name, is next, which it
     /// leaves: the id.
     pub(super) fn walks_to(&self, stop: &str) -> String {
+        self.walks_to_doing(stop, |_| ()).0
+    }
+
+    /// [`Self::walks_to`], with the work of each step done by `work` before the step ends: the id, and the names
+    /// of the steps that passed on the way.
+    pub(super) fn walks_to_doing(
+        &self,
+        stop: &str,
+        mut work: impl FnMut(&str),
+    ) -> (String, Vec<String>) {
+        let mut did = Vec::new();
         for _ in 0..20 {
             let (first, _) = self.asks(&["next"]);
             let step = first.strip_prefix("step ").and_then(|s| s.split_once(" ("));
             let (id, rest) = step.unwrap_or_else(|| panic!("before {stop}: {first}"));
             let (kind, name) = rest.split_once("): ").unwrap();
             if id == stop || name == stop {
-                return id.to_owned();
+                return (id.to_owned(), did);
             }
+            work(name);
             self.does(id, kind);
+            did.push(name.to_owned());
         }
         panic!("{stop} does not come");
     }
@@ -284,7 +297,18 @@ impl Stand {
     pub(super) async fn works_on(&self, office: &Office, task: &str) -> (WorkerRecord, StoredFlow) {
         let known: BTreeSet<_> = self.workers().await.into_iter().map(|w| w.unit).collect();
         self.begins(office, task).await.unwrap();
-        let is_new = |w: &WorkerRecord| w.briefed && !known.contains(&w.unit);
+        self.is_at_work(task, &known).await
+    }
+
+    /// The worker of `task` that is none of `known`, once it has read its brief.
+    pub(super) async fn is_at_work(
+        &self,
+        task: &str,
+        known: &BTreeSet<String>,
+    ) -> (WorkerRecord, StoredFlow) {
+        let is_new = |w: &WorkerRecord| {
+            w.briefed && w.task.as_deref() == Some(task) && !known.contains(&w.unit)
+        };
         until("it has its brief", async || {
             self.workers().await.iter().any(is_new)
         })

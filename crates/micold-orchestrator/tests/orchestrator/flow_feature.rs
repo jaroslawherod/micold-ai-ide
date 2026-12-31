@@ -3,6 +3,9 @@
 //! test, as in `flow_named.rs`: it writes and commits the documents, follows the program and reports. The merge of
 //! a pull request puts the branch on the default branch of the worker's remote, where the next task finds it.
 
+use std::collections::BTreeSet;
+use std::time::Duration;
+
 use super::flow_named::Task;
 use super::flow_worker::{commits, events, names, Launched};
 use super::*;
@@ -61,6 +64,68 @@ impl Stand {
         Task::at_work(self, row, issue)
     }
 
+    /// The task that the coordinator queues for `issue` while the board starts its tasks by itself, at work:
+    /// nobody starts it.
+    async fn queues_and_it_starts(
+        &self,
+        office: &Office,
+        issue: u64,
+        title: &str,
+        brief: &str,
+    ) -> Task {
+        let args =
+            json!({"project": A, "title": title, "brief": brief, "issue": {"number": issue}});
+        let made = self.call(office, "enqueue_task", args).await.unwrap();
+        let task = made["id"].as_str().unwrap();
+        until("it starts by itself", async || {
+            self.passes(10).await;
+            self.task(office, task).await["phase"] != "todo"
+        })
+        .await;
+        let (row, _) = self.is_at_work(task, &BTreeSet::new()).await;
+        Task::at_work(self, row, issue)
+    }
+
+    /// The board of the project starts its tasks by itself from here on.
+    async fn starts_tasks_by_itself(&self) {
+        let mut ws = self.api.client().await;
+        let patch = json!({"kanban": {"rules": {"auto_start": true}}});
+        let saved = ws
+            .ask(json!({"id": 1, "type": "update_project", "project": A, "patch": patch}))
+            .await;
+        assert_eq!(saved["type"], "project_registry", "{saved}");
+    }
+
+    /// The runtime has had time for its looks at the board, which run every 2 s of real time.
+    async fn has_looked(&self) {
+        self.passes(10).await;
+        tokio::time::sleep(Duration::from_millis(4_500)).await;
+    }
+
+    /// The titles of the tasks on the coordinator's board, started or not.
+    async fn on_the_board(&self, office: &Office) -> Vec<String> {
+        let listed = self.call(office, "list_queue", json!({})).await.unwrap();
+        let tasks = listed["tasks"].as_array().unwrap().iter();
+        tasks
+            .map(|task| task["title"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    /// The hand-off of `task`, which its worker was asked for, is not reported until the runtime gives it up,
+    /// the `nth` one that it gives up: the preset's text to the coordinator.
+    async fn is_given_up(&self, office: &Office, task: &Task, nth: usize) -> String {
+        self.passes(40).await;
+        self.is_asked(&task.row, 2).await;
+        self.passes(40).await;
+        self.nothing_left(office).await;
+        let told = async || events(self.dir(), &office.coordinator, GIVEN_UP).await;
+        until("the coordinator is told", async || {
+            told().await.len() == nth
+        })
+        .await;
+        told().await[nth - 1]["next"].as_str().unwrap().to_owned()
+    }
+
     /// What the coordinator was told of hand-offs that left the issue open.
     async fn left(&self, office: &Office) -> Vec<Value> {
         events(self.dir(), &office.coordinator, LEFT_OPEN).await
@@ -111,7 +176,44 @@ fn queue_of(issue: u64, id: &str) -> String {
     )
 }
 
-/// The design task of `issue`, from its choice to the hand-off that names the first milestone.
+/// The design task of `issue`, from its choice to its merged pull request, with its worker at the hand-off.
+/// The steps that it was given are those that `show --flow design` lists.
+async fn a_design_reaches_its_hand_off(
+    stand: &Stand,
+    office: &Office,
+    task: &Task,
+    number: u64,
+    milestones: u32,
+) -> (Vec<String>, Launched) {
+    let at = stand.worktree(&task.row);
+    let launched = &task.launched;
+    launched.asks(&["next"]);
+    task.chooses_as(stand, "design", "label", "feature", &[]);
+    let mut did = vec!["ready".to_owned(), "choose-flow".to_owned()];
+    did.extend(
+        names(&launched.walks(&["next"]))
+            .into_iter()
+            .map(str::to_owned),
+    );
+    task.hands_in_the_plan(stand).await;
+    // The documents, step by step; the first review of the specification asks for changes.
+    launched.asks(&["at", "implement"]);
+    let work = |step: &str| writes(&at, task.issue, step, milestones);
+    let (review, before) = launched.walks_to_doing("review-spec", work);
+    did.extend(before);
+    launched.asks(&["begin", &review]);
+    launched.asks(&["verdict", &review, "changes"]);
+    let spec = format!("{}/spec.md", dir(task.issue));
+    commits(&at, &spec, "# The cart\n\nIt holds.\n");
+    let documents = launched.walks_doing(&["next"], work);
+    did.extend(names(&documents).into_iter().map(str::to_owned));
+    assert_eq!(did, task.listed("design"));
+    let hand_off = stand.goes_to_the_hand_off(office, task, number).await;
+    assert_eq!(names(&hand_off.walks(&["at", "done"])), ["hand-off-design"]);
+    (did, hand_off)
+}
+
+/// [`a_design_reaches_its_hand_off`], and the hand-off that names the first milestone.
 async fn a_design_is_merged(
     stand: &Stand,
     office: &Office,
@@ -119,32 +221,14 @@ async fn a_design_is_merged(
     number: u64,
     milestones: u32,
 ) -> (Vec<String>, String) {
-    let at = stand.worktree(&task.row);
-    task.launched.asks(&["next"]);
-    task.chooses_as(stand, "design", "label", "feature", &[]);
-    task.launched.walks(&["next"]);
-    task.hands_in_the_plan(stand).await;
-    task.launched.asks(&["at", "implement"]);
-    // The documents, step by step; the first review of the specification asks for changes.
-    let launched = &task.launched;
-    writes(&at, task.issue, "specify", milestones);
-    let review = launched.walks_to("review-spec");
-    launched.asks(&["begin", &review]);
-    launched.asks(&["verdict", &review, "changes"]);
-    commits(
-        &at,
-        &format!("{}/spec.md", dir(task.issue)),
-        "# The cart\n\nIt holds.\n",
-    );
-    let did = launched.walks_doing(&["next"], |step| writes(&at, task.issue, step, milestones));
-    let did: Vec<String> = names(&did).into_iter().map(str::to_owned).collect();
-    let hand_off = stand.goes_to_the_hand_off(office, task, number).await;
-    assert_eq!(names(&hand_off.walks(&["at", "done"])), ["hand-off-design"]);
+    let (did, hand_off) =
+        a_design_reaches_its_hand_off(stand, office, task, number, milestones).await;
     let (next, list) = next_of(&hand_off, task.issue);
     assert!(
         stand.left(office).await.is_empty(),
         "told before the report"
     );
+    assert_eq!(stand.on_the_board(office).await, ["one"]);
     stand
         .reports_the_hand_off(
             task,
@@ -158,8 +242,8 @@ async fn a_design_is_merged(
     (did, next)
 }
 
-/// The task of milestone `id`: its steps up to the report, with its task and those before it ticked in a list
-/// of `milestones`.
+/// The task of milestone `id`: its steps up to the report, which are those that `show --flow milestone` lists,
+/// with its task and those before it ticked in a list of `milestones`.
 async fn builds_the_milestone(
     stand: &Stand,
     task: &Task,
@@ -170,9 +254,14 @@ async fn builds_the_milestone(
     let at = stand.worktree(&task.row);
     task.launched.asks(&["next"]);
     task.chooses_as(stand, "milestone", "brief", "feature", &[]);
-    task.launched.walks(&["next"]);
+    let mut did = vec!["ready".to_owned(), "choose-flow".to_owned()];
+    did.extend(
+        names(&task.launched.walks(&["next"]))
+            .into_iter()
+            .map(str::to_owned),
+    );
     task.hands_in_the_plan(stand).await;
-    let did = task.launched.walks_doing(&["at", "implement"], |step| {
+    let built = task.launched.walks_doing(&["at", "implement"], |step| {
         if step == "implement-milestone" {
             commits(&at, &format!("part{id}.txt"), "built\n");
             commits(
@@ -182,12 +271,14 @@ async fn builds_the_milestone(
             );
         }
     });
-    names(&did).into_iter().map(str::to_owned).collect()
+    did.extend(names(&built).into_iter().map(str::to_owned));
+    assert_eq!(did, task.listed("milestone"));
+    did
 }
 
 /// The whole feature of `issue` with two milestones, with pull requests from `number` on: its design task and
-/// the task of each milestone, all Done and the issue closed. The next milestone is told only after the hand-off
-/// of the one before.
+/// the task of each milestone, all Done and the issue closed. The board starts its tasks by itself, and no
+/// milestone task is on it before the hand-off of the one before was reported and the coordinator queued it.
 pub(super) async fn a_feature_is_built(
     stand: &Stand,
     office: &Office,
@@ -195,6 +286,8 @@ pub(super) async fn a_feature_is_built(
     number: u64,
 ) -> [Task; 3] {
     let design = Task::started(stand, office, issue, &["flow:feature"]).await;
+    // Only now: a look of the runtime would else be first to start the design task.
+    stand.starts_tasks_by_itself().await;
     let (did, next) = a_design_is_merged(stand, office, &design, number, 2).await;
     for step in ["review-documents", "design-tasks", "review-tasks"] {
         assert!(did.iter().any(|one| one == step), "{step}: {did:?}");
@@ -221,7 +314,11 @@ pub(super) async fn a_feature_is_built(
         "Milestone M1 of {}/tasks.md on the default branch. part 1 works.",
         dir(issue)
     );
-    let first = stand.queues(office, issue, "cart: M1", &brief).await;
+    stand.has_looked().await;
+    assert_eq!(stand.on_the_board(office).await, ["one"]);
+    let first = stand
+        .queues_and_it_starts(office, issue, "cart: M1", &brief)
+        .await;
     let did = builds_the_milestone(stand, &first, 1, &[1], 2).await;
     for step in [
         "implement-milestone",
@@ -240,6 +337,7 @@ pub(super) async fn a_feature_is_built(
     assert_eq!(next, "M2");
     assert!(list.contains("closing: M2"), "{list}");
     assert_eq!(stand.left(office).await.len(), 1, "not before its hand-off");
+    assert_eq!(stand.on_the_board(office).await, ["one", "cart: M1"]);
     stand
         .reports_the_hand_off(&first, Some(&queue_of(issue, &next)))
         .await;
@@ -252,7 +350,11 @@ pub(super) async fn a_feature_is_built(
         "Milestone M2 of {}/tasks.md on the default branch. part 2 works.",
         dir(issue)
     );
-    let second = stand.queues(office, issue, "cart: M2", &brief).await;
+    stand.has_looked().await;
+    assert_eq!(stand.on_the_board(office).await, ["one", "cart: M1"]);
+    let second = stand
+        .queues_and_it_starts(office, issue, "cart: M2", &brief)
+        .await;
     builds_the_milestone(stand, &second, 2, &[1, 2], 2).await;
     let launched = stand
         .goes_to_the_hand_off(office, &second, number + 2)
@@ -267,6 +369,10 @@ pub(super) async fn a_feature_is_built(
     stand.nothing_left(office).await;
     stand.is_settled().await;
     assert_eq!(stand.left(office).await.len(), 2, "the issue is closed");
+    let started = events(stand.dir(), &office.coordinator, "auto_started").await;
+    let started: Vec<&Value> = started.iter().map(|event| &event["task"]).collect();
+    let milestones = [&first, &second].map(|task| json!(task.row.task));
+    assert_eq!(started, milestones.iter().collect::<Vec<_>>());
     [design, first, second]
 }
 
@@ -307,41 +413,56 @@ async fn a_milestone_added_on_the_way_becomes_the_closing_one() {
     .await;
 }
 
-/// US2.3, FR-007: a design whose hand-off is given up leaves the coordinator the preset's text for it, which
-/// has it take the milestone from the list.
+/// The brief that a text of `given_up` has the coordinator queue the next task with.
+fn brief_of(text: &str) -> &str {
+    let quoted = text.split_once("the brief \"").map(|(_, rest)| rest);
+    let brief = quoted.and_then(|rest| rest.split_once('"'));
+    brief.unwrap_or_else(|| panic!("no brief in {text}")).0
+}
+
+/// US2.3, FR-007: after a hand-off that is given up, of the design and of a milestone, the coordinator has the
+/// preset's text, and the task that it queues with its brief takes the next milestone from the list.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_design_whose_hand_off_is_given_up_tells_how_to_take_the_next_milestone() {
+async fn a_hand_off_that_is_given_up_still_leads_to_the_next_milestone() {
     const ISSUE: u64 = 3143;
     let (stand, office) = Stand::with_clean_office(Turns::End).await;
-    let task = Task::started(&stand, &office, ISSUE, &["flow:feature"]).await;
-    task.launched.asks(&["next"]);
-    task.chooses_as(&stand, "design", "label", "feature", &[]);
-    task.launched.walks(&["next"]);
-    task.hands_in_the_plan(&stand).await;
-    let done = json!({"outcome": "succeeded", "body": "nothing to change"});
-    stand
-        .worker_says(&task.row, "report_done", done)
-        .await
-        .unwrap();
-    stand.is_asked(&task.row, 1).await;
-    stand.passes(40).await;
-    stand.is_asked(&task.row, 2).await;
-    stand.passes(40).await;
-    stand.nothing_left(&office).await;
-    until("the coordinator is told", async || {
-        !events(stand.dir(), &office.coordinator, GIVEN_UP)
-            .await
-            .is_empty()
-    })
-    .await;
-    let told = events(stand.dir(), &office.coordinator, GIVEN_UP).await;
-    let next = told[0]["next"].as_str().unwrap();
+    let design = Task::started(&stand, &office, ISSUE, &["flow:feature"]).await;
+    a_design_reaches_its_hand_off(&stand, &office, &design, 3271, 2).await;
+    let next = stand.is_given_up(&office, &design, 1).await;
+    for part in ["enqueue_task", "unless one is on the board already"] {
+        assert!(next.contains(part), "{part}: {next}");
+    }
+
+    let brief = brief_of(&next);
+    let first = stand.queues(&office, ISSUE, "cart: M1", brief).await;
+    first.launched.asks(&["next"]);
+    first.launched.walks_to("choose-flow/1");
+    // The step knows the words of the brief.
+    let how = first.launched.step().1;
+    let file = how
+        .split_once("Read ")
+        .and_then(|(_, rest)| rest.split_once(" and do"));
+    let how = std::fs::read_to_string(file.unwrap_or_else(|| panic!("{how}")).0).unwrap();
+    let how = how.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        how.contains("asks for the first milestone that is not merged"),
+        "{how}"
+    );
+    assert_eq!(next_of(&first.launched, ISSUE).0, "M1");
+    builds_the_milestone(&stand, &first, 1, &[1], 2).await;
+    stand.goes_to_the_hand_off(&office, &first, 3272).await;
+
+    let next = stand.is_given_up(&office, &first, 2).await;
     for part in [
         "enqueue_task",
-        "the first milestone in the task list on the default branch that is not merged",
+        "unless one is on the board already",
+        "When every milestone is merged, check the issue's acceptance lines on the default branch",
     ] {
         assert!(next.contains(part), "{part}: {next}");
     }
+    let brief = brief_of(&next);
+    let second = stand.queues(&office, ISSUE, "cart: M2", brief).await;
+    assert_eq!(next_of(&second.launched, ISSUE).0, "M2");
 }
 
 /// US2.7, US2.8: a design whose pod is replaced goes on where it was, and an answer that is slow is taken up

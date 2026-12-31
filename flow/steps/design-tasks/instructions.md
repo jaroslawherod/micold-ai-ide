@@ -21,8 +21,10 @@ Write them in the task list, under `## Milestones`, one heading each:
     - **Satisfies**: <scenarios and requirements>
     - **Verify**: <the command or test that shows the deliverable>
 
-Every task is in exactly one milestone. The list of one small feature has one milestone. Check the form with
-`micold-flow milestones <issue> --ref HEAD`, which names each milestone and refuses one whose tasks do not exist.
+Every task is in exactly one milestone. The list of one small feature has one milestone.
 
 Close each checklist of the feature: tick an item only when the documents satisfy it, else fix them. Commit. No product
 code.
+
+Then check the form with `micold-flow milestones <issue> --ref HEAD`, which reads what is committed, names each milestone
+and refuses one whose tasks do not exist. Correct what it refuses and commit the corrections.

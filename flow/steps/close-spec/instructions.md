@@ -1,6 +1,6 @@
 # Close the specification, when this is the closing milestone
 
-Run `micold-flow milestones <issue>`. It reads the default branch, which does not have your ticks yet. When it names
+Fetch, then run `micold-flow milestones <issue>`. It reads the fetched default branch, which does not have your ticks yet. When it names
 another milestone than yours as `closing`, or none, this is not the closing one: the step is done, change nothing.
 
 When yours is the closing one:

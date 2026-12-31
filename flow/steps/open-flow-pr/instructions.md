@@ -11,5 +11,5 @@
 6. Do not merge it and do not turn on auto-merge.
 7. When more pull requests of the task are to follow this one, report it with `more_follows`, so that its merge does not
    end the task.
-8. For a milestone, run `micold-flow milestones <issue>` again first. When it now names another `closing` milestone than
+8. For a milestone, fetch and run `micold-flow milestones <issue>` again first. When it now names another `closing` milestone than
    yours, one was added on the way: take back what closed the specification, and say in the text which one closes it.

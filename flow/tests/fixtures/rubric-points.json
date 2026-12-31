@@ -10,6 +10,7 @@
     "gate-list": "Gate list of each task: dropped, the steps and their results are the list",
     "repository": "Rubric points that name this repository: the constitution of the project and this repository's own steps",
     "ui-review": "UI review: own step",
+    "clarify-step": "Open markers become clarify questions: the step clarify after the specification, not a point of its review",
     "several-pr": "Design, milestones and a close as pull requests of one run: tasks of one issue",
     "effort": "effort:* as a level: dropped but beside bug and chore",
     "review-plan": "Review of a plan before building in bug and chore: added, review-plan"
@@ -28,6 +29,7 @@
     {"point": "edge cases cover empty input, failure, concurrency and platform differences", "step": "review-spec", "text": "empty input, failure, concurrency"},
     {"point": "concurrency and browser differences as this repository's principles", "r12": "repository"},
     {"point": "no more clarification markers than the template allows", "step": "review-spec", "text": "beyond the three the template allows"},
+    {"point": "each open marker becomes a clarify question", "r12": "clarify-step"},
     {"point": "nothing is really another feature; out of scope is listed", "step": "review-spec", "text": "is really a different feature"},
     {"point": "the requirements checklist agrees", "step": "review-spec", "text": "`checklists/requirements.md` agrees"}
   ],
