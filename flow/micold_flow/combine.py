@@ -12,7 +12,11 @@ from . import text
 from .files import FRAMEWORK, RELEASE, Checkout, Refused, default_step, default_steps, digest, frozen, leaves_folder, printable
 from .lines import Lines, number_too_long, syntax_error
 
+# The format of the mistakes that are answered, and of the bundle of a flow that uses nothing new.
 FORMAT = 1
+# A bundle whose preset has named flows, or whose steps use a new form (contracts/preset.md of #3062). A program from
+# before refuses it, so that no half of a flow runs.
+BUNDLE_FORMAT = 2
 MAJOR = 1
 
 FLOW_FILE = ".micold/flow/flow.toml"
@@ -31,8 +35,11 @@ COLUMNS = {
     "hand-off": "done",
 }
 NOT_SKIPPED = {"write-plan", "build", "open-pr", "on-red", "on-changes", "on-conflict", "hand-off"}
-PRESETS = ["light"]
+PRESETS = ["light", "spec-kit"]
+# The one flow of a preset that has no named ones.
 FLOWS = ["default"]
+# Actions whose steps may be about documents (`of`).
+ABOUT_DOCUMENTS = ("write-plan", "review-plan", "build")
 
 CONTENT = {"command": "run", "prompt": "instructions", "skill": "skill", "review": "rubric"}
 HARNESS = ["model", "effort", "tools", "skills", "mcp", "minutes"]
@@ -42,6 +49,9 @@ EDITING = {"Edit", "Write", "MultiEdit", "NotebookEdit", "Agent", "Task", "Workf
 MINUTES = {"command": 20, "prompt": 30, "skill": 30, "review": 30}
 MOST_MINUTES = 120
 MOST_MINUTES_HAND_OFF = 30
+
+CONDITIONS = ("paths", "labels", "flow")
+OPEN_PR_OF_ALL = "open-pr cannot be skipped or replaced for every flow: name the flows in replace.flow"
 
 MOST_FILES = 200
 MOST_BYTES = 1024 * 1024
@@ -110,6 +120,9 @@ class Step:
     harness: dict = field(default_factory=dict)
     skills: list = field(default_factory=list)
     minutes_line: int = 1
+    needs: list = field(default_factory=list)
+    of: list = field(default_factory=list)
+    of_line: int = 1
 
     def fresh_agent(self):
         return self.kind == "review" or (self.kind != "command" and bool(self.harness.keys() - {"minutes"}))
@@ -119,11 +132,18 @@ def compact(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
-def layers():
-    """What stands below the project: for each action its `before`, `after` and `default`. The framework adds nothing of
-    its own in this version."""
-    preset = tomllib.loads((FRAMEWORK / "presets" / "light.toml").read_text(encoding="utf-8"))
-    return {"framework": {}, "preset": preset["actions"]}
+def layers(preset="light"):
+    """What stands below the project: for each action its `before`, `after` and `default`, and of the preset the names
+    of its flows and what its coordinator does after a hand-off that was given up. The framework adds nothing of its own
+    in this version."""
+    document = tomllib.loads((FRAMEWORK / "presets" / f"{preset}.toml").read_text(encoding="utf-8"))
+    return {"framework": {}, "preset": document["actions"], "flows": document.get("flows", []),
+            "given_up": document.get("given_up", {})}
+
+
+def listed(value):
+    """An entry or a text where also a list may stand."""
+    return value if isinstance(value, list) else [value]
 
 
 def combine(root, variables=None, commit=None, project=None):
@@ -200,6 +220,7 @@ class _Project:
         self.minutes = {}
         self.entries = {action: [] for action in COLUMNS}
         self.skipped = {}
+        self.preset, self.below = "light", layers()
 
     def result(self, commit, project):
         form, worker = self.worker_prompt()
@@ -307,6 +328,9 @@ class _Project:
             self.add(FLOW_FILE, 1, "flow.toml", "states no preset")
         elif flow["preset"] not in PRESETS:
             self.unknown(FLOW_FILE, lines.of("preset"), "flow.toml", "preset", flow["preset"], PRESETS)
+        else:
+            self.preset = flow["preset"]
+            self.below = layers(self.preset)
         self.known_keys(FLOW_FILE, lines, (), flow, ["framework", "preset", "actions"], "flow.toml")
         actions = flow.get("actions", {})
         if not isinstance(actions, dict):
@@ -319,7 +343,8 @@ class _Project:
             elif not isinstance(action, dict):
                 self.add(FLOW_FILE, lines.of("actions", name), name, f"{name} must be a table")
             else:
-                self.flow_action(name, action, lines, None if chooses else FLOWS)
+                # A preset with named flows has its own names; else the one flow, or any name a project's choice gives.
+                self.flow_action(name, action, lines, self.below["flows"] or (None if chooses else FLOWS))
         return True
 
     def flow_action(self, name, action, lines, flows):
@@ -327,7 +352,9 @@ class _Project:
         self.known_keys(FLOW_FILE, lines, path, action, ["before", "after", "replace", "skip"], name)
         if "skip" in action:
             line, reason = lines.of(*path, "skip"), action["skip"]
-            if name in NOT_SKIPPED:
+            if name == "open-pr" and self.below["flows"]:
+                self.add(FLOW_FILE, line, name, OPEN_PR_OF_ALL)
+            elif name in NOT_SKIPPED:
                 self.add(FLOW_FILE, line, name, f"{name} cannot be skipped")
             elif "replace" in action:
                 self.add(FLOW_FILE, line, name, "replace and skip contradict each other")
@@ -345,6 +372,8 @@ class _Project:
                 what = "one entry" if part == "replace" else "a list of entries"
                 self.add(FLOW_FILE, line, name, f"{part} must be {what}")
                 continue
+            if part == "replace" and name == "open-pr" and self.below["flows"] and not any(value[0].get(key) for key in CONDITIONS):
+                self.add(FLOW_FILE, line, name, OPEN_PR_OF_ALL)
             for entry in value:
                 self.flow_entry(name, part, entry, line, flows)
 
@@ -362,26 +391,28 @@ class _Project:
         for key in ("paths", "labels"):
             self.texts(FLOW_FILE, line, action, key, entry.get(key, []))
         flow = entry.get("flow")
-        if flow is not None and flows is not None and flow not in flows:
-            self.unknown(FLOW_FILE, line, action, "flow", flow, flows)
-        elif flow is not None and not isinstance(flow, str):
-            self.add(FLOW_FILE, line, action, "flow must be a text")
+        if flow is not None:
+            names = listed(flow)
+            unknown = [name for name in names if flows is not None and name not in flows]
+            for name in unknown:
+                self.unknown(FLOW_FILE, line, action, "flow", name, flows)
+            if not unknown and not (names and all(isinstance(name, str) and name for name in names)):
+                self.add(FLOW_FILE, line, action, "flow must be a text or a list of texts")
         if len(self.mistakes) == before:
             when = {"paths": entry.get("paths", []), "labels": entry.get("labels", []), "flow": flow}
             self.entries[action].append(Entry("project", part, line, entry.get("run"), entry.get("step"), when))
 
     def lower_layers(self):
         """Put the framework's and the preset's entries around the project's, in the order they run."""
-        below = layers()
         for action, own in self.entries.items():
             found = {part: [entry for entry in own if entry.part == part] for part in ("before", "replace", "after")}
             defaults = {"before": [], "default": [], "after": []}
-            for layer, actions in below.items():
-                parts = actions.get(action, {})
+            for layer in ("framework", "preset"):
+                parts = self.below[layer].get(action, {})
                 for part, into in defaults.items():
-                    entries = parts.get(part, [])
-                    for entry in [entries] if isinstance(entries, dict) else entries:
-                        into.append(Entry(layer, part, 1, entry.get("run"), entry.get("step")))
+                    for entry in listed(parts.get(part, [])):
+                        when = {"paths": entry.get("paths", []), "labels": entry.get("labels", []), "flow": entry.get("flow")}
+                        into.append(Entry(layer, part, 1, entry.get("run"), entry.get("step"), when))
             replaced = any(not entry.conditional() for entry in found["replace"])
             keeps = [] if replaced or action in self.skipped else defaults["default"]
             self.entries[action] = [*defaults["before"], *found["before"], *found["replace"], *keeps, *defaults["after"], *found["after"]]
@@ -421,6 +452,8 @@ class _Project:
         elif key in self.absent:
             self.missing_step(key, action, entry.line)
         if self.steps[key]:
+            if self.steps[key].of and action not in ABOUT_DOCUMENTS:
+                self.add(self.steps[key].toml, self.steps[key].of_line, self.steps[key].name, f"of has no use in {action}")
             limit = MOST_MINUTES_HAND_OFF if action == "hand-off" else MOST_MINUTES
             self.minutes[key] = min(limit, self.minutes.get(key, limit))
 
@@ -471,10 +504,19 @@ class _Project:
         if not isinstance(kind, str) or kind not in CONTENT:
             return self.unknown(step.toml, lines.of("kind"), step.name, "kind", kind, CONTENT)
         step.kind = kind
-        self.known_keys(step.toml, lines, (), table, ["kind", "env", "harness", *CONTENT.values()], step.name)
+        self.known_keys(step.toml, lines, (), table, ["kind", "env", "harness", "needs", "of", *CONTENT.values()], step.name)
         for key in CONTENT.values():
             if key in table and key != CONTENT[kind]:
                 self.add(step.toml, lines.of(key), step.name, f"a {kind} cannot state {key}")
+        for key, kinds in [("needs", ("prompt", "skill")), ("of", ("prompt", "skill", "review"))]:
+            if key not in table:
+                continue
+            line = lines.of(key)
+            if kind not in kinds:
+                self.add(step.toml, line, step.name, f"a {kind} cannot state {key}")
+                continue
+            setattr(step, key, list(dict.fromkeys(self.texts(step.toml, line, step.name, key, table[key]))))
+        step.of_line = lines.of("of")
         self.step_content(step, table, lines)
         line = lines.of("env")
         for name in self.texts(step.toml, line, step.name, "env", table.get("env", [])):
@@ -633,6 +675,13 @@ class _Project:
 
     # The bundle
 
+    def format_of(self):
+        """2 for a preset with named flows, and for a flow that uses a form from before which there was none."""
+        entries = [entry for found in self.entries.values() for entry in found]
+        used = [step for step in self.steps.values() if step]
+        new = self.preset != "light" or any(isinstance(entry.when["flow"], list) for entry in entries)
+        return BUNDLE_FORMAT if new or any(step.needs or step.of for step in used) else FORMAT
+
     def action(self, name):
         steps = [self.bundle_step(entry, f"{name}/{number}") for number, entry in enumerate(self.entries[name], 1)]
         return {"action": name, "column": COLUMNS[name], "skipped": self.skipped.get(name), "steps": steps}
@@ -658,6 +707,8 @@ class _Project:
             "skills": step.skills if step else [],
             "env": step.env if step else [],
         }
+        if self.format_of() == BUNDLE_FORMAT:
+            made["of"] = step.of if step else []
         made["digest"] = digest(made, self.frozen_files([step] if step else []))
         return made
 
@@ -693,17 +744,21 @@ class _Project:
     def bundle(self, actions, worker_prompt, commit, warnings):
         used = sorted((step for step in self.steps.values() if step), key=lambda step: step.folder)
         servers = sorted({name for step in used for name in step.harness.get("mcp", [])} - {"micold"})
+        form = self.format_of()
+        named = {"flows": self.below["flows"]} if form == BUNDLE_FORMAT else {}
         files = {
             ".claude-plugin/plugin.json": frozen(compact({"name": "task-flow", "version": "1.0.0"}).encode(), False),
-            "flow.json": frozen(compact({"format": FORMAT, "actions": actions}).encode("utf-8"), False),
+            "flow.json": frozen(compact({"format": form, **named, "actions": actions}).encode("utf-8"), False),
             **self.frozen_files(used),
         }
         return {
-            "format": FORMAT,
+            "format": form,
             "framework": MAJOR,
             "release": RELEASE,
             "commit": commit,
-            "preset": PRESETS[0],
+            "preset": self.preset,
+            **named,
+            **({"given_up": self.below["given_up"]} if form == BUNDLE_FORMAT else {}),
             "worker_prompt": worker_prompt,
             "index": text.index(actions),
             "actions": actions,

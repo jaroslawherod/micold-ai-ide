@@ -16,35 +16,59 @@ def unverified(result):
     return [f"not verified: a worker needs the variable {name}" for name in result.variables]
 
 
-def conditions(step, steps):
-    """When a step runs, or an empty text for always."""
+def number(step):
+    """Where a step stands in its action, as its id and `next` give it."""
+    return step["id"].rsplit("/", 1)[1]
+
+
+def in_flow(step, flow):
+    """Whether a step is one of the flow `flow`; a step without a condition on the flow is one of all."""
+    named = step["when"]["flow"]
+    return named is None or flow in (named if isinstance(named, list) else [named])
+
+
+def conditions(step, steps, within=None):
+    """When a step runs, or an empty text for always. `within`: the flow whose steps are listed, which goes without
+    saying."""
     when = step["when"]
     said = []
     if when["paths"]:
         said.append("paths " + ", ".join(when["paths"]))
     if when["labels"]:
         said.append("label " + ", ".join(when["labels"]))
-    if when["flow"]:
-        said.append(f"flow {when['flow']}")
+    if when["flow"] and not within:
+        named = when["flow"]
+        said.append(f"flow {', '.join(named) if isinstance(named, list) else named}")
     if step["part"] == "default":
-        said += [f"step {n} does not apply" for n, other in enumerate(steps, 1) if other["part"] == "replace"]
+        said += [f"step {number(other)} does not apply" for other in steps if other["part"] == "replace"]
     return "when " + "; ".join(said) if said else ""
 
 
-def shown(result):
-    """The combined flow for `show`."""
+def shown(result, flow=None):
+    """The combined flow for `show`: of a preset with named flows, each of them or the one `flow`."""
     out = []
     if result.bundle["worker_prompt"]["form"] == "replacement":
         out.append(".micold/prompts/worker.md replaces the worker's instructions: only hand-off runs.")
-    for action in result.bundle["actions"]:
-        out.append(f"{action['action']} ({action['column']})")
+    flows = result.bundle.get("flows", [])
+    for name in [flow] if flow else flows or [None]:
+        if name:
+            out.append(f"flow {name}")
+        out += _listed(result.bundle["actions"], name, "  " if name else "")
+    return out
+
+
+def _listed(actions, flow, indent):
+    out = []
+    for action in actions:
+        steps = [step for step in action["steps"] if flow is None or in_flow(step, flow)]
+        out.append(f"{indent}{action['action']} ({action['column']})")
         if action["skipped"]:
-            out.append(f"  skipped: {action['skipped']}")
-        elif not action["steps"]:
-            out.append("  nothing")
-        for number, step in enumerate(action["steps"], 1):
-            parts = [f"{number}. {step['name']}", step["kind"], step["layer"], conditions(step, action["steps"])]
-            out.append("  " + "  ".join(part for part in parts if part))
+            out.append(f"{indent}  skipped: {action['skipped']}")
+        elif not steps:
+            out.append(f"{indent}  nothing")
+        for step in steps:
+            parts = [f"{number(step)}. {step['name']}", step["kind"], step["layer"], conditions(step, steps, flow)]
+            out.append(f"{indent}  " + "  ".join(part for part in parts if part))
     return out
 
 
