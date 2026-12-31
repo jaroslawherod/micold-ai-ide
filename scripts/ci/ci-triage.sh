@@ -116,7 +116,7 @@ accuracy() {
   for ((i = 0; i < n; i++)); do
     IFS=$'\t' read -r run job name label want < <(jq -r --argjson i "$i" \
       '[.runs[] | .run as $r | .jobs[] | {r: $r} + .][$i] | [.r, .job, .name, .label, (.flake // "")] | @tsv' <<<"$json")
-    if [ -n "$want" ] && ! cut -f1 <<<"$flakes_tsv" | grep -qxF -e "$want"; then
+    if [ -n "$want" ] && ! grep -qxF -e "$want" <<<"$(cut -f1 <<<"$flakes_tsv")"; then
       die "invalid $fixture: job $job is labeled KNOWN_FLAKE $want, which is not an entry of $flakes_file"
     fi
     jq -r --argjson i "$i" '[.runs[].jobs[]][$i].excerpt' <<<"$json" >"$tmp/excerpt.log"

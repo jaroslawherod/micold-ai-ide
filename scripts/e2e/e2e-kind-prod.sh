@@ -108,7 +108,7 @@ fi
 orchestrator_pod() {
   local name="" _
   for _ in $(seq 1 60); do
-    name="$(k -n "$NS" get pods -l app.kubernetes.io/component=orchestrator -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.metadata.deletionTimestamp}{"\n"}{end}' 2>/dev/null | awk 'NF==1 {print $1; exit}')"
+    name="$(k -n "$NS" get pods -l app.kubernetes.io/component=orchestrator -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.metadata.deletionTimestamp}{"\n"}{end}' 2>/dev/null | awk 'NF==1 && !n++ {print $1}')"
     if [ -n "$name" ] && k -n "$NS" wait "pod/$name" --for=condition=Ready --timeout=5s >/dev/null 2>&1; then
       printf '%s' "$name"
       return 0

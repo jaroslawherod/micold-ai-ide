@@ -26,7 +26,7 @@ un_sql_quote() { printf "'%s'" "${1//\'/\'\'}"; }
 # prints the id of the unit row made for it.
 un_make_unit() {
   local d="$1" pod snap project location created repo=/var/lib/micold-daemon/e2e-unit2
-  pod="$(cok get pods -l "micold.dev/daemon=$d" -o name | head -n1)"
+  pod="$(cok get pods -l "micold.dev/daemon=$d" -o name | sed -n 1p)"
   cok exec "$pod" -c daemon -- sh -c \
     "git init -q $repo && git -C $repo -c user.name=e2e -c user.email=e2e@example.invalid commit -q --allow-empty -m init" || return 1
   co_call "{\"id\": 95, \"type\": \"add_project\", \"daemon\": \"$d\", \"path\": \"$repo\"}" >/dev/null || return 1
@@ -47,7 +47,7 @@ un_pod() {
   local daemon
   daemon="$(co_psql "select daemon_id from units where id = $(un_sql_quote "$1")")" || return 1
   [ -n "$daemon" ] || return 1
-  cok get pods -l "micold.dev/daemon=$daemon" -o name | head -n1 | sed 's|^pod/||' | grep . || return 1
+  cok get pods -l "micold.dev/daemon=$daemon" -o name | sed -n 1p | sed 's|^pod/||' | grep . || return 1
 }
 
 # un_kill <unit>: SIGKILL the unit's own claude child in its pod (the daemon sees an unexpected

@@ -44,7 +44,7 @@ links_ok() { # <path>: relative Markdown links resolve, outside fenced code
       target="${target%% *}"; target="${target%%#*}"
       case "$target" in '' | http://* | https://* | mailto:* | /* | '<'* | '$'* | *'<'* | *'{'*) continue ;; esac
       p="$(realpath -m --relative-to=/ "/$dir/$target")"
-      has "$head" "$p" || git ls-tree "$head" -- "$p/" 2>/dev/null | grep -q . || echo "$file -> $target"
+      has "$head" "$p" || [ -n "$(git ls-tree "$head" -- "$p/" 2>/dev/null)" ] || echo "$file -> $target"
     done
 }
 
