@@ -1000,7 +1000,7 @@ jobs:
           workspaces: ". -> target-e2e-images"
           # The binaries come from the builder image's rustc, not the runner's: key on that image.
           # And on the script: main saves an entry only under a new key, and what the script compiles is what the entry holds (#2845).
-          key: ${{ hashFiles('packaging/orchestrator/Dockerfile', 'scripts/e2e/e2e-images.sh') }}
+          key: d15dd7a929bea33cff4ecfb2160c0bda6f84f3096fbe3d44da50ccff59f9648c # TEMPORARY, to measure (#3207)
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Compile the daemon (plain and with the e2e hook), the fakes and the e2e suites in the builder image
         if: steps.reuse.outcome != 'success'
