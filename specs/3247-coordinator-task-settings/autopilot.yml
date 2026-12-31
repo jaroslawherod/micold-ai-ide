@@ -637,14 +637,14 @@ tasks:
     model: sonnet
     effort: high
     executes: autopilot-worker
-    state: running
+    state: done
     gates:
       - gate: scoped-gate
         status: run
-        result: "pending"
+        result: "green at 2bf3734c8: hold_and_first settings_e2e 4, doc-set complete, fmt"
       - gate: client-e2e
         status: run
-        result: "pending"
+        result: "no client change in this task; see T030"
       - gate: full-workspace
         status: excluded
         reason: CI runs it
@@ -805,8 +805,8 @@ reviews:
     verdict: "MINOR-ONLY: cycle-log wording, fixed"
 declined: []
 handover: |
-  M3: T026-T030 done and pushed (7a409d1a2). T031 (worker), then gate, review A (high), review B, ui-review, PR.
-  PR body: unplanned keepFocusOnSubmit on AppTextField, new PaceCard/NumberSetting/standsFor files, AppCard instead of SettingsCard.
+  M3: T026-T031 done and pushed (2bf3734c8). Next: merge origin/main, scoped gate, review A (high), review B, ui-review, PR.
+  PR body: unplanned keepFocusOnSubmit on AppTextField, new PaceCard/NumberSetting/standsFor files, AppCard instead of SettingsCard; docs/user-guide/projects.md no longer exists (#3288), the fallback note is in coordinators.md.
 escalation: None.
 followups: []
 phase_times:
