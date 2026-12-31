@@ -18,6 +18,7 @@ Light and dark, wide and phone width, by keyboard: a worker that waits (as opera
 ## Results (close, 2026-12-31)
 
 - **A**: `t10` runs in CI's kind jobs for the workers; all of them passed on #3347.
-- **B**: covered by the UI reviews of M2 and M3 (ledger, `reviews`); no separate pass at the close.
+- **B**: not run as listed at the close. The last UI reviews of M2 and M3 were MINOR-only (ledger, `reviews`); which of
+  B's states and keyboard paths they looked at is not recorded.
 - **C**: the core `worker_resize` tests (41 passed), the orchestrator `last_size` tests (16 passed) and jest
   `proposalBody` (56 passed) ran at the close; the web client e2e job passed on #3347. No full `test-core` run.

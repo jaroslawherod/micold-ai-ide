@@ -18,8 +18,8 @@ suite: targeted only; 244 core lib, 39 worker_resize, 14 crd, 16 last_size, 37 w
 
 # TDD Verification: a worker waiting for room can go on at its last size
 
-**Verdict: FAIL.** 13 of 18 behaviors have no record of a red before the code, and two seeded faults survived in
-behaviors that are marked done (F1, F2). No weakened existing test and no HIGH smell was found. The ordering gap is
+**Verdict: FAIL.** 13 of 18 behaviors have no record of a red before the code, and three seeded faults survived in
+behaviors that are marked done (F1, F2, F3). No weakened existing test and no HIGH smell was found. The ordering gap is
 history and cannot be repaired by a task; F1 to F3 can.
 
 The audit ran from a fresh context. M1, M2, M3 are ce79aa973 (#3310), 883fbb4c7 (#3328), 99328fe4f (#3347).
