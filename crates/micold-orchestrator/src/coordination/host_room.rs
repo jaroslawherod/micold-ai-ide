@@ -3,6 +3,7 @@
 //! The room of a machine is in no table, so only the transaction of the capacity watch's tick, with a
 //! look made just before it, gives it; every other one reads the last look to judge what is kept.
 
+use super::capacity_offers_store::SqlOfferStore;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -123,6 +124,25 @@ impl SqlQueueStore {
                 room(m.facts.as_ref(), recorded, m.held).headroom
             })
         }))
+    }
+
+    /// Keeps since when the daemons of the registry are waited for (#3230 research R10): the start
+    /// of this process while one of them has not been online since then, `None` once each has.
+    pub fn waits_for_daemons(&self, since: Option<i64>) {
+        *self.waiting.write().unwrap_or_else(|e| e.into_inner()) = since;
+    }
+
+    /// Whether a host that is not there may only be late: a daemon has not linked yet, and the
+    /// time for it to do so is not over.
+    pub(super) fn may_still_link(&self, now: i64) -> bool {
+        let window = micold_core::fleet::resume::RESUME_WINDOW.as_secs() as i64;
+        let since = *self.waiting.read().unwrap_or_else(|e| e.into_inner());
+        since.is_some_and(|since| now < since + window)
+    }
+
+    /// The offers of room of this queue's tenant (#3230).
+    pub(super) fn offers(&self) -> SqlOfferStore {
+        SqlOfferStore::new(Arc::clone(&self.db), self.tenant.clone())
     }
 
     /// Keeps what the daemons were just seen to have.

@@ -26,7 +26,7 @@ use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::UnitStore as _;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use micold_core::platform::settings::JsonFileSettingsStore;
-use micold_core::workspaces::store::JsonFileStore;
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore as _};
 use micold_daemon::fleet::orchestrator_link::{announcement, spawn_with};
 use micold_daemon::platform::catalog::Catalog;
 use micold_daemon::platform::state::DaemonState;
@@ -835,6 +835,21 @@ async fn the_played_listener_runs_a_real_daemon_for_every_instance() {
     assert!(stand.listener.remotes.path().join("acme/a.git").exists());
 }
 
+/// #3298: a worker's pod has no daemon while it is away or comes back. Its files are on its volume meanwhile, and a
+/// call of its session waits for the daemon.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_without_a_daemon_has_its_worktree_and_is_called_once_it_is_back() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let row = stand.worker(&office, "feat/one").await;
+    let daemon = row.instance.clone().unwrap();
+    let at = stand.worktree(&row);
+    stand.listener.kill(&daemon);
+    assert_eq!(stand.worktree(&row), at);
+    let call = stand.worker_says(&row, "read_inbox", json!({}));
+    let (said, ()) = tokio::join!(call, stand.listener.revive(&daemon));
+    said.unwrap();
+}
+
 /// GitHub that nobody answers for: what a token may do is not verified, and nothing leaves the test.
 pub(crate) fn no_github() {
     static CLOSED: OnceLock<()> = OnceLock::new();
@@ -927,22 +942,25 @@ impl Stand {
         tool: &str,
         args: Value,
     ) -> Result<Value, CoordinatorCallError> {
-        // The orchestrator shows a daemon online a moment before the daemon knows that it is linked.
-        until("the daemon is linked", async || {
-            self.state_of(daemon).peer_gateway().is_some()
-        })
-        .await;
-        let gateway = self.state_of(daemon).peer_gateway();
-        let gateway = gateway.expect("a linked daemon");
+        // A pod that comes back has no daemon yet, and the orchestrator shows a daemon online a moment before
+        // the daemon knows that it is linked.
+        let linked = || self.running(daemon).and_then(|state| state.peer_gateway());
+        until("the daemon is linked", async || linked().is_some()).await;
+        let gateway = linked().expect("a linked daemon");
         let asked = gateway.coordinator_call(session.to_owned(), tool.to_owned(), args.to_string());
         asked.await.map(|text| serde_json::from_str(&text).unwrap())
     }
 
     /// The daemon in the pod of `daemon`.
     fn state_of(&self, daemon: &str) -> Arc<DaemonState> {
+        self.running(daemon).expect("the pod has a daemon")
+    }
+
+    /// [`Self::state_of`], when the pod has one: not while it is given back or comes back.
+    fn running(&self, daemon: &str) -> Option<Arc<DaemonState>> {
         let pods = self.listener.pods.lock().unwrap();
-        let pod = pods.get(daemon).unwrap().daemon.as_ref();
-        Arc::clone(&pod.unwrap().state)
+        let linked = pods.get(daemon)?.daemon.as_ref()?;
+        Some(Arc::clone(&linked.state))
     }
 
     /// [`Api::browser`] on the case of `spec`.
@@ -1777,14 +1795,12 @@ impl Stand {
         .await
     }
 
-    /// The worktree of `row`.
+    /// The worktree of `row`. It is read from the volume, which stays while the pod is given back (#3298): one
+    /// whose task has no work for it comes back by nothing that a test could wait for.
     fn worktree(&self, row: &WorkerRecord) -> PathBuf {
-        let pods = self.listener.pods.lock().unwrap();
-        let pod = &pods[row.instance.as_ref().unwrap()];
-        let projects = pod.home.path().join("projects");
-        let state = &pod.daemon.as_ref().unwrap().state;
-        let project = state.catalog_snapshot().projects[0].path.clone();
-        assert!(project.starts_with(projects.canonicalize().unwrap()) || projects.exists());
+        let home = self.listener.home(row.instance.as_ref().unwrap()).unwrap();
+        let catalog = JsonFileStore::at(home.join("data/projects.json")).load();
+        let project = catalog.workspace.projects[0].path.clone();
         let listed = git(&project, &["worktree", "list", "--porcelain"]);
         let mut at = None;
         for line in listed.lines() {

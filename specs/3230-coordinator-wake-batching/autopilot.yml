@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-62c77695
 started: 2026-12-30
 phase: milestones
-next_step: "merge M1 (draft PR open; wait-merge marks it ready), then milestone M2"
+next_step: "milestone M2 in progress"
 prs:
   - pr: 3242
     purpose: design
@@ -20,19 +20,24 @@ prs:
     sha: da6e95099fa12eafed1249292bcdf10b46386b6b
   - pr: 3258
     purpose: M1
+    state: merged
+    sha: c8af68176
+  - pr: 3312
+    purpose: M2
     state: open
 milestones:
   - id: M1
     tasks: "T001-T016"
     tier: full
     deliverable: "Coordinator woken at once for now events, once after a minute for grouped, after 30 minutes for quiet; guide lists classes (US1, US2, US3, US5)"
-    state: in-review
+    state: done
     pr: 3258
   - id: M2
     tasks: "T017-T026"
     tier: full
     deliverable: "Out-of-date stuck and capacity_free leave the inbox and are not repeated (US4)"
-    state: queued
+    state: in-review
+    pr: 3312
 tasks:
   - id: spec
     unit: Spec 3230
@@ -79,6 +84,25 @@ tasks:
       - gate: "kind stack, quickstart B"
         status: excluded
         reason: "changes no code; the close unit takes it (tasks.md)"
+      - gate: full gate
+        status: excluded
+        reason: CI on the PR runs it
+  - id: M2
+    unit: Milestone M2 3230
+    model: sonnet
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: "scoped-gate.sh in parts: fmt, clippy of micold-core and micold-orchestrator, targeted tests (the pod does not survive whole crates)"
+        status: run
+        result: pending
+      - gate: "client e2e, ui-review, visual pass"
+        status: excluded
+        reason: no client change
+      - gate: "kind stack, quickstart B"
+        status: excluded
+        reason: "left to CI and the close unit"
       - gate: full gate
         status: excluded
         reason: CI on the PR runs it
@@ -282,6 +306,54 @@ reviews:
     snapshot: "45bda60a32c8d149ff609e29287b4c7772f6acd5:d8f5a085c647b7574af48452228f06bc4c97570a"
     head: d8f5a085c647b7574af48452228f06bc4c97570a
     verdict: "MINOR-ONLY: 1 MINOR, fixed"
+  - review: Review A
+    round: 1
+    scope: M2
+    snapshot: "981a46fb27e9d972b3ad881f2e6060e983e53aaa:c876852b4b4cd3e126927ed10cc29cc0fb38248a"
+    head: c876852b4b4cd3e126927ed10cc29cc0fb38248a
+    verdict: "CHANGES: 1 BLOCKER, 1 MAJOR, fixed"
+  - review: Review B
+    round: 1
+    scope: M2
+    snapshot: "ae7f4aca0bbd013b8f63a0dc30ef848279cc1757:7d37dbf2cb95fbef544f784a61755e23f165cc9e"
+    head: 7d37dbf2cb95fbef544f784a61755e23f165cc9e
+    verdict: "CHANGES: 1 BLOCKER, 2 MAJOR, fixed"
+  - review: Review A
+    round: 2
+    scope: M2
+    snapshot: "b18e91351e528f03651025a3b6bdcdace61924cc:de640b8faebceaa32d628f1d2e153eba832443b9"
+    head: de640b8faebceaa32d628f1d2e153eba832443b9
+    verdict: CLEAN
+  - review: Review B
+    round: 2
+    scope: M2
+    snapshot: "b18e91351e528f03651025a3b6bdcdace61924cc:de640b8faebceaa32d628f1d2e153eba832443b9"
+    head: 815a3fb24339c9ccdd8150cce302e86f136bac5a
+    verdict: "MINOR-ONLY: 1 MINOR, fixed"
+  - review: Review A
+    round: 3
+    scope: M2
+    snapshot: "de640b8faebceaa32d628f1d2e153eba832443b9:adb315e61bf19ce43780e5be4e7351427b5e8ffc"
+    head: adb315e61bf19ce43780e5be4e7351427b5e8ffc
+    verdict: CLEAN
+  - review: Review B
+    round: 3
+    scope: M2
+    snapshot: "de640b8faebceaa32d628f1d2e153eba832443b9:adb315e61bf19ce43780e5be4e7351427b5e8ffc"
+    head: adb315e61bf19ce43780e5be4e7351427b5e8ffc
+    verdict: CLEAN
+  - review: Review A
+    round: 4
+    scope: M2
+    snapshot: "57103b188e50f21d5026da25fedbdf3c416f7a1d:407b0fc7c1ca1b1cde7eeb10c8c1c131317d49ba"
+    head: 407b0fc7c1ca1b1cde7eeb10c8c1c131317d49ba
+    verdict: CLEAN
+  - review: Review B
+    round: 4
+    scope: M2
+    snapshot: "57103b188e50f21d5026da25fedbdf3c416f7a1d:407b0fc7c1ca1b1cde7eeb10c8c1c131317d49ba"
+    head: 407b0fc7c1ca1b1cde7eeb10c8c1c131317d49ba
+    verdict: CLEAN
 declined:
   - milestone: M1
     review: speckit-analyze
@@ -291,7 +363,23 @@ declined:
     review: Review A
     finding: "F1 MINOR: record_parent_input stores its history row and acknowledges it in a second write, so a look between the two sees a due now event"
     why: "as on main in structure; the window is one write, the result one extra line, and the fix is a new method of the MessageStore trait; named in the PR"
-handover: None.
+  - milestone: M2
+    review: Review A
+    finding: "F3 MINOR: a stuck withdrawn after park or restart is not sent again without new activity"
+    why: "FR-013: one stuck for one silence, and a silence lasts until the worker does something"
+  - milestone: M2
+    review: Review A
+    finding: "F4 MINOR: session end (orchestrator clock) is compared with the start of the silence (daemon clock)"
+    why: "cluster clocks are synchronised; the effect is one stuck less in a skew of the size of the last silence"
+  - milestone: M2
+    review: Review B
+    finding: "F4 MINOR (part): no case without pods for an acknowledgement while there is no room; F5 MINOR: the linked-daemon computation is untested"
+    why: "the rule is judge's, tested in capacity_look.rs; the computation is one expression whose effect waits_for_daemons tests cover"
+handover: |
+  M2 T017-T026 done and committed; reviews A and B rounds 1 and 2 recorded (round 2 clean). Next:
+  git merge origin/main, clippy of both crates if the merge touches Rust, fill the M2 gate result
+  (148 targeted orchestrator tests and clippy green on 34d5cc80f), then tasks/pr.md: push, open the
+  M2 PR, premerge-check.sh ok before marking it ready. Do not merge and no auto-merge.
 escalation: None.
 followups: []
 phase_times:

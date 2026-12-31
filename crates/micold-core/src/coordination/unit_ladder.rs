@@ -180,6 +180,26 @@ pub fn assess(
     }
 }
 
+/// What is known of a unit since it fell silent (#3230 research R8).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SilenceFacts {
+    /// Whether the unit runs.
+    pub runs: bool,
+    /// Whether it is parked.
+    pub parked: bool,
+    /// Unix seconds at which its session was last seen ended or started again.
+    pub ended_at: Option<i64>,
+    /// Unix seconds of its last activity.
+    pub active_at: Option<i64>,
+}
+
+/// Whether the silence that began at `since` is over, so that a `stuck` of it is out of date (FR-014):
+/// the unit does not run or is parked, or its session ended or it was active after `since`.
+pub fn silence_over(since: i64, facts: SilenceFacts) -> bool {
+    let after = |at: Option<i64>| at.is_some_and(|at| at > since);
+    !facts.runs || facts.parked || after(facts.ended_at) || after(facts.active_at)
+}
+
 /// What the orchestrator knows when asked to reset a unit (M10).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResetFacts {
@@ -208,6 +228,45 @@ pub fn check_reset(facts: &ResetFacts) -> Result<(), &'static str> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_silence_is_over_once_the_unit_goes_on_or_is_gone() {
+        use super::{silence_over, SilenceFacts};
+        let silent = SilenceFacts {
+            runs: true,
+            active_at: Some(100),
+            ..SilenceFacts::default()
+        };
+        assert!(!silence_over(100, silent));
+        for over in [
+            SilenceFacts {
+                runs: false,
+                ..silent
+            },
+            SilenceFacts {
+                parked: true,
+                ..silent
+            },
+            SilenceFacts {
+                ended_at: Some(101),
+                ..silent
+            },
+            SilenceFacts {
+                active_at: Some(101),
+                ..silent
+            },
+        ] {
+            assert!(silence_over(100, over), "{over:?}");
+        }
+        let earlier = SilenceFacts {
+            ended_at: Some(100),
+            ..silent
+        };
+        assert!(
+            !silence_over(100, earlier),
+            "ended before this silence began"
+        );
+    }
+
     use super::*;
 
     #[test]

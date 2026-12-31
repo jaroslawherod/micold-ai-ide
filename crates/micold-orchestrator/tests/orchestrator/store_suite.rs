@@ -1459,6 +1459,117 @@ mod message_marks {
     }
 }
 
+// ---- the offers of room that still count (#3230) ----
+
+mod capacity_offers {
+    use micold_core::coordination::board::Phase;
+    use micold_core::coordination::message::{
+        Insert, MessageKind, MessageStore, NewMessage, StatePatch,
+    };
+    use micold_core::coordination::queue::{Judged, OfferRow};
+    use micold_core::fleet::record::TenantId;
+    use micold_orchestrator::coordination::capacity_offers_store::SqlOfferStore;
+    use micold_orchestrator::coordination::messages_store::SqlMessageStore;
+
+    use crate::store_support::dialect_handles;
+
+    fn offer(messages: &SqlMessageStore, coordinator: &str, request: &str) -> String {
+        let new = NewMessage {
+            coordinator: coordinator.into(),
+            kind: MessageKind::Event,
+            from_session: "daemon".into(),
+            to_session: None,
+            unit: None,
+            request_id: request.into(),
+            reply_to: None,
+            subject: "s".into(),
+            body: "b".into(),
+            options: vec![],
+            outcome: None,
+            prs: vec![],
+            event_type: Some("capacity_free".into()),
+        };
+        let Insert::New(m) = messages.insert(new, 1).unwrap() else {
+            panic!("{request}: not stored")
+        };
+        m.id
+    }
+
+    fn row(message: &str, coordinator: &str, task: &str) -> OfferRow {
+        OfferRow {
+            message: message.into(),
+            coordinator: coordinator.into(),
+            task: task.into(),
+            phase: Phase::Plan,
+            held: true,
+            acked: false,
+            withdrawn: false,
+        }
+    }
+
+    #[test]
+    fn rows_are_written_changed_and_go_with_what_a_look_found() {
+        for (dialect, handle, _keep) in dialect_handles() {
+            let messages = SqlMessageStore::new(handle.clone(), TenantId::default());
+            let offers = SqlOfferStore::new(handle.clone(), TenantId::default());
+            let first = offer(&messages, "c1", "r1");
+            let second = offer(&messages, "c1", "r2");
+            let other = offer(&messages, "c2", "r3");
+            let tasks = ["t1".to_owned(), "t2".to_owned()].map(|t| (t, Phase::Plan));
+            offers.add(&first, "c1", &tasks).unwrap();
+            offers.add(&second, "c1", &tasks[..1]).unwrap();
+            offers.add(&other, "c2", &tasks[..1]).unwrap();
+            let read = |offers: &SqlOfferStore| {
+                let mut rows = offers.rows().unwrap();
+                rows.sort_by(|a, b| (&a.coordinator, &a.task).cmp(&(&b.coordinator, &b.task)));
+                rows
+            };
+            assert_eq!(read(&offers).len(), 4, "{dialect}");
+
+            // One acknowledged: its `held` stays, and it is not withdrawn any more.
+            let acked = StatePatch {
+                acked_at: Some(2),
+                ..Default::default()
+            };
+            messages.patch(&second, &acked).unwrap();
+            let judged = Judged {
+                spent: vec![(first.clone(), "t2".into())],
+                held: vec![(first.clone(), false), (second.clone(), false)],
+                withdrawn: vec![],
+            };
+            offers.apply(&judged, 3).unwrap();
+            let mut kept = read(&offers);
+            kept.retain(|r| r.coordinator == "c1");
+            kept.sort_by_key(|r| r.held);
+            let expected = [
+                OfferRow {
+                    held: false,
+                    ..row(&first, "c1", "t1")
+                },
+                OfferRow {
+                    acked: true,
+                    ..row(&second, "c1", "t1")
+                },
+            ];
+            assert_eq!(kept, expected, "{dialect}");
+
+            let judged = Judged {
+                withdrawn: vec![first.clone(), second.clone()],
+                ..Judged::default()
+            };
+            offers.apply(&judged, 4).unwrap();
+            let left: Vec<String> = read(&offers).into_iter().map(|r| r.message).collect();
+            assert_eq!(left, [second.clone(), other.clone()], "{dialect}");
+            let listed = messages.list("c1").unwrap();
+            let withdrawn: Vec<Option<i64>> = listed.iter().map(|(_, s)| s.withdrawn_at).collect();
+            assert_eq!(withdrawn, [Some(4), None], "{dialect}");
+
+            offers.remove_coordinator("c1").unwrap();
+            assert_eq!(read(&offers), [row(&other, "c2", "t1")], "{dialect}");
+        }
+    }
+}
+
 // ---- the orchestrator on a SQL store ----
 
 /// `run_with` on a SQL store: `serve`'s load runs off the runtime, and a restart restores.

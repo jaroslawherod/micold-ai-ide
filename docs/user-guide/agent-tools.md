@@ -29,6 +29,10 @@ A coordinator has its own tools for tasks, questions, issues and pull requests; 
 A coordinator is woken only when it can act: at once when somebody waits for it, within about a minute when it has
 something to decide, and otherwise at its next turn (after 30 minutes at the latest).
 
+A `stuck` or `capacity_free` that is out of date before the coordinator acknowledges it is withdrawn:
+`read_inbox` no longer returns it, so an inbox can be empty after a line was typed. One silence gives one
+`stuck`, and a `capacity_free` that offers nothing new is not sent again.
+
 <!-- coordinator-events:start -->
 
 | Message | Wakes the coordinator | When it comes |

@@ -636,6 +636,9 @@ pub async fn remove(
         if let Err(error) = coordination.prs.remove_coordinator(&coordinator) {
             tracing::warn!(%error, "coordinator removal: PR monitors not removed");
         }
+        if let Err(error) = coordination.offers.remove_coordinator(&coordinator) {
+            tracing::warn!(%error, "coordinator removal: offers of room not removed");
+        }
         let removed = RuntimeRow {
             state: PodState::Removed,
             session: None,

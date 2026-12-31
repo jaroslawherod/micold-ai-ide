@@ -292,6 +292,10 @@ struct Row {
     exited_while_parked: bool,
     /// Unix seconds of the last unpark; activity before it does not count as silence.
     unparked_at: Option<i64>,
+    /// Unix seconds of its last activity, as last reported.
+    active_at: Option<i64>,
+    /// Unix seconds at which its session was last seen ended or starting again.
+    ended_at: Option<i64>,
     /// Unix seconds when an agent run of it was last seen running.
     agent_ran_at: Option<i64>,
     /// The key of the spell last seen, and when it was seen first: the clock of a daemon may be ahead.
@@ -343,6 +347,13 @@ impl UnitSupervisor {
     /// The ladder of `unit` (a default one when it has none).
     pub fn ladder(&self, unit: &str) -> Ladder {
         self.rows().get(unit).map(|r| r.ladder).unwrap_or_default()
+    }
+
+    /// When the session of `unit` was last seen ended and when it was last active (#3230).
+    pub(super) fn seen_of(&self, unit: &str) -> (Option<i64>, Option<i64>) {
+        let rows = self.rows();
+        let row = rows.get(unit);
+        row.map_or((None, None), |r| (r.ended_at, r.active_at))
     }
 
     /// The unit's process ended for `cause` at `now`.
@@ -414,6 +425,7 @@ impl UnitSupervisor {
             report.last_activity_at = report
                 .last_activity_at
                 .max(row.unparked_at.unwrap_or(i64::MIN));
+            row.active_at = row.active_at.max(Some(report.last_activity_at));
             if now.saturating_sub(report.last_activity_at) <= self.stuck_after {
                 row.stuck_sent_at = None;
             }
@@ -428,7 +440,7 @@ impl UnitSupervisor {
                     .stuck_sent_at = Some(now);
                 UnitAction::Emit(UnitEvent {
                     event_type: CoordinatorEvent::Stuck,
-                    request_id: format!("{unit}:stuck:{}", report.last_activity_at),
+                    request_id: stuck_id(unit, report.last_activity_at),
                     subject: format!("{unit} is stuck"),
                     body: format!(
                         "no output or tool event for {} s and no open question",
@@ -549,7 +561,10 @@ impl UnitSupervisor {
         if unit.is_parked() {
             return UnitAction::None;
         }
-        let action = match &summary.lifecycle {
+        if summary.lifecycle != WireLifecycle::Running {
+            self.rows().entry(key.clone()).or_default().ended_at = Some(env.now);
+        }
+        let mut action = match &summary.lifecycle {
             WireLifecycle::Restarting { attempts } => self.catch_up(&key, *attempts, env.now),
             WireLifecycle::Failed { .. } => self.catch_up(&key, u8::MAX, env.now),
             WireLifecycle::Running => match summary.last_activity_at {
@@ -575,6 +590,13 @@ impl UnitSupervisor {
             },
             _ => UnitAction::None,
         };
+        // A start of silence moves back when the process that knew of a park is gone, so the id alone
+        // does not tell that the coordinator heard of this one (#3230 FR-013).
+        if let (UnitAction::Emit(e), Some(last)) = (&action, summary.last_activity_at) {
+            if e.event_type == CoordinatorEvent::Stuck && told_silence(env, unit, last) {
+                action = UnitAction::None;
+            }
+        }
         if let UnitAction::Fail(e) | UnitAction::Emit(e) = &action {
             // A unit that stays `running` in the store has no mark, so its event tells of it.
             let failed = matches!(action, UnitAction::Fail(_))
@@ -938,6 +960,33 @@ fn tell(
     )?;
     outbox.park(env.now, pointer);
     Ok(())
+}
+
+/// The request id of the `stuck` of `unit` whose silence began at `since`.
+fn stuck_id(unit: &str, since: i64) -> String {
+    format!("{unit}:stuck:{since}")
+}
+
+/// The unit of a `stuck` and when its silence began; `None` for any other message.
+pub(super) fn silence_of(message: &NewMessage) -> Option<(&str, i64)> {
+    let stuck = CoordinatorEvent::Stuck.as_str();
+    if message.event_type.as_deref() != Some(stuck) || message.from_session != RUNTIME_SENDER {
+        return None;
+    }
+    let (unit, since) = message.request_id.rsplit_once(":stuck:")?;
+    Some((unit, since.parse().ok()?))
+}
+
+/// Whether the coordinator of `unit` has a `stuck` of a silence that began at or after `last`, its
+/// last activity: the worker did nothing since. What cannot be read is not told of.
+fn told_silence(env: &MessageEnv<'_>, unit: &StoredUnit, last: i64) -> bool {
+    let id = unit.record.id.as_str();
+    let all = env.messages.list(unit.record.coordinator.as_str());
+    all.is_ok_and(|all| {
+        all.iter()
+            .filter_map(|(m, _)| silence_of(&m.message))
+            .any(|(of, since)| of == id && since >= last)
+    })
 }
 
 /// Whether `message` is the runtime's event under `request_id`.
@@ -1385,6 +1434,58 @@ mod tests {
                 UnitAction::None
             );
             assert_eq!(r.state(), UnitState::Running);
+        }
+
+        fn silent_since(r: &Rig, last: i64, now: i64) -> UnitAction {
+            r.seen(now, |s| {
+                s.lifecycle = WireLifecycle::Running;
+                s.last_activity_at = Some(last);
+            })
+        }
+
+        fn stucks(r: &Rig) -> usize {
+            r.told().iter().filter(|t| *t == "stuck").count()
+        }
+
+        /// #3230 FR-013, SC-006: one `stuck` for one silence, also from a new process.
+        #[test]
+        fn a_silence_is_told_once_even_by_a_new_supervisor() {
+            let mut r = rig();
+            assert!(matches!(silent_since(&r, 0, 61), UnitAction::Emit(_)));
+            for look in 0..10 {
+                silent_since(&r, 0, 62 + look);
+            }
+            assert_eq!(stucks(&r), 1);
+            r.sup = UnitSupervisor::new(BREAKER, 60);
+            assert_eq!(silent_since(&r, 0, 200), UnitAction::None);
+            assert_eq!(stucks(&r), 1);
+            // It goes on, and is silent for as long again.
+            silent_since(&r, 299, 300);
+            assert!(matches!(silent_since(&r, 299, 400), UnitAction::Emit(_)));
+            assert_eq!(stucks(&r), 2);
+        }
+
+        /// #3230 research R8: the start of a silence moves back when a park is forgotten.
+        #[test]
+        fn a_silence_whose_start_moved_back_is_not_told_again() {
+            let mut r = rig();
+            let id = r.unit().record.id.to_string();
+            r.sup.park(&id);
+            r.sup.unpark(&id, 100);
+            assert!(matches!(silent_since(&r, 0, 161), UnitAction::Emit(_)));
+            r.sup = UnitSupervisor::new(BREAKER, 60);
+            assert_eq!(silent_since(&r, 0, 200), UnitAction::None);
+            assert_eq!(stucks(&r), 1);
+        }
+
+        #[test]
+        fn what_was_seen_of_a_session_is_kept() {
+            let r = rig();
+            let id = r.unit().record.id.to_string();
+            silent_since(&r, 5, 10);
+            assert_eq!(r.sup.seen_of(&id), (None, Some(5)));
+            r.observe("d1", WireLifecycle::Idle, None, 20);
+            assert_eq!(r.sup.seen_of(&id), (Some(20), Some(5)));
         }
 
         #[test]

@@ -8,8 +8,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use micold_core::coordination::message::{pointer_text, MessageStore, StatePatch};
+use micold_core::coordination::unit::UnitState;
+use micold_core::coordination::unit_ladder::{silence_over, SilenceFacts};
 use micold_core::coordination::wake::{can_be_repeated, first_line, line, LineReason};
-use micold_core::fleet::store::StoreError;
+use micold_core::fleet::store::{StoreError, UnitStore};
 use micold_core::platform::client_api::messages::{Session, Snapshot};
 use tokio::runtime::Handle;
 
@@ -17,6 +19,7 @@ use super::board_sessions::{state_of, Seen};
 use super::coordinator_calls::daemon_of_session;
 use super::daemons::SendPrompt;
 use super::service::CoordinationService;
+use super::unit_supervision::{silence_of, UnitSupervisor};
 
 /// How long a coordinator is in no turn with a message it can be told of again, in seconds, before one
 /// more line is typed.
@@ -341,6 +344,57 @@ pub(super) fn type_line(
     Typing::Typed
 }
 
+/// Takes each `stuck` out of the inbox of `coordinator` whose silence is over: it is no longer true
+/// (#3230 FR-014). What cannot be read is judged by a later look. **Blocking.**
+fn withdraw_silences(
+    coordination: &CoordinationService,
+    supervision: &UnitSupervisor,
+    coordinator: &str,
+) {
+    let Ok(all) = coordination.messages.list(coordinator) else {
+        return;
+    };
+    let silences: Vec<_> = all
+        .iter()
+        .filter(|(_, s)| s.acked_at.is_none() && s.withdrawn_at.is_none())
+        .filter_map(|(m, _)| Some((m.id.clone(), silence_of(&m.message)?)))
+        .collect();
+    if silences.is_empty() {
+        return;
+    }
+    let Ok(units) = coordination.units.units() else {
+        return;
+    };
+    let over: Vec<String> = silences
+        .into_iter()
+        .filter(|(_, (id, since))| {
+            let unit = units.iter().find(|u| u.record.id.as_str() == *id);
+            let (ended_at, active_at) = supervision.seen_of(id);
+            let facts = SilenceFacts {
+                runs: unit.is_some_and(|u| u.record.state == UnitState::Running),
+                parked: unit.is_some_and(|u| u.is_parked()),
+                ended_at,
+                active_at,
+            };
+            silence_over(*since, facts)
+        })
+        .map(|(message, _)| message)
+        .collect();
+    if over.is_empty() {
+        return;
+    }
+    let gone = StatePatch {
+        withdrawn_at: Some(coordination.now()),
+        ..StatePatch::default()
+    };
+    match coordination.messages.mark(&over, &gone) {
+        Ok(()) => coordination.messages_changed(),
+        Err(error) => {
+            tracing::warn!(coordinator, %error, "an out-of-date stuck was not withdrawn");
+        }
+    }
+}
+
 /// A line that a tick found due.
 struct Due {
     coordinator: String,
@@ -354,6 +408,7 @@ struct Due {
 /// that cannot be read leave it to the next tick. **Blocking.**
 fn due_lines(
     coordination: &CoordinationService,
+    supervision: &UnitSupervisor,
     directory: &dyn SendPrompt,
     handle: &Handle,
     looks: bool,
@@ -377,6 +432,7 @@ fn due_lines(
     let mut due = Vec::new();
     for row in live {
         let found = looks.then(|| {
+            withdraw_silences(coordination, supervision, &row.coordinator);
             let look = Look::of(&snapshot, row.session.as_deref());
             wakes.judge(
                 &*coordination.messages,
@@ -403,6 +459,7 @@ fn due_lines(
 /// waits for no typing, so that one daemon that does not answer delays no other coordinator.
 pub(crate) async fn watch(
     coordination: Arc<CoordinationService>,
+    supervision: Arc<UnitSupervisor>,
     every: Duration,
     directory: impl Fn() -> Option<Arc<dyn SendPrompt>>,
 ) {
@@ -416,9 +473,10 @@ pub(crate) async fn watch(
         };
         looks = !looks;
         let (store, daemons) = (Arc::clone(&coordination), Arc::clone(&directory));
-        let handle = Handle::current();
-        let judged =
-            tokio::task::spawn_blocking(move || due_lines(&store, &*daemons, &handle, looks));
+        let (handle, supervision) = (Handle::current(), Arc::clone(&supervision));
+        let judged = tokio::task::spawn_blocking(move || {
+            due_lines(&store, &supervision, &*daemons, &handle, looks)
+        });
         let (snapshot, due) = match judged.await {
             Ok(due) => due,
             Err(error) => {
@@ -449,6 +507,7 @@ mod tests {
     use futures_util::future::{BoxFuture, FutureExt};
     use micold_core::coordination::coordinator_pod::PodState;
     use micold_core::coordination::message::MemoryMessageStore;
+    use micold_core::coordination::unit_ladder::ActivityReport;
     use micold_core::coordination::wake::CoordinatorEvent;
     use micold_core::fleet::store::MemoryUnitStore;
     use micold_core::platform::client_api::messages::ErrorCode;
@@ -881,6 +940,7 @@ mod tests {
             let directory = Arc::clone(hosts);
             let watch = watch(
                 Arc::clone(&board.coordination),
+                Arc::default(),
                 Duration::from_millis(5),
                 move || Some(Arc::clone(&directory) as Arc<dyn SendPrompt>),
             );
@@ -909,6 +969,46 @@ mod tests {
     fn sql(board: &Board, statement: &str) {
         let db = &board.coordination.reservations_db;
         db.run(sqlx::query(statement).execute(db.pool())).unwrap();
+    }
+
+    /// #3230 FR-014, FR-018: a `stuck` of a worker that went on is gone before lines are judged.
+    #[test]
+    fn a_stuck_that_is_out_of_date_is_withdrawn_before_the_lines() {
+        let (board, hosts) = (board(), Hosts::with(&["cs"]));
+        board.worker("one", "s1");
+        let unit = board.coordination.units.units().unwrap().remove(0);
+        let unit = unit.record.id.to_string();
+        let supervision = UnitSupervisor::default();
+        let since = NOW - 200;
+        aged(
+            &board,
+            &format!("{unit}:stuck:{since}"),
+            CoordinatorEvent::Stuck,
+            100,
+        );
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let due = || {
+            let (coordination, handle) = (&board.coordination, runtime.handle());
+            due_lines(coordination, &supervision, &*hosts, handle, true).1
+        };
+        let withdrawn = || {
+            let all = board.coordination.messages.list("c1").unwrap();
+            all[0].1.withdrawn_at.is_some()
+        };
+        // Still silent: it is told of.
+        let report = |last| ActivityReport {
+            context_tokens: None,
+            context_window: 200_000,
+            last_activity_at: last,
+            open_question: false,
+            parked: false,
+        };
+        supervision.on_report(&unit, &report(since), NOW);
+        assert_eq!(due().len(), 1);
+        assert!(!withdrawn());
+        supervision.on_report(&unit, &report(NOW - 10), NOW);
+        assert_eq!(due().len(), 0);
+        assert!(withdrawn());
     }
 
     #[test]
@@ -948,7 +1048,11 @@ mod tests {
         assert_eq!(told(&board), [false]);
         // The tick between two looks types for who was asked for.
         let runtime = tokio::runtime::Runtime::new().unwrap();
-        let due = |looks| due_lines(&board.coordination, &*hosts, runtime.handle(), looks).1;
+        let supervision = UnitSupervisor::default();
+        let due = |looks| {
+            let (coordination, handle) = (&board.coordination, runtime.handle());
+            due_lines(coordination, &supervision, &*hosts, handle, looks).1
+        };
         assert_eq!(due(false).len(), 1);
         assert_eq!(due(false).len(), 0, "taken");
         hosts.refuses.store(false, Ordering::SeqCst);

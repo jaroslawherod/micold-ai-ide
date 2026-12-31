@@ -80,6 +80,8 @@ pub struct CoordinationService {
     pub(crate) go_ons: crate::coordination::go_on::GoOns,
     /// The PR monitors (#2778 M6, migration 0025).
     pub(crate) prs: Arc<crate::coordination::pr_monitors_store::SqlPrStore>,
+    /// The offers of room that still count (#3230, migration 0054).
+    pub(crate) offers: crate::coordination::capacity_offers_store::SqlOfferStore,
     /// CI on the default branches of the coordinators' repositories (#2905, migration 0052).
     pub(crate) main_ci: crate::coordination::main_ci_store::SqlMainCiStore,
     /// The approvals and unanswered drafts of the coordinators' issue writes (#2816, migration 0030).
@@ -192,6 +194,10 @@ impl CoordinationService {
                 Arc::clone(&db),
                 tenant.clone(),
             )),
+            offers: crate::coordination::capacity_offers_store::SqlOfferStore::new(
+                Arc::clone(&db),
+                tenant.clone(),
+            ),
             main_ci: crate::coordination::main_ci_store::SqlMainCiStore::new(
                 Arc::clone(&db),
                 tenant.clone(),
