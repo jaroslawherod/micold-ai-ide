@@ -116,6 +116,12 @@ What the feature run and the new steps of T028 to T030 need beside the files tha
   what the flows `design` and `milestone` ask of the steps of S1
 - flow/tests/test_presets.py: the steps and skills of the preset
 
+The steps that T029 and T030 name by their names, each a folder under `flow/steps/`, and the fixture of the rubric points:
+
+- flow/steps/{specify,clarify,review-spec,design-plan,review-design,design-tasks,review-tasks,review-documents,hand-off-design}
+- flow/steps/{implement-milestone,review-milestone,close-spec,hand-off-milestone}
+- flow/tests/fixtures/rubric-points.json
+
 ## Named by a task and unchanged
 
 - crates/micold-orchestrator/src/coordination/operations/read_project_flow.rs (T010): it hands on what the core's
