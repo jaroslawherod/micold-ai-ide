@@ -40,6 +40,8 @@ under specs/ is compared.
 | crates/micold-orchestrator/migrations/sqlite/0055_last_size.sql | T009 names it with braces; renumbered from 0054 at the merge of main |
 | crates/micold-orchestrator/migrations/postgres/0055_last_size.sql | the same for PostgreSQL |
 | crates/micold-orchestrator/tests/fixtures/orchestrator/sqlite/v0055.sql | the seed every new schema version adds (T009) |
+| .github/workflows/ci.yml | t10 on kind waits out the relink bound, so the job limit grew (22ee1306c) |
+| crates/micold-orchestrator/tests/orchestrator/flow_steps.rs | a flaky case from main: the head is read before CI (54fcdf770) |
 | crates/micold-orchestrator/tests/fixtures/orchestrator/postgres/v0055.sql | the same for PostgreSQL |
 | crates/micold-orchestrator/src/coordination/holds.rs | the exhaustive match over requests gains the new one (T011) |
 | crates/micold-orchestrator/src/coordination/worker_loss.rs | two helpers made visible to the use case (T014) |

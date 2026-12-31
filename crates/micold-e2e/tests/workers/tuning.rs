@@ -636,13 +636,25 @@ fn t10_a_worker_that_waits_for_room_goes_on_at_its_last_size() {
     assert_eq!(bytes(&shown["waits_for"]["memory"]), gib(3), "{shown}");
     std::thread::sleep(LEFT_ALONE);
     assert!(crew.pods(&daemon).is_empty(), "no choice, no pod");
+    // What a refused choice is read from: the worker's row, its instance and the value in force.
+    let seen = || {
+        let status = instance(&cluster, &daemon)["status"].clone();
+        let (child, memory) = (crew.child(), crew.memory());
+        format!("child: {child:?}\ninstance status: {status}\nin force: {memory}")
+    };
+    let waits = crew.child().expect("the worker's row");
+    let stage = &waits["pod"]["last_size"]["stage"];
+    // Said first: what `seen` reads can fail on its own.
+    eprintln!("t10 before the choice, stage: {stage}");
+    assert_eq!(stage, "waits", "no time alone ends it\n{}", seen());
     let keeps = || instance(&cluster, &daemon)["spec"]["keepLastSize"].clone();
     assert_ne!(keeps(), true);
 
     crew.read_all();
     let choice = json!({"type": "continue_at_last_size", "unit": unit});
     let reply = api.connect().ask(choice).expect("the choice");
-    assert_eq!(reply["type"], "ok", "{reply}");
+    eprintln!("t10 the choice: {reply}");
+    assert_eq!(reply["type"], "ok", "{reply}\n{}", seen());
     let last = crew.goes_on_with(&daemon, &pod, WORKER, &conversation);
     assert_eq!(resources(&daemon), before);
     assert_eq!(claims(), claim, "the same volume");
