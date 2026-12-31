@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-ituxf5
 started: 2026-12-31
 phase: tasks
-next_step: "Run the tasks re-review (round 2, prompt /tmp/scratch-3062/tasks-review-2-prompt.txt, sonnet), record it, then open the design PR"
+next_step: "Merge the design PR, then a fresh thread runs milestone M1 (resume)"
 prs: []
 milestones:
   - id: M1
@@ -248,11 +248,23 @@ reviews:
     snapshot: "114e4ecb969690294e2d4ea651d1cec2dfde4288:1700792248ea6d734a59d11ace1c27878212ccd8"
     head: 23ee3128604cc2f34764d910ba966458fd49c2e7
     verdict: "CHANGES: 4 MAJOR, 3 MINOR, all fixed"
+  - review: Tasks review
+    round: 2
+    scope: design
+    snapshot: "b6c78ef220ac515d9c2f7f9b644ab8a352286ed0:23ee3128604cc2f34764d910ba966458fd49c2e7"
+    head: 8a7f2090ccd4815b49849da63d3d61aaf7042257
+    verdict: "CHANGES: 1 MAJOR, fixed"
+  - review: Tasks review
+    round: 3
+    scope: design
+    snapshot: "35104bba22be00c42590946d0e44c48ecdfe4fc8:6e937ec1c5b303b72a6322b8d799d8caf659aa2f"
+    head: 6e937ec1c5b303b72a6322b8d799d8caf659aa2f
+    verdict: "CLEAN: 1 MINOR fixed, prose only"
 declined: []
 handover: |
-  Done: tasks.md (52 tasks, milestones M1 and M2), speckit-analyze run and fixed, tasks review round 1 (CHANGES) fixed and recorded.
-  Next: the orchestrator runs the scoped re-review (round 2, sonnet, snapshot b6c78ef220ac515d9c2f7f9b644ab8a352286ed0:23ee3128604cc2f34764d910ba966458fd49c2e7) with /tmp/scratch-3062/tasks-review-2-prompt.txt; a unit records the verdict
-  (and fixes what it finds); then the orchestrator opens the design PR with /tmp/scratch-3062/pr-title and pr-body.
+  Done: spec, plan, tasks reviewed; design PR opened by the orchestrator.
+  Next: after the design PR merges, a fresh thread runs `/speckit-autopilot resume` and starts milestone M1 (T001-T047, sonnet).
+  Owner-changeable picks of the coordinator session: D12 (design task first), D13 (CI trouble repeated twice, flaky once, code never).
 escalation: None.
 followups: []
 phase_times:
