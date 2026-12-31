@@ -570,11 +570,11 @@ tasks:
     model: sonnet
     effort: high
     executes: autopilot-worker
-    state: running
+    state: done
     gates:
       - gate: scoped-gate
         status: run
-        result: "pending"
+        result: "red as expected at 90b482d61: 12 settings::pace tests failed on assertions"
       - gate: full-workspace
         status: excluded
         reason: CI runs it
@@ -602,11 +602,11 @@ tasks:
     model: sonnet
     effort: high
     executes: autopilot-worker
-    state: running
+    state: done
     gates:
       - gate: scoped-gate
         status: run
-        result: "pending"
+        result: "green at 80b3971b0: settings:: 57; board, ws_board_contract, merge_gate, store_migrations, queue 233; hold_and_first 17; clippy -D warnings, fmt, platform imports"
       - gate: full-workspace
         status: excluded
         reason: CI runs it
@@ -618,7 +618,7 @@ tasks:
     model: sonnet
     effort: high
     executes: autopilot-worker
-    state: queued
+    state: running
     gates:
       - gate: scoped-gate
         status: run
@@ -805,7 +805,7 @@ reviews:
     verdict: "MINOR-ONLY: cycle-log wording, fixed"
 declined: []
 handover: |
-  M3: T026, T028 done and pushed (2355caa77; workspace does not compile until T029). T027+T029 running (worker), then T030, T031.
+  M3: T026-T029 done and pushed (80b3971b0). T030 (client) running in a worker, then T031, gate and reviews, PR.
 escalation: None.
 followups: []
 phase_times:
