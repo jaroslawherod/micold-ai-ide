@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-djknn9
 started: 2026-12-31
 phase: milestone
-next_step: "M1 stage S3 reviews A and B (f69445f60..head), fix their findings, then S4 (T038-T047)"
+next_step: "M1 stage S4 (T038-T047); scoped re-review of the S3 fix 199619b9a..6dcfd290c is owed"
 prs:
   - pr: 3320
     purpose: "Design: spec, plan and tasks"
@@ -306,9 +306,22 @@ reviews:
     snapshot: "35104bba22be00c42590946d0e44c48ecdfe4fc8:6e937ec1c5b303b72a6322b8d799d8caf659aa2f"
     head: 6e937ec1c5b303b72a6322b8d799d8caf659aa2f
     verdict: "CLEAN: 1 MINOR fixed, prose only"
+  - review: Stage S2 review
+    round: 2
+    scope: M1
+    snapshot: "b730b2787d804a43e66c10e7c26fd73ad57d6349:f69445f600580ef683feb9e47c534bfcbae91322"
+    head: f69445f600580ef683feb9e47c534bfcbae91322
+    verdict: "CLEAN: fix diff 8a459ccd6..f69445f60"
+  - review: Stage S3 review
+    round: 1
+    scope: M1
+    snapshot: "1ea22014c7c8af7061020877b7ca6ef77a97dd44:199619b9a071d587a5089d88044d11a9e45cdf3b"
+    head: 6dcfd290cd83be668e0c6d728218e36372025cce
+    verdict: "CHANGES: 1 BLOCKER, 2 MAJOR, 3 MINOR (reviews A and B), all fixed; the scoped re-review of the fix is not yet run"
 declined: []
 handover: |
-  Stages S1 (T001-T025) and S2 (T026-T032) are done and reviewed. Stage S3 (T033-T037) is done, committed and pushed, not yet reviewed (the unit had no Agent tool): dispatch reviews A and B on f69445f60..head, prompts /tmp/scratch-3062/s3-reviewA-prompt.txt and s3-reviewB-prompt.txt. Next: S4 (T038). No PR until M1 is done; give the PR the label run-e2e.
+  Stages S1 (T001-T025), S2 (T026-T032) and S3 (T033-T037) are done and reviewed; the findings of S3 round 1 are fixed (6dcfd290c). Owed: the scoped re-review (sonnet) of 199619b9a..6dcfd290c, which fixed a BLOCKER and two MAJOR (the unit had no Agent tool). Next: S4 (T038). No PR until M1 is done; give the PR the label run-e2e.
+  The S3 fix added the runtime event work_left (closed issue, report with remaining), a behaviour of #3060 too.
   Traps for later stages:
   - A step that gets `needs`: add the skill to SKILLS in orchestrator tests flow_named.rs, to the spec-kit case in project_flow.rs (build the path, a literal fails documentation_is_not_read), and to the list in the guide's "Install Spec Kit" section. The orchestrator reads them by FlowProgram::preset_needs.
   - A step file that `light` uses (hand-off, ready, ...) is compared byte for byte (test_presets Light): change none of them.
