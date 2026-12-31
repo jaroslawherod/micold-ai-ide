@@ -977,12 +977,45 @@ jobs:
       && needs.classify.outputs.run_e2e == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    # #3207: `actions: read` to find and download the binaries an earlier run compiled.
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/peak-memory
+      # #3207: binaries an earlier run compiled from the same inputs (main's, or this branch's) are used as
+      # they are. They travel as an artifact, which takes no room in the cache. Any step of this that fails
+      # leaves the job compiling.
+      - name: Look for binaries compiled from the same inputs
+        id: bin
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REPO_ID: ${{ github.repository_id }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          EVENT: ${{ github.event_name }}
+        run: scripts/ci/e2e-bin-reuse.sh | tee -a "$GITHUB_OUTPUT"
+      - name: Download them
+        id: download
+        if: steps.bin.outputs.run_id != ''
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: e2e-bin-${{ steps.bin.outputs.key }}
+          run-id: ${{ steps.bin.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/e2e-bin
+      - name: Unpack them
+        id: reuse
+        if: steps.download.outcome == 'success'
+        continue-on-error: true
+        run: scripts/e2e/e2e-images.sh load-bin "$RUNNER_TEMP/e2e-bin/bin.tar.zst"
       # The toolchain and the cache action are the runner's: cargo itself runs in the builder container.
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        if: steps.reuse.outcome != 'success'
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.reuse.outcome != 'success'
         with:
           workspaces: ". -> target-e2e-images"
           # The binaries come from the builder image's rustc, not the runner's: key on that image.
@@ -990,7 +1023,22 @@ jobs:
           key: ${{ hashFiles('packaging/orchestrator/Dockerfile', 'scripts/e2e/e2e-images.sh') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Compile the daemon (plain and with the e2e hook), the fakes and the e2e suites in the builder image
+        if: steps.reuse.outcome != 'success'
         run: scripts/e2e/e2e-images.sh compile
+      - name: Pack the binaries for later runs
+        if: steps.reuse.outcome != 'success'
+        run: |
+          mkdir -p "$RUNNER_TEMP/e2e-bin"
+          scripts/e2e/e2e-images.sh save-bin "$RUNNER_TEMP/e2e-bin/bin.tar.zst"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.reuse.outcome != 'success'
+        with:
+          name: e2e-bin-${{ steps.bin.outputs.key }}
+          path: ${{ runner.temp }}/e2e-bin
+          compression-level: 0 # already zstd
+          retention-days: 3
+          overwrite: true # a second attempt of the run
+          if-no-files-found: error
       - name: Build the five images from the binaries
         env:
           DOCKER_BUILDKIT: "1"
@@ -1394,11 +1442,12 @@ jobs:
     # #956: the grant is for this job alone, and only the notification step below uses it.
     # #2382 M5: `actions: read` and `checks: read` for the job timings and peak memory, and the
     # nightly plan-miss check files its issue with `issues: write`.
+    # #3207: `actions: write` for the step on main that deletes superseded caches.
     permissions:
       contents: read
       pull-requests: write
       issues: write
-      actions: read
+      actions: write
       checks: read
     steps:
       # #2382: the verdict is a script so a test can drive it (scripts/tests/ci-complete-verdict.test.sh).
@@ -1463,6 +1512,15 @@ jobs:
           SHA: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: scripts/ci/ci-plan-miss.sh | tee -a "$GITHUB_STEP_SUMMARY"
+      # #3207: a new Cargo.lock gives every cache a new key and leaves the old entry behind: two sets are over
+      # GitHub's 10 GB, which evicts entries that are in use. Here, after every job has saved its own.
+      - name: Delete superseded caches
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: scripts/ci/ci-cache-prune.sh | tee -a "$GITHUB_STEP_SUMMARY"
       # #956: a red `main` or nightly run must reach somebody. A pull request needs no notice (its author is watching the check).
       # `failure()` is true when the gate step above exited 1.
       - name: Notify about the red run

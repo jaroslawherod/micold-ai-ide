@@ -43,6 +43,16 @@ Every doubt still selects everything. A comment line in Rust names nothing. Each
 Chromium. Main, the nightly, a dispatch, a release and the `run-e2e` label run everything.
 [Declare a kind check](kube-e2e.md#declare-a-kind-check) explains how checks are split between jobs.
 
+## Build reuse
+
+`e2e images` compiles the e2e suites beside the release builds. It uploads the binaries as the artifact
+`e2e-bin-<hash of the compile inputs>` (3 days). A later run with the same inputs takes them from a run of
+`main` or of its own branch and only builds the images. A nightly or dispatched run always compiles.
+`scripts/ci/e2e-bin-reuse.sh` lists the inputs.
+
+The Actions cache holds 10 GB. On each push to `main`, `ci complete` deletes the entries a newer lockfile
+superseded (`scripts/ci/ci-cache-prune.sh`).
+
 ## Draft pull requests
 
 A draft runs only the cheap checks and reports `draft checks`, never `ci complete`, so it cannot merge.
