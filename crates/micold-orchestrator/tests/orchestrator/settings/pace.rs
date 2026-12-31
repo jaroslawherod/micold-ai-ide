@@ -422,7 +422,16 @@ mod rows {
             );
         }
 
-        let after = snapshot(&mut r.operator).await;
+        // The feed may be behind the last reply by one pass.
+        let mut after = Value::Null;
+        for _ in 0..200 {
+            after = snapshot(&mut r.operator).await;
+            let board = found(&after, "project_boards", "project", A);
+            if !board["overridden_by"]["review_reminder_hours"].is_null() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
         let board = found(&after, "project_boards", "project", A);
         for setting in PACE {
             assert_eq!(
