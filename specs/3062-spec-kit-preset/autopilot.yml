@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-ituxf5
 started: 2026-12-31
 phase: tasks
-next_step: "Run the tasks review (prompt /tmp/scratch-3062/tasks-review-1-prompt.txt, opus), then open the design PR with /tmp/scratch-3062/pr-title and pr-body"
+next_step: "Run the tasks re-review (round 2, prompt /tmp/scratch-3062/tasks-review-2-prompt.txt, sonnet), record it, then open the design PR"
 prs: []
 milestones:
   - id: M1
@@ -242,11 +242,17 @@ reviews:
     snapshot: "06304ff25322f9a6f6dadefd7af0b165e9410d9a:66aa5b2766791562c937f57a2ff520585afd0cda"
     head: 7895e13a12acf3ec3671e9b3fd319d3a18579eb6
     verdict: "MINOR-ONLY: CLEAN with 3 MINOR, all fixed, prose only"
+  - review: Tasks review
+    round: 1
+    scope: design
+    snapshot: "114e4ecb969690294e2d4ea651d1cec2dfde4288:1700792248ea6d734a59d11ace1c27878212ccd8"
+    head: 23ee3128604cc2f34764d910ba966458fd49c2e7
+    verdict: "CHANGES: 4 MAJOR, 3 MINOR, all fixed"
 declined: []
 handover: |
-  Done: tasks.md (52 tasks, milestones M1 and M2), speckit-analyze run and fixed. Checklists all ticked. PR title and body are in /tmp/scratch-3062/.
-  Next: the orchestrator runs the tasks review (round 1, snapshot 114e4ecb969690294e2d4ea651d1cec2dfde4288:1700792248ea6d734a59d11ace1c27878212ccd8) with /tmp/scratch-3062/tasks-review-1-prompt.txt (opus); a unit records the verdict
-  and fixes what it finds; then the orchestrator opens the design PR.
+  Done: tasks.md (52 tasks, milestones M1 and M2), speckit-analyze run and fixed, tasks review round 1 (CHANGES) fixed and recorded.
+  Next: the orchestrator runs the scoped re-review (round 2, sonnet, snapshot b6c78ef220ac515d9c2f7f9b644ab8a352286ed0:23ee3128604cc2f34764d910ba966458fd49c2e7) with /tmp/scratch-3062/tasks-review-2-prompt.txt; a unit records the verdict
+  (and fixes what it finds); then the orchestrator opens the design PR with /tmp/scratch-3062/pr-title and pr-body.
 escalation: None.
 followups: []
 phase_times:
