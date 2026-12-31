@@ -221,7 +221,7 @@ for p in "${paths[@]}"; do
       # #3062: also what holds flow/ and the autopilot scripts together: nothing that moved has a second copy, and
       # both kinds of runs write one epic.
       flow/*) add_suite "flow.test.sh"; add_suite "flow-plugin-smoke.test.sh"
-        add_suite "autopilot-moved.test.sh"; add_suite "autopilot-epic-both-ways.test.sh" ;;
+        add_suite "autopilot-moved.test.sh"; add_suite "autopilot-epic-both-ways.test.sh"; add_suite "flow-own.test.sh" ;;
       scripts/*.sh)
         s="$(basename -- "$p" .sh).test.sh"
         # A script another script mentions (calls, sources) can break that one's suite: all suites.

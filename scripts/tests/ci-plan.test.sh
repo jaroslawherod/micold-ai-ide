@@ -97,7 +97,7 @@ done
 plan "ci/flakes.yaml runs the triage suite only" '.shell == ["ci-triage.test.sh"] and .rust.crates == [] and (.full | not) and (.docs_only | not)' ci/flakes.yaml
 # #3060: the flow framework: its own suites, the crates whose tests read it, the jobs that build it into images.
 plan "flow/ runs its suites and the crates that read it" '.rust.crates == ["micold-core","micold-orchestrator"] and .kube and (.full | not)
-  and .shell == ["autopilot-epic-both-ways.test.sh","autopilot-moved.test.sh","flow-plugin-smoke.test.sh","flow.test.sh"]
+  and .shell == ["autopilot-epic-both-ways.test.sh","autopilot-moved.test.sh","flow-own.test.sh","flow-plugin-smoke.test.sh","flow.test.sh"]
   and .e2e.kube == ["core"]' flow/micold_flow/__init__.py
 # #3062: `client e2e real` runs when the plan needs the Rust jobs or the client's: a change under crates/, flow/ or
 # apps/client/. A change of documentation alone selects neither.
