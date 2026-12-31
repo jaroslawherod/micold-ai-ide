@@ -90,7 +90,7 @@ test("in Polish the card and the dialog name the flow", async ({ page }) => {
 // `crates/micold-orchestrator/tests/orchestrator/flow_named_e2e.rs` plays the installation and the worker, and runs this
 // with `playwright.real.config.ts`: each line that this writes lets the worker go on.
 test("against a real orchestrator: a labelled bug shows its flow from start to merge", async ({ page }) => {
-  test.skip(!REAL, "flow_named_e2e.rs runs this one");
+  test.skip(!REAL || !process.env.MICOLD_REAL_TASK, "flow_named_e2e.rs runs this one");
   test.setTimeout(120_000);
   const task = process.env.MICOLD_REAL_TASK!;
   await dialRealOrchestrator(page, REAL!);
@@ -120,4 +120,32 @@ test("against a real orchestrator: a labelled bug shows its flow from start to m
   await openSteps();
   await expect(stepRow(page, "hand-off/1")).toContainText("passed", { timeout: 30_000 });
   await expect(summary(page)).toHaveText(/^Flow bug · /);
+});
+
+// US2: a feature is a design task, then one task for each milestone, all Done here; the dialog Steps of each card
+// names its own flow and has no step of another one.
+test("against a real orchestrator: the three tasks of a feature show their flows", async ({ page }) => {
+  const feature = process.env.MICOLD_REAL_FEATURE;
+  test.skip(!REAL || !feature, "flow_named_e2e.rs runs this one");
+  test.setTimeout(120_000);
+  const [design, first, second] = feature!.split(",");
+  await dialRealOrchestrator(page, REAL!);
+  await page.setViewportSize(SIZES[0][1]);
+  await page.goto("/");
+  await openDeskPart(page, "kanban");
+  await page.getByRole("button", { name: "Show Done" }).click({ timeout: 60_000 });
+  const tasks = [
+    { id: design, flow: "design", own: ["review-spec", "review-documents", "hand-off-design"], other: ["implement-milestone"] },
+    { id: first, flow: "milestone", own: ["implement-milestone", "review-milestone", "hand-off-milestone"], other: ["review-spec"] },
+    { id: second, flow: "milestone", own: ["close-spec", "hand-off-milestone"], other: ["review-spec"] },
+  ];
+  // A card of a Done task has no steps line; its dialog says the flow.
+  for (const task of tasks) {
+    await (await taskAction(page, task.id, "steps")).click();
+    await expect(summary(page)).toHaveText(new RegExp(`^Flow ${task.flow} · \\d+ review rounds$`));
+    for (const name of task.own) await expect(dialog(page)).toContainText(name);
+    for (const name of task.other) await expect(dialog(page)).not.toContainText(name);
+    await page.keyboard.press("Escape");
+    await expect(dialog(page)).toHaveCount(0);
+  }
 });

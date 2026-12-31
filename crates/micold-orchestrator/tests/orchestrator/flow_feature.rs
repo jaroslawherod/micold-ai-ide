@@ -10,7 +10,11 @@ use super::*;
 const LEFT_OPEN: &str = "issue_left_open";
 const GIVEN_UP: &str = "hand_off_given_up";
 
-const DIR: &str = "specs/3120-cart";
+/// The folder of the feature of `issue`. Each test has an issue of its own: the played GitHub is one for all
+/// tests of a process.
+fn dir(issue: u64) -> String {
+    format!("specs/{issue}-cart")
+}
 
 /// A task list whose milestones `M1…` have one task each; those in `ticked` are done.
 fn tasks(milestones: u32, ticked: &[u32]) -> String {
@@ -27,14 +31,14 @@ fn tasks(milestones: u32, ticked: &[u32]) -> String {
 }
 
 /// The documents that a step of a design writes, each committed.
-fn writes(at: &Path, step: &str, milestones: u32) {
+fn writes(at: &Path, issue: u64, step: &str, milestones: u32) {
     let (file, text) = match step {
         "specify" => ("spec.md", "# The cart\n".to_owned()),
         "design-plan" => ("plan.md", "# How\n".to_owned()),
         "design-tasks" => ("tasks.md", tasks(milestones, &[])),
         _ => return,
     };
-    commits(at, &format!("{DIR}/{file}"), &text);
+    commits(at, &format!("{}/{file}", dir(issue)), &text);
 }
 
 impl Stand {
@@ -102,7 +106,8 @@ fn next_of(launched: &Launched, issue: u64) -> (String, String) {
 fn queue_of(issue: u64, id: &str) -> String {
     format!(
         "Queue this one task now, unless a task of this issue is on the board: enqueue_task with the same \
-         issue #{issue}, title \"cart: {id}\", brief \"Milestone {id} of {DIR}/tasks.md on the default branch.\"."
+         issue #{issue}, title \"cart: {id}\", brief \"Milestone {id} of {}/tasks.md on the default branch.\".",
+        dir(issue)
     )
 }
 
@@ -122,12 +127,16 @@ async fn a_design_is_merged(
     task.launched.asks(&["at", "implement"]);
     // The documents, step by step; the first review of the specification asks for changes.
     let launched = &task.launched;
-    writes(&at, "specify", milestones);
+    writes(&at, task.issue, "specify", milestones);
     let review = launched.walks_to("review-spec");
     launched.asks(&["begin", &review]);
     launched.asks(&["verdict", &review, "changes"]);
-    commits(&at, &format!("{DIR}/spec.md"), "# The cart\n\nIt holds.\n");
-    let did = launched.walks_doing(&["next"], |step| writes(&at, step, milestones));
+    commits(
+        &at,
+        &format!("{}/spec.md", dir(task.issue)),
+        "# The cart\n\nIt holds.\n",
+    );
+    let did = launched.walks_doing(&["next"], |step| writes(&at, task.issue, step, milestones));
     let did: Vec<String> = names(&did).into_iter().map(str::to_owned).collect();
     let hand_off = stand.goes_to_the_hand_off(office, task, number).await;
     assert_eq!(names(&hand_off.walks(&["at", "done"])), ["hand-off-design"]);
@@ -166,20 +175,27 @@ async fn builds_the_milestone(
     let did = task.launched.walks_doing(&["at", "implement"], |step| {
         if step == "implement-milestone" {
             commits(&at, &format!("part{id}.txt"), "built\n");
-            commits(&at, &format!("{DIR}/tasks.md"), &tasks(milestones, ticked));
+            commits(
+                &at,
+                &format!("{}/tasks.md", dir(task.issue)),
+                &tasks(milestones, ticked),
+            );
         }
     });
     names(&did).into_iter().map(str::to_owned).collect()
 }
 
-/// US2.1 to US2.5, SC-001: a design with a failing review, two milestones and one closed issue; the next
-/// milestone only after the hand-off of the one before.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_feature_goes_as_a_design_and_two_milestones_to_one_closed_issue() {
-    const ISSUE: u64 = 3120;
-    let (stand, office) = Stand::with_clean_office(Turns::End).await;
-    let design = Task::started(&stand, &office, ISSUE, &["flow:feature"]).await;
-    let (did, next) = a_design_is_merged(&stand, &office, &design, 3220, 2).await;
+/// The whole feature of `issue` with two milestones, with pull requests from `number` on: its design task and
+/// the task of each milestone, all Done and the issue closed. The next milestone is told only after the hand-off
+/// of the one before.
+pub(super) async fn a_feature_is_built(
+    stand: &Stand,
+    office: &Office,
+    issue: u64,
+    number: u64,
+) -> [Task; 3] {
+    let design = Task::started(stand, office, issue, &["flow:feature"]).await;
+    let (did, next) = a_design_is_merged(stand, office, &design, number, 2).await;
     for step in ["review-documents", "design-tasks", "review-tasks"] {
         assert!(did.iter().any(|one| one == step), "{step}: {did:?}");
     }
@@ -188,7 +204,7 @@ async fn a_feature_goes_as_a_design_and_two_milestones_to_one_closed_issue() {
         "{did:?}"
     );
     assert_eq!(next, "M1");
-    let told = stand.left(&office).await;
+    let told = stand.left(office).await;
     let [told] = &told[..] else {
         panic!("once: {told:?}")
     };
@@ -201,9 +217,12 @@ async fn a_feature_goes_as_a_design_and_two_milestones_to_one_closed_issue() {
         assert!(report.contains(part), "{part}: {report}");
     }
 
-    let brief = format!("Milestone M1 of {DIR}/tasks.md on the default branch. part 1 works.");
-    let first = stand.queues(&office, ISSUE, "cart: M1", &brief).await;
-    let did = builds_the_milestone(&stand, &first, 1, &[1], 2).await;
+    let brief = format!(
+        "Milestone M1 of {}/tasks.md on the default branch. part 1 works.",
+        dir(issue)
+    );
+    let first = stand.queues(office, issue, "cart: M1", &brief).await;
+    let did = builds_the_milestone(stand, &first, 1, &[1], 2).await;
     for step in [
         "implement-milestone",
         "close-spec",
@@ -212,41 +231,52 @@ async fn a_feature_goes_as_a_design_and_two_milestones_to_one_closed_issue() {
     ] {
         assert!(did.iter().any(|one| one == step), "{step}: {did:?}");
     }
-    let launched = stand.goes_to_the_hand_off(&office, &first, 3221).await;
+    let launched = stand.goes_to_the_hand_off(office, &first, number + 1).await;
     assert_eq!(
         names(&launched.walks(&["at", "done"])),
         ["hand-off-milestone"]
     );
-    let (next, list) = next_of(&launched, ISSUE);
+    let (next, list) = next_of(&launched, issue);
     assert_eq!(next, "M2");
     assert!(list.contains("closing: M2"), "{list}");
-    assert_eq!(
-        stand.left(&office).await.len(),
-        1,
-        "not before its hand-off"
-    );
+    assert_eq!(stand.left(office).await.len(), 1, "not before its hand-off");
     stand
-        .reports_the_hand_off(&first, Some(&queue_of(ISSUE, &next)))
+        .reports_the_hand_off(&first, Some(&queue_of(issue, &next)))
         .await;
     until("the coordinator is told of M2", async || {
-        stand.left(&office).await.len() == 2
+        stand.left(office).await.len() == 2
     })
     .await;
 
-    let brief = format!("Milestone M2 of {DIR}/tasks.md on the default branch. part 2 works.");
-    let second = stand.queues(&office, ISSUE, "cart: M2", &brief).await;
-    builds_the_milestone(&stand, &second, 2, &[1, 2], 2).await;
-    let launched = stand.goes_to_the_hand_off(&office, &second, 3222).await;
+    let brief = format!(
+        "Milestone M2 of {}/tasks.md on the default branch. part 2 works.",
+        dir(issue)
+    );
+    let second = stand.queues(office, issue, "cart: M2", &brief).await;
+    builds_the_milestone(stand, &second, 2, &[1, 2], 2).await;
+    let launched = stand
+        .goes_to_the_hand_off(office, &second, number + 2)
+        .await;
     assert_eq!(
         names(&launched.walks(&["at", "done"])),
         ["hand-off-milestone"]
     );
-    assert_eq!(next_of(&launched, ISSUE).0, "none");
-    stand.listener.github.issue_is("acme/a", ISSUE, "closed");
+    assert_eq!(next_of(&launched, issue).0, "none");
+    stand.listener.github.issue_is("acme/a", issue, "closed");
     stand.reports_the_hand_off(&second, None).await;
-    stand.nothing_left(&office).await;
+    stand.nothing_left(office).await;
     stand.is_settled().await;
-    assert_eq!(stand.left(&office).await.len(), 2, "the issue is closed");
+    assert_eq!(stand.left(office).await.len(), 2, "the issue is closed");
+    [design, first, second]
+}
+
+/// US2.1 to US2.5, SC-001: a design with a failing review, two milestones and one closed issue; the next
+/// milestone only after the hand-off of the one before.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_feature_goes_as_a_design_and_two_milestones_to_one_closed_issue() {
+    const ISSUE: u64 = 3141;
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let [.., second] = a_feature_is_built(&stand, &office, ISSUE, 3241).await;
     assert_eq!(second.labels(&stand), ["flow:feature"]);
 }
 
@@ -254,17 +284,17 @@ async fn a_feature_goes_as_a_design_and_two_milestones_to_one_closed_issue() {
 /// it finds becomes a further milestone, which closes in its place.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_milestone_added_on_the_way_becomes_the_closing_one() {
-    const ISSUE: u64 = 3120;
+    const ISSUE: u64 = 3142;
     let (stand, office) = Stand::with_clean_office(Turns::End).await;
     let design = Task::started(&stand, &office, ISSUE, &["flow:feature"]).await;
-    let (_, next) = a_design_is_merged(&stand, &office, &design, 3230, 1).await;
+    let (_, next) = a_design_is_merged(&stand, &office, &design, 3251, 1).await;
     assert_eq!(next, "M1");
     let first = stand
         .queues(&office, ISSUE, "cart: M1", "Milestone M1, the closing one.")
         .await;
     // The check for unbuilt work finds a part, which becomes M2.
     builds_the_milestone(&stand, &first, 1, &[1], 2).await;
-    let launched = stand.goes_to_the_hand_off(&office, &first, 3231).await;
+    let launched = stand.goes_to_the_hand_off(&office, &first, 3252).await;
     launched.walks(&["at", "done"]);
     let (next, list) = next_of(&launched, ISSUE);
     assert_eq!(next, "M2", "{list}");
@@ -281,7 +311,7 @@ async fn a_milestone_added_on_the_way_becomes_the_closing_one() {
 /// has it take the milestone from the list.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_design_whose_hand_off_is_given_up_tells_how_to_take_the_next_milestone() {
-    const ISSUE: u64 = 3120;
+    const ISSUE: u64 = 3143;
     let (stand, office) = Stand::with_clean_office(Turns::End).await;
     let task = Task::started(&stand, &office, ISSUE, &["flow:feature"]).await;
     task.launched.asks(&["next"]);
@@ -318,7 +348,7 @@ async fn a_design_whose_hand_off_is_given_up_tells_how_to_take_the_next_mileston
 /// by the step that asked, with what does not depend on it committed.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_design_goes_on_after_a_new_pod_and_a_slow_answer() {
-    const ISSUE: u64 = 3120;
+    const ISSUE: u64 = 3144;
     let (stand, office) = Stand::with_clean_office(Turns::End).await;
     let task = Task::started(&stand, &office, ISSUE, &["flow:feature"]).await;
     let at = stand.worktree(&task.row);
@@ -328,7 +358,7 @@ async fn a_design_goes_on_after_a_new_pod_and_a_slow_answer() {
     task.hands_in_the_plan(&stand).await;
     task.launched.asks(&["at", "implement"]);
     let clarify = task.launched.walks_to("clarify");
-    commits(&at, &format!("{DIR}/spec.md"), "# The cart\n");
+    commits(&at, &format!("{}/spec.md", dir(ISSUE)), "# The cart\n");
     let ask = json!({"subject": "Which cart?", "body": "Two readings.", "options": ["one", "two"],
         "request_id": "design-1"});
     stand
@@ -360,5 +390,5 @@ async fn a_design_goes_on_after_a_new_pod_and_a_slow_answer() {
     assert_eq!(launched.step().0, clarify);
     launched.asks(&["done", &clarify]);
     assert!(launched.step().0 != clarify);
-    assert!(at.join(format!("{DIR}/spec.md")).is_file());
+    assert!(at.join(format!("{}/spec.md", dir(ISSUE))).is_file());
 }

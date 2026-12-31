@@ -1,5 +1,6 @@
 //! A task of the Spec Kit preset on the board of the web client, over the real protocol (#3062 US1, T016).
 
+use super::flow_feature::a_feature_is_built;
 use super::flow_named::Task;
 use super::flow_worker::{commits, Launched};
 use super::*;
@@ -52,6 +53,29 @@ async fn a_labelled_bug_shows_its_flow_from_start_to_merge_in_the_browser() {
     stand.is_merged(&office, &task.row, PULL).await;
     stand.is_asked(&task.row, 1).await;
     Launched::last_in(&at).walks(&["at", "done"]);
+    // The task is Done once its hand-off is reported (#3159).
+    let report = json!({"prs_merged": true, "issue": "closed", "body": "each line holds"});
+    stand
+        .worker_says(&task.row, "report_hand_off", report)
+        .await
+        .unwrap();
     let ran = browser.wait().await.unwrap();
+    assert!(ran.success(), "the browser's part failed: {ran}");
+}
+
+/// US2, FR-014: a feature is a design task and two milestone tasks; the dialog Steps of each card names its own
+/// flow and has no step of another one.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a browser and the web export: mise run client-e2e-real"]
+async fn a_feature_shows_the_flow_of_each_of_its_tasks_in_the_browser() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let tasks = a_feature_is_built(&stand, &office, 3145, 3261).await;
+    let ids: Vec<&str> = tasks
+        .iter()
+        .map(|task| task.row.task.as_deref().unwrap())
+        .collect();
+    let mut browser = stand.browser("named-flow");
+    browser.env("MICOLD_REAL_FEATURE", ids.join(","));
+    let ran = browser.spawn().expect("npx runs").wait().await.unwrap();
     assert!(ran.success(), "the browser's part failed: {ran}");
 }

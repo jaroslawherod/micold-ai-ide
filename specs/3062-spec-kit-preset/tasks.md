@@ -67,7 +67,7 @@ before US2.
 - [X] T029 [US2] Write the steps of `design` (`specify`, `clarify`, `review-spec`, `design-plan`, `review-design`, `design-tasks`, `review-tasks`, `review-documents`, `hand-off-design`) and add `design` to `spec-kit.toml`; move rubrics `spec.md`, `plan.md` and `tasks.md` to the `rubric.md` of `review-spec`, `review-design` and `review-tasks`, with links in their old places and the removed points into `rubrics/micold.md`, and add their points to the fixture of T012 (FR-004, FR-005, FR-006)
 - [X] T030 [US2] Write the steps of `milestone` (`implement-milestone`, `review-milestone`, `close-spec`, `hand-off-milestone`), move `rubrics/conformance.md` with a link (with the point for files no task names; `plan-drift.sh`, the gate list and the constitution points go to `rubrics/micold.md`), and the `given_up` texts of `design` and `milestone`; add the points of `conformance.md` to the fixture of T012
 - [X] T031 [US2] Implement `given_up` in `crates/micold-orchestrator/src/coordination/hand_offs.rs` (`hand_off_given_up`), with its test
-- [ ] T032 [US2] Add the feature run to `flow_named_e2e.rs` (cards of the three tasks) and describe the feature on the board in `docs/user-guide/project-flows.md`
+- [X] T032 [US2] Add the feature run to `flow_named_e2e.rs` (cards of the three tasks) and describe the feature on the board in `docs/user-guide/project-flows.md`
 
 ## Phase 7: US8, an epic as a plan (P2)
 

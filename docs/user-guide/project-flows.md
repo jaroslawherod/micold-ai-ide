@@ -56,15 +56,42 @@ A start is refused, and `check` fails, when `.claude/skills` lacks a skill that 
 |---|---|---|
 | `bug` | broken behaviour that no specification covers, or whose specification is right | a test that failed first, the fix, a review |
 | `bugfix` | broken behaviour that its specification describes wrongly or misses | the specification is patched and reviewed, then as `bug` |
+| `design` | a feature that has no merged design | specification, plan and task list with milestones, each read by a fresh reviewer; no product code |
+| `milestone` | one milestone of a merged design | its code, tests and ticked tasks, a correctness and a conformance review |
 | `chore` | CI, build, tools, tests, documentation: nothing a user sees | the change and its review |
 
 The worker chooses the flow in `choose-flow`, by the first of these that decides: what the task's brief names, the
-`flow:bug`, `flow:bugfix` or `flow:chore` label, the type label (`bug`, `documentation`, `chore`), the issue's text.
+`flow:bug`, `flow:bugfix`, `flow:chore` or `flow:feature` label, the type label (`bug`, `enhancement`, `documentation`,
+`chore`), the issue's text. A feature is `design` when its task list is not on the default branch, else `milestone`; both
+give the issue the label `flow:feature`.
 `effort:low` with `bug` means `bug`; `effort:high` with `bug` means `bugfix` when a specification owns the behaviour. A
 contradiction, such as two `flow:*` labels, is asked to the coordinator once, before any plan. The issue then has
 exactly one `flow:*` label, and the card names the flow.
 
 `show` lists each flow's steps; `show --flow bug` lists one.
+
+### A feature on the board
+
+A feature is several tasks of one issue, one pull request each, one after the other. Also a small one has two: the
+design, then one milestone.
+
+1. **The design task** writes the specification, the plan and the task list, with its milestones under `## Milestones`.
+   A doubt that the repository settles the worker answers itself, with its evidence; the rest it asks at once, and works
+   on what does not depend on the answer. After the merge its hand-off leaves the issue open and tells the coordinator
+   each milestone and which one to queue.
+2. **A milestone task** builds its milestone only. When its hand-off ends, the coordinator is told the next one and
+   queues it, also in a project whose tasks start by themselves. After a hand-off that was given up, the coordinator
+   queues "the first milestone in the task list on the default branch that is not merged", and the worker reads which
+   that is.
+3. **The closing milestone**, the only one left, also looks for unbuilt work, audits the tests and closes the
+   specification. Work that does not fit becomes a further milestone, which closes in its place. Its hand-off checks each
+   acceptance line of the issue and closes it.
+
+A milestone is merged when its tasks are ticked on the default branch. To see the list as the worker does, run
+`micold-flow milestones <issue>`; it prints each milestone as `merged`, `open` or `part`, then `next` and `closing`.
+
+The documents of a step that passed are not reviewed again while they stay the same: the worker records this in an empty
+commit of its branch, so it also holds after a new session. Change a document and its review runs again.
 
 ### Red checks
 
