@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-djknn9
 started: 2026-12-31
 phase: milestone
-next_step: "M1 stage S2 (T026-T032), then S3 (T033-T037), S4 (T038-T047)"
+next_step: "Reviews A and B of M1 stage S2 (32539bf3d..head), then S3 (T033-T037), S4 (T038-T047)"
 prs:
   - pr: 3320
     purpose: "Design: spec, plan and tasks"
@@ -298,7 +298,7 @@ handover: |
   Stage S1 (T001-T025) is done and reviewed (reviews A, B and UI; their findings are fixed), committed and pushed; origin/main is merged in (#3159, HANDOFF phase). Stage S2 (T026-T032) is built, committed and pushed; next: its reviews A and B on 32539bf3d..head, then S3 (T033). No PR until M1 is done; give the PR the label run-e2e.
   Traps for later stages:
   - A step that gets `needs`: add the skill to SKILLS in orchestrator tests flow_named.rs, to the spec-kit case in project_flow.rs (build the path, a literal fails documentation_is_not_read), and to the list in the guide's "Install Spec Kit" section. The orchestrator reads them by FlowProgram::preset_needs.
-  - S2/S3: `of` is parsed and checked only, behaviour is T027; helpers call GitHub through flow/micold_flow/github.py (api, pages, origin), its tests stand in for github._gh.
+  - S3: helpers call GitHub through flow/micold_flow/github.py (api, pages, origin), its tests stand in for github._gh.
   - The hand-off since #3159: `report_hand_off(prs_merged, issue, body, changes_needed?, remaining?)`; write the hand-off steps of design and milestone for it (contracts/preset.md predates it).
   - The guide has bug, bugfix and chore only; T032 and T037 add the other flows.
   - In a red-check test a new failed run needs its own `url` and a later `started`, and the monitor reads again only every 20 s of real time (flow_named.rs, is_read).
