@@ -3525,6 +3525,18 @@ pub enum ProposalAnswer {
     Decline,
 }
 
+/// Whether the cluster has room for a proposed larger size now (#3079 FR-018).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RoomAnswer {
+    /// There is room. No version answers this yet (FR-021).
+    Room,
+    /// There is none.
+    NoRoom,
+    /// It is not known.
+    Unknown,
+}
+
 /// What came of a user's answer to a proposal (#2996 FR-016).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
