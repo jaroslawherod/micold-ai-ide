@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-djknn9
 started: 2026-12-31
 phase: milestone
-next_step: "M1 stage S4 (T038-T047); scoped re-review of the S3 fix 199619b9a..6dcfd290c is owed"
+next_step: "reviews A and B of stage S4, then the pull request of M1 with the label run-e2e"
 prs:
   - pr: 3320
     purpose: "Design: spec, plan and tasks"
@@ -112,6 +112,25 @@ tasks:
       - gate: scoped-gate
         status: excluded
         reason: "cloud thread: targeted tests and touched crates only; CI on the PR is the gate"
+  - id: M1-S4
+    unit: Milestone M1 3062 stage S4
+    model: sonnet
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: targeted-tests
+        status: run
+        result: "T038-T045: flow/tests 366 green (1 skipped); autopilot*.test.sh, documentation-set, check-doc-set-complete, ci-shell-suites, ci-plan (332), ci-plan-select, ci-plan-miss, check-ci-paths, flow-own suites green. T046 and the S3 minors: orchestrator flow_* and project_flow 100 green (6 ignored), hand_offs unit green, clippy of the orchestrator and fmt green; plan-drift: none"
+      - gate: scoped-gate
+        status: excluded
+        reason: "cloud thread: targeted tests and touched crates only; CI on the PR is the gate"
+      - gate: real-browser-e2e
+        status: excluded
+        reason: "this stage changes no card, dialog or settings; CI's job `client e2e real` runs it"
+      - gate: links-check
+        status: excluded
+        reason: "lychee is not installed here; CI's `docs check` job runs it"
 decisions:
   - id: D1
     phase: spec
@@ -257,6 +276,18 @@ decisions:
     answer: "No test reads specs/**; the move check also runs on a change of documentation alone; removed rubric points go to rubrics/micold.md for boardless runs; flow-own.test.sh runs on flow/** changes; a token without the right to repeat counts nothing. F4 declined: T004 and T005 parse of in Phase 2, T027 adds its behaviour"
     by: agent-resolved
     evidence: "speckit-analyze findings C1, F1 to F7"
+  - id: D25
+    phase: implement
+    question: "What does the move drop (T039, US5 scenario 4)?"
+    answer: "Nothing: boardless runs keep every file until M4, and the pointer files still serve runs that began before the split of the skill; `dropped` is empty"
+    by: agent-resolved
+    evidence: ".claude/skills/speckit-autopilot/moved.toml; phases/1-spec.md; spec FR-019"
+  - id: D26
+    phase: implement
+    question: "Which bug runs make the baseline (T044)?"
+    answer: "None of the flow bug has its tokens recorded; one bugfix run (#2726) and five feature runs do"
+    by: agent-resolved
+    evidence: "specs/3062-spec-kit-preset/comparison.md"
 reviews:
   - review: Spec review
     round: 1
@@ -320,7 +351,7 @@ reviews:
     verdict: "CHANGES: 1 BLOCKER, 2 MAJOR, 3 MINOR (reviews A and B), all fixed; the scoped re-review of the fix is not yet run"
 declined: []
 handover: |
-  Stages S1 (T001-T025), S2 (T026-T032) and S3 (T033-T037) are done and reviewed; the findings of S3 round 1 are fixed (6dcfd290c). Owed: the scoped re-review (sonnet) of 199619b9a..6dcfd290c, which fixed a BLOCKER and two MAJOR (the unit had no Agent tool). Next: S4 (T038). No PR until M1 is done; give the PR the label run-e2e.
+  All of M1 (T001-T047) is implemented. S1 to S3 are reviewed; the minors of the re-review of the S3 fix are fixed in S4. Owed: reviews A and B of S4 (commits `git log --first-parent --no-merges 050308af6..HEAD`; prompts in /tmp/scratch-3062/s4-review{A,B}-prompt.txt), then the PR with the title and body in /tmp/scratch-3062/pr-title.txt and pr-body.md and the label run-e2e. No ui-review of the client changes of S1 is recorded, and visual-change.sh exits 0 for M1.
   The S3 fix added the runtime event work_left (closed issue, report with remaining), a behaviour of #3060 too.
   Traps for later stages:
   - A step that gets `needs`: add the skill to SKILLS in orchestrator tests flow_named.rs, to the spec-kit case in project_flow.rs (build the path, a literal fails documentation_is_not_read), and to the list in the guide's "Install Spec Kit" section. The orchestrator reads them by FlowProgram::preset_needs.
