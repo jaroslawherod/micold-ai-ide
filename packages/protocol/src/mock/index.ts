@@ -1999,7 +1999,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (!child?.pod || last?.stage !== "waits") throw new ApiError("refused", "not_waiting_for_room");
         if (!last.can_choose) throw new ApiError("refused", "last_size_unknown");
         const starting = { stage: "starting" as const, size: last.size, out_of_memory: last.out_of_memory };
-        pushBatch([{ kind: "upsert", entity: { type: "child", value: { ...child, pod: { ...child.pod, state: "starting", cause: null, last_size: starting } } } }]);
+        pushBatch([{ kind: "upsert", entity: { type: "child", value: { ...child, pod: { ...child.pod, state: "running", cause: null, last_size: starting } } } }]);
       },
       async startWorkerSession(unit) {
         if (!isOwner) throw new ApiError("forbidden");

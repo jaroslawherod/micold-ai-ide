@@ -86,7 +86,7 @@ A larger memory or CPU value applies when a worker's pod is next made. When the 
 worker waits, and its row in **Workers** shows the size it waits for and the one it had. Its files are kept.
 
 **Go on with …** on that row starts it now with its last size. The larger value stays and applies to its next pod.
-Only a user can choose this; nothing falls back to the smaller size by itself. The choice is not offered when the last
+Only an owner or operator can choose this, not a viewer; nothing falls back to the smaller size by itself. The choice is not offered when the last
 size is not known.
 
 ## Its memory

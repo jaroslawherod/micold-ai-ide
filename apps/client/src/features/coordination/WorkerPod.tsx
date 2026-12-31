@@ -18,7 +18,7 @@ import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../../platform/api/useRequest";
 import { Mark } from "./Mark";
-import { lastSizeMark, podCauseKey, podMark, podSizeText } from "./worker";
+import { lastSizeMark, lastSizeTexts, podCauseKey, podMark } from "./worker";
 
 /** The state of `pod`, or how the last start of the task `ended`; nothing of a worker that runs. */
 export function WorkerPodState({ pod, ended, testID }: { pod?: WorkerPodView | null; ended?: StartEnd | null; testID: string }) {
@@ -70,7 +70,7 @@ function Times({ unit, without }: { unit: string; without: WithoutPod }) {
 /** What a worker that waits for room had, and what going on at it does (#3079): read by a viewer too. */
 function LastSize({ unit, last }: { unit: string; last: LastSizeView }) {
   const t = useT();
-  const size = last.size ? podSizeText(t, last.size) : null;
+  const { size } = lastSizeTexts(t, last);
   return (
     <View testID={`kept-last-size-${unit}`} style={{ gap: spacing.xs }}>
       {size && last.out_of_memory ? (
@@ -97,7 +97,7 @@ export function KeptPod({ unit, pod, project, held = false }: { unit: string; po
   // Its own request: what is said of it stands beside the discard's.
   const choice = useRequest();
   const last = pod.last_size?.stage === "waits" ? pod.last_size : null;
-  const offered = last?.can_choose && last.size ? last.size : null;
+  const offered = last?.can_choose ? lastSizeTexts(t, last).size : undefined;
   const goOn = () => {
     if (!choice.busy) choice.run(() => orchestrator.continueAtLastSize(unit), () => {});
   };
@@ -138,8 +138,8 @@ export function KeptPod({ unit, pod, project, held = false }: { unit: string; po
           {offered ? (
             <AppButton
               testID={`kept-go-on-${unit}`}
-              label={t("coordinator.worker.lastSize.goOn", { size: podSizeText(t, offered) })}
-              accessibilityLabel={t("coordinator.worker.lastSize.goOnOf", { size: podSizeText(t, offered), project })}
+              label={t("coordinator.worker.lastSize.goOn", { size: offered })}
+              accessibilityLabel={t("coordinator.worker.lastSize.goOnOf", { size: offered, project })}
               loading={choice.busy}
               onPress={goOn}
             />

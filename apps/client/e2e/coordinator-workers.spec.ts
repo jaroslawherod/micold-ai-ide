@@ -355,7 +355,7 @@ test("a second window shows the choice without a reload", async ({ page, context
     await expect(window.getByTestId("kept-go-on-u1")).toBeVisible();
   }
   await page.getByTestId("kept-go-on-u1").click();
-  await pushChange(other, lastSizeWorker({ state: "starting", last_size: { stage: "starting", size: size("2Gi") } }));
+  await pushChange(other, lastSizeWorker({ state: "running", last_size: { stage: "starting", size: size("2Gi") } }));
   await expect(other.getByTestId("child-pod-u1")).toContainText("Starts with its last size");
   await expect(other.getByTestId("kept-go-on-u1")).toHaveCount(0);
 });

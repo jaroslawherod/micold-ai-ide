@@ -347,6 +347,23 @@ describe("a worker's pod (#2915)", () => {
     expect(screen.queryByTestId("kept-out-of-memory-u1")).toBeNull();
   });
 
+  // A raised request alone waits too: the limits of both read the same.
+  it("shows the requests when the limits of both sizes are the same (#3079)", async () => {
+    const { child, push } = await mounted("children");
+    await push({ type: "child", value: child("u1", waiting({ size: { ...LARGER, memory_request: "2Gi", cpu_request: "1" }, waits_for: LARGER })) });
+    expect(screen.getByTestId("child-pod-u1")).toHaveTextContent(
+      "a pod of 4\u00a0GiB, 2 CPUs (requests 4\u00a0GiB, 2 CPUs); its last one had 4\u00a0GiB, 2 CPUs (requests 2\u00a0GiB, 1 CPU)",
+      { exact: false },
+    );
+    expect(screen.getByTestId("kept-go-on-u1")).toHaveTextContent("Go on with 4\u00a0GiB, 2 CPUs (requests 2\u00a0GiB, 1 CPU)");
+  });
+
+  it("says of a chosen worker that cannot be reached that it cannot (#3079)", async () => {
+    const { child, push } = await mounted("children");
+    await push({ type: "child", value: child("u1", { ...AWAY, last_size: { stage: "starting", size: SIZE } }) });
+    expect(screen.getByTestId("child-pod-u1")).toHaveTextContent("Its worker cannot be reached", { exact: false });
+  });
+
   it("says that it ran out of memory at its last size (#3079)", async () => {
     const { child, push } = await mounted("children");
     await push({ type: "child", value: child("u1", waiting({ out_of_memory: true })) });
@@ -376,7 +393,7 @@ describe("a worker's pod (#2915)", () => {
     expect(send).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledWith("u1");
     await act(async () => answer());
-    await push({ type: "child", value: child("u1", { state: "starting", last_size: { stage: "starting", size: SIZE } }) });
+    await push({ type: "child", value: child("u1", { state: "running", last_size: { stage: "starting", size: SIZE } }) });
     expect(screen.getByTestId("child-pod-u1")).toHaveTextContent("Starts with its last size", { exact: false });
     expect(screen.queryByTestId("kept-go-on-u1")).toBeNull();
   });
@@ -396,13 +413,13 @@ describe("a worker's pod (#2915)", () => {
   it("says that a choice was not stored, and keeps the button (#3079)", async () => {
     const { child, push } = await mounted("children");
     await push({ type: "child", value: child("u1", waiting({ not_stored: true })) });
-    expect(screen.getByTestId("kept-choice-failure-u1")).toHaveTextContent("Your choice was not stored. Choose again.", { exact: false });
+    expect(screen.getByTestId("kept-choice-failure-u1")).toHaveTextContent("The last choice was not stored. Choose again.", { exact: false });
     expect(screen.getByTestId("kept-go-on-u1")).toBeTruthy();
   });
 
   it("announces politely that there was room after all (#3079)", async () => {
     const { child, push } = await mounted("children");
-    await push({ type: "child", value: child("u1", { state: "starting", last_size: { stage: "had_room", size: SIZE } }) });
+    await push({ type: "child", value: child("u1", { state: "running", last_size: { stage: "had_room", size: SIZE } }) });
     const mark = screen.getByTestId("child-pod-u1");
     expect(mark).toHaveTextContent("There was room for the larger size after all: it starts with it", { exact: false });
     let at = mark.parent;
