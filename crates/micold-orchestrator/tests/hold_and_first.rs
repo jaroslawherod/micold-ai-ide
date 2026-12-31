@@ -238,7 +238,7 @@ impl Rig {
             pull,
         } = self;
         let state = Arc::clone(&daemon.state);
-        drop(daemon);
+        daemon.end().await;
         let dir = api.stop().await;
         let api = Api::start_tokens_in(dir, fast(), |_, _| {}).await;
         let daemon = link(&api, state).await;
