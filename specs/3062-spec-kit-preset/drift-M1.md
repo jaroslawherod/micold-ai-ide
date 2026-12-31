@@ -212,6 +212,11 @@ The browser test of T037 is in the spec file of the other named flows, and uses 
 - apps/client/e2e/named-flow.spec.ts
 - crates/micold-orchestrator/tests/orchestrator/flow_epic.rs
 
+The drift suite copies the framework's steps, where the skill's links to the moved rubrics lead (it failed since the
+first link, in S1):
+
+- scripts/tests/autopilot-schema-drift.test.sh
+
 `update-epic` tells the coordinator of a line that does not hold with `ask_coordinator`: the hand-off report brings no
 message when the task's own issue is closed (`hand_offs.rs`, `left`), and the plan adds no rule for the coordinator
 (D18).
