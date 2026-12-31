@@ -38,3 +38,13 @@ Tests in `crates/micold-core/tests/coordination_settings.rs`.
 | The reminder comes after the coordinator's hours, else the project's | US5 6, FR-025 |
 | `list_queue` and the client's rows carry the four values with their source; the project's rules stay its own | FR-008, FR-020 |
 | A value outside its range is refused; a change is pushed at once | FR-005, SC-006 |
+
+## M3 (US5, client)
+
+| Behaviour | Trace |
+|---|---|
+| A coordinator's numbers are fields with their range, saved with Enter or a button and removed with "Default"; automatic start is On, Off or Default; each says its source, per project where they differ | US5, FR-017, FR-019 |
+| An operator changes the pace, a viewer only reads it | FR-006 |
+| A task's limit of failed attempts is set in its dialog; its card counts against the limit in force for it | US5 5, FR-018, FR-022 |
+| The project's settings say its pace is the fallback and name the coordinators with their own | FR-020 |
+| The controls work by keyboard and fit 390 px in light and dark | FR-021 |

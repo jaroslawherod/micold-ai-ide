@@ -201,3 +201,55 @@ test.describe("on a touch phone", () => {
     await expect(taskDialog(page)).toHaveCount(0);
   });
 });
+
+// T030: the pace.
+const pace = (page: Page, name: "max_ci_bounces" | "max_waiting_in_plan" | "review_reminder_hours") => page.getByTestId(`coordinator-${name}`);
+
+test("the pace is set and removed with the keyboard, and the keyboard stays in its field", async ({ page }) => {
+  await desk(page);
+  await keyboardToSettings(page);
+  const limit = pace(page, "max_ci_bounces");
+  await limit.fill("21");
+  await expect(page.getByTestId("coordinator-max_ci_bounces-note")).toContainText("Enter a whole number from 1 to 20");
+  await limit.fill("5");
+  await limit.press("Enter");
+  await expect(page.getByTestId("coordinator-max_ci_bounces-source")).toHaveText("Set for this coordinator.");
+  await expect(limit).toBeFocused();
+  await press(page, page.getByTestId("coordinator-max_ci_bounces-default"));
+  await expect(limit).toHaveValue("");
+  await expect(limit).toBeFocused();
+  await press(page, page.getByTestId("coordinator-auto_start-on"), "Space");
+  await expect(page.getByTestId("coordinator-auto_start-on")).toBeChecked();
+  await axe(page, "coordinator-settings");
+});
+
+test("a task's limit of failed attempts is set in its dialog, and its card counts against it", async ({ page }) => {
+  await desk(page);
+  await pushChange(page, boardTask("a", "ci", 0, { bounces: 1 }));
+  await page.getByTestId("coordinator-tab-kanban").click();
+  await expect(page.getByTestId("task-bounces-a")).toContainText("1/3");
+  await page.getByTestId("task-settings-a").click();
+  const limit = page.getByTestId("task-setting-max_ci_bounces");
+  await limit.fill("1");
+  await limit.press("Enter");
+  await expect(page.getByTestId("task-setting-max_ci_bounces-source")).toHaveText("Set for this task.");
+  await axe(page, "task-settings-dialog");
+  await page.getByTestId("task-settings-close").click();
+  await expect(page.getByTestId("task-bounces-a")).toContainText("1/1");
+});
+
+for (const scheme of ["light", "dark"] as const) {
+  test(`the pace fits a narrow window, ${scheme}`, async ({ page }, info) => {
+    await desk(page, PHONE);
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+    await page.getByTestId("desk-menu").click();
+    await page.getByTestId("desk-open-settings").click();
+    for (const name of ["max_ci_bounces", "max_waiting_in_plan", "review_reminder_hours"] as const) {
+      await insideWindow(pace(page, name), PHONE.width);
+      await insideWindow(page.getByTestId(`coordinator-${name}-default`), PHONE.width);
+    }
+    await page.getByTestId("coordinator-review_reminder_hours-source").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath(`pace-${scheme}.png`) });
+    await axe(page, "coordinator-settings");
+  });
+}

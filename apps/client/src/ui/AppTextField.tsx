@@ -43,6 +43,8 @@ export interface AppTextFieldProps {
   autoFocus?: boolean;
   onKeyPress?: TextInputProps["onKeyPress"];
   onSubmitEditing?: TextInputProps["onSubmitEditing"];
+  /** Enter submits and the keyboard stays: for a field that is saved and then read or changed again. */
+  keepFocusOnSubmit?: boolean;
   /** No outline, fill or floating label: the surface around it shows the edge and the focus. `label` stays the accessible name. */
   bare?: boolean;
   /** Where to put the caret; absent leaves it to the field. */
@@ -56,7 +58,7 @@ export interface AppTextFieldProps {
 
 const NO_AUTOFILL = { autoComplete: "off", textContentType: "none", importantForAutofill: "no", spellCheck: false } as const;
 
-export function AppTextField({ label, accessibilityLabel = label, value, onChangeText, error, helper, secure, noAutofill = false, multiline, mono, disabled, readOnly, maxHeight, height, placeholder, trailing, dense, testID, noteTestID, numberOfLines, autoCapitalize, autoCorrect, keyboardType, autoFocus, onKeyPress, onSubmitEditing, bare = false, selection, onSelectionChange, onFocus, onBlur, fieldRef }: AppTextFieldProps) {
+export function AppTextField({ label, accessibilityLabel = label, value, onChangeText, error, helper, secure, noAutofill = false, multiline, mono, disabled, readOnly, maxHeight, height, placeholder, trailing, dense, testID, noteTestID, numberOfLines, autoCapitalize, autoCorrect, keyboardType, autoFocus, onKeyPress, onSubmitEditing, keepFocusOnSubmit, bare = false, selection, onSelectionChange, onFocus, onBlur, fieldRef }: AppTextFieldProps) {
   const { colors } = useTheme();
   const note = error ?? helper;
   return (
@@ -89,6 +91,7 @@ export function AppTextField({ label, accessibilityLabel = label, value, onChang
         autoFocus={autoFocus}
         onKeyPress={onKeyPress}
         onSubmitEditing={onSubmitEditing}
+        {...(keepFocusOnSubmit ? { blurOnSubmit: false } : {})}
         accessibilityLabel={accessibilityLabel}
         {...(noAutofill ? NO_AUTOFILL : {})}
         outlineStyle={{ borderRadius: shape.small }}

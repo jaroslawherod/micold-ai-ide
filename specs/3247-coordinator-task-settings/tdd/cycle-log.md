@@ -87,3 +87,8 @@
 ## T029: the pace per coordinator (orchestrator), green
 - `cargo test -p micold-orchestrator --test orchestrator settings::` -> `57 passed`; `board:: ws_board_contract merge_gate store_migrations:: queue` -> `233 passed; 1 ignored`; `--test hold_and_first` -> `17 passed; 1 ignored`; core `--test main coordination_settings` -> `52 passed`; platform imports, `fmt --check` and `clippy --workspace --all-targets -D warnings` clean; protocol and client `typecheck` clean.
 - Two test changes: `the_rows_carry_the_four_values_with_their_sources` waits for the feed, which can be one pass behind the last reply; core `the_rows_say_the_value_and_its_source` names the new fields.
+
+## T030: the pace in the client
+- Red: `jest features/coordination/settings.test.tsx projectKanbanGroup.test.tsx` -> `10 failed; 39 passed`, the 10 new tests, one batch.
+- Green: the same -> `49 passed`; `jest features/coordination tests/i18n` 48 suites, 828 passed; `tsc --noEmit` (client and protocol) and `eslint` clean. `catalog.test.ts` rejected a second "Save" string, replaced by `settings.save`.
+- End to end (mock export, Chromium): coordinator-settings, coordinator-auto-fix, coordinator-approval 35 passed, 1 skipped. The first run found the keyboard leaving a number's field on Enter (fixed: `keepFocusOnSubmit`), and the 390 px screenshots found the floating labels cut (fixed: the label wraps above the field).

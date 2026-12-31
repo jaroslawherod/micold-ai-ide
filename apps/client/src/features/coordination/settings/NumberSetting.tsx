@@ -46,16 +46,20 @@ export function NumberSetting({ t, label, min, max, saved, standsFor, source, di
   return (
     <View style={{ gap: spacing.xs }}>
       {saved.failure ? <AppBanner tone="error" testID={`${testID}-failure`} text={t("settings.saveFailed", { reason: t(saved.failure) })} /> : null}
+      {/* Above the field, where it wraps: inside it a long label is cut on a narrow screen. */}
+      <AppText>{label}</AppText>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: spacing.sm }}>
         <View style={{ flexGrow: 1, minWidth: FIELD_MIN }}>
           <AppTextField
             dense
             label={label}
+            placeholder={t("coordinatorSettings.default.none")}
             testID={testID}
             fieldRef={field}
             value={text}
             onChangeText={setText}
             onSubmitEditing={submit}
+            keepFocusOnSubmit
             keyboardType="numeric"
             helper={t("coordinatorSettings.pace.range", { min, max })}
             error={valid ? undefined : t("settings.project.kanban.invalid", { min, max })}
