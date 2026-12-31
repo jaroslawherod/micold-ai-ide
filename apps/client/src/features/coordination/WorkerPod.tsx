@@ -5,7 +5,7 @@
 // reached can only be discarded.
 import React, { useState } from "react";
 import { View } from "react-native";
-import type { StartEnd, WithoutPod, WorkerLoss, WorkerPodView } from "@micold/protocol";
+import type { LastSizeView, StartEnd, WithoutPod, WorkerLoss, WorkerPodView } from "@micold/protocol";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useChangingState, useMayChange } from "../../platform/api/useMayChange";
 import { AppBanner } from "../../ui/AppBanner";
@@ -18,18 +18,20 @@ import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../../platform/api/useRequest";
 import { Mark } from "./Mark";
-import { podCauseKey, podMark } from "./worker";
+import { lastSizeMark, lastSizeTexts, podCauseKey, podMark } from "./worker";
 
 /** The state of `pod`, or how the last start of the task `ended`; nothing of a worker that runs. */
 export function WorkerPodState({ pod, ended, testID }: { pod?: WorkerPodView | null; ended?: StartEnd | null; testID: string }) {
   const t = useT();
-  const mark = pod ? podMark(pod) : undefined;
+  const last = pod ? lastSizeMark(t, pod) : undefined;
+  const mark = last ?? (pod ? podMark(pod) : undefined);
   const because = (cause: string, detail?: string | null) => (detail ? `${t(podCauseKey(cause))} (${detail})` : t(podCauseKey(cause)));
-  const text = mark
-    ? pod?.cause
+  const state = mark ? ("saysWhy" in mark ? mark.text : t(mark.text, mark.values)) : null;
+  const text = state !== null
+    ? pod?.cause && !last?.saysWhy
       ? // One that nobody asks for any more says why it did not come back.
-        t(pod.without_pod && !pod.without_pod.coming_back ? "coordinator.worker.notBack" : "coordinator.worker.because", { state: t(mark.text, mark.values), cause: because(pod.cause, pod.cause_detail) })
-      : t(mark.text, mark.values)
+        t(pod.without_pod && !pod.without_pod.coming_back ? "coordinator.worker.notBack" : "coordinator.worker.because", { state, cause: because(pod.cause, pod.cause_detail) })
+      : state
     : ended && !pod
       ? t(ended.no_room ? "coordinator.worker.noRoom" : "coordinator.worker.startFailed", { cause: because(ended.cause ?? "") })
       : null;
@@ -65,6 +67,24 @@ function Times({ unit, without }: { unit: string; without: WithoutPod }) {
   );
 }
 
+/** What a worker that waits for room had, and what going on at it does (#3079): read by a viewer too. */
+function LastSize({ unit, last }: { unit: string; last: LastSizeView }) {
+  const t = useT();
+  const { size } = lastSizeTexts(t, last);
+  return (
+    <View testID={`kept-last-size-${unit}`} style={{ gap: spacing.xs }}>
+      {size && last.out_of_memory ? (
+        <AppText role="caption" tone="muted" testID={`kept-out-of-memory-${unit}`}>
+          {t("coordinator.worker.lastSize.outOfMemory", { size })}
+        </AppText>
+      ) : null}
+      <AppText role="caption" tone="muted">
+        {t(size ? "coordinator.worker.lastSize.does" : "coordinator.worker.lastSize.unknown")}
+      </AppText>
+    </View>
+  );
+}
+
 /**
  * The worker of `unit`, on the project shown as `project`, that is kept, without a pod or out of reach: what is unsaved, and
  * what to do. The session of a task that is on hold (`held`) cannot be started.
@@ -74,6 +94,14 @@ export function KeptPod({ unit, pod, project, held = false }: { unit: string; po
   const { orchestrator } = useApi();
   const mayChange = useMayChange();
   const { busy, failure, run } = useRequest();
+  // Its own request: what is said of it stands beside the discard's.
+  const choice = useRequest();
+  const last = pod.last_size?.stage === "waits" ? pod.last_size : null;
+  const offered = last?.can_choose ? lastSizeTexts(t, last).size : undefined;
+  const goOn = () => {
+    if (!choice.busy) choice.run(() => orchestrator.continueAtLastSize(unit), () => {});
+  };
+  const choiceFailed = choice.failure ?? (last?.not_stored ? "coordinator.worker.lastSize.notStored" : null);
   // What the user is asked about: once more, with the new list, when it changed meanwhile.
   const [asked, setAsked] = useChangingState<WorkerLoss | null>(null);
   const [changed, setChanged] = useState(false);
@@ -103,8 +131,19 @@ export function KeptPod({ unit, pod, project, held = false }: { unit: string; po
         </AppText>
       ) : null}
       {pod.unsaved ? <UnsavedWorkList work={pod.unsaved} testID={`kept-unsaved-${unit}`} /> : null}
-      {mayChange && (pod.can_discard || starts) ? (
+      {last ? <LastSize unit={unit} last={last} /> : null}
+      {mayChange && choiceFailed && !choice.busy ? <AppBanner tone="error" testID={`kept-choice-failure-${unit}`} text={t(choiceFailed)} /> : null}
+      {mayChange && (offered || pod.can_discard || starts) ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
+          {offered ? (
+            <AppButton
+              testID={`kept-go-on-${unit}`}
+              label={t("coordinator.worker.lastSize.goOn", { size: offered })}
+              accessibilityLabel={t("coordinator.worker.lastSize.goOnOf", { size: offered, project })}
+              loading={choice.busy}
+              onPress={goOn}
+            />
+          ) : null}
           {pod.can_discard ? (
             <AppButton testID={`kept-discard-${unit}`} label={t("coordinator.worker.discard")} accessibilityLabel={t("coordinator.worker.discardOf", { project })} onPress={() => discard("")} />
           ) : null}

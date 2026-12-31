@@ -1,7 +1,9 @@
 // A worker's pod in words (#2915, contracts/agent-tools.md *Cause keys*): the server's `worker.pod.not_online`
 // is `coordinator.worker.cause.notOnline`.
-import type { TaskRow, WorkerPodState, WorkerPodView } from "@micold/protocol";
+import type { LastSizeView, PodSize, TaskRow, WorkerPodState, WorkerPodView } from "@micold/protocol";
 import type { MessageId } from "../../i18n/catalog";
+import type { Translator } from "../../i18n/translator";
+import { sizeText } from "./workerTuning";
 
 /** Its next pod asks for more than the last one, which the cluster has no room for (#2996 FR-030): it is not unreachable. */
 const WAITS_FOR_ROOM = "worker.pod.waiting_for_room";
@@ -73,4 +75,34 @@ export function podMark(pod: WorkerPodView): { icon: string; text: MessageId; va
   if (pod.state === "unreachable" && pod.cause === WAITS_FOR_ROOM) return { icon: "timer-sand", text: "coordinator.worker.waitingForRoom" };
   if (pod.state === "running" && pod.cause === NOT_RESUMED) return { icon: "alert-circle-outline", text: "coordinator.worker.notResumed" };
   return Object.hasOwn(STATES, pod.state) ? STATES[pod.state as keyof typeof STATES] : undefined;
+}
+
+/** The limits of a pod's `size` in words, such as `2 GiB, 2 CPUs` (#3079). */
+const podSizeText = (t: Translator["t"], ...quantities: string[]): string => quantities.map((q) => sizeText(t, q) ?? q).join(", ");
+
+/**
+ * The last size and the one waited for in words. With the same limits only the requests tell them apart, so both
+ * are said with theirs: a raised request alone waits for room too.
+ */
+export function lastSizeTexts(t: Translator["t"], last: LastSizeView): { size?: string; larger?: string } {
+  const limits = (p: PodSize) => podSizeText(t, p.memory, p.cpu);
+  const same = last.size && last.waits_for && limits(last.size) === limits(last.waits_for);
+  const said = (p: PodSize) =>
+    same ? t("coordinator.worker.lastSize.withRequests", { size: limits(p), requests: podSizeText(t, p.memory_request, p.cpu_request) }) : limits(p);
+  return { ...(last.size ? { size: said(last.size) } : {}), ...(last.waits_for ? { larger: said(last.waits_for) } : {}) };
+}
+
+/** What the last size of `pod` changes about its mark (#3079): what it waits for and had, or what it starts with. */
+export function lastSizeMark(t: Translator["t"], pod: WorkerPodView): { icon: string; text: string; saysWhy: boolean } | undefined {
+  const last = pod.last_size;
+  if (last?.stage === "waits" && last.waits_for) {
+    const { size, larger = "" } = lastSizeTexts(t, last);
+    const text = size ? t("coordinator.worker.lastSize.waitsBoth", { larger, size }) : t("coordinator.worker.lastSize.waitsFor", { larger });
+    return { icon: "timer-sand", text, saysWhy: true };
+  }
+  // One that cannot be reached says that instead: the choice does not change it.
+  if (pod.state === "unreachable") return undefined;
+  if (last?.stage === "starting") return { icon: STATES.starting.icon, text: t("coordinator.worker.lastSize.starting"), saysWhy: false };
+  if (last?.stage === "had_room") return { icon: STATES.starting.icon, text: t("coordinator.worker.lastSize.hadRoom"), saysWhy: false };
+  return undefined;
 }

@@ -256,7 +256,8 @@ pub(super) fn waits_for_room(
              cluster has no room now; nothing in it is lost"
         ),
         "next": "wait: you are told when it is back, and its conversation goes on then. Do not start \
-                 its work again; tell the user, who can make room, take the value back or discard it",
+                 its work again; tell the user, who can make room, take the value back or discard it; a \
+                 user can also let it go on at its last size in the app, and no tool does that",
     });
     of_worker(
         new,
