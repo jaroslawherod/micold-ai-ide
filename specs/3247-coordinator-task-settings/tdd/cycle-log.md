@@ -65,7 +65,8 @@
 - Green: `-- settings::` 43 passed; `merge_gate`, `board::`, `store_migrations::`, `ws_board_contract` 191 passed, 1 ignored. Whole crate: 2 timing failures (`sc005_a_view_of_a_large_history_is_shown_in_time`, `what_happens_to_workers_on_one_daemon_...`), both passed when run alone.
 
 ## T021: the API of a task's setting
-- No red run observed: a node restart cut the unit between the code and its tests (57698c124).
+- No red run when written: a node restart cut the unit between the code and its tests (57698c124).
+- Red, made afterwards with T021's source reverted (`git apply -R` of 57698c124's `src`): `-- settings::requests` -> `3 passed; 2 failed`, the two task-setting tests (`only_an_owner_chooses_the_approval_of_a_task`, `a_lift_is_confirmed_with_its_tasks_and_linked_rows_reach_a_subscriber`).
 - Green: `-- settings::` 45 passed; `ws_board_contract` in the 274 targeted tests.
 
 ## T022/T023: the task's settings dialog
