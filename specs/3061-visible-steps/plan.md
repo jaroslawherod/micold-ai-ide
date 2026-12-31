@@ -201,6 +201,8 @@ No deviation; the list opens from the menu, and the spec's assumption says so.
 - New use case `coordination/operations/read_project_flow.rs` answers `get_project_flow` with `ProjectFlow`: the combined flow, the
   mistakes, or why it could not be read. It stores nothing and runs only `micold-flow combine`, in the empty environment it has today
   (FR-024). At most two readings run at once in an orchestrator, and each ends within 10 s; a user's repeated presses wait their turn.
+  A client asks for two flows at a time and queues the rest, so that the 10 s of a request are not spent waiting for one's own other
+  projects. A turn that comes with less than 4 s left answers `still_being_read` (SC-008).
 - A viewer may ask (`client_api/classify.rs`).
 - `ProjectFlowGroup.tsx`, a group of `ProjectCard.tsx` that loads by itself, so the other groups are usable meanwhile. The list of
   mistakes moves out of `FlowRefused` into `FlowMistakes.tsx`, used by both. Rules as in 5, with **R-BTN-1** (`#buttons`) and

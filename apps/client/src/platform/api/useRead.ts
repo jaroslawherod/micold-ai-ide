@@ -1,6 +1,6 @@
 // One read of a section of the page (#3109, FR-006, FR-007): asked for when its place is first shown, its value
 // kept on screen while it is asked again, and asked again on a return only when the last answer was a failure.
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import type { MessageId } from "../../i18n/catalog";
@@ -66,4 +66,14 @@ export function useRead<T>(read: () => Promise<T>): Read<T> {
   const state = useLazyRead(read);
   useEnsured(state);
   return state;
+}
+
+/** Asks again when `of`, what the answer was made from, is not the value it was: not at the first render. */
+export function useReloadOn(reload: () => void, of: unknown): void {
+  const last = useRef(of);
+  useEffect(() => {
+    if (last.current === of) return;
+    last.current = of;
+    reload();
+  }, [of, reload]);
 }

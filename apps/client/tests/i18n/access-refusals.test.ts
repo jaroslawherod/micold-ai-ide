@@ -7,7 +7,7 @@ import pl from "../../src/i18n/pl.json";
 
 const REASONS: Record<TokenReason, true> = { none: true, unsaved: true, ambiguous: true, rejected: true, cannot_push: true };
 const KEYS = [...new Set([...Object.values(TOKEN_REASON_KEY), "board.refusal.title", "board.refusal.author", "board.refusal.settings", "board.refusal.authorDocs", ...Object.values(FLOW_UNREAD_KEY), ...Object.keys(en).filter((key) => key.startsWith("board.flowRefusal."))])];
-const UNREAD: Record<FlowUnread, true> = { not_on_github: true, no_answer: true, refused: true, not_found: true, labels_unread: true, check_failed: true };
+const UNREAD: Record<FlowUnread, true> = { not_on_github: true, no_answer: true, refused: true, not_found: true, labels_unread: true, check_failed: true, still_being_read: true };
 
 describe("texts of a refused start", () => {
   it.each(KEYS)("%s is worded in English and Polish", (key) => {

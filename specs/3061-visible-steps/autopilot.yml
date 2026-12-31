@@ -9,25 +9,26 @@ labels:
 effort: high
 model: opus
 supervised: false
-worktree_branch: claude/project-thread-2xqk4c
+worktree_branch: claude/project-thread-y3p1tt
 started: 2026-12-29
 phase: milestones
-next_step: "M1: PR #3246 red CI fixed and main merged; mark ready, merge on green; then M2 (T030-T036) in a fresh thread"
+next_step: "M2: PR open, merge on green; then the close unit"
 prs:
   - pr: 3246
     purpose: "M1 a report without its steps is refused, and the card shows them"
-    state: open
+    state: merged
+    merged_as: 551f5da0d
 milestones:
   - id: M1
     tasks: T001-T029
     tier: full
     deliverable: "a pull request report is refused while a required step is missing, and the card lists each step's result"
-    state: running
+    state: done
   - id: M2
     tasks: T030-T036
     tier: full
     deliverable: "a project's settings show the combined flow, its layers and its mistakes"
-    state: queued
+    state: running
 tasks:
   - id: SPEC
     unit: Spec 3061
@@ -335,6 +336,74 @@ tasks:
       - gate: "the full runs and Playwright"
         status: excluded
         reason: "one test file changed; CI runs them on the pull request"
+  - id: T030-T036
+    unit: Milestone M2 3061
+    model: sonnet
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "clippy of the workspace with all targets, fmt; tsc and eslint of the client; tsc of the protocol package; api-types --check; check-platform-imports"
+        status: run
+        result: clean
+      - gate: "core: all targets"
+        status: run
+        result: "4 failed, all permission tests that fail here as root"
+      - gate: "orchestrator: project_flow, flow_*, viewer, task_steps, SQLite"
+        status: run
+        result: "one race of a new test, fixed; the settings' seven tests pass"
+      - gate: "jest of the client and the protocol package with coverage"
+        status: run
+        result: "3736 of 3738 passed; the two that failed count what the settings now have, corrected and passed"
+      - gate: "Playwright in Chromium: settings*, project-flow, geometry, md3, phone, large-content, pseudo, flow-refusal, coordinator-board, task-steps, rtl, focus-ring, projects"
+        status: run
+        result: "passed after the column weights were changed (D36), with the preinstalled Chromium 1243"
+      - gate: "client-e2e-real: the_settings_show_a_projects_flow_and_its_mistake_in_the_browser, a_refused_start_shows_its_mistakes_in_the_browser"
+        status: run
+        result: passed
+      - gate: "Playwright in Firefox and WebKit, PostgreSQL, the full orchestrator and daemon runs, the kind suites"
+        status: excluded
+        reason: "not available or too long here; CI runs them"
+      - gate: ui-review
+        status: run
+        result: "CLEAN with 5 MINOR; four fixed or half fixed, then tsc, eslint, jest (3738 passed), the settings' browser cases and the real one again. Open: focus leaves Read again while it reads, as with every busy button of the kit; an action's heading looks as the group's"
+      - gate: plan-drift
+        status: run
+        result: "paths outside the task lines are in drift-M2.md"
+      - gate: client-visual
+        status: run
+        result: "run in M2-R1, after the fixes of round 1: baselines from origin/main, then the branch. 178 passed; settings-project-flow has no baseline (4, a new screen); narrow-light desk-status-warning and add-project-dialog differ by 1603 and 5219 pixels, the same on origin/main against its own baselines"
+      - gate: reviews A and B
+        status: excluded
+        reason: "no Agent tool in this unit: the orchestrator runs them"
+  - id: M2-R1
+    unit: Milestone M2 3061, fixes of review round 1 and the merge of main
+    model: sonnet
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "clippy of the workspace with all targets, fmt; tsc and eslint of the client; tsc of the protocol package; api-types --check; check-platform-imports; check-doc-set-complete"
+        status: run
+        result: "clean; complete"
+      - gate: "core: task_flow and client_api of main; orchestrator: project_flow, flow_*, viewer and task_steps of the target orchestrator, SQLite, after the merge of main"
+        status: run
+        result: "25 and 102 passed"
+      - gate: "jest of the client and the protocol package with coverage and diff coverage"
+        status: run
+        result: "3742 passed; 68 of 68 changed lines"
+      - gate: "Playwright in Chromium: project-flow, settings*, flow-refusal, pseudo, geometry, projects; client-e2e-real: the settings' flow and the refused start"
+        status: run
+        result: "124 and 2 passed"
+      - gate: client-visual
+        status: run
+        result: "see T030-T036"
+      - gate: "ui-review of the new banner text"
+        status: excluded
+        reason: "no Agent tool in this unit; one more reason in a banner that was reviewed"
+      - gate: "Playwright in Firefox and WebKit, PostgreSQL, the full orchestrator and daemon runs, the kind suites"
+        status: excluded
+        reason: "not available or too long here; CI runs them"
 decisions:
   - id: D1
     phase: spec
@@ -516,6 +585,42 @@ decisions:
     answer: "145; migration 0053 stays. D28 and D29 name the protocol by its old number"
     by: agent-resolved
     evidence: "crates/micold-core/src/platform/protocol/version.rs on origin/main at 40ac7e521"
+  - id: D31
+    phase: milestones
+    question: "The settings cannot say which variables a worker has when the pod template or the project's worker settings cannot be read. Is a variable then missing?"
+    answer: "No: the check of variables is left out, as without pods. A start still makes it"
+    by: agent-resolved
+    evidence: "specs/3061-visible-steps/spec.md FR-022, what cannot be read is no mistake"
+  - id: D32
+    phase: milestones
+    question: "Do the 10 s of a reading include its wait for one of the two turns?"
+    answer: "Yes: the answer comes within 10 s, as unreadable when no turn was free"
+    by: agent-resolved
+    evidence: "specs/3061-visible-steps/plan.md, section 6"
+  - id: D33
+    phase: milestones
+    question: "A reading takes seconds. Does the socket wait for it?"
+    answer: "No: it is answered from a task of its own, at most 64 per connection, as a worktree's creation is"
+    by: agent-resolved
+    evidence: "tasks.md T031, the other settings usable while it loads"
+  - id: D34
+    phase: milestones
+    question: "A viewer has a page of its own for projects. Is the group there too?"
+    answer: "Yes, with Read again; it only reads"
+    by: agent-resolved
+    evidence: "specs/3061-visible-steps/spec.md FR-023; design/screens.md, Read again is there for every role"
+  - id: D35
+    phase: milestones
+    question: "When does a project have no flow files?"
+    answer: "When nothing is under .micold/flow; a worker.md alone is said by its own banner"
+    by: agent-resolved
+    evidence: "design/screens.md, the settings group Flow"
+  - id: D36
+    phase: milestones
+    question: "With the design's weight 6 the columns of a project's groups end far apart. Which weights?"
+    answer: "Flow 2 and Kanban 4, so both stand in one column"
+    by: agent-resolved
+    evidence: "apps/client/e2e/settings-layout.spec.ts, no column ends far above the tallest (#2381)"
 reviews:
   - review: Spec review
     round: 1
@@ -601,6 +706,24 @@ reviews:
     snapshot: "d1351b655ca728b522e866e90da63832d07d32d4:b3035f91ec6b73d737adf003d8c2ef4b80cd195f"
     head: b3035f91ec6b73d737adf003d8c2ef4b80cd195f
     verdict: "CLEAN: the red-CI fix of d1351b655 alone, no finding"
+  - review: Review A M2
+    round: 1
+    scope: M2
+    snapshot: "1ac1c9c1eaa5c451dc59dab7753bf2fbfda115c6:1b10290844c624b4ef8b67da513af410a318e009"
+    head: 1b10290844c624b4ef8b67da513af410a318e009
+    verdict: "CHANGES: A-F1 MAJOR and A-F2 MINOR, both fixed in M2-R1"
+  - review: Review B M2
+    round: 1
+    scope: M2
+    snapshot: "1ac1c9c1eaa5c451dc59dab7753bf2fbfda115c6:1b10290844c624b4ef8b67da513af410a318e009"
+    head: 1b10290844c624b4ef8b67da513af410a318e009
+    verdict: "MINOR: B-F1 and B-F3, fixed in M2-R1"
+  - review: Review A M2
+    round: 2
+    scope: M2
+    snapshot: "4f62a98"
+    head: 2942208b14bd73226025472f51e8f70a7484e211
+    verdict: "CLEAN: 2 MINOR declined, each costs one extra read request only"
 declined: []
 handover: None.
 escalation: None.

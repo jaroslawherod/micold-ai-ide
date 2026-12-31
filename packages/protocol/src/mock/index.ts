@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/checks/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type CoordinatorChoicesWire, type QuestionRow, type ProposalOutcome, type WorkerChangeRow, type WorkerProposal, type WorkerSettingRow, type WorkerSettingsView, type ImplementationRules, type TaskRow, type FirstLacks, type FirstRoom, type RoomKind, type Taker, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PermissionResolution, type PendingConfirmation, type SessionInputView, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult, type TaskSteps } from "../api";
+import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type CoordinatorChoicesWire, type QuestionRow, type ProposalOutcome, type WorkerChangeRow, type WorkerProposal, type WorkerSettingRow, type WorkerSettingsView, type ImplementationRules, type TaskRow, type FirstLacks, type FirstRoom, type RoomKind, type Taker, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PermissionResolution, type PendingConfirmation, type SessionInputView, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult, type TaskSteps, type ProjectFlow } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Session, Snapshot } from "../types";
 import type { DecidedHead, ClaudeStateReport, MemorySnapshot, RepositoryView } from "../generated/client-api";
@@ -141,8 +141,38 @@ export interface MockControl {
   setTaskPlan(task: string, plan: TaskPlan): void;
   /** Sets the steps `getTaskSteps` reads for a task (#3061), a promise for an answer that takes its time; those of any other task are not known. */
   setTaskSteps(task: string, steps: TaskSteps | Promise<TaskSteps>): void;
+  /** Sets what `getProjectFlow` answers for a project (#3061): the flow, a promise for an answer that takes its time, or a function for one that is made at each reading. A project without one has the light flow and no files of its own. */
+  setProjectFlow(project: string, flow: MockProjectFlow): void;
   /** The pull requests, by key, that wait for a review a rule of GitHub requires (#2814 FR-044). */
   setReviewRequired(prs: string[]): void;
+}
+
+/** What `getProjectFlow` of the mock answers for a project. */
+export type MockProjectFlow = ProjectFlow | Promise<ProjectFlow> | (() => Promise<ProjectFlow>);
+
+/** The light preset's flow, which a project without flow files has. */
+function lightFlow(repository: string): ProjectFlow {
+  const actions: [string, string, string?][] = [
+    ["ready", "todo", "prompt"],
+    ["write-plan", "plan", "prompt"],
+    ["build", "implement", "prompt"],
+    ["review", "implement", "review"],
+    ["open-pr", "implement", "prompt"],
+    ["hand-off", "done", "prompt"],
+  ];
+  return {
+    kind: "combined",
+    commit: "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d",
+    repository,
+    has_files: false,
+    worker_prompt: "none",
+    actions: actions.map(([action, column, kind = "prompt"]) => ({
+      action,
+      column,
+      steps: [{ id: `${action}/1`, name: action, kind, layer: "preset", part: "default", paths: [], labels: [] }],
+    })),
+    warnings: [],
+  };
 }
 
 const DEFAULT_PROVIDERS: AuthProvider[] = [
@@ -581,6 +611,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
   const reviewRequired = new Set<string>();
   const taskPlans = new Map<string, TaskPlan>();
   const taskSteps = new Map<string, TaskSteps | Promise<TaskSteps>>();
+  const projectFlows = new Map<string, MockProjectFlow>();
   const dropPlaced = (project: string) => {
     const at = placedAt.get(project);
     if (!at) return;
@@ -2019,6 +2050,13 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (!steps) throw new ApiError("refused", "not_found");
         return structuredClone(steps);
       },
+      async getProjectFlow(project) {
+        const entry = registry.find((p) => p.identity === project);
+        if (!entry) throw new ApiError("refused", "not_found");
+        const set = projectFlows.get(project);
+        const flow = await (typeof set === "function" ? set() : (set ?? lightFlow(entry.name)));
+        return structuredClone(flow);
+      },
       async reorderQueueTask(task, position) {
         if (!isOwner) throw new ApiError("forbidden");
         const row = (snap.tasks ?? []).find((t) => t.id === task);
@@ -2492,6 +2530,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
     },
     setTaskSteps: (task, steps) => {
       taskSteps.set(task, steps);
+    },
+    setProjectFlow: (project, flow) => {
+      projectFlows.set(project, flow);
     },
     setProvisionerKinds: (kinds) => {
       provisionerKinds = kinds.map((k) => ({ ...k }));
