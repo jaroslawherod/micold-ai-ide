@@ -4,19 +4,22 @@
 //! and tells the coordinator when it is open. While a hand-off is open its unit stays as it is; once it is
 //! over [`super::merge_gate`] closes the unit like that of any item that is Done.
 
-use std::collections::BTreeMap;
-use std::sync::{Mutex, PoisonError, TryLockError};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex, PoisonError, TryLockError};
 
 use micold_core::coordination::hand_off::{
     step, HandOff, HandOffOutcome, HandOffState, Observation, TRY_SECS,
 };
 use micold_core::coordination::message::{MessageKind, NewMessage};
-use micold_core::coordination::task_flow::{ContextIssue, PromptForm, TaskContext, TaskFlow};
+use micold_core::coordination::task_flow::{
+    ContextIssue, PromptForm, TaskContext, TaskFlow, BUNDLE_FORMAT,
+};
 use micold_core::coordination::unit::{StoredUnit, UnitError, UnitState};
 use micold_core::coordination::wake::CoordinatorEvent;
 use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
 use micold_core::platform::client_api::messages::{Session, Snapshot};
+use micold_core::platform::client_api::token_use::{Figures, Period, Subject, SubjectKind};
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use micold_core::trackers::github::GithubRepo;
 use micold_daemon::trackers::github_http::{GhRest as _, HttpGh};
@@ -33,6 +36,7 @@ use crate::coordination::board_store::Loaded;
 use crate::coordination::hand_offs_store::SqlHandOffsStore;
 use crate::coordination::queue_store::StoredTask;
 use crate::coordination::service::CoordinationService;
+use crate::sessions::token_use::TokenUse;
 
 /// The longest text of a report, in bytes: the event that carries it has more to say.
 pub const MAX_REPORT_BYTES: usize = 8 * 1024;
@@ -413,6 +417,10 @@ impl One<'_, '_> {
         let id = self.task.task.id.as_str();
         let flow = (env.flow_of)(id).map_err(internal)?;
         let flow = flow.and_then(|flow| TaskFlow::read(&flow.bundle).ok());
+        let spent = match &flow {
+            Some(flow) if flow.format == BUNDLE_FORMAT => Some(spent(env, id)?),
+            _ => None,
+        };
         let index = flow
             .filter(|flow| flow.worker_prompt.form == PromptForm::Replacement)
             .map(|flow| flow.index);
@@ -428,10 +436,68 @@ impl One<'_, '_> {
         Ok(words(&Words {
             before: before.as_deref(),
             index: index.as_deref(),
+            spent: spent.as_deref(),
             unread: unread.as_ref().map(|pointer| pointer.text.as_str()),
             again: self.hand_off.prompted_at.is_some(),
         }))
     }
+}
+
+/// What the task `id` spent up to now: its recorded tokens by kind and the verdicts of its reviews.
+fn spent(env: &SessionsEnv<'_>, id: &str) -> Result<String, CoordinatorCallError> {
+    let queue = env.queue.queue;
+    let subject = Subject {
+        kind: SubjectKind::Task,
+        id: id.to_owned(),
+    };
+    let none = (BTreeSet::new(), BTreeMap::new());
+    let view = TokenUse::new(Arc::clone(&queue.db))
+        .view(&subject, Period::All, None, &none.0, &none.1)
+        .map_err(internal)?;
+    let tokens = view.filter(|view| view.total.total > 0);
+    // The last view of the task, of whichever start: it has the rounds of the earlier ones too.
+    let steps = queue.steps().last(id).map_err(internal)?;
+    let mut rounds: Vec<(&str, u32)> = Vec::new();
+    if let Some((_, _, view)) = &steps {
+        for step in view.actions.iter().flat_map(|action| &action.steps) {
+            let Some(of) = view.rounds.get(&step.id) else {
+                continue;
+            };
+            rounds.push((&step.name, of.clean + of.changes));
+        }
+    }
+    Ok(spent_line(
+        tokens.map(|view| (view.total, view.at_least)),
+        &rounds,
+    ))
+}
+
+/// The line of a comment on the issue; `at_least` when some of the use was not collected.
+fn spent_line(tokens: Option<(Figures, bool)>, rounds: &[(&str, u32)]) -> String {
+    let tokens = tokens.map_or_else(
+        || "not recorded".to_owned(),
+        |(of, at_least)| {
+            format!(
+                "{}input {}, cache write {}, cache read {}, output {}",
+                if at_least { "at least " } else { "" },
+                of.input,
+                of.written,
+                of.read,
+                of.output
+            )
+        },
+    );
+    let total: u32 = rounds.iter().map(|(_, rounds)| rounds).sum();
+    let each: Vec<String> = rounds
+        .iter()
+        .map(|(step, rounds)| format!("{step} {rounds}"))
+        .collect();
+    let each = if each.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", each.join(", "))
+    };
+    format!("Tokens: {tokens}; review rounds: {total}{each}. Before this hand-off.")
 }
 
 /// What the prompt of a hand-off depends on.
@@ -441,6 +507,8 @@ struct Words<'a> {
     before: Option<&'a str>,
     /// The table of the flow, for a worker whose instructions have none (FR-017).
     index: Option<&'a str>,
+    /// The tokens and review rounds of the task, for a flow of format 2 (#3062 FR-023).
+    spent: Option<&'a str>,
     /// The line about its unread messages.
     unread: Option<&'a str>,
     /// It was asked before.
@@ -465,6 +533,11 @@ fn words(w: &Words<'_>) -> String {
     );
     let minutes = TRY_SECS / 60;
     text.push_str(&format!(" You have {minutes} minutes."));
+    if let Some(spent) = w.spent {
+        text.push_str(&format!(
+            " Put this line into your comment on the issue as it is: \"{spent}\""
+        ));
+    }
     if w.again {
         text.push_str(" You were asked before and did not report: go on where it stopped.");
     }
@@ -731,11 +804,50 @@ mod tests {
         let all = words(&Words {
             before: Some("the brief"),
             index: Some("| the table |\n"),
+            spent: None,
             unread: Some("2 messages"),
             again: true,
         });
         assert!(all.starts_with("the brief\n\n(You take over"), "{all}");
         let ends = "go on where it stopped.\n\n| the table |\n\n2 messages";
         assert!(all.ends_with(ends), "{all}");
+    }
+
+    /// FR-023: the tokens by kind and the review rounds, as they go into the comment on the issue.
+    #[test]
+    fn the_line_of_what_a_task_spent_names_the_kinds_and_the_rounds() {
+        let tokens = Figures {
+            input: 12,
+            written: 340,
+            read: 5600,
+            output: 78,
+            total: 6030,
+            ..Figures::default()
+        };
+        let rounds = [("review-plan", 1), ("review", 3)];
+        assert_eq!(
+            spent_line(Some((tokens, false)), &rounds),
+            "Tokens: input 12, cache write 340, cache read 5600, output 78; review rounds: 4 \
+             (review-plan 1, review 3). Before this hand-off."
+        );
+        let at_least = spent_line(Some((tokens, true)), &[]);
+        assert_eq!(
+            at_least,
+            "Tokens: at least input 12, cache write 340, cache read 5600, output 78; review rounds: 0. \
+             Before this hand-off."
+        );
+        assert_eq!(
+            spent_line(None, &[("review", 1)]),
+            "Tokens: not recorded; review rounds: 1 (review 1). Before this hand-off."
+        );
+
+        let text = words(&Words {
+            spent: Some("Tokens: not recorded."),
+            ..Words::default()
+        });
+        let asks = "30 minutes. Put this line into your comment on the issue as it is: \
+                    \"Tokens: not recorded.\"";
+        assert!(text.ends_with(asks), "{text}");
+        assert!(!words(&Words::default()).contains("Put this line"));
     }
 }

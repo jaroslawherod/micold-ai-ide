@@ -377,13 +377,30 @@ async fn goes_to_merged(
     let green = json!({"checks": [{"name": "test", "conclusion": "SUCCESS"}]});
     stand.reports(&task.row, number, green).await;
     stand.is_merged(&office, &task.row, number).await;
-    stand.is_asked(&task.row, 1).await;
+    let prompt = stand.is_asked(&task.row, 1).await;
+    spent_is_said(&prompt, &did);
     let launched = Launched::last_in(&at);
     assert_eq!(all_names(&launched.walks(&["at", "done"])), ["hand-off"]);
     // The one merge is the runtime's.
     no_merge_was_asked(&stand, number, 1);
     assert!(task.labels(&stand).contains(&format!("flow:{flow}")));
     did.into_iter().map(|name| (name, ())).collect()
+}
+
+/// FR-023: the hand-off's prompt gives the line for the issue, with one round for each review that the task did.
+fn spent_is_said(prompt: &str, did: &[String]) {
+    let reviews: Vec<&str> = did
+        .iter()
+        .map(String::as_str)
+        .filter(|name| name.starts_with("review"))
+        .collect();
+    let each: Vec<String> = reviews.iter().map(|name| format!("{name} 1")).collect();
+    let line = format!(
+        "Tokens: not recorded; review rounds: {} ({}). Before this hand-off.",
+        reviews.len(),
+        each.join(", ")
+    );
+    assert!(prompt.contains(&line), "{line}: {prompt}");
 }
 
 /// US1.1, SC-002: a bug from its label to merged, by its own steps.
