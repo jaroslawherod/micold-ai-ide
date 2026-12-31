@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-djknn9
 started: 2026-12-31
 phase: milestone
-next_step: "M1 stage S3 (T033-T037), then S4 (T038-T047)"
+next_step: "M1 stage S3 reviews A and B (f69445f60..head), fix their findings, then S4 (T038-T047)"
 prs:
   - pr: 3320
     purpose: "Design: spec, plan and tasks"
@@ -96,6 +96,19 @@ tasks:
       - gate: targeted-tests
         status: run
         result: "T026, T027: flow/tests 311 green; T028-T031: flow/tests 310 green (1 skipped), orchestrator flow_feature, flow_hand_off, flow_named, project_flow green. T032: orchestrator flow_* and project_flow 94 green, flow_named_e2e, flow_steps_e2e, project_flow_e2e green in Chromium, clippy of the orchestrator green, autopilot.test.sh green, client typecheck green. After reviews A and B: flow/tests 314 green (1 skipped), orchestrator flow_* and project_flow 94 green, flow_named_e2e 2 of 2 in Chromium, clippy of the orchestrator and fmt green, doc set complete; autopilot.test.sh 460 of 461 (facts: a 50-file diff, a git push in its scratch repository fails here; no script changed)"
+      - gate: scoped-gate
+        status: excluded
+        reason: "cloud thread: targeted tests and touched crates only; CI on the PR is the gate"
+  - id: M1-S3
+    unit: Milestone M1 3062 stage S3
+    model: sonnet
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: targeted-tests
+        status: run
+        result: "T033, T034: flow/tests 358 green (1 skipped). T035, T036: orchestrator flow_epic 5 of 5, flow_* and project_flow green, micold-e2e fake_github 18 green, clippy of the orchestrator and micold-e2e and fmt green, doc set complete. T037: flow_named_e2e 3 of 3 in Chromium, one at a time, client typecheck green. Script suites autopilot, autopilot-plan-tasks, autopilot-references, autopilot-schema-drift (fixed here: it failed since S1's first rubric link), documentation-set, check-doc-set-complete, flow green"
       - gate: scoped-gate
         status: excluded
         reason: "cloud thread: targeted tests and touched crates only; CI on the PR is the gate"
@@ -295,20 +308,20 @@ reviews:
     verdict: "CLEAN: 1 MINOR fixed, prose only"
 declined: []
 handover: |
-  Stage S1 (T001-T025) is done and reviewed (reviews A, B and UI; their findings are fixed), committed and pushed; origin/main is merged in (#3159, HANDOFF phase). Stage S2 (T026-T032) is done and reviewed (reviews A and B on 32539bf3d..8a459ccd6; their findings are fixed in the commits after 8a459ccd6, which had a BLOCKER and MAJORs: a scoped round 2 on 8a459ccd6..head is the orchestrator's to dispatch, the unit had no Agent tool). Next: S3 (T033). No PR until M1 is done; give the PR the label run-e2e.
+  Stages S1 (T001-T025) and S2 (T026-T032) are done and reviewed. Stage S3 (T033-T037) is done, committed and pushed, not yet reviewed (the unit had no Agent tool): dispatch reviews A and B on f69445f60..head, prompts /tmp/scratch-3062/s3-reviewA-prompt.txt and s3-reviewB-prompt.txt. Next: S4 (T038). No PR until M1 is done; give the PR the label run-e2e.
   Traps for later stages:
   - A step that gets `needs`: add the skill to SKILLS in orchestrator tests flow_named.rs, to the spec-kit case in project_flow.rs (build the path, a literal fails documentation_is_not_read), and to the list in the guide's "Install Spec Kit" section. The orchestrator reads them by FlowProgram::preset_needs.
-  - S3: helpers call GitHub through flow/micold_flow/github.py (api, pages, origin), its tests stand in for github._gh.
-  - The hand-off since #3159: `report_hand_off(prs_merged, issue, body, changes_needed?, remaining?)`; write the hand-off steps of design and milestone for it (contracts/preset.md predates it).
-  - The guide has bug, bugfix and chore only; T032 and T037 add the other flows.
+  - A step file that `light` uses (hand-off, ready, ...) is compared byte for byte (test_presets Light): change none of them.
+  - A moved rubric leaves a link into flow/steps: a test that copies the skill elsewhere copies flow/steps too (autopilot-schema-drift.test.sh). S4's moves and autopilot-moved.test.sh meet the same.
+  - A `review`-action step is bound to the commit; a `build` review is not. The report of a hand-off with issue `open` needs `remaining` or `changes_needed`; a closed issue brings the coordinator no message, so update-epic uses ask_coordinator.
+  - flow/tests take about 3 minutes in all: give the call a timeout over 120 s.
   - In a red-check test a new failed run needs its own `url` and a later `started`, and the monitor reads again only every 20 s of real time (flow_named.rs, is_read).
-  - stand-in gh: crates/micold-orchestrator/tests/support/gh.py, needs MICOLD_FAKE_GITHUB and GH_TOKEN=fake-good...
-  - `replace` takes all default steps of an action: a new flow with several steps in one action is covered by the test of the printed `copy` lines (test_presets).
-  - Playwright here: installed chromium is older than the package wants; run with a temporary config in apps/client that spreads playwright.config.ts (or playwright.real.config.ts) and sets launchOptions.executablePath /opt/pw-browsers/chromium. Real e2e: also point orchestrator tests/orchestrator/ws_support.rs `-c` at it for the run, then `git checkout` it; `pnpm run web:export:e2e` first. Delete both afterwards.
+  - stand-in gh: crates/micold-orchestrator/tests/support/gh.py, needs MICOLD_FAKE_GITHUB and GH_TOKEN=fake-good...; Task::helper and Task::gh (flow_named.rs) run micold-flow and gh api as the worker.
+  - The fake GitHub is shared by the tests of a process: each orchestrator test needs its own issue and pull request numbers (flow_feature 3141-3145, 3241-3272; flow_epic 3161-3166, 3262-3365). Filed issues count up from 100.
+  - Playwright here: installed chromium is older than the package wants; run with a temporary config in apps/client that spreads playwright.config.ts (or playwright.real.config.ts) and sets launchOptions.executablePath /opt/pw-browsers/chromium. Real e2e: also point orchestrator tests/orchestrator/ws_support.rs `-c` at it for the run, then restore it; `pnpm run web:export:e2e` first; `--test-threads=1`. Delete config and dist-e2e afterwards.
   - test targets: orchestrator `--test orchestrator`, core `--test main`. client types: scripts/dev/api-types.sh.
   - As root, 4 permission tests of micold-core fail (settings_*, worktree_leftovers); scripts/tests/autopilot.test.sh "facts: caps the callers shown" fails now and then.
   - cargo: export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0; checkpoint.sh cannot measure context here.
-  - S3: the preset's flows are bug, bugfix, design, milestone, chore; `plan` comes with T036, with its steps in test_presets.py STEPS, and its skills, if any, in the SKILLS lists. The fake GitHub is shared by the tests of a process: each orchestrator test needs its own issue and pull request numbers (flow_feature uses 3141-3145, 3241-3272).
   - A task is Done only after `report_hand_off` (#3159): an e2e that waits for Done must send it.
 escalation: None.
 followups: []

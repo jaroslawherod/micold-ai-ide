@@ -330,14 +330,16 @@ async fn an_epic_that_is_one_deliverable_is_given_another_flow() {
     task.launched.asks(&["choose"]);
     task.chooses(&stand, "chore", "text", &["plan"]);
     let at = stand.worktree(&task.row);
-    task.launched.walks(&["next"]);
+    let planned = task.launched.walks(&["next"]);
     task.hands_in_the_plan(&stand).await;
     let built = task.launched.walks_doing(&["at", "implement"], |step| {
         if step == "fix" {
             commits(&at, "cart.txt", "a cart\n");
         }
     });
-    assert!(names(&built).contains(&"review-chore"), "{built:?}");
+    let mut did = vec!["ready", "choose-flow"];
+    did.extend(names(&planned).into_iter().chain(names(&built)));
+    assert_eq!(did, task.listed("chore"));
     assert_eq!(task.text_of(&stand, EPIC), BEFORE);
     assert_eq!(task.issues_of(&stand), Vec::<u64>::new());
 }
