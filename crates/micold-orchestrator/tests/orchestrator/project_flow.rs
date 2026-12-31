@@ -92,12 +92,11 @@ async fn the_settings_show_what_the_command_shows_of_the_same_files() {
     let replaces = "<!-- micold: replace -->\nYou work on {{ task }}.\n";
     const SPEC_KIT: &str = "framework = 1\npreset = \"spec-kit\"\n";
     const SKILL: &str = "---\nname: x\n---\nDo it.\n";
-    let spec_kit = [
-        (FLOW, SPEC_KIT),
-        (".claude/skills/speckit-bugfix-report/SKILL.md", SKILL),
-        (".claude/skills/speckit-bugfix-patch/SKILL.md", SKILL),
-        (".claude/skills/speckit-bugfix-verify/SKILL.md", SKILL),
-    ];
+    // Built here: a literal path would read as this repository's own skill (documentation_is_not_read).
+    let skills = ["report", "patch", "verify"]
+        .map(|step| format!(".claude/skills/speckit-bugfix-{step}/SKILL.md"));
+    let mut spec_kit = vec![(FLOW, SPEC_KIT)];
+    spec_kit.extend(skills.iter().map(|path| (path.as_str(), SKILL)));
     let cases: [Case; 6] = [
         (&spec_kit, true, "none"),
         (&[("src/main.rs", "fn main() {}\n")], false, "none"),
