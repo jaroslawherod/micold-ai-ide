@@ -446,6 +446,10 @@ else
     exit 1
   fi
   rm -f "$kind_config"
+  if ! kind_mirror_docker_hub "$CLUSTER" 9>&-; then
+    kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
+    exit 1
+  fi
 fi
 
 # BUG-2829: the claims of listener-made pods (class micold-instances) are provisioned by kind's local-path

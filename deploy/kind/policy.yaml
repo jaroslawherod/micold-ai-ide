@@ -4,6 +4,12 @@
 # node image is the one kind v0.33.0 ships for; bump both together.
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
+# containerd reads the docker.io mirror the scripts write after the create (#3351,
+# kind_mirror_docker_hub in scripts/lib/container-runtime.sh); this node image does not by default.
+containerdConfigPatches:
+  - |-
+    [plugins."io.containerd.grpc.v1.cri".registry]
+      config_path = "/etc/containerd/certs.d"
 networking:
   disableDefaultCNI: true
   podSubnet: 10.244.0.0/16

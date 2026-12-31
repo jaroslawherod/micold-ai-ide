@@ -125,6 +125,19 @@ impl FlowRefusal {
         }
     }
 
+    /// Whether the check itself did not finish: it says nothing about the project, and a later start
+    /// may end it, so the task is not set aside (#3284).
+    #[must_use]
+    pub fn unfinished_check(&self) -> bool {
+        matches!(
+            self,
+            Self::Unreadable {
+                reason: FlowUnread::CheckFailed,
+                ..
+            }
+        )
+    }
+
     /// The code of this refusal in [`crate::platform::mcp::errors::REFUSALS`].
     #[must_use]
     pub fn code(&self) -> &'static str {

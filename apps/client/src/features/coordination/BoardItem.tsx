@@ -24,7 +24,7 @@ import { BREAKPOINT } from "../../theme/layout";
 import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../../platform/api/useRequest";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
-import { approvalFor, approvalObstacle, BLOCK_KEY, CHECK_WAITS, isEnded, mayDecide, mayRestart, mayRetry, mayWithdraw, approvalSourceId, mergesUnapproved, movesOf, openPrs, PHASE_KEY } from "./board";
+import { approvalFor, approvalObstacle, BLOCK_KEY, CHECK_WAITS, isEnded, mayDecide, mayRestart, mayRetry, mayWithdraw, approvalSource, mergesUnapproved, movesOf, openPrs, PHASE_KEY } from "./board";
 import { projectLabel } from "./coordinatorCauseKey";
 import type { DecisionAsk } from "./DecisionDialog";
 import { workerHref } from "./desk/address";
@@ -33,7 +33,6 @@ import { PrChip } from "./PrChip";
 import { ReviewTaskButton } from "../review/ReviewTaskButton";
 import { RefusedReports } from "./RefusedReports";
 import { FlowRefused, StartRefusal } from "./StartRefusal";
-import { TaskAutoFix } from "./TaskAutoFix";
 import { StepsLine } from "./TaskSteps";
 import { useItemText } from "./useItemText";
 import type { WorkerRestart } from "./useWorkerRestarts";
@@ -50,6 +49,8 @@ export interface BoardItemProps {
   onDecide(task: TaskRow, ask: DecisionAsk): void;
   /** Asks which tasks to put on hold so that it runs before all others (#2956). */
   onRunFirst(task: TaskRow): void;
+  /** Opens the settings of one task (#3247, FR-018), a dialog the pane holds: a card is drawn anew in another column. */
+  onSettings(task: string): void;
   /** Opens the list of its steps (#3061). */
   onSteps(task: string): void;
   /** The restart of its worker that is on its way or was refused (#2904). */
@@ -57,7 +58,7 @@ export interface BoardItemProps {
   onRestart(task: TaskRow): void;
 }
 
-export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst, onSteps, restart, onRestart }: BoardItemProps) {
+export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst, onSteps, onSettings, restart, onRestart }: BoardItemProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const mayChange = useMayChange();
@@ -94,7 +95,10 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
   const approvable = deciding && !unapproved;
   // A task that differs from what the board says for its project says so itself (#3247, FR-016).
   const differs = task.settings?.approval && task.settings.approval.in_force !== approvalFor(snapshot, coordinator, task.project).in_force;
-  const approvalText = task.settings?.approval ? t("board.approvalFrom", { value: t(unapproved ? "board.mergesWithoutApproval" : "board.needsApproval"), source: t(approvalSourceId(task.settings.approval)) }) : "";
+  const approvalText = task.settings?.approval ? t("board.approvalFrom", { value: t(unapproved ? "board.mergesWithoutApproval" : "board.needsApproval"), source: approvalSource(t, task.settings.approval) }) : "";
+  // So does one whose worker fixes failed checks otherwise than its coordinator says (#3072).
+  const fixesByDefault = snapshot?.coordinators?.find((c) => c.id === task.coordinator)?.auto_fix ?? true;
+  const fixesDiffer = !isEnded(task) && task.auto_fix != null && task.auto_fix.in_force !== fixesByDefault;
   // Only an owner takes back what only an owner gives.
   const withdrawable = isOwner && mayWithdraw(task) && !unapproved;
   // Every action of the card, in its one menu (3069 FR-205); what it is in stays on the card.
@@ -206,6 +210,7 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
       {differs ? (
         <Mark testID={`task-approval-${id}`} icon={unapproved ? "shield-off-outline" : "shield-check-outline"} text={approvalText} />
       ) : null}
+      {fixesDiffer ? <Mark testID={`task-auto-fix-mark-${id}`} icon="wrench-outline" text={t(task.auto_fix!.in_force ? "task.settings.autoFix.on" : "task.settings.autoFix.off")} /> : null}
       {task.merged_without_approval ? <Mark testID={`task-unapproved-${id}`} icon="shield-alert-outline" tone="danger" text={t("board.mergedWithoutApproval")} /> : null}
       {task.handoff ? (
         <Mark
@@ -244,7 +249,11 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
         </View>
       ))}
       {prs.length === 0 ? <ReviewTaskButton task={id} /> : null}
-      {isEnded(task) ? null : <TaskAutoFix task={task} />}
+      {isEnded(task) ? null : (
+        <View style={{ alignItems: "flex-start" }}>
+          <AppButton label={t("settings.open")} accessibilityLabel={t("task.settings.openFor", { title: task.title })} onPress={() => onSettings(task.id)} testID={`task-settings-${id}`} />
+        </View>
+      )}
       {mayChange && own && approvable && noApproval ? (
         <AppText role="caption" tone="muted" testID={`task-approve-why-${id}`}>
           {t(noApproval)}

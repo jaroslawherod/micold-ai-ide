@@ -938,7 +938,7 @@ describe("the approval in force for a task (#3247 FR-016)", () => {
     width(1280);
     localeStore.getState().setLocale("en");
   });
-  const inForce = (value: "required" | "not_required"): Partial<TaskRow> => ({ settings: { approval: { in_force: value, source: { level: "coordinator" } } } });
+  const inForce = (value: "required" | "not_required"): Partial<TaskRow> => ({ settings: { approval: { in_force: value, source: { level: "coordinator" }, default: { in_force: value, source: { level: "coordinator" } } } } });
   const approved: Partial<TaskRow> = { decision: { kind: "approve", at: 1, merging: false } };
 
   it("offers Approve and Withdraw by the task's value, not the project's", async () => {

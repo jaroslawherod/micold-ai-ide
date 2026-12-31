@@ -106,10 +106,43 @@ impl CoordinatorSetting {
     }
 }
 
+/// One override of a task. One variant per setting with the level that is stored here: another one
+/// cannot be named (FR-001).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "setting", content = "value", rename_all = "snake_case")]
+pub enum TaskSetting {
+    /// Whether its merge needs the owner's approval.
+    Approval(Approval),
+}
+
+impl TaskSetting {
+    /// The setting's name in the audit log.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Approval(_) => "approval",
+        }
+    }
+
+    /// The value's text in the audit log.
+    pub fn value_text(self) -> &'static str {
+        match self {
+            Self::Approval(value) => value.as_str(),
+        }
+    }
+}
+
 /// A change of the approval that an owner is about to make.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ApprovalChange {
+    /// Choose for one task.
+    Task {
+        /// Its id.
+        task: String,
+        /// The choice; absent is "default".
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<Approval>,
+    },
     /// Set or remove a coordinator's value.
     Coordinator {
         /// Its id.
@@ -139,10 +172,14 @@ pub enum ApprovalChange {
 pub struct ApprovalPreview {
     /// The identities of the projects it reaches.
     pub projects: Vec<String>,
-    /// The ids of the open tasks in REVIEW/SHIP that would no longer need the approval.
+    /// The ids of the open tasks in REVIEW/SHIP that would no longer need the approval; for a
+    /// lift, of all open tasks that would no longer need it, in any phase.
     pub tasks: Vec<String>,
     /// The projects of `projects` that count pull requests without checks as green.
     pub no_checks_green: Vec<String>,
     /// Whether the change needs the owner's confirmation.
     pub needs_confirm: bool,
+    /// Whether it lifts a "required" of linked tasks: the confirmation then counts `tasks` too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lift: bool,
 }
