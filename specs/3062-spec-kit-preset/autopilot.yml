@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-ituxf5
 started: 2026-12-31
-phase: clarify
-next_step: "Plan unit: speckit-plan on spec.md; settle the nine concerns at its end"
+phase: plan
+next_step: "Round 1 of the plan review (prompt in the scratchpad, plan-prompt.txt), then its fixes, then the tasks unit"
 prs: []
 milestones: []
 tasks:
@@ -36,6 +36,16 @@ tasks:
       - gate: scoped-gate
         status: excluded
         reason: "a spec only, no code"
+  - id: PLAN
+    unit: Plan 3062
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: "documents only, no code; the fresh review is its check"
 decisions:
   - id: D1
     phase: spec
@@ -121,6 +131,48 @@ decisions:
     answer: "Known only by the project's record or an open issue; a failure that is on the default branch too goes to the coordinator (FR-009)"
     by: agent-resolved
     evidence: "ci/flakes.yaml; issue #2675, D3, D4 and D7"
+  - id: D15
+    phase: plan
+    question: "How do six flows fit into one preset?"
+    answer: "Default steps with conditions in one list for each action; such a bundle has format 2, light stays format 1 byte for byte"
+    by: agent-resolved
+    evidence: "research.md R1, R2; flow/micold_flow/combine.py, lower_layers"
+  - id: D16
+    phase: plan
+    question: "How does a flow without a pull request end, and how is a flow changed?"
+    answer: "By report_done, which the board ends as DoneWithoutPr; by the new call choose inside Plan"
+    by: agent-resolved
+    evidence: "research.md R3, R4; crates/micold-core/src/coordination/board.rs"
+  - id: D17
+    phase: plan
+    question: "What runs in the conversation, and which models does the preset state?"
+    answer: "All writing in the conversation, reviews as fresh agents that the program gives out; no model is stated"
+    by: agent-resolved
+    evidence: "research.md R5"
+  - id: D18
+    phase: plan
+    question: "How does the coordinator learn the next milestone?"
+    answer: "From the report of the hand-off in issue_left_open; after one that was given up from a text of the preset in hand_off_given_up. No new rule for the coordinator"
+    by: agent-resolved
+    evidence: "research.md R8; crates/micold-orchestrator/src/coordination/hand_offs.rs, left_open"
+  - id: D19
+    phase: plan
+    question: "How do boardless runs read what moved?"
+    answer: "Through relative links in the old places, wrappers for two scripts, one list with a test"
+    by: agent-resolved
+    evidence: "research.md R10"
+  - id: D20
+    phase: plan
+    question: "How many pull requests?"
+    answer: "Two (all but the switch; the switch, which waits for the owner's install) and the page with the results"
+    by: agent-resolved
+    evidence: "research.md R14; spec.md, FR-020; the owner's rule to bundle work"
+  - id: D21
+    phase: plan
+    question: "Which end-to-end tests with a browser run in CI?"
+    answer: "A new job for three files of client-e2e-real; they run by hand only today"
+    by: agent-resolved
+    evidence: "research.md R13; mise.toml, client-e2e-real"
 reviews:
   - review: Spec review
     round: 1
