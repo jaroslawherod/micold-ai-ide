@@ -18,12 +18,12 @@ fn example(format: u32, name: &str) -> String {
 
 #[test]
 fn every_format_the_framework_ever_wrote_is_read_and_nothing_of_it_is_lost() {
-    for format in 1..=CONTEXT_FORMAT {
+    for format in 1..=BUNDLE_FORMAT {
         let text = example(format, "bundle.json");
         let flow = TaskFlow::read(&text).unwrap();
         assert_eq!(flow.format, format);
         assert_eq!(flow.worker_prompt.form, PromptForm::Addition);
-        assert_eq!(flow.actions.len(), 13, "every action of the light preset");
+        assert_eq!(flow.actions.len(), 13, "every action of either preset");
         assert_eq!(flow.actions[7].column, "implement");
         assert!(flow.actions[4].skipped.is_some(), "review-plan is skipped");
         let manifest = &flow.files["flow.json"];
@@ -71,7 +71,10 @@ fn a_bundle_of_format_2_keeps_its_flows_and_texts() {
     named["given_up"] = json!({"design": "Say what is left."});
     let flow = TaskFlow::read(&named.to_string()).unwrap();
     assert_eq!(flow.flows, ["bug", "design"]);
-    assert_eq!(flow.given_up["design"], "Say what is left.");
+    assert_eq!(
+        flow.given_up.as_ref().unwrap()["design"],
+        "Say what is left."
+    );
     assert_eq!(serde_json::to_value(&flow).unwrap(), named);
 
     let mut facts: Value = serde_json::from_str(&example(1, "context.json")).unwrap();

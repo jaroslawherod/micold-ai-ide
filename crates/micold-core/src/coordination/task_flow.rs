@@ -125,9 +125,10 @@ pub struct TaskFlow {
     /// The names of the preset's flows; empty for a preset with the one flow. Format 2.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub flows: Vec<String>,
-    /// By flow, what the coordinator is told to do when its hand-off was given up. Format 2.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub given_up: BTreeMap<String, String>,
+    /// By flow, what the coordinator is told to do when its hand-off was given up. Format 2, which
+    /// writes it also when it is empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub given_up: Option<BTreeMap<String, String>>,
 }
 
 /// A step's `when.flow` as the combined flow writes it: one name, or several.

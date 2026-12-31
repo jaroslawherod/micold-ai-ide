@@ -248,7 +248,7 @@ fn the_program_is_that_of_the_daemons_own_version() {
 /// Contracts/bundle.md, *Formats*: every earlier one is read, a later one is refused with both versions.
 #[test]
 fn every_format_up_to_this_releases_is_run_and_no_later_one() {
-    for format in 1..=CONTEXT_FORMAT {
+    for format in 1..=BUNDLE_FORMAT {
         let read = |name| example(&format!("{format}/{name}.json"));
         Kept::of(&read("bundle"), &read("context"))
             .launch()
