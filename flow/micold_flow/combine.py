@@ -358,6 +358,8 @@ class _Project:
                 self.add(FLOW_FILE, line, name, OPEN_PR_OF_ALL)
             elif name in NOT_SKIPPED:
                 self.add(FLOW_FILE, line, name, f"{name} cannot be skipped")
+            elif name == "choose-flow" and self.below["flows"]:
+                self.add(FLOW_FILE, line, name, "choose-flow cannot be skipped: the preset has named flows")
             elif "replace" in action:
                 self.add(FLOW_FILE, line, name, "replace and skip contradict each other")
             elif not isinstance(reason, str) or not reason.strip():

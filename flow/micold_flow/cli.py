@@ -226,17 +226,44 @@ def _in_use(source, name, preset, has_flow):
     action, entries = next((action, entries) for action, entries in _uses(preset, source).items() if entries)
     plain = [entry for entry in entries if not entry.get("paths") and not entry.get("labels")]
     shown = plain or entries[:1]
-    said = [f'step = "{name}"']
     flows = list(dict.fromkeys(flow for entry in shown if "flow" in entry for flow in listed(entry["flow"])))
-    if flows:
-        said.append("flow = " + (f'"{flows[0]}"' if len(flows) == 1 else json.dumps(flows)))
-    for key in ("paths", "labels"):
-        if shown[0].get(key):
-            said.append(f"{key} = {json.dumps(shown[0][key])}")
+    replace = "replace = " + _entry(name, flows, shown[0])
+    before, after = _beside(source, listed(layers(preset)["preset"][action]["default"]), flows)
+    if before or after:
+        # `replace` takes the place of every default step of the action, not of one.
+        lines = [f"# replace takes the place of every default step of {action} in its flows: the others are listed again."]
+        lines += [f"before = [{', '.join(before)}]"] if before else []
+        lines.append(replace)
+        lines += [f"after = [{', '.join(after)}]"] if after else []
+        replace = "\n".join(lines)
     head = "" if has_flow else f'framework = 1\npreset = "{preset}"\n\n'
     others = "".join(f"\n# The preset also has it, unchanged, for {_said(entry)}." for entry in entries if entry not in shown)
     return (f"{STEPS}/{name} is written. To use it, put this into {FLOW_FILE}:\n\n"
-            f"{head}[actions.{action}]\nreplace = {{ {', '.join(said)} }}{others}")
+            f"{head}[actions.{action}]\n{replace}{others}")
+
+
+def _beside(source, defaults, flows):
+    """The other default steps of an action in these flows, as entries: those before the step, and those after it."""
+    before, after = [], []
+    into = before
+    for entry in defaults:
+        if entry["step"] == source:
+            into = after
+            continue
+        theirs = listed(entry["flow"]) if "flow" in entry else None
+        both = flows if theirs is None else [flow for flow in theirs if not flows or flow in flows]
+        if both or theirs is None:
+            into.append(_entry(DEFAULT + entry["step"], both, entry))
+    return before, after
+
+
+def _entry(step, flows, conditions):
+    """An entry of flow.toml: the step for these flows, with the paths and labels of a preset's entry."""
+    said = [f'step = "{step}"']
+    if flows:
+        said.append("flow = " + (f'"{flows[0]}"' if len(flows) == 1 else json.dumps(flows)))
+    said += [f"{key} = {json.dumps(conditions[key])}" for key in ("paths", "labels") if conditions.get(key)]
+    return f"{{ {', '.join(said)} }}"
 
 
 def _said(entry):

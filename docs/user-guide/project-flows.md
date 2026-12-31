@@ -19,6 +19,7 @@ By default `ready` checks that the issue has a goal, a scope and acceptance line
 
 For each action you can add steps **before** or **after** it, **replace** it or **skip** it with a reason.
 `write-plan`, `build`, `open-pr`, `on-red`, `on-changes`, `on-conflict` and `hand-off` cannot be skipped.
+Under a preset with named flows, `choose-flow` cannot be skipped either.
 You cannot add actions or columns.
 
 ## The Spec Kit preset
@@ -119,6 +120,8 @@ skip = "plans are short here"
 
 An entry names either `run` (one command line) or `step` (a folder of yours, or a default step such as
 `micold-flow:review`). `paths`, `labels` and `flow` are conditions; a step runs when all given ones match.
+A `replace` that runs takes the place of every default step of its action, so `copy` lists the others again in `before`
+and `after`.
 
 ## When a task starts
 

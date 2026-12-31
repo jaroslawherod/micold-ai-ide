@@ -24,6 +24,8 @@ class Fake:
         self.head = "c1"
         self.runs = [self.run(1, "test")]
         self.comments = []
+        # Whose the token is; None for an app's token, which GitHub gives no user.
+        self.login = "worker"
         self.issues = {12: {"number": 12, "state": "open"}}
         # What the repeat of a job answers: None takes it, else (status, message).
         self.refuses = None
@@ -42,6 +44,8 @@ class Fake:
         method, path = arguments[2], arguments[3]
         path, _, query = path.partition("?")
         asked = dict(urllib.parse.parse_qsl(query))
+        if path == "user":
+            return self.says({"login": self.login}) if self.login else self.wrong(403, "Resource not accessible by integration")
         parts = path.split("/")
         assert parts[:3] == ["repos", "acme", "a"], path
         rest = "/".join(parts[3:])
@@ -54,7 +58,8 @@ class Fake:
         if rest == f"issues/{PR}/comments":
             if method == "POST":
                 number = max((one["id"] for one in self.comments), default=0) + 1
-                self.comments.append({"id": number, "body": body["body"]})
+                user = {"login": self.login, "type": "User"} if self.login else {"login": "claude[bot]", "type": "Bot"}
+                self.comments.append({"id": number, "body": body["body"], "user": user, "author_association": "NONE"})
                 return self.says(self.comments[-1])
             page, size = int(asked["page"]), int(asked["per_page"])
             return self.says(self.comments[(page - 1) * size:page * size])
@@ -144,6 +149,34 @@ class Rerun(unittest.TestCase):
     def test_a_marker_quoted_in_another_comment_counts_nothing(self):
         self.fake.comments.append({"id": 1, "body": "It wrote <!-- micold-rerun:test:c1:flaky -->"})
         self.ran("flaky", "--issue", "12")
+
+    @staticmethod
+    def by(body, login, association="NONE", kind="User", number=1):
+        return {"id": number, "body": body, "user": {"login": login, "type": kind}, "author_association": association}
+
+    def test_a_stranger_uses_up_no_repeat_and_starts_none_anew(self):
+        mark = "<!-- micold-rerun:test:c1:ci -->"
+        self.fake.comments = [self.by(mark, "stranger", number=1), self.by(mark, "stranger", "CONTRIBUTOR", number=2)]
+        self.assertIn("1 of 2", self.ran())
+        self.assertIn("2 of 2", self.ran())
+        self.fake.comments.append(self.by(GO_ON, "stranger", number=9))
+        self.refused("ask your coordinator")
+
+    def test_the_repeats_of_those_who_belong_to_the_repository_count(self):
+        mark = "<!-- micold-rerun:test:c1:flaky -->"
+        for association in ["OWNER", "MEMBER", "COLLABORATOR"]:
+            with self.subTest(association=association):
+                self.fake.comments = [self.by(mark, "another", association)]
+                self.refused("treat it as code", "flaky", "--issue", "12")
+
+    def test_the_tokens_own_comments_count_whatever_its_association(self):
+        self.fake.comments = [self.by("<!-- micold-rerun:test:c1:flaky -->", "worker")]
+        self.refused("treat it as code", "flaky", "--issue", "12")
+
+    def test_an_apps_token_counts_the_comments_of_apps(self):
+        self.fake.login = None
+        self.ran("flaky", "--issue", "12")
+        self.refused("treat it as code", "flaky", "--issue", "12")
 
     def test_comments_are_read_page_by_page(self):
         self.fake.comments = [{"id": number, "body": "a remark"} for number in range(1, 101)]

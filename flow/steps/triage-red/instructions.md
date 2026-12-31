@@ -15,6 +15,8 @@ limits to hide a failure.
 A code failure that is on the default branch too, without this change, is not yours to fix unasked: change nothing for
 it, and ask your coordinator with `ask_coordinator` and the evidence.
 
+When the answer to a question has come, call `micold-flow answered`, then `micold-flow next`, and go on with this step.
+
 To run a check again, for the pull request `<n>` and the check's name:
 
 ```bash

@@ -211,6 +211,12 @@ class NamedFlows(unittest.TestCase):
         self.assertEqual(reasons(self, {FLOW: HEAD + '[actions.open-pr]\nskip = "no"\n'}), ["open-pr cannot be skipped"])
         self.assertEqual(reasons(self, {FLOW: HEAD + '[actions.open-pr]\nreplace = { run = "x" }\n'}), [])
 
+    def test_choose_flow_is_not_skipped_where_flows_have_names(self):
+        """`choose` sets the flow back and waits for `choose-flow` to pass: skipped, that would never happen."""
+        skip = '[actions.choose-flow]\nskip = "no"\n'
+        self.assertEqual(reasons(self, {FLOW: NAMED_HEAD + skip}), ["choose-flow cannot be skipped: the preset has named flows"])
+        self.assertEqual(reasons(self, {FLOW: HEAD + skip}), [])
+
     def test_show_lists_each_flow_with_its_steps_by_their_numbers(self):
         result = combined(self, {FLOW: NAMED_HEAD})
         shown = "\n".join(text.shown(result))
@@ -397,6 +403,26 @@ class Needs(unittest.TestCase):
         # The preset's step stays for every other flow, so it is named too.
         own = [m.reason for m in found if m.file == ".micold/flow/steps/mine/step.toml"]
         self.assertEqual([r.split(",")[0] for r in own], ['skill "speckit-bugfix-report" does not exist'])
+
+    def test_the_printed_entry_of_a_step_of_build_keeps_the_rest_of_the_flow(self):
+        """`replace` takes the place of every default step of an action, so the printed lines list the others again."""
+        for source in ["patch-spec", "review-patch", "fix"]:
+            for flow, build in [("bugfix", ["patch-spec", "review-patch", "fix"]), ("bug", ["fix"]), ("chore", ["fix"])]:
+                with self.subTest(source=source, flow=flow):
+                    root = project(self, speckit_project())
+                    out = printed(["copy", source, "--root", str(root), "--as", "mine"])[1]
+                    write(root, {FLOW: SPEC_KIT + out.split("\n\n", 1)[1]})
+                    result = combine(root)
+                    self.assertEqual(result.mistakes, [])
+                    names = {s["id"]: s["name"].removeprefix("micold-flow:") for a in result.bundle["actions"] for s in a["steps"]}
+                    stand = Stand(self, bundle=result.bundle)
+                    stand.commit()
+                    stand.call("at", "plan")
+                    stand.call("flow", flow)
+                    stand.call("at", "implement")
+                    given = [names[i] for i in stand.passes()[0] if i.startswith("build/")]
+                    # The copy of a step that the flow has not is not given in it.
+                    self.assertEqual(given, ["mine" if name == source else name for name in build])
 
     def test_a_step_that_needs_skills_keeps_them_frozen_and_stays_in_the_conversation(self):
         bundle = combined(self, speckit_project()).bundle

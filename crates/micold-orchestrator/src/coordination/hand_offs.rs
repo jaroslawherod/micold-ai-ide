@@ -419,8 +419,12 @@ impl One<'_, '_> {
     fn prompt(&self, h: &Held<'_>) -> Result<String, CoordinatorCallError> {
         let env = self.env;
         let id = self.task.task.id.as_str();
-        let flow = (env.flow_of)(id).map_err(internal)?;
-        let flow = flow.and_then(|flow| TaskFlow::read(&flow.bundle).ok());
+        let handed = (env.flow_of)(id).map_err(internal)?;
+        let context = handed
+            .as_ref()
+            .and_then(|flow| TaskContext::read(&flow.context).ok());
+        let no_issue = context.and_then(|context| context.issue).is_none();
+        let flow = handed.and_then(|flow| TaskFlow::read(&flow.bundle).ok());
         let spent = match &flow {
             Some(flow) if flow.format == BUNDLE_FORMAT => Some(spent(env, id)?),
             _ => None,
@@ -441,6 +445,7 @@ impl One<'_, '_> {
             before: before.as_deref(),
             index: index.as_deref(),
             spent: spent.as_deref(),
+            no_issue,
             unread: unread.as_ref().map(|pointer| pointer.text.as_str()),
             again: self.hand_off.prompted_at.is_some(),
         }))
@@ -513,6 +518,8 @@ struct Words<'a> {
     index: Option<&'a str>,
     /// The tokens and review rounds of the task, for a flow of format 2 (#3062 FR-023).
     spent: Option<&'a str>,
+    /// The task has no issue: that line goes into the report.
+    no_issue: bool,
     /// The line about its unread messages.
     unread: Option<&'a str>,
     /// It was asked before.
@@ -540,9 +547,12 @@ fn words(w: &Words<'_>) -> String {
     let minutes = TRY_SECS / 60;
     text.push_str(&format!(" You have {minutes} minutes."));
     if let Some(spent) = w.spent {
-        text.push_str(&format!(
-            " Put this line into your comment on the issue as it is: \"{spent}\""
-        ));
+        let into = if w.no_issue {
+            "the `body` of your report"
+        } else {
+            "your comment on the issue"
+        };
+        text.push_str(&format!(" Put this line into {into} as it is: \"{spent}\""));
     }
     if w.again {
         text.push_str(" You were asked before and did not report: go on where it stopped.");
@@ -811,6 +821,7 @@ mod tests {
             before: Some("the brief"),
             index: Some("| the table |\n"),
             spent: None,
+            no_issue: false,
             unread: Some("2 messages"),
             again: true,
         });
@@ -855,5 +866,14 @@ mod tests {
                     \"Tokens: not recorded.\"";
         assert!(text.ends_with(asks), "{text}");
         assert!(!words(&Words::default()).contains("Put this line"));
+        // Without an issue there is no comment to put it into.
+        let text = words(&Words {
+            spent: Some("Tokens: not recorded."),
+            no_issue: true,
+            ..Words::default()
+        });
+        let asks =
+            "Put this line into the `body` of your report as it is: \"Tokens: not recorded.\"";
+        assert!(text.ends_with(asks), "{text}");
     }
 }

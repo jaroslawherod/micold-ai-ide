@@ -13,6 +13,8 @@ REPEATS = {"ci": 2, "flaky": 1}
 WORDS = {"ci": "CI trouble", "flaky": "a known flaky test"}
 USED_UP = {"ci": "ask your coordinator", "flaky": "treat it as code"}
 GO_ON = "<!-- micold-rerun:go-on -->"
+# Who belongs to the repository: the comment of anyone else counts nothing.
+MEMBERS = ("OWNER", "MEMBER", "COLLABORATOR")
 FAILED = ("failure", "timed_out", "cancelled", "startup_failure")
 # Seconds to wait for GitHub to list the repeat, and between two looks.
 WAIT, INTERVAL = 120, 5
@@ -39,7 +41,8 @@ def rerun(root, repo, pr, check, kind, evidence, issue=None, go_on=False):
 
     comments = f"{base}/issues/{pr}/comments"
     mark = f"<!-- micold-rerun:{check}:{head}:{kind} -->"
-    said = [comment["body"] for comment in github.pages(comments)]
+    own = _own()
+    said = [comment["body"] for comment in github.pages(comments) if _counts(comment, own)]
     since = max((at + 1 for at, body in enumerate(said) if body.startswith(GO_ON)), default=0)
     if kind == "ci":
         said = said[since:]
@@ -67,6 +70,23 @@ def rerun(root, repo, pr, check, kind, evidence, issue=None, go_on=False):
         lines.append("Its new run is not listed yet: the report may be refused once. Report again, and ask for no other repeat.")
     lines.append("Now report the pull request again and end your turn. Do not wait for the result.")
     return "\n".join(lines)
+
+
+def _own():
+    """The login of the token's user; None for an app's token, which has none."""
+    try:
+        return github.api("GET", "user")["login"]
+    except github.Refused:
+        return None
+
+
+def _counts(comment, own):
+    """Whether a marker in this comment counts: it is the token's own, or of someone who belongs to the repository.
+    What an app's token wrote is told only by its author being an app."""
+    if comment.get("author_association") in MEMBERS:
+        return True
+    user = comment.get("user") or {}
+    return user.get("login") == own if own else user.get("type") == "Bot"
 
 
 def _latest(base, head, check):
