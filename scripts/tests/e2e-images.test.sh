@@ -154,6 +154,52 @@ check "save-tests and load-tests: the binaries come back, executable" '[ "$saved
 run "$SCRIPT" load-tests "$work/missing.tar.zst"
 check "load-tests: a missing archive fails" '[ "$rc" -ne 0 ]'
 
+# #3207: everything `compile` wrote travels as one file, for a later run with the same inputs.
+mkdir -p "$copy/e2e-bin/plain" "$copy/e2e-bin/tests"
+echo daemon-bytes >"$copy/e2e-bin/plain/micold-daemon"; chmod +x "$copy/e2e-bin/plain/micold-daemon"
+run "$copy/scripts/e2e/e2e-images.sh" save-bin "$work/bin.tar.zst"
+saved=$rc
+rm -rf "$copy/e2e-bin"; mkdir -p "$copy/e2e-bin/stale"
+run "$copy/scripts/e2e/e2e-images.sh" load-bin "$work/bin.tar.zst"
+check "save-bin and load-bin: e2e-bin comes back as it was, executable, without what was there" \
+  '[ "$saved" -eq 0 ] && [ "$rc" -eq 0 ] && [ -x "$copy/e2e-bin/plain/micold-daemon" ] && grep -qx daemon-bytes "$copy/e2e-bin/plain/micold-daemon" && [ ! -e "$copy/e2e-bin/stale" ]'
+run "$SCRIPT" load-bin "$work/missing.tar.zst"
+check "load-bin: a missing archive fails" '[ "$rc" -ne 0 ]'
+
+# #3207: the suites compile beside the release builds. Runs the container's script here, with a stub cargo.
+run "$SCRIPT" compile
+inner="$work/inner"
+mkdir -p "$inner/src/crates/micold-e2e/tests/ops" "$inner/target/release" "$inner/target/debug/deps" "$inner/bin"
+touch "$inner/src/crates/micold-e2e/tests/ops/main.rs"
+printf '#!/usr/bin/env bash\necho "1.0 (default)"\n' >"$inner/bin/rustup"
+cat >"$inner/bin/cargo" <<EOF
+#!/usr/bin/env bash
+if [ "\$1" = test ]; then
+  touch "$inner/suites-started"
+  [ -z "\${STUB_SUITES_RC:-}" ] || { echo "suites broke"; exit "\$STUB_SUITES_RC"; }
+  cp /bin/true "$inner/target/debug/deps/ops-1"
+  echo "  Executable tests/ops/main.rs ($inner/target/debug/deps/ops-1)"
+else
+  # A release build waits for the suites' to start: one after the other, it never would.
+  for _ in \$(seq 100); do [ -e "$inner/suites-started" ] && break; sleep 0.1; done
+  [ -e "$inner/suites-started" ] || exit 9
+  touch "$inner/target/release/"{micold-daemon,micold-fake-github,micold-fake-idp,micold-fake-model}
+fi
+EOF
+chmod +x "$inner/bin/"*
+awk '/^compile_script\(\) \{$/ {on=1; next} on && /^SH$/ {exit} on && !/cat <</' "$SCRIPT" |
+  sed "s|/build/target|$inner/target|g; s|/src\b|$inner/src|g; s|=$inner/src/e2e-bin|=$inner/src/e2e-bin|; s|/tmp/e2e-|$inner/e2e-|g" >"$inner/compile.sh"
+compile_inner() {
+  rm -f "$inner/suites-started"
+  out="$(cd "$inner/src" && env PATH="$inner/bin:$PATH" "$@" bash "$inner/compile.sh" 2>&1)"
+  rc=$?
+}
+compile_inner
+check "compile: the suites build while the release builds run, and both are installed" \
+  '[ "$rc" -eq 0 ] && [ -x "$inner/src/e2e-bin/tests/ops" ] && [ -f "$inner/src/e2e-bin/plain/micold-daemon" ] && [ -f "$inner/src/e2e-bin/auth-test-control/micold-daemon" ] && grep -q "Executable tests/ops" <<<"$out"'
+compile_inner STUB_SUITES_RC=101
+check "compile: a failed suites build fails it, with its output" '[ "$rc" -eq 101 ] && grep -q "suites broke" <<<"$out"'
+
 # --- ci.yml ------------------------------------------------------------------------------------
 # job_block <id>: the lines of one top-level job.
 job_block() { awk -v id="  $1:" '$0 == id {on=1; print; next} on && /^  [a-z0-9-]+:/ {exit} on {print}' "$CI"; }
