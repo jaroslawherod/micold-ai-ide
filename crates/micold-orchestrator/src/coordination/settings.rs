@@ -131,6 +131,26 @@ impl CoordinationService {
         })
     }
 
+    /// Stub for the red run (T018).
+    pub fn set_task_setting(
+        &self,
+        _actor: &str,
+        _task: &str,
+        _value: Option<Approval>,
+        _confirm: Option<&ApprovalConfirmation>,
+    ) -> Result<
+        Result<
+            (
+                micold_core::platform::client_api::messages::TaskRow,
+                Option<crate::coordination::messages::Pointer>,
+            ),
+            ApprovalPreview,
+        >,
+        micold_core::platform::protocol::messages::CoordinatorCallError,
+    > {
+        unimplemented!("T020")
+    }
+
     /// What `change` reaches as the values are now (`preview_approval`); nothing is changed.
     /// **Blocking.**
     pub fn preview_approval(
