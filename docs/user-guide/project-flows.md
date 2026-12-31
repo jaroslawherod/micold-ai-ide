@@ -2,7 +2,7 @@
 
 A worker takes a task from the issue to the pull request in fixed **actions**. Micold has default steps for
 them (the *light preset*), so you need nothing here to start. A project can add its own steps, in files in its
-**harness** repository (marked under **Settings › Projects**).
+**harness** repository (marked under **Settings › Projects**), or choose [the Spec Kit preset](#the-spec-kit-preset).
 
 ## The actions
 
@@ -20,6 +20,80 @@ By default `ready` checks that the issue has a goal, a scope and acceptance line
 For each action you can add steps **before** or **after** it, **replace** it or **skip** it with a reason.
 `write-plan`, `build`, `open-pr`, `on-red`, `on-changes`, `on-conflict` and `hand-off` cannot be skipped.
 You cannot add actions or columns.
+
+## The Spec Kit preset
+
+For a project that uses [Spec Kit](https://github.com/github/spec-kit). Its steps depend on the kind of work, the
+**flow** of the task. Choose it with a flow file of two lines, `.micold/flow/flow.toml`:
+
+```toml
+framework = 1
+preset = "spec-kit"
+```
+
+### Install Spec Kit
+
+The preset uses Spec Kit's skills and does not bring them. In a checkout of the harness repository, with
+[uv](https://docs.astral.sh/uv/) installed, add Spec Kit and its two extensions, then commit the result to the default
+branch:
+
+```sh
+uv tool install specify-cli --from git+https://github.com/github/spec-kit.git
+specify init --here --integration claude
+specify extension add bugfix --from https://github.com/Quratulain-bilal/spec-kit-bugfix/archive/refs/tags/v1.1.0.zip
+specify extension add tdd --from https://github.com/d0whc3r/spec-kit-tdd/releases/download/v1.1.2/tdd-1.1.2.zip
+```
+
+A start is refused, and `check` fails, when `.claude/skills` lacks a skill that a step uses:
+`speckit-bugfix-report`, `speckit-bugfix-patch` and `speckit-bugfix-verify`.
+
+### Flows and labels
+
+| Flow | For | Before the pull request |
+|---|---|---|
+| `bug` | broken behaviour that no specification covers, or whose specification is right | a test that failed first, the fix, a review |
+| `bugfix` | broken behaviour that its specification describes wrongly or misses | the specification is patched and reviewed, then as `bug` |
+| `chore` | CI, build, tools, tests, documentation: nothing a user sees | the change and its review |
+
+The worker chooses the flow in `choose-flow`, by the first of these that decides: what the task's brief names, the
+`flow:bug`, `flow:bugfix` or `flow:chore` label, the type label (`bug`, `documentation`, `chore`), the issue's text.
+`effort:low` with `bug` means `bug`; `effort:high` with `bug` means `bugfix` when a specification owns the behaviour. A
+contradiction, such as two `flow:*` labels, is asked to the coordinator once, before any plan. The issue then has
+exactly one `flow:*` label, and the card names the flow.
+
+`show` lists each flow's steps; `show --flow bug` lists one.
+
+### Red checks
+
+When a check of the pull request fails, the task comes back and the worker classes the failure before it changes
+anything:
+
+| Class | When | What happens |
+|---|---|---|
+| Code | it follows from the change, or nobody can tell | fixed, never just run again |
+| Known flaky | an open issue or the project's record names this test with this failure | the job runs again once, then it is code |
+| CI trouble | the log shows that a runner, network or service failed | the job runs again, at most twice; then you are asked |
+
+A code failure that the default branch has too goes to the coordinator. Each repeat is written on the pull request with
+its evidence.
+
+To run a job again, the project's GitHub token needs the right **Actions: read and write** on the repository (a
+classic token: the `repo` scope), and **Pull requests: read and write** for the comment. Without it the worker asks
+its coordinator instead. Only GitHub Actions jobs can be run again.
+
+### What a project usually adds
+
+The preset does not know how your project is built, so `check` does nothing until you name a command:
+
+```toml
+[actions.check]
+replace = { run = "make test" }
+```
+
+An entry can hold for one flow (`flow = "bug"`). You can also give your own verdict on a failed check with a step
+`before` of `on-red`, or copy a default step with `copy` to change it, such as `copy open-flow-pr` for your own title rules.
+
+When the task is done, the comment on the issue names the tokens by kind and the review rounds of the task.
 
 ## The files
 
@@ -90,6 +164,7 @@ Action, `flow/action.yml`, that runs `check` in your CI.
 | `an entry names exactly one of step and run` | Give one of the two |
 | `states no kind` | Add `kind` to the step |
 | `does not exist` | The step, file or skill is not in the repository |
+| `the preset "spec-kit" needs the skill` | See [Install Spec Kit](#install-spec-kit) |
 | `reaches outside the step's folder` | Copy the file into the folder |
 | `cannot be skipped`, `skip needs a reason` | See [the actions](#the-actions) |
 | `a review cannot have the editing tool` | Remove the tool; a reviewer changes nothing |

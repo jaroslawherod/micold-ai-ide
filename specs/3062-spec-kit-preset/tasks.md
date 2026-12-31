@@ -55,7 +55,7 @@ before US2.
 - [x] T022 [US7] Tests in `flow_named.rs` and `flow_named_e2e.rs` for story 7, scenarios 1 to 8: a project's verdict step before `on-red`; code is not repeated; known flaky once; CI trouble up to the board's limit; a report that still reads the old failure; a repaired bug is reported with `report_pr`, never `report_done`; a failure on the default branch goes to the coordinator
 - [x] T023 [US7] Write the step `triage-red` in `flow/steps/` (class first, then code, `rerun` or the coordinator; FR-009)
 - [x] T024 [US7] The hand-off's prompt line with tokens by kind and review rounds: unit test in `crates/micold-orchestrator` and a check in `flow_named.rs`, then `crates/micold-orchestrator/src/coordination/hand_offs.rs` (`words`) (FR-023)
-- [ ] T025 [US7] User guide `docs/user-guide/project-flows.md`: the preset, how to choose it, install of Spec Kit and its two extensions, flows and labels of `bug`, `bugfix`, `chore`, what a project usually adds, a check command, and the rights the worker's token needs to repeat a check (FR-025)
+- [x] T025 [US7] User guide `docs/user-guide/project-flows.md`: the preset, how to choose it, install of Spec Kit and its two extensions, flows and labels of `bug`, `bugfix`, `chore`, what a project usually adds, a check command, and the rights the worker's token needs to repeat a check (FR-025)
 
 ## Phase 6: US2, a feature as design and milestone tasks (P1)
 
