@@ -42,7 +42,8 @@ branch:
 uv tool install specify-cli --from git+https://github.com/github/spec-kit.git
 specify init --here --integration claude
 specify extension add bugfix --from https://github.com/Quratulain-bilal/spec-kit-bugfix/archive/refs/tags/v1.1.0.zip
-specify extension add tdd --from https://github.com/d0whc3r/spec-kit-tdd/releases/download/v1.1.2/tdd-1.1.2.zip
+tdd=https://github.com/d0whc3r/spec-kit-tdd/releases
+specify extension add tdd --from "$tdd/download/v1.1.2/tdd-1.1.2.zip"
 ```
 
 A start is refused, and `check` fails, when `.claude/skills` lacks a skill that a step uses:

@@ -16,7 +16,7 @@ from unittest import mock
 from micold_flow import cli, text
 from micold_flow import combine as module
 from micold_flow.combine import combine
-from micold_flow.files import RELEASE
+from micold_flow.files import RELEASE, default_step, default_steps
 
 from .runner.stand import Stand
 from .support import FLOW, HEAD, RUBRIC, WORKER, action, combined, project, step, write
@@ -102,6 +102,14 @@ def answers(test, files):
         "show.json": said("show", "--root", root, "--json"),
         "next.txt": walked(test, files),
     }
+
+
+class Order(unittest.TestCase):
+    """A bundle is the same on every machine: the order of a step's files is not the file system's."""
+
+    def test_the_files_of_a_default_step_are_in_the_order_of_their_names(self):
+        for name in default_steps():
+            self.assertEqual(list(default_step(name)), sorted(default_step(name)), name)
 
 
 class Light(unittest.TestCase):
