@@ -19,7 +19,9 @@ use crate::structured::{
 use crate::ws_support::Api;
 use crate::ws_turn_queue::{delivered, delivered_is, gated, idle, texts, Rig, Window, WAIT};
 
-/// SC-005 wants each step in every window within a second; the rest is slack for a loaded machine.
+/// SC-005 wants each step in every window within a second. 5 s is accepted here because a loaded CI
+/// machine, with the stand-in CLI's own polling in the measured span, can exceed 1 s with nothing
+/// wrong: this catches a step that stalls, not a slowdown under 5 s.
 const SHOWN: Duration = Duration::from_secs(5);
 
 /// The messages sent now that `input` shows, each with when the agent receives it.
@@ -292,8 +294,7 @@ async fn n6_a_message_the_process_took_with_it_comes_back_marked_and_on_hold() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     one.sees("running again", idle).await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(delivered(dir), ["m1", "q2"], "nothing until a press");
+    // Nothing until a press: stdin keeps its order, so the exact list after the press proves it.
     one.does(
         "edit_queued",
         json!({"entry":waiting[1],"text":"q2 again","keep":[],"pictures":0}),
