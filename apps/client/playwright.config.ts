@@ -13,6 +13,9 @@ export default defineConfig({
   // testIgnore replaces this one, so each project lists `visual` itself.
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
+  // #3372: Playwright's default is half the logical cores, 2 on the 4 vCPU runner, which left the jobs
+  // minutes short of their 30 minute limit.
+  workers: process.env.CI ? 3 : undefined,
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
   use: { baseURL: `http://127.0.0.1:${PORT}`, trace: "retain-on-failure" },
   webServer: {

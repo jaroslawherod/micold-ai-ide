@@ -432,6 +432,7 @@ jobs:
   # #2618: one job per browser (matrix), so the three run in parallel instead of one after the other
   # on two workers (main, 2026-12-15: 20.8 min of Playwright, job ~23 min; per browser 12 to 16 min of
   # test time). `client-e2e-stack` stays unsharded: a shard would rebuild the daemon per browser.
+  # #3372: the suite has grown to ~26 min of Playwright on two workers; playwright.config.ts asks for three.
   client-e2e:
     name: web client e2e (${{ matrix.browser }})
     needs: classify
