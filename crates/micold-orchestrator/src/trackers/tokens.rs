@@ -70,6 +70,8 @@ pub enum TokenFailure {
     Kanban(micold_core::coordination::kanban::InvalidKanban),
     /// No such coordinator (#2451).
     UnknownCoordinator,
+    /// A task that does not exist or is over (#3247).
+    UnknownTask,
     /// A project request refused for `reason` (#2277: `unknown_project`, `still_placed`,
     /// `credentials_changed`); `names` are the credentials it concerns, never a value.
     ProjectRefused {
@@ -88,6 +90,7 @@ impl fmt::Display for TokenFailure {
             Self::UnknownToken => f.write_str("no such GitHub token"),
             Self::UnknownProject => f.write_str("not a project identity"),
             Self::UnknownCoordinator => f.write_str("no such coordinator"),
+            Self::UnknownTask => f.write_str("no such open task"),
             Self::Invalid(what) => f.write_str(what),
             Self::ConfirmRequired(_) => f.write_str("projects use this token; confirm first"),
             Self::Store(reason) => write!(f, "the token store failed: {reason}"),
@@ -123,7 +126,8 @@ impl TokenFailure {
             Self::UnknownToken
             | Self::UnknownProject
             | Self::UnknownUpstream
-            | Self::UnknownCoordinator => ErrorCode::NotFound,
+            | Self::UnknownCoordinator
+            | Self::UnknownTask => ErrorCode::NotFound,
             Self::Upstream(refusal) => {
                 use micold_core::access::upstream_credentials::UpstreamRefusal as R;
                 match refusal {

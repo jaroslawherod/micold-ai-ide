@@ -20,9 +20,12 @@ use micold_core::coordination::message::{
 };
 use micold_core::coordination::pr_monitor::{Ci, CiReason, Mergeable, PrState, ReviewLink};
 use micold_core::coordination::settings::approval::{
-    ApprovalTask, ApprovalValues, CoordinatorValues, ProjectValues,
+    settle as settle_waivers, shown, ApprovalTask, ApprovalValues, CoordinatorValues,
+    ProjectValues, Shown, Waiver,
 };
-use micold_core::coordination::settings::{Approval, CoordinatorSettings, InForce};
+use micold_core::coordination::settings::{
+    Approval, CoordinatorSettings, InForce, TaskSettings, APPROVAL_REQUIRED, APPROVAL_WAIVED,
+};
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
@@ -179,6 +182,10 @@ pub struct Loaded {
     pub settings: BTreeMap<String, CoordinatorSettings>,
     /// What the approval of each task comes from (#3247, FR-003).
     pub approval: ApprovalValues,
+    /// The pull requests ever linked to each task (#3247 R4).
+    prs: BTreeMap<String, BTreeSet<String>>,
+    /// The approval of each task as computed from the rest; see [`Self::refresh_approvals`].
+    approvals: BTreeMap<String, Shown>,
     /// What was decided, void and finished ones too.
     pub(crate) decisions: Vec<StoredDecision>,
     moves: Vec<Change>,
@@ -233,7 +240,15 @@ impl Loaded {
     /// The approval in force of `task` and its source (#3247, FR-003).
     pub fn approval_of(&self, task: &StoredTask) -> InForce<Approval> {
         let of = &task.task;
-        self.approval.in_force(&of.coordinator, &of.project)
+        match self.approvals.get(&of.id) {
+            Some(shown) => shown.in_force.clone(),
+            None => self.approval.in_force(&of.coordinator, &of.project),
+        }
+    }
+
+    /// The own choice, the approval in force and the default of the task `id` (#3247, FR-006).
+    pub fn approval_shown(&self, id: &str) -> Option<&Shown> {
+        self.approvals.get(id)
     }
 
     /// The projects whose own value needs no approval of the owner.
@@ -254,9 +269,13 @@ impl Loaded {
             },
             title: t.task.title.clone(),
             issue: t.issue.clone(),
+            prs: {
+                let linked = self.prs.get(&t.task.id).into_iter().flatten();
+                linked.chain(&t.follow.reported).cloned().collect()
+            },
             created_at: t.created_at,
-            // No link over pull requests and no override yet (#3247, T019).
-            ..ApprovalTask::default()
+            required: t.settings.approval_required,
+            waived: t.settings.approval_waived.clone(),
         };
         self.tasks.iter().map(row).collect()
     }
@@ -269,12 +288,37 @@ impl Loaded {
         if let Some(own) = self.approval.coordinators.get_mut(coordinator) {
             own.approval = value;
         }
+        self.refresh_approvals();
+    }
+
+    /// Computes the approval of every task again and puts it into the facts of the open ones, after
+    /// a value, an override or a link changed.
+    pub(crate) fn refresh_approvals(&mut self) {
+        self.approvals = shown(&self.approval_tasks(), &self.approval);
         for t in self.tasks.iter().filter(|t| t.is_open()) {
             if let Some(facts) = self.facts.get_mut(&t.task.id) {
-                let in_force = self.approval.in_force(&t.task.coordinator, &t.task.project);
-                facts.approval_off = in_force.value == Approval::NotRequired;
+                let held = self.approvals.get(&t.task.id);
+                facts.approval_off =
+                    held.is_some_and(|s| s.in_force.value == Approval::NotRequired);
             }
         }
+    }
+
+    /// Marks the waivers that are void as the values are now (#3247 R5), so that they stay void
+    /// whatever changes next. The marked waivers, by task, for the caller to store.
+    pub(crate) fn settle_approvals(&mut self) -> Vec<(String, Waiver)> {
+        let voided = settle_waivers(&mut self.approval_tasks(), &self.approval);
+        let mut marks = Vec::new();
+        for t in &mut self.tasks {
+            let Some(by) = voided.get(&t.task.id) else {
+                continue;
+            };
+            if let Some(waiver) = t.settings.approval_waived.as_mut() {
+                waiver.void_by = Some(by.clone());
+                marks.push((t.task.id.clone(), waiver.clone()));
+            }
+        }
+        marks
     }
 
     /// The refused reports of the task `id` that stand (#3061 FR-016).
@@ -683,6 +727,7 @@ impl Loaded {
     /// Observes every item, then settles the board. The changes, those of the caller first.
     fn step(&mut self, reads: Reads<'_>) -> Vec<Change> {
         let mut changes = std::mem::take(&mut self.moves);
+        self.refresh_approvals();
         self.end_auto(reads.now);
         self.refresh_facts(reads.now);
         self.end_refusals();
@@ -1387,6 +1432,17 @@ impl SqlQueueStore {
             let marks = blocks.remove(&id).unwrap_or_default();
             tasks.push(Self::decode(row, marks)?);
         }
+        let mut own = super::settings_store::task_rows_in(&mut *conn, &self.tenant()).await?;
+        for t in &mut tasks {
+            let rows = own.remove(&t.task.id).unwrap_or_default();
+            let rows = rows.iter().map(|(s, v)| (s.as_str(), v.as_str()));
+            let (read, unreadable) = TaskSettings::read(rows);
+            for setting in unreadable {
+                tracing::warn!(task = %t.task.id, setting, "a stored setting was not read");
+            }
+            t.settings = read;
+        }
+        let prs = super::settings_store::task_prs_in(&mut *conn, &self.tenant()).await?;
         let (limits, overrides) = self.limits_in(&mut *conn).await?;
         let mut plans = BTreeMap::new();
         for row in &sqlx::query(
@@ -1412,7 +1468,7 @@ impl SqlQueueStore {
         let approval = self.approval_in(&mut *conn, &settings, &limits).await?;
         let handing_off = super::hand_offs_store::open_in(&mut *conn, &self.tenant()).await?;
         let (mut facts, reports) = self
-            .facts_in(&mut *conn, &tasks, &plans, &approval, &handing_off, reads)
+            .facts_in(&mut *conn, &tasks, &plans, &handing_off, reads)
             .await?;
         let decisions = self.decisions_in(&mut *conn).await?;
         for d in &decisions {
@@ -1470,6 +1526,7 @@ impl SqlQueueStore {
             starting,
             workers: workers.unwrap_or_default(),
             approval,
+            prs,
             settings,
             handing_off,
             let_go,
@@ -1489,6 +1546,7 @@ impl SqlQueueStore {
             ..Loaded::default()
         };
         loaded.refresh_facts(now);
+        loaded.refresh_approvals();
         Ok(loaded)
     }
 
@@ -1595,7 +1653,6 @@ impl SqlQueueStore {
         conn: &mut AnyConnection,
         tasks: &[StoredTask],
         plans: &BTreeMap<String, PlanInfo>,
-        approval: &ApprovalValues,
         handing_off: &BTreeSet<String>,
         reads: Reads<'_>,
     ) -> Result<(BTreeMap<String, Facts>, BTreeMap<String, Vec<PrReport>>), sqlx::Error> {
@@ -1732,10 +1789,6 @@ impl SqlQueueStore {
                 plan: plans.get(&t.task.id).is_some_and(|p| {
                     t.attempt == 1 || t.started_at.is_some_and(|at| p.recorded_at >= at)
                 }),
-                approval_off: approval
-                    .in_force(&t.task.coordinator, &t.task.project)
-                    .value
-                    == Approval::NotRequired,
                 reported_at: t.reported_at,
                 evidence: t.evidence.clone(),
                 handoff: t
@@ -1887,8 +1940,11 @@ impl SqlQueueStore {
             let mut loaded = self.load(&mut conn, reads).await?;
             let (before, decided) = (loaded.tasks.clone(), loaded.decisions.clone());
             let reports = loaded.step_reports.clone();
+            let unmarked = !loaded.settle_approvals().is_empty();
             loaded.step(reads);
-            let still = loaded.write_back(&before, reads.now).is_empty() && loaded.pods.is_empty();
+            let still = !unmarked
+                && loaded.write_back(&before, reads.now).is_empty()
+                && loaded.pods.is_empty();
             let same = loaded.decisions == decided && loaded.step_reports == reports;
             Ok((still && same).then_some(loaded))
         })?;
@@ -1939,6 +1995,9 @@ impl SqlQueueStore {
                     return Ok(None);
                 }
             }
+            // Before the change: what is void now stays void whatever it loosens (#3247 R5).
+            let marks = loaded.settle_approvals();
+            self.store_void_marks(&mut tx, &marks).await?;
             let (before, decided) = (loaded.tasks.clone(), loaded.decisions.clone());
             let settings = loaded.settings.clone();
             let reports = loaded.step_reports.clone();
@@ -1950,7 +2009,7 @@ impl SqlQueueStore {
                 && loaded.settings == settings
                 && loaded.step_reports == reports;
             if ids.is_empty() && plan.is_none() && same && loaded.pods.is_empty() {
-                if !beside.is_empty() {
+                if !beside.is_empty() || !marks.is_empty() {
                     tx.commit().await?;
                 }
                 let still = Advanced {
@@ -1970,6 +2029,10 @@ impl SqlQueueStore {
                     continue;
                 }
                 self.store_task(&mut tx, t, old, reads.now).await?;
+                if t.settings != old.settings {
+                    self.store_task_settings(&mut tx, &t.task.id, &t.settings)
+                        .await?;
+                }
                 // What a new start forgets stays linked to the task (#3247 R4).
                 let forgot = old.follow.reported.difference(&t.follow.reported);
                 super::settings_store::link_in(&mut tx, &tenant, &t.task.id, forgot).await?;
@@ -2129,6 +2192,60 @@ impl SqlQueueStore {
             done.messages.clone_from(&wrote.messages);
             Ok(Some((out, done, wrote)))
         })
+    }
+
+    /// Stores the marks of [`Loaded::settle_approvals`] over the current values, for a change of
+    /// one that is made outside a board transaction. The caller holds the board's lock.
+    pub(crate) async fn settle_in(&self, conn: &mut AnyConnection) -> Result<(), sqlx::Error> {
+        let reads = Reads {
+            units: &[],
+            selections: &BTreeMap::new(),
+            registry: None,
+            removed: None,
+            lost: None,
+            back: None,
+            daemons: None,
+            fresh: false,
+            now: 0,
+        };
+        let marks = self.load(&mut *conn, reads).await?.settle_approvals();
+        self.store_void_marks(conn, &marks).await
+    }
+
+    async fn store_void_marks(
+        &self,
+        conn: &mut AnyConnection,
+        marks: &[(String, Waiver)],
+    ) -> Result<(), sqlx::Error> {
+        for (task, waiver) in marks {
+            let value = some_json(Some(waiver))?;
+            let of = Of::Task(task);
+            set_in(
+                &mut *conn,
+                &self.tenant(),
+                of,
+                APPROVAL_WAIVED,
+                value.as_deref(),
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
+    /// Writes both rows of a task whose overrides changed: an unreadable one goes with them.
+    async fn store_task_settings(
+        &self,
+        conn: &mut AnyConnection,
+        task: &str,
+        settings: &TaskSettings,
+    ) -> Result<(), sqlx::Error> {
+        let required = settings.approval_required.map(|at| at.to_string());
+        let waived = some_json(settings.approval_waived.as_ref())?;
+        for (setting, value) in [(APPROVAL_REQUIRED, required), (APPROVAL_WAIVED, waived)] {
+            let (tenant, of) = (self.tenant(), Of::Task(task));
+            set_in(&mut *conn, &tenant, of, setting, value.as_deref()).await?;
+        }
+        Ok(())
     }
 
     /// Takes the lock of the tenant's board (research R2).

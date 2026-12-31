@@ -5,9 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use micold_core::coordination::pr_monitor::{Ci, PrState};
 use micold_core::coordination::settings::approval::{ApprovalChange, ApprovalPreview, Waiver};
 use micold_core::coordination::settings::{Approval, InForce, Source};
-use micold_core::coordination::pr_monitor::{Ci, PrState};
 use micold_core::platform::client_api::messages::ApprovalConfirmation;
 use micold_orchestrator::coordination::board_store::Reads;
 use micold_orchestrator::coordination::operations::{cancel_task, Asker};
@@ -118,7 +118,7 @@ fn void_by(w: &World, task: &str) -> Option<String> {
 
 /// The details of the audit entries of the tasks' settings, by task.
 fn audited(w: &World) -> Vec<Vec<String>> {
-    let entry = |row: Vec<String>| (row[1] == "task.setting_set").then(|| row);
+    let entry = |row: Vec<String>| (row[1] == "task.setting_set").then_some(row);
     let rows = w.audited().into_iter().zip(w.audit_details());
     rows.filter_map(|(row, detail)| {
         let row = entry(row)?;
@@ -197,11 +197,17 @@ fn links_hold_after_a_task_ended_and_its_coordinator_was_removed() {
 #[test]
 fn a_void_waiver_stays_void_after_the_other_tasks_requirement_is_lifted() {
     each(|w| {
-        coordinators(&w, &["c1"]);
+        coordinators(&w, &["c1", "c2"]);
         w.require(false);
         let rig = rig(&w);
-        let (one, other) = (task(&w, "c1", 8), task(&w, "c1", 9));
-        rig.choose(&other, Some(Required));
+        let set = |value, confirm: Option<&ApprovalConfirmation>| {
+            let made = rig
+                .service
+                .set_coordinator_setting("ann", "c2", value, confirm);
+            made.unwrap().err()
+        };
+        assert_eq!(set(Some(Required), None), None);
+        let (one, other) = (task(&w, "c1", 8), task(&w, "c2", 9));
         rig.choose(&one, Some(NotRequired));
         assert_eq!(approval(&w, &one), of_task(NotRequired));
         link(&w, &[&one, &other], "repo#5");
@@ -209,7 +215,8 @@ fn a_void_waiver_stays_void_after_the_other_tasks_requirement_is_lifted() {
         let restarted = on(&w.db, w.units.clone());
         assert_eq!(approval(&restarted, &one), linked_to(&other, 9));
         assert_eq!(void_by(&restarted, &one), None);
-        rig.choose(&other, None);
+        let shown = set(None, None).expect("needs the confirmation");
+        assert_eq!(set(None, Some(&confirmation(&shown))), None);
 
         assert_eq!(void_by(&restarted, &one), Some(other.clone()));
         assert_eq!(approval(&restarted, &one), linked_to(&other, 9));
@@ -258,7 +265,9 @@ fn a_choice_at_a_task_is_stored_and_audited_once() {
         w.require(true);
         let rig = rig(&w);
         let one = task(&w, "c1", 8);
-        let shown = rig.service.set_task_setting("ann", &one, Some(NotRequired), None);
+        let shown = rig
+            .service
+            .set_task_setting("ann", &one, Some(NotRequired), None);
         let shown = shown.unwrap().unwrap_err();
         assert!(!shown.lift, "{shown:?}");
         assert_eq!(rows(&w, &one), BTreeMap::new());
@@ -272,7 +281,10 @@ fn a_choice_at_a_task_is_stored_and_audited_once() {
         rig.choose(&one, Some(NotRequired));
         rig.choose(&one, Some(Required));
         assert_eq!(approval(&w, &one), of_task(Required));
-        assert_eq!(rows(&w, &one).keys().collect::<Vec<_>>(), ["approval_required"]);
+        assert_eq!(
+            rows(&w, &one).keys().collect::<Vec<_>>(),
+            ["approval_required"]
+        );
         assert_eq!(
             audited(&w),
             [
@@ -324,7 +336,9 @@ fn an_ended_or_unknown_task_takes_no_choice() {
         let one = task(&w, "c1", 8);
         cancel_task::run(&w.env(), Asker::Coordinator("c1"), &one).unwrap();
         for id in [one.as_str(), "no-such-task"] {
-            let refused = rig.service.set_task_setting("ann", id, Some(Required), None);
+            let refused = rig
+                .service
+                .set_task_setting("ann", id, Some(Required), None);
             let fix = micold_core::coordination::board::AutoFix::Off;
             let as_auto_fix = rig.service.set_task_auto_fix("ann", id, fix);
             assert_eq!(refused.unwrap_err().code, as_auto_fix.unwrap_err().code);

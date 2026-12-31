@@ -59,3 +59,7 @@
 ## T016/T017: linked tasks, task overrides and the lift
 - Red: `cargo test -p micold-core --test main coordination_settings` with stubs -> `25 passed; 19 failed`, all assertion panics. One batch, not one cycle per behavior.
 - Green: same command -> `44 passed; 0 failed`; no refactor step. Clippy on `micold-core`, `mise run check`, fmt and the platform import check clean.
+
+## T018-T020: the task's override in the orchestrator store
+- Red: `cargo test -p micold-orchestrator --test orchestrator -- settings::overrides` with the `set_task_setting` stub -> `1 passed; 10 failed` (`not implemented: T020`; the 10,000-task budget passed). Run after the green step, by reverting `src`; one batch.
+- Green: `-- settings::` 43 passed; `merge_gate`, `board::`, `store_migrations::`, `ws_board_contract` 191 passed, 1 ignored. Whole crate: 2 timing failures (`sc005_a_view_of_a_large_history_is_shown_in_time`, `what_happens_to_workers_on_one_daemon_...`), both passed when run alone.
