@@ -77,7 +77,10 @@ holds, and where nobody set one, approval is required. The view and the board sa
 - It holds from the next merge. Switching back to **Required** also stops an automatic merge not yet sent to
   GitHub; a merge you approved still goes out.
 - No agent can change it.
-- **Settings** on a task's card sets it for that task, before the coordinator's.
+- **Settings** on a task's card sets **Required**, **Not required** or **Default** for that task, before the
+  coordinator's and the project's value.
+- **Not required** holds for that task only. If the task later reports a pull request that a task needing approval
+  also reported, it shows **Required** again until an owner chooses **Not required** once more.
 - **Required** set on a task also holds for linked tasks (same issue or a common pull request), even after it ends.
   An owner lifts it with **Default** at any task that shows it. A new task that names neither the issue nor an earlier
   task's pull request is not linked; **Required** on the coordinator covers that.

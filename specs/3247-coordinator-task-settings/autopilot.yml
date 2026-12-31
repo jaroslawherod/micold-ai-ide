@@ -459,7 +459,7 @@ tasks:
     gates:
       - gate: scoped-gate
         status: run
-        result: "green at 86fa635dd: fmt, clippy -D warnings; core coordination_settings 45; orchestrator settings, merge_gate, store_migrations, board, ws_board_contract, queue 274; settings_e2e 3; client coordination and i18n 818"
+        result: "green at 86fa635dd: fmt, clippy -D warnings; core coordination_settings 45; orchestrator settings, merge_gate, store_migrations, board, ws_board_contract, queue 274; settings_e2e 3; client coordination and i18n 818; packages/protocol tests 551, protocol and client typecheck"
       - gate: client-e2e
         status: excluded
         reason: no visible change in this task

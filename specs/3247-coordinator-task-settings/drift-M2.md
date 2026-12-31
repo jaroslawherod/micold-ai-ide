@@ -10,3 +10,11 @@
 | `apps/client/src/features/coordination/**`, `i18n/**`, `tests/**` | T022 and T023; `BoardPane.tsx` holds the open dialog, `useApprovalSetting.tsx` is the save flow shared with the coordinator view; the other tests follow the removed `TaskAutoFix.tsx` |
 | `apps/client/e2e/**` | T024; `coordinator-auto-fix.spec.ts` follows the switch into the dialog |
 | `packages/protocol/**` | schema, generated types, client and mock of the API of T021 |
+
+## Deviations
+
+- `set_task_auto_fix` is not a thin caller of `set_task_setting` (T020, plan.md Design 3): auto-fix keeps its
+  column, its audit action and its request (contract client-api), so a shared setter would only branch on the
+  setting. It shares the refusal of an ended task.
+- SC-004 on a phone: a task outside the column shown takes one more press, to show its column. The four presses
+  are desk menu, Board, **Settings**, value.
