@@ -12,13 +12,13 @@ plan_rust='{"rust":{"crates":["micold-core"]},"client":{"jest":[],"e2e":[]},"she
 plan_none='{"rust":{"crates":[]},"client":{"jest":[],"e2e":[]},"shell":[],"full":false,"e2e":{"full":false,"images":false,"kube":[],"prod":false,"policy":false,"compose":false,"local":false,"browsers":["chromium"]}}'
 plan_client='{"rust":{"crates":[]},"client":{"jest":["apps/client/src/a.ts"],"e2e":[]},"shell":[],"full":false,"e2e":{"full":false,"images":false,"kube":[],"prod":false,"policy":false,"compose":false,"local":false,"browsers":["chromium"]}}'
 plan_full='{"rust":{"crates":["*"]},"client":{"jest":["*"],"e2e":["*"]},"shell":[],"full":true,"e2e":{"full":true,"images":true,"kube":["base"],"prod":true,"policy":true,"compose":true,"local":true,"browsers":["chromium","firefox","webkit"]}}'
-all_ran=(CLIENT=success CLIENTE2E=success E2EIMAGES=success KUBEE2E=success KUBEPRODE2E=success KUBEPOLICY=success COMPOSEEXAMPLE=success)
+all_ran=(CLIENT=success CLIENTE2E=success CLIENTE2EREAL=success E2EIMAGES=success KUBEE2E=success KUBEPRODE2E=success KUBEPOLICY=success COMPOSEEXAMPLE=success)
 
 # run <name> <want-exit> <KEY=VAL>... : every job succeeded unless overridden.
 run() {
   local name="$1" want="$2"; shift 2
   local out got
-  out="$(env CLASSIFY=success LINT=success SHELLSUITES=success CLIENT=skipped CLIENTE2E=skipped \
+  out="$(env CLASSIFY=success LINT=success SHELLSUITES=success CLIENT=skipped CLIENTE2E=skipped CLIENTE2EREAL=success \
     TEST=success TESTEXTRAS=success FAILFAST=skipped KUBECHART=skipped \
     E2EIMAGES=skipped KUBEE2E=skipped KUBEPRODE2E=skipped KUBEPOLICY=skipped COMPOSEEXAMPLE=skipped DOCS=success ASSERTIONS=success DIFFCOVERAGE=success \
     MUTANTS=success EVENT=pull_request RUST=true DOCS_ONLY=false FULL_CI=false PR_PROVEN=false \
@@ -165,6 +165,14 @@ else
   failures=$((failures + 1)); echo "FAIL summary lists the e2e jobs the plan did not select"; cat "$tmp"
 fi
 rm -f "$tmp"
+
+# #3062: the browser against a real orchestrator runs for a change of the client, a crate or the framework.
+run "real browser tests failed" 1 CLIENTE2EREAL=failure
+run "real browser tests skipped while the plan needs Rust" 1 CLIENTE2EREAL=skipped
+run "real browser tests skipped while the plan needs the client" 1 PLAN="$plan_client" RUST=false LINT=skipped TEST=skipped CLIENT=success CLIENTE2E=success CLIENTE2EREAL=skipped
+run "real browser tests skipped, the plan needs neither" 0 PLAN="$plan_none" RUST=false LINT=skipped TEST=skipped MUTANTS=skipped DIFFCOVERAGE=skipped CLIENTE2EREAL=skipped
+run "real browser tests skipped on a documentation-only change" 0 DOCS_ONLY=true LINT=skipped TEST=skipped CLIENTE2EREAL=skipped
+run "draft, the real browser tests skipped" 0 "${draft_lane[@]}" CLIENT=success CLIENTE2EREAL=skipped
 
 # The summary names what was selected.
 tmp="$(mktemp)"

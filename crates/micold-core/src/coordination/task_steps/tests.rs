@@ -891,3 +891,201 @@ mod rule {
         assert!(requires_steps(&around));
     }
 }
+
+/// A preset with named flows (#3062, contracts/runner.md, *Report and view*).
+mod named {
+    use super::*;
+
+    fn step_json(id: &str, part: &str, flow: Value) -> Value {
+        json!({"id": id, "name": id, "kind": "prompt", "part": part,
+            "when": {"paths": [], "labels": [], "flow": flow}})
+    }
+
+    fn one(action: &str, column: &str, steps: Vec<Value>) -> Value {
+        json!({"action": action, "column": column, "skipped": null, "steps": steps})
+    }
+
+    fn actions() -> Value {
+        json!([
+            one(
+                "choose-flow",
+                "todo",
+                vec![step_json("choose-flow/1", "default", Value::Null)]
+            ),
+            one(
+                "build",
+                "implement",
+                vec![
+                    step_json("build/1", "default", json!("design")),
+                    step_json("build/2", "default", json!(["bug", "chore"])),
+                ]
+            ),
+            one(
+                "check",
+                "implement",
+                vec![
+                    step_json("check/1", "default", Value::Null),
+                    step_json("check/2", "replace", json!("design")),
+                ]
+            ),
+            one(
+                "open-pr",
+                "implement",
+                vec![step_json("open-pr/1", "default", json!("design"))]
+            ),
+        ])
+    }
+
+    fn named() -> TaskFlow {
+        let mut flow = flow(actions());
+        flow.flows = vec!["bug".into(), "chore".into(), "design".into()];
+        flow
+    }
+
+    fn told(chosen: Option<&str>) -> StepsReport {
+        StepsReport {
+            flow: chosen.map(str::to_owned),
+            ..report("implement", vec![])
+        }
+    }
+
+    fn rounds(clean: u32, changes: u32) -> ReviewRounds {
+        ReviewRounds { clean, changes }
+    }
+
+    #[test]
+    fn a_journal_tells_the_flow_and_the_rounds_and_default_is_no_flow() {
+        let read = changed("passed", |journal| {
+            journal["flow"] = json!("bug");
+            journal["rounds"] = json!({"review/1": {"clean": 1, "changes": 2}});
+        })
+        .unwrap();
+        assert_eq!(read.flow.as_deref(), Some("bug"));
+        assert_eq!(read.rounds["review/1"], rounds(1, 2));
+        assert_eq!(StepsReport::read(&read.write().unwrap()).unwrap(), read);
+        let none = changed("passed", |journal| journal["flow"] = json!("default")).unwrap();
+        assert_eq!((none.flow, none.rounds.len()), (None, 0));
+    }
+
+    #[test]
+    fn before_the_choice_a_step_of_a_named_flow_waits_and_choose_flow_is_missing() {
+        let seen = view(&named(), &context(false), &told(None)).unwrap();
+        assert_eq!((seen.flow.as_deref(), seen.flows), (None, true));
+        let left = StepState::LeftOut {
+            why: LeftOut::NoFlowYet,
+        };
+        for id in ["build/1", "build/2", "check/2", "open-pr/1"] {
+            assert_eq!(step(&seen, id).state, left, "{id}");
+        }
+        assert_eq!(step(&seen, "check/1").state, StepState::NotReached);
+        let missing: Vec<_> = missing(&seen, "shop", "a")
+            .into_iter()
+            .map(|one| (one.id, one.known))
+            .collect();
+        let never = StepKnown::NeverRan;
+        assert_eq!(
+            missing,
+            [
+                ("choose-flow/1".to_owned(), never.clone()),
+                ("check/1".to_owned(), never)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_step_of_another_flow_is_left_out_whatever_its_result_and_never_missing() {
+        let mut told = told(Some("bug"));
+        told.results
+            .insert("check/2".to_owned(), result(StepOutcome::Passed, "a", true));
+        told.results
+            .insert("build/1".to_owned(), result(StepOutcome::Failed, "a", true));
+        let seen = view(&named(), &context(false), &told).unwrap();
+        assert_eq!(seen.flow.as_deref(), Some("bug"));
+        let left = StepState::LeftOut {
+            why: LeftOut::OtherFlow,
+        };
+        for id in ["build/1", "check/2", "open-pr/1"] {
+            assert_eq!(step(&seen, id).state, left, "{id}");
+        }
+        assert_eq!(step(&seen, "build/2").state, StepState::NotReached);
+        assert_eq!(
+            step(&seen, "check/1").state,
+            StepState::NotReached,
+            "the passed step of another flow takes no place"
+        );
+        let ids: Vec<_> = missing(&seen, "shop", "a")
+            .into_iter()
+            .map(|one| one.id)
+            .collect();
+        assert_eq!(ids, ["check/1"]);
+    }
+
+    #[test]
+    fn a_client_gets_no_step_of_another_flow_and_no_action_that_only_others_have() {
+        for (chosen, kept) in [
+            (
+                Some("bug"),
+                vec![("choose-flow", 1), ("build", 1), ("check", 1)],
+            ),
+            (
+                Some("design"),
+                vec![
+                    ("choose-flow", 1),
+                    ("build", 1),
+                    ("check", 2),
+                    ("open-pr", 1),
+                ],
+            ),
+            (None, vec![("choose-flow", 1), ("check", 1)]),
+        ] {
+            let seen = view(&named(), &context(false), &told(chosen)).unwrap();
+            let got: Vec<_> = seen
+                .for_client()
+                .actions
+                .iter()
+                .map(|action| (action.action.clone(), action.steps.len()))
+                .collect();
+            let kept: Vec<_> = kept.iter().map(|(a, n)| ((*a).to_owned(), *n)).collect();
+            assert_eq!(got, kept, "{chosen:?}");
+        }
+    }
+
+    #[test]
+    fn the_card_names_the_flow_and_counts_only_its_steps() {
+        let mut told = told(Some("bug"));
+        told.results.insert(
+            "choose-flow/1".to_owned(),
+            result(StepOutcome::Passed, "a", true),
+        );
+        let short = view(&named(), &context(false), &told).unwrap().short();
+        assert_eq!((short.flow.as_deref(), short.total), (Some("bug"), 3));
+    }
+
+    /// A preset with the one flow keeps its answers, though a project's step may name a flow.
+    #[test]
+    fn a_flow_of_format_1_leaves_no_step_out_for_its_name() {
+        let seen = view(&flow(actions()), &context(false), &told(Some("design"))).unwrap();
+        assert_eq!((seen.flow.as_deref(), seen.flows), (None, false));
+        assert_eq!(step(&seen, "build/2").state, StepState::NotReached);
+    }
+
+    #[test]
+    fn rounds_of_an_earlier_journal_or_start_are_added_once() {
+        let of = |clean, changes| {
+            let mut told = told(Some("bug"));
+            told.rounds = BTreeMap::from([("review/1".to_owned(), rounds(clean, changes))]);
+            view(&named(), &context(false), &told).unwrap()
+        };
+        let first = of(1, 1);
+        let mut anew = of(0, 1);
+        anew.carry_rounds(&first, false);
+        assert_eq!(anew.rounds["review/1"], rounds(1, 2));
+        let mut again = of(1, 1);
+        again.carry_rounds(&anew, true);
+        assert_eq!(again.rounds["review/1"], rounds(2, 2));
+        let mut none = view(&named(), &context(false), &told(Some("bug"))).unwrap();
+        none.carry_rounds(&again, false);
+        assert_eq!(none.rounds["review/1"], rounds(2, 2));
+        assert!(none.for_client().earlier.is_empty());
+    }
+}

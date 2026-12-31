@@ -14,7 +14,9 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
-  use: { baseURL: `http://127.0.0.1:${PORT}`, trace: "retain-on-failure" },
+  // #3286: in CI only a retry is traced. Recording every test, to discard the trace when it passes,
+  // cost WebKit about a third of its run and took the job past its time limit.
+  use: { baseURL: `http://127.0.0.1:${PORT}`, trace: process.env.CI ? "on-first-retry" : "retain-on-failure" },
   webServer: {
     command: `node e2e/serve.mjs dist-mock ${PORT}`,
     url: `http://127.0.0.1:${PORT}/`,

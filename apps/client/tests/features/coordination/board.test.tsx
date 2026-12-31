@@ -999,6 +999,33 @@ describe("the steps of a task (#3061)", () => {
     action("choose-flow", "somewhere", [], { kind: "nothing_to_do" }),
   ];
 
+  it("names the flow of a preset with named flows, on the card and with its review rounds (#3062)", async () => {
+    const { mock, task, push, press } = await mounted();
+    const line = () => screen.getByTestId("task-steps-line-a");
+    const show = (steps: TaskRow["steps"]) => push(task("a", "implement", 0, { unit: "u-a", steps }));
+    const head = { ...HEAD, flow: "bug", flows: true };
+    const standing = { action: "build", step: "build/1", name: "build", stopped: false };
+    await show(head);
+    expect(line()).toHaveTextContent(/bug/);
+    await show({ ...head, standing });
+    expect(line()).toHaveTextContent(/bug/);
+    await show({ ...head, standing: { ...standing, stopped: true } });
+    expect(line()).toHaveTextContent(/bug/);
+    mock.control.setTaskSteps("a", { version: "1.1", steps: { standing: null, actions: ACTIONS, flow: "bug", flows: true, rounds: { review: { clean: 1, changes: 2 } } } });
+    await press("task-steps-a");
+    await act(async () => {});
+    expect(await screen.findByText(/bug.*3/)).toBeTruthy();
+  });
+
+  it("says in the dialog that no flow is chosen yet (#3062)", async () => {
+    const { mock, task, push, press } = await mounted();
+    mock.control.setTaskSteps("a", { version: "1.1", steps: { standing: null, actions: ACTIONS, flows: true } });
+    await push(task("a", "implement", 0, { unit: "u-a", steps: HEAD }));
+    await press("task-steps-a");
+    await act(async () => {});
+    expect(screen.getByText(/No flow is chosen yet\. Its steps follow\./)).toBeTruthy();
+  });
+
   it("says on the card where the flow stands", async () => {
     const { task, push } = await mounted();
     const line = () => screen.getByTestId("task-steps-line-a");

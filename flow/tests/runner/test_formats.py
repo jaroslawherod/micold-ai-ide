@@ -19,7 +19,8 @@ def upgraded(test, number):
     """The task of the example of a format, with the commits that its journal names."""
     folder = BUNDLES / str(number)
     bundle, context = (json.loads((folder / name).read_text(encoding="utf-8")) for name in ["bundle.json", "context.json"])
-    test.assertEqual((bundle["format"], context["format"]), (number, number))
+    # The facts of a task are still in their first format.
+    test.assertEqual((bundle["format"], context["format"]), (number, 1))
     stand = Stand(test, bundle=bundle, **context)
     for name, text in [("vendor/a.txt", "taken in\n"), ("work.txt", "work\n"), ("work.txt", "better\n")]:
         stand.commit(name, text)
@@ -30,7 +31,9 @@ def upgraded(test, number):
 
 class Formats(unittest.TestCase):
     def test_there_is_an_example_of_each(self):
-        self.assertEqual(sorted(path.name for path in BUNDLES.iterdir()), sorted(str(number) for number in range(1, max(combine.FORMAT, runner.FORMAT) + 1)))
+        held = sorted(path.name for path in BUNDLES.iterdir() if path.name.isdigit())
+        newest = max(combine.BUNDLE_FORMAT, runner.FLOW_FORMAT)
+        self.assertEqual(held, sorted(str(number) for number in range(1, newest + 1)))
 
     def test_1_goes_on_to_the_end(self):
         stand = upgraded(self, 1)
@@ -50,6 +53,18 @@ class Formats(unittest.TestCase):
             self.assertEqual(stand.next(), "review/2")
             stand.call("begin", "review/2")
             self.assertEqual(stand.says("verdict", "review/2", "changes"), answer)
+
+    def test_2_goes_on_to_the_end(self):
+        stand = upgraded(self, 2)
+        # A bug of the preset with named flows, with its review in hand for the second time.
+        self.assertEqual(stand.passes(), (["review/1", "open-pr/1"], "wait: report the pull request"))
+        report = stand.call("report")[1]
+        self.assertIn("Flow: bug\n", report)
+        self.assertEqual(stand.read_journal()["rounds"], {"review/1": {"clean": 1, "changes": 1}})
+        stand.call("returned", "red")
+        self.assertEqual(stand.passes()[0], ["on-red/1", "check/1", "review/1"])
+        stand.call("at", "done")
+        self.assertEqual(stand.passes(), (["hand-off/1"], "action done: hand-off"))
 
 
 if __name__ == "__main__":

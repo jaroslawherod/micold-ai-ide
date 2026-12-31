@@ -4273,7 +4273,7 @@ export type ActionState =
 /**
  * Why a step or an action is not gone through.
  */
-export type LeftOut = "fast_path" | "red" | "changes" | "conflict" | "passed_by";
+export type LeftOut = "fast_path" | "red" | "changes" | "conflict" | "passed_by" | "other_flow" | "no_flow_yet";
 /**
  * Where a step stands in its action.
  */
@@ -4320,6 +4320,10 @@ export type ProjectFlow =
        * The commit of the default branch they were read from.
        */
       commit: string;
+      /**
+       * The names of the preset's flows; empty for a preset with the one flow.
+       */
+      flows?: string[];
       /**
        * Whether it has flow files of its own; without them the light preset is the flow.
        */
@@ -7327,6 +7331,10 @@ export interface AccessRefusal {
  */
 export interface TaskStepsRow {
   /**
+   * The task's flow by name, under a preset with named flows, once it is chosen.
+   */
+  flow?: string | null;
+  /**
    * Whether its worker's daemon told them. The rest is empty when not.
    */
   known: boolean;
@@ -8885,6 +8893,20 @@ export interface StepsView {
    */
   actions: ActionView[];
   /**
+   * The task's flow by name, under a preset with named flows; none before it is chosen.
+   */
+  flow?: string | null;
+  /**
+   * Whether the preset has named flows.
+   */
+  flows?: boolean;
+  /**
+   * By review step, its verdicts over all visits and starts of the task.
+   */
+  rounds?: {
+    [k: string]: ReviewRounds;
+  };
+  /**
    * The step in hand, or the one the flow stopped at.
    */
   standing?: Standing | null;
@@ -8981,6 +9003,19 @@ export interface StepCommit {
   repository: string;
 }
 /**
+ * The verdicts of one review.
+ */
+export interface ReviewRounds {
+  /**
+   * Those that asked for changes.
+   */
+  changes: number;
+  /**
+   * Those that found nothing to change.
+   */
+  clean: number;
+}
+/**
  * The step at which a flow stands.
  */
 export interface Standing {
@@ -9027,9 +9062,9 @@ export interface ProjectFlowAction {
  */
 export interface ProjectFlowStep {
   /**
-   * It runs when the task's flow is this one.
+   * It runs when the task's flow is one of these.
    */
-  flow?: string | null;
+  flow?: string[];
   /**
    * Its id in the flow.
    */

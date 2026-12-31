@@ -35,7 +35,11 @@ pub fn run(
     let Some(stored) = stored.filter(|stored| stored.digest == flow.digest) else {
         return Ok(false);
     };
-    let view = view_of(&stored, &report)?;
+    let mut view = view_of(&stored, &report)?;
+    let before = store.last(task).map_err(|error| error.to_string())?;
+    if let Some((digest, began, before)) = before {
+        view.carry_rounds(&before, digest == flow.digest && began == told.0);
+    }
     let written = store.put(task, &flow.digest, told, &view, env.now);
     written.map_err(|error| error.to_string())
 }

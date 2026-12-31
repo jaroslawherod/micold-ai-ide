@@ -105,7 +105,7 @@ def default_step(name):
     """The files of a default step, as `Checkout.folder` gives those of a project."""
     if name not in default_steps():
         return None
-    return {file.name: (file.read_bytes(), False) for file in (FRAMEWORK / "steps" / name).iterdir()}
+    return {file.name: (file.read_bytes(), False) for file in sorted((FRAMEWORK / "steps" / name).iterdir(), key=lambda one: one.name)}
 
 
 def frozen(content, executable):
