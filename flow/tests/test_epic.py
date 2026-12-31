@@ -265,6 +265,14 @@ class Check(Case):
         for line in ("It does 1 and wraps", "starred", "plussed", "numbered", "dotted"):
             self.assertIn(f"\n- {line}\n", said)
 
+    def test_a_rule_or_a_comment_between_two_parts_is_no_line_of_acceptance(self):
+        written = "- It does 1\n\n---\n<!-- a note\nof two lines -->\n* * *\n- It does 2 <!-- and why -->"
+        self.set_plan(section([milestone(1)]).replace("- It does 1", written))
+        self.sealed()
+        self.ran("issues", EPIC)
+        said = self.body(self.tasks()[0])
+        self.assertIn("## Acceptance\n\n- It does 1\n- It does 2\n- Tests: test_1\n", said)
+
     def test_every_fault_stands_in_one_answer(self):
         self.set_plan(section([milestone(1, goal="", tests=[])]))
         code, said = self.call("check", EPIC)

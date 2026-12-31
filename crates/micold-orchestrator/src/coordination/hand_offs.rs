@@ -784,7 +784,7 @@ fn left_open(
     let next =
         "the task stays Done and its worker is closed: see to what is left, for more work with \
                 a new task, and close the issue once nothing is";
-    let body = json!({
+    let mut body = json!({
         "task": task.task.id,
         "title": task.task.title,
         "project": task.task.project,
@@ -794,6 +794,11 @@ fn left_open(
         "unknown": unknown,
         "next": next,
     });
+    // What the report names as left stands here too: [`work_left`] is not sent beside this.
+    let remaining = task.handoff.as_ref().map(|g| g.report.remaining.as_slice());
+    if let Some(left) = remaining.filter(|left| !left.is_empty()) {
+        body["remaining"] = json!(left);
+    }
     let subject = format!("left open: {}", task.task.title);
     said(
         task,
