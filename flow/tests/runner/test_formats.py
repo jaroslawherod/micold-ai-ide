@@ -30,7 +30,8 @@ def upgraded(test, number):
 
 class Formats(unittest.TestCase):
     def test_there_is_an_example_of_each(self):
-        self.assertEqual(sorted(path.name for path in BUNDLES.iterdir()), sorted(str(number) for number in range(1, max(combine.FORMAT, runner.FORMAT) + 1)))
+        held = sorted(path.name for path in BUNDLES.iterdir() if path.name.isdigit())
+        self.assertEqual(held, sorted(str(number) for number in range(1, max(combine.FORMAT, runner.FORMAT) + 1)))
 
     def test_1_goes_on_to_the_end(self):
         stand = upgraded(self, 1)

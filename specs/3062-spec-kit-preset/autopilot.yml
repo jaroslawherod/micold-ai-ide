@@ -9,17 +9,21 @@ labels:
 effort: high
 model: opus
 supervised: false
-worktree_branch: claude/project-thread-ituxf5
+worktree_branch: claude/project-thread-djknn9
 started: 2026-12-31
-phase: tasks
-next_step: "Merge the design PR, then a fresh thread runs milestone M1 (resume)"
-prs: []
+phase: milestone
+next_step: "M1 stage S1 (T001-T025), then S2 (T026-T032), S3 (T033-T037), S4 (T038-T047)"
+prs:
+  - pr: 3320
+    purpose: "Design: spec, plan and tasks"
+    state: merged
+    sha: f66881cd1
 milestones:
   - id: M1
     tasks: T001-T047
     tier: full
     deliverable: "The preset on the board for bugs, chores, features and epics, and what moved from the skill exists once"
-    state: queued
+    state: running
   - id: M2
     tasks: T048-T051
     tier: full
@@ -61,7 +65,7 @@ tasks:
     model: sonnet
     effort: medium
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: doc-set-and-criteria
         status: run
@@ -261,10 +265,7 @@ reviews:
     head: 6e937ec1c5b303b72a6322b8d799d8caf659aa2f
     verdict: "CLEAN: 1 MINOR fixed, prose only"
 declined: []
-handover: |
-  Done: spec, plan, tasks reviewed; design PR opened by the orchestrator.
-  Next: after the design PR merges, a fresh thread runs `/speckit-autopilot resume` and starts milestone M1 (T001-T047, sonnet).
-  Owner-changeable picks of the coordinator session: D12 (design task first), D13 (CI trouble repeated twice, flaky once, code never).
+handover: None.
 escalation: None.
 followups: []
 phase_times:

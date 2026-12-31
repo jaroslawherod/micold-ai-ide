@@ -13,7 +13,7 @@ before US2.
 
 ## Phase 1: Setup
 
-- [ ] T001 Before any change of the framework, record the bundle, index, `show`, `show --json` and `next` answers of a `light` project and of one without files under `flow/tests/bundles/`, and a test in `flow/tests/test_presets.py` (new) that compares byte for byte (FR-001, SC-006)
+- [x] T001 Before any change of the framework, record the bundle, index, `show`, `show --json` and `next` answers of a `light` project and of one without files under `flow/tests/bundles/`, and a test in `flow/tests/test_presets.py` (new) that compares byte for byte (FR-001, SC-006)
 - [ ] T002 [P] Write the stand-in `gh` `crates/micold-orchestrator/tests/support/gh.py` (sends `gh api` to the fake GitHub of the suite, refuses every other call), with the endpoints the helpers need added to the fake
 - [ ] T003 [P] Add the job `client e2e real` to `.github/workflows/ci.yml` (Chromium, changes under `flow/`, `apps/client/`, `crates/`, listed in `ci complete`): the tests of `flow_steps_e2e.rs` and `project_flow_e2e.rs`; cases in `scripts/tests/ci-plan.test.sh`, and `docs/development/ci-pipeline.md`
 
