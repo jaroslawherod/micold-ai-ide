@@ -27,7 +27,9 @@ Wide and at 390 px, light and dark, English and Polish; two windows side by side
 
 ## C. Results at close (2026-12-31, `963900a`)
 
-§A: every row run here passed but `client-e2e-real`, which was run with each milestone and is CI's; counts in
+§A: every row run here passed but `client-e2e-real`, which was run with each milestone, not at
+`963900a`, and is not in CI (its tests are `#[ignore]`: run by hand with `mise run client-e2e-real`). The Playwright row ran in
+Chromium only; Firefox and WebKit are CI's (`client-e2e`); counts in
 [tdd/verification.md](tdd/verification.md).
 
 §B was not walked by eye against a real orchestrator. The card, the dialog **Steps** and **Flow** were looked at in the mock build

@@ -28,7 +28,9 @@ The audit ran inline in the close unit (no subagent), so it was not independent 
 
 No `test-list.md`, so there is no class for each behaviour. Each PR is one commit on `main`: history cannot show the order, so
 `cycle-log.md` is the only evidence (`LIKELY` at best). It records red runs for phases 2 to 6 and for the review fixes, and
-says where there was none (T024 and T028: `TEST_AFTER`; "Without a red run" in phase 4, made up after review round 1).
+says where there was none (T024 and T028: `TEST_AFTER`; "Without a red run" in phase 4, made up after review round 1). Also without a red run:
+T025 (`flow_steps_e2e.rs`) and T027; the two core tests of `coordination/project_flow.rs`, `projectFlow.test.tsx`,
+`protocol/tests/real/projectFlow.test.ts`; `project_flow_e2e.rs` passed on its first run.
 
 ## Deliberate mutants
 
@@ -44,9 +46,9 @@ says where there was none (T024 and T028: `TEST_AFTER`; "Without a red run" in p
 
 | Criterion | Held by |
 |---|---|
-| The card lists each step and its result | `task-steps.spec.ts`, jest of coordination, `flow_steps_e2e.rs` (CI) |
+| The card lists each step and its result | `task-steps.spec.ts`, jest of coordination, `flow_steps_e2e.rs` (by hand, `#[ignore]`, not in CI) |
 | A report is refused while a required step is missing, naming it | `flow_steps.rs`, `judge_report.rs`, core `task_steps` |
-| Settings show the combined flow, layers and errors | `project_flow.rs`, `project-flow.spec.ts`, `project_flow_e2e.rs` (CI) |
+| Settings show the combined flow, layers and errors | `project_flow.rs`, `project-flow.spec.ts`, `project_flow_e2e.rs` (by hand, `#[ignore]`, not in CI) |
 | End to end: a skipped review holds the task in Implement | `flow_steps.rs::a_pull_request_without_its_review_is_refused_until_the_review_passed` |
 
 ## What was not audited
