@@ -869,3 +869,184 @@ async fn auto_start_waits_out_the_quiet_time_and_leaves_a_failed_start_alone() {
     stand.passes(10).await;
     stand.worker_when("it starts again", |w| w.briefed).await;
 }
+
+// ---- offers that no longer hold, and offers that hold nothing new (#3230) ----
+
+/// A quiet time that does not end by itself, and its end.
+const QUIET: &str = "INSERT INTO room_backoff (tenant_id, step, quiet_until) \
+     SELECT tenant_id, 1, 9999999999 FROM queue_tasks LIMIT 1";
+const NOT_QUIET: &str = "DELETE FROM room_backoff";
+
+impl Stand {
+    /// An office with room for one worker.
+    async fn with_room() -> (Self, Office) {
+        let (stand, office) = Stand::with_office().await;
+        stand.places(2);
+        (stand, office)
+    }
+
+    /// `count` offers were made by now, the last of `tasks`; none is read.
+    pub(super) async fn offered(&self, office: &Office, count: usize, tasks: &[&String]) {
+        self.passes(10).await;
+        until("the offer is made", async || {
+            self.announced(office).await.len() >= count
+        })
+        .await;
+        let told = self.announced(office).await;
+        assert_eq!(told.len(), count, "{told:?}");
+        let last: Vec<&String> = told.last().unwrap().iter().collect();
+        assert_eq!(last, tasks);
+    }
+
+    /// Which offers of `office`'s coordinator are withdrawn, oldest first.
+    async fn withdrawn(&self, office: &Office) -> Vec<bool> {
+        let id = office.coordinator.clone();
+        let all = read(self.dir(), move |db| {
+            let store = SqlMessageStore::new(db, TenantId::default());
+            store.list(&id).unwrap()
+        })
+        .await;
+        all.into_iter()
+            .filter(|(m, _)| m.message.event_type.as_deref() == Some(FREE))
+            .map(|(_, s)| s.withdrawn_at.is_some())
+            .collect()
+    }
+
+    /// The room for a worker goes, and comes back.
+    pub(super) async fn room_goes_and_comes(&self, office: &Office) {
+        self.places(1);
+        self.rests(&[office], 1).await;
+        self.places(2);
+        self.rests(&[office], 1).await;
+    }
+}
+
+/// FR-017, US4.9: an offer of which nothing can be started is withdrawn, and does not hold back the
+/// next one.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_offer_without_room_is_withdrawn_and_room_makes_a_new_one() {
+    let (stand, office) = Stand::with_room().await;
+    let task = stand.enqueue(&office, "one").await;
+    stand.offered(&office, 1, &[&task]).await;
+    stand.places(1);
+    stand.rests(&[&office], 1).await;
+    assert_eq!(stand.withdrawn(&office).await, [true]);
+    stand.places(2);
+    stand.rests(&[&office], 1).await;
+    stand.offered(&office, 2, &[&task]).await;
+}
+
+/// FR-015, SC-006, US4.6 and US4.7: what was offered and left unused is not offered again, however
+/// often its room goes and comes; with one more task the offer names all.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unused_offer_is_not_made_again_until_it_has_something_new() {
+    let (stand, office) = Stand::with_room().await;
+    let one = stand.enqueue(&office, "one").await;
+    stand.told_of(&office, 1, &[&one]).await;
+    for _ in 0..10 {
+        stand.room_goes_and_comes(&office).await;
+    }
+    assert_eq!(stand.announced(&office).await.len(), 1);
+    let two = stand.enqueue(&office, "two").await;
+    stand.told_of(&office, 2, &[&one, &two]).await;
+}
+
+/// FR-017: an offer is judged in a quiet time too: with every task cancelled it is withdrawn.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_offer_of_cancelled_tasks_is_withdrawn_in_a_quiet_time() {
+    let (stand, office) = Stand::with_room().await;
+    let task = stand.enqueue(&office, "one").await;
+    stand.offered(&office, 1, &[&task]).await;
+    stand.sql(QUIET).await;
+    let args = json!({"task": task});
+    stand.call(&office, "cancel_task", args).await.unwrap();
+    stand.rests(&[&office], 1).await;
+    assert_eq!(stand.withdrawn(&office).await, [true]);
+}
+
+/// FR-015: an acknowledgement while the room is unknown covers nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_offer_read_in_a_quiet_time_is_made_again() {
+    let (stand, office) = Stand::with_room().await;
+    let task = stand.enqueue(&office, "one").await;
+    stand.offered(&office, 1, &[&task]).await;
+    stand.sql(QUIET).await;
+    stand.rests(&[&office], 1).await;
+    assert_eq!(stand.withdrawn(&office).await, [false]);
+    stand.all_read().await;
+    stand.sql(NOT_QUIET).await;
+    stand.room_goes_and_comes(&office).await;
+    stand.offered(&office, 2, &[&task]).await;
+}
+
+/// Research R10: a task that was put on hold and released in a quiet time is offered again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_held_and_released_in_a_quiet_time_is_offered_again() {
+    let (stand, office) = Stand::with_room().await;
+    let task = stand.enqueue(&office, "one").await;
+    stand.told_of(&office, 1, &[&task]).await;
+    stand.sql(QUIET).await;
+    let args = json!({"task": task});
+    stand
+        .call(&office, "hold_task", args.clone())
+        .await
+        .unwrap();
+    stand.rests(&[&office], 1).await;
+    stand.call(&office, "resume_task", args).await.unwrap();
+    stand.rests(&[&office], 1).await;
+    stand.sql(NOT_QUIET).await;
+    stand.rests(&[&office], 1).await;
+    stand.offered(&office, 2, &[&task]).await;
+}
+
+/// A transition of capacity leaves an offer alone that still holds: with pods only the look judges it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_offer_outlives_a_transition_of_capacity() {
+    let (stand, office) = Stand::with_room().await;
+    let task = stand.enqueue(&office, "one").await;
+    stand.offered(&office, 1, &[&task]).await;
+    stand
+        .sql(
+            "INSERT INTO capacity_versions (tenant_id, version) \
+             SELECT tenant_id, 1 FROM queue_tasks LIMIT 1 \
+             ON CONFLICT (tenant_id) DO UPDATE SET version = capacity_versions.version + 1",
+        )
+        .await;
+    // The watch of the board ticks every 2 s.
+    stand.rests(&[&office], 1).await;
+    assert_eq!(stand.withdrawn(&office).await, [false]);
+}
+
+/// FR-015, US4.8: after the coordinator started a task, what is left of an offer is news again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_started_task_makes_the_rest_of_an_offer_news_again() {
+    let (stand, office) = Stand::with_room().await;
+    let one = stand.enqueue(&office, "one").await;
+    stand.offered(&office, 1, &[&one]).await;
+    stand.all_read().await;
+    let two = stand.enqueue(&office, "two").await;
+    stand.offered(&office, 2, &[&one, &two]).await;
+    stand.all_read().await;
+    stand.start_task(&office, &one).await.unwrap();
+    // A look without room, then one with room again.
+    stand.rests(&[&office], 1).await;
+    stand.places(3);
+    stand.rests(&[&office], 1).await;
+    stand.offered(&office, 3, &[&two]).await;
+}
+
+/// FR-015, US4.8: after the coordinator was refused a start, an offer it read is made again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_start_makes_an_offer_news_again() {
+    let (stand, office) = Stand::with_room().await;
+    let task = stand.enqueue(&office, "one").await;
+    stand.offered(&office, 1, &[&task]).await;
+    stand.all_read().await;
+    stand.places(1);
+    let refused = stand.start_task(&office, &task).await.unwrap_err();
+    assert_eq!(refused.code, "no_capacity");
+    stand.rests(&[&office], 1).await;
+    stand.places(2);
+    stand.rests(&[&office], 1).await;
+    stand.offered(&office, 2, &[&task]).await;
+}

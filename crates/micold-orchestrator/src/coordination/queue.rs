@@ -12,7 +12,9 @@ use micold_core::coordination::board::{
 };
 use micold_core::coordination::coordinator::CoordinatorRecord;
 use micold_core::coordination::message::{pointer_text, MessageKind, MessageStore};
-use micold_core::coordination::queue::{capacity_free_for, Candidate, StartRefusal, Task};
+use micold_core::coordination::queue::{
+    capacity_free_for, covered, judge, Candidate, Looked, Room, StartRefusal, Task,
+};
 use micold_core::coordination::settings::InForce;
 use micold_core::coordination::task_flow::ContextIssue;
 use micold_core::coordination::task_steps::StepsView;
@@ -29,11 +31,12 @@ use micold_core::platform::protocol::messages::{CoordinatorCallError, TaskFlowRe
 use micold_daemon::trackers::github_http::HttpGh;
 use serde_json::{json, Value};
 
-use super::beside_store::LastStart;
-use super::board::{advance, advance_seen, change, judged, Projects};
+use super::announce::{offer, open_offers};
+use super::beside_store::{Beside, LastStart};
+use super::board::{advance, advance_seen, change, change_beside, judged, Projects};
 use super::flow_source::{Repository, Unread};
 use super::holds::OrderedBy;
-use super::messages::{store_event, MessageEnv, Pointer};
+use super::messages::{MessageEnv, Pointer};
 use super::operations::enqueue_task::{self, NewTask};
 use super::operations::record_steps;
 use super::operations::start_task::unclaim;
@@ -576,17 +579,115 @@ pub fn settle(env: &QueueEnv<'_>) -> Result<Vec<Pointer>, CoordinatorCallError> 
     advance(env, &Projects::default())
 }
 
+/// Takes back the offers of room made to `running` of which no task can be started any more (#3230
+/// FR-017), where no worker has a pod of its own, and marks each such coordinator as refused for
+/// capacity again. Room for a task is `slot_free` and a host that takes its project; while a daemon
+/// may still link, missing room is unknown and withdraws nothing. The pointers to type, and whether
+/// an offer was withdrawn.
+pub fn withdraw_offers(
+    env: &QueueEnv<'_>,
+    running: &[String],
+    slot_free: bool,
+) -> Result<(Vec<Pointer>, bool), CoordinatorCallError> {
+    let mut open = Vec::new();
+    for coordinator in running {
+        open.extend(open_offers(env, coordinator)?);
+    }
+    let mut rows = env.queue.offers().rows().map_err(internal)?;
+    rows.retain(|row| running.contains(&row.coordinator));
+    if open.is_empty() && rows.is_empty() {
+        return Ok((Vec::new(), false));
+    }
+    let loaded = loaded(env)?;
+    let units = env.units.units().map_err(internal)?;
+    let tasks: Vec<Looked<'_>> = loaded
+        .tasks
+        .iter()
+        .map(|t| Looked {
+            task: &t.task,
+            fast_path: t.fast_path,
+            failed: t.held,
+            auto: false,
+            told: t.told_at.is_some(),
+        })
+        .collect();
+    let late = env.queue.may_still_link(env.now);
+    let room = |task: &Task| {
+        let takes = || env.queue.host_room_for(&task.project, &units);
+        if slot_free && takes().unwrap_or(true) {
+            Room::Free
+        } else if late {
+            Room::Unknown
+        } else {
+            Room::Full
+        }
+    };
+    let judged = judge(&loaded.board, &tasks, &open, &rows, &room);
+    for offer in &open {
+        if judged.withdrawn.contains(&offer.message) {
+            env.queue
+                .mark_capacity_refused(&offer.coordinator, env.now)
+                .map_err(internal)?;
+        }
+    }
+    let withdrew = !judged.withdrawn.is_empty();
+    let beside = Beside {
+        offers: judged,
+        ..Beside::default()
+    };
+    if beside.is_empty() {
+        return Ok((Vec::new(), false));
+    }
+    Ok((keep(env, &beside)?, withdrew))
+}
+
+/// [`withdraw_offers`], and the offer anew to each coordinator whose last one is withdrawn, once one
+/// of its tasks can be started again: a release from hold is no transition of capacity. Only where
+/// no worker has a pod of its own.
+pub fn judge_offers(
+    env: &QueueEnv<'_>,
+    running: &[String],
+    slot_free: bool,
+) -> Result<(Vec<Pointer>, bool), CoordinatorCallError> {
+    let (mut pointers, withdrew) = withdraw_offers(env, running, slot_free)?;
+    let mut gone = Vec::new();
+    for coordinator in running {
+        let all = env.messages.list(coordinator).map_err(internal)?;
+        let last = all
+            .iter()
+            .filter(|(m, _)| {
+                m.message.event_type.as_deref() == Some(CoordinatorEvent::CapacityFree.as_str())
+            })
+            .max_by_key(|(m, _)| m.seq);
+        if last.is_some_and(|(_, state)| state.withdrawn_at.is_some()) {
+            gone.push(coordinator.clone());
+        }
+    }
+    if !gone.is_empty() {
+        pointers.extend(emit_capacity_free(env, &gone, slot_free)?);
+    }
+    Ok((pointers, withdrew))
+}
+
+/// Stores `beside` with the board, and the pointers that come of it.
+fn keep(env: &QueueEnv<'_>, beside: &Beside) -> Result<Vec<Pointer>, CoordinatorCallError> {
+    let stored = change_beside(env, &Projects::default(), None, beside, None, |_| ())?;
+    Ok(stored.map(|((), pointers)| pointers).unwrap_or_default())
+}
+
 /// Send `capacity_free` to each of `running` (the coordinators whose runtime is `running`, FR-068)
 /// with a startable task (FR-062), only while `slot_free` (some daemon passes the start gate
 /// `start_task` meets): keyed by the capacity version as that coordinator counts it, and not while an
 /// earlier one of it is unacknowledged, and only to one refused for capacity (#2883). Names no daemon.
+/// First [`withdraw_offers`]; a list that an acknowledged offer covered is not sent again (#3230).
 pub fn emit_capacity_free(
     env: &QueueEnv<'_>,
     running: &[String],
     slot_free: bool,
 ) -> Result<Vec<Pointer>, CoordinatorCallError> {
+    let (mut pointers, _) = withdraw_offers(env, running, slot_free)?;
     if !slot_free {
-        return Ok(Vec::new());
+        return Ok(pointers);
     }
     let loaded = loaded(env)?;
     // One that waits for its coordinator, as it was not ready or its start failed, waits for no place.
@@ -605,7 +706,7 @@ pub fn emit_capacity_free(
         .cloned()
         .collect();
     let units = env.units.units().map_err(internal)?;
-    let mut pointers = Vec::new();
+    let offers = env.queue.offers().rows().map_err(internal)?;
     for (coordinator, list) in capacity_free_for(&waiting, &loaded.board, &tasks) {
         // Room on a host that cannot take the project is none: the start would be refused again, and
         // two such coordinators would wake each other without end (#2937).
@@ -615,35 +716,36 @@ pub fn emit_capacity_free(
         if !list.iter().any(room) {
             continue;
         }
+        if covered(&offers, &coordinator, &list) {
+            continue;
+        }
         let version = capacity.of(&coordinator);
-        let key = format!(
+        let mut key = format!(
             "{}:{coordinator}:v{version}",
             CoordinatorEvent::CapacityFree.as_str()
         );
+        let messages = env.messages.list(&coordinator).map_err(internal)?;
+        // A withdrawn one counts as never sent, so its version is used anew.
+        let again = format!("{key}:w");
+        let withdrawn = messages.iter().filter(|(m, s)| {
+            s.withdrawn_at.is_some()
+                && (m.message.request_id == key || m.message.request_id.starts_with(&again))
+        });
+        match withdrawn.count() {
+            0 => {}
+            n => key = format!("{again}{n}"),
+        }
         // Not told: one is still unread, or this version was used, and it stays marked.
-        let untold = env
-            .messages
-            .list(&coordinator)
-            .map_err(internal)?
-            .iter()
-            .any(|(m, s)| {
-                m.message.request_id == key
-                    || m.message.event_type.as_deref()
-                        == Some(CoordinatorEvent::CapacityFree.as_str())
-                        && s.acked_at.is_none()
-            });
+        let untold = messages.iter().any(|(m, s)| {
+            m.message.request_id == key
+                || m.message.event_type.as_deref() == Some(CoordinatorEvent::CapacityFree.as_str())
+                    && s.acked_at.is_none()
+                    && s.withdrawn_at.is_none()
+        });
         if untold {
             continue;
         }
-        let body = json!({ "tasks": list }).to_string();
-        pointers.extend(store_event(
-            &env.message_env(),
-            &coordinator,
-            &key,
-            CoordinatorEvent::CapacityFree,
-            "capacity free: you can start a queued task",
-            &body,
-        )?);
+        pointers.extend(keep(env, &offer(&coordinator, &key, &list))?);
         env.queue
             .clear_capacity_refused(&coordinator)
             .map_err(internal)?;
@@ -810,14 +912,18 @@ pub(crate) fn capacity_changed(
     slot_free: bool,
 ) {
     let env = coordination.queue_env();
-    let slot_free = slot_free && !own_pods(coordination);
     let run = || -> Result<Vec<Pointer>, CoordinatorCallError> {
         if bump {
             env.queue.bump_capacity().map_err(internal)?;
         }
         let pointers = advance(&env, &Projects::read(coordination))?;
-        let free = running_coordinators(coordination)
-            .and_then(|running| emit_capacity_free(&env, &running, slot_free));
+        // Where workers get pods, only the look of `announce` judges and makes offers.
+        let free = if own_pods(coordination) {
+            Ok(Vec::new())
+        } else {
+            running_coordinators(coordination)
+                .and_then(|running| emit_capacity_free(&env, &running, slot_free))
+        };
         judged(&env, free, pointers).map(|(free, mut pointers)| {
             pointers.extend(free);
             pointers
@@ -1050,6 +1156,28 @@ pub(crate) fn board_tick(
     handle.spawn_blocking(move || super::merge_gate::run_tokens(&merging));
     let settling = std::sync::Arc::clone(coordination);
     handle.spawn_blocking(move || super::hand_offs::settle(&settling));
+    // What no longer holds is taken back at every look, not only when something changed.
+    if !own_pods(coordination) {
+        let env = coordination.queue_env();
+        let taken = running_coordinators(coordination)
+            .and_then(|running| judge_offers(&env, &running, slot_free));
+        match taken {
+            Ok((pointers, withdrew)) => {
+                if withdrew || !pointers.is_empty() {
+                    coordination.messages_changed();
+                }
+                super::coordinator_calls::deliver_or_park(
+                    coordination,
+                    directory,
+                    handle,
+                    &pointers,
+                );
+            }
+            Err(error) => {
+                tracing::warn!(code = %error.code, "queue: offers not judged: {}", error.message);
+            }
+        }
+    }
     let Ok(now) = coordination.queue.capacity() else {
         return seen;
     };
@@ -1059,7 +1187,9 @@ pub(crate) fn board_tick(
     if *before == now {
         return seen;
     }
-    let slot_free = slot_free && !own_pods(coordination);
+    if own_pods(coordination) {
+        return Some(now);
+    }
     let env = coordination.queue_env();
     let told = running_coordinators(coordination).and_then(|running| {
         let news: Vec<String> = running
