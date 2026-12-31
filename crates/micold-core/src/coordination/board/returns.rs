@@ -838,6 +838,24 @@ impl World {
         }
     }
 
+    /// The items of each project get a low limit of failed attempts.
+    pub(super) fn with_low_bounces(mut self, rng: &mut Rng) -> Self {
+        for project in [A, B] {
+            self.draw_bounces(rng, project);
+        }
+        self
+    }
+
+    /// The limit of failed attempts of the items of `project`, drawn anew.
+    fn draw_bounces(&mut self, rng: &mut Rng, project: &str) {
+        let limit = 1 + u32::try_from(rng.below(3)).unwrap();
+        for item in &mut self.board.items {
+            if item.project == project {
+                item.max_ci_bounces = limit;
+            }
+        }
+    }
+
     /// Holds, marks and host room come in too (#2956).
     pub(super) fn with_orders(mut self, rng: &mut Rng) -> Self {
         self.orders = 12;
@@ -1268,6 +1286,7 @@ impl World {
             if lower && rng.below(20) == 0 {
                 let project = [A, B][rng.below(2)];
                 *self.board.limits.get_mut(project).unwrap() = small(rng);
+                self.draw_bounces(rng, project);
             }
         }
         panic!("no end: {:#?}", self.board);
@@ -1287,7 +1306,6 @@ pub(super) fn small(rng: &mut Rng) -> Limits {
         ci: one(),
         review_ship: one(),
         return_overflow: one() - 1,
-        max_ci_bounces: one(),
         ..Limits::default()
     }
 }
@@ -1305,7 +1323,9 @@ pub(super) fn seeds(count: u64, body: impl Fn(&mut Rng) + std::panic::RefUnwindS
 fn no_generated_board_locks_up() {
     seeds(1_500, |rng| {
         let count = 3 + rng.below(10);
-        World::new(rng, count, small).run(rng, true);
+        World::new(rng, count, small)
+            .with_low_bounces(rng)
+            .run(rng, true);
     });
 }
 
@@ -1315,6 +1335,7 @@ fn a_dead_worker_keeps_no_board_from_its_end() {
     seeds(700, |rng| {
         let count = 3 + rng.below(8);
         World::new(rng, count, small)
+            .with_low_bounces(rng)
             .with_orders(rng)
             .with_deaths()
             .run(rng, false);

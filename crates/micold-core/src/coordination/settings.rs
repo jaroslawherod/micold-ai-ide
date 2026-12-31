@@ -4,6 +4,8 @@
 
 pub mod approval;
 
+use std::ops::RangeInclusive;
+
 // Part of the platform, which carries them on the wire and may not import them from here.
 pub use crate::platform::setting_wire::{
     Approval, CoordinatorSetting, Source, TaskSetting, MAX_CI_BOUNCES, MAX_WAITING_IN_PLAN,
@@ -79,13 +81,24 @@ pub struct PaceInForce {
 
 impl PaceInForce {
     /// These values with the overrides of one task: only `max_ci_bounces` has that level.
-    pub fn with_task(self, _task: &TaskSettings) -> Self {
+    pub fn with_task(mut self, task: &TaskSettings) -> Self {
+        if let Some(value) = task.max_ci_bounces {
+            self.max_ci_bounces = InForce {
+                value,
+                source: Source::Task,
+            };
+        }
         self
     }
 
     /// The values alone.
     pub fn values(&self) -> Pace {
-        Pace::default()
+        Pace {
+            max_ci_bounces: self.max_ci_bounces.value,
+            review_reminder_hours: self.review_reminder_hours.value,
+            auto_start: self.auto_start.value,
+            max_waiting_in_plan: self.max_waiting_in_plan.value,
+        }
     }
 }
 
@@ -104,14 +117,24 @@ impl CoordinatorSettings {
         };
         let mut unreadable = Vec::new();
         for (setting, value) in rows {
-            if setting == "approval" {
-                let read = Approval::parse(value);
-                if read.is_none() {
+            match CoordinatorSetting::parse(setting, value) {
+                Some(CoordinatorSetting::Approval(value)) => settings.approval = Some(value),
+                Some(CoordinatorSetting::MaxCiBounces(value)) => {
+                    settings.max_ci_bounces = Some(value);
+                }
+                Some(CoordinatorSetting::AutoStart(value)) => settings.auto_start = Some(value),
+                Some(CoordinatorSetting::MaxWaitingInPlan(value)) => {
+                    settings.max_waiting_in_plan = Some(value);
+                }
+                Some(CoordinatorSetting::ReviewReminderHours(value)) => {
+                    settings.review_reminder_hours = Some(value);
+                }
+                None => {
+                    if setting == "approval" {
+                        settings.approval = Some(Approval::default());
+                    }
                     unreadable.push(setting);
                 }
-                settings.approval = Some(read.unwrap_or_default());
-            } else {
-                unreadable.push(setting);
             }
         }
         (settings, unreadable)
@@ -121,16 +144,49 @@ impl CoordinatorSettings {
     /// else the `installation`'s.
     pub fn pace(
         &self,
-        _identity: &str,
-        _project: Option<&KanbanOverride>,
-        _installation: &Pace,
+        identity: &str,
+        project: Option<&KanbanOverride>,
+        installation: &Pace,
     ) -> PaceInForce {
-        let of = Pace::default();
+        let rules = project.map(|own| &own.rules);
+        // A value the project wrote outside its range does not hold there.
+        let number = |written: Option<i64>, range: RangeInclusive<u32>| {
+            written
+                .and_then(|written| u32::try_from(written).ok())
+                .filter(|written| range.contains(written))
+                .map(|written| (identity, written))
+        };
         PaceInForce {
-            max_ci_bounces: resolve(None, None, None, of.max_ci_bounces),
-            auto_start: resolve(None, None, None, of.auto_start),
-            max_waiting_in_plan: resolve(None, None, None, of.max_waiting_in_plan),
-            review_reminder_hours: resolve(None, None, None, of.review_reminder_hours),
+            max_ci_bounces: resolve(
+                None,
+                self.max_ci_bounces,
+                number(rules.and_then(|r| r.max_ci_bounces), MAX_CI_BOUNCES),
+                installation.max_ci_bounces,
+            ),
+            auto_start: resolve(
+                None,
+                self.auto_start,
+                rules.and_then(|r| r.auto_start).map(|on| (identity, on)),
+                installation.auto_start,
+            ),
+            max_waiting_in_plan: resolve(
+                None,
+                self.max_waiting_in_plan,
+                number(
+                    rules.and_then(|r| r.max_waiting_in_plan),
+                    MAX_WAITING_IN_PLAN,
+                ),
+                installation.max_waiting_in_plan,
+            ),
+            review_reminder_hours: resolve(
+                None,
+                self.review_reminder_hours,
+                number(
+                    rules.and_then(|r| r.review_reminder_hours),
+                    REVIEW_REMINDER_HOURS,
+                ),
+                installation.review_reminder_hours,
+            ),
         }
     }
 }
@@ -175,7 +231,13 @@ impl TaskSettings {
                         required_unreadable = true;
                     }
                 },
-                _ => unreadable.push(setting),
+                _ => match TaskSetting::parse(setting, value) {
+                    Some(TaskSetting::MaxCiBounces(value)) => {
+                        settings.max_ci_bounces = Some(value);
+                    }
+                    // The approval is stored in the two rows above, not under its own name.
+                    Some(TaskSetting::Approval(_)) | None => unreadable.push(setting),
+                },
             }
         }
         if required_unreadable {

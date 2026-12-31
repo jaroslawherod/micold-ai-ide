@@ -586,26 +586,25 @@ pub fn waiting_in_plan(board: &Board, project: &str) -> u32 {
     u32::try_from(waiting).unwrap_or(u32::MAX)
 }
 
-/// The phase that `c` enters when auto-start starts it, or `None` when it does not: its project has
-/// `auto_start`, its coordinator is one of `running_coordinators`, it is not passed over, does not run first (then
-/// [`first_start_pick`] takes it), [`start_check`]
-/// admits it, and fewer than `max_waiting_in_plan` items of the project wait in PLAN for IMPLEMENT
-/// (a fast-path task skips that count).
+/// The phase that `c` enters when auto-start starts it, or `None` when it does not: it has
+/// `auto_start`, its coordinator is one of `running_coordinators`, it is not passed over, does not
+/// run first (then [`first_start_pick`] takes it), [`start_check`] admits it, and fewer than its
+/// `max_waiting_in_plan` items of the project, of every coordinator, wait in PLAN for IMPLEMENT (a
+/// fast-path task skips that count).
 pub fn auto_start_target(
     running_coordinators: &[String],
     board: &Board,
     c: &Candidate<'_>,
 ) -> Option<Phase> {
     let t = c.task;
-    let rules = board.limits.get(&t.project).cloned().unwrap_or_default();
     if c.passed_over
         || runs_first(board, &t.id)
-        || !rules.auto_start
+        || !c.auto_start
         || !running_coordinators.contains(&t.coordinator)
     {
         return None;
     }
-    if !c.fast_path && waiting_in_plan(board, &t.project) >= rules.max_waiting_in_plan {
+    if !c.fast_path && waiting_in_plan(board, &t.project) >= c.max_waiting_in_plan {
         return None;
     }
     let selection = std::slice::from_ref(&t.project);
@@ -704,7 +703,7 @@ pub fn reorder(tasks: &[Task], task: &str, position: usize) -> Option<Vec<(Strin
 mod tests {
     use super::*;
     use crate::coordination::board::{
-        BlockCause, FirstMark, ItemState, Limits, MoveCause, Open, Slot, Want,
+        BlockCause, FirstMark, ItemState, Limits, MoveCause, Open, Pace, Slot, Want,
     };
 
     fn task(id: &str, state: TaskState) -> Task {
@@ -833,13 +832,6 @@ mod tests {
         }
     }
 
-    fn on_rules() -> Limits {
-        Limits {
-            auto_start: true,
-            ..Limits::default()
-        }
-    }
-
     fn pick(board: &Board, tasks: &[Task], held: &[&str]) -> Option<String> {
         let c: Vec<Candidate<'_>> = tasks
             .iter()
@@ -849,7 +841,7 @@ mod tests {
                 fast_path: false,
                 created_at: i64::try_from(i).unwrap(),
                 passed_over: held.contains(&t.id.as_str()),
-                auto_start: false,
+                auto_start: true,
                 max_waiting_in_plan: 1,
             })
             .collect();
@@ -927,13 +919,13 @@ mod tests {
             at(task("late", TaskState::Queued), 1),
             at(task("first", TaskState::Queued), 0),
         ];
-        let board = auto_board(&tasks, 0, on_rules());
+        let board = auto_board(&tasks, 0, Limits::default());
         assert_eq!(pick(&board, &tasks, &[]).as_deref(), Some("first"));
         let tie = [
             at(task("b", TaskState::Queued), 0),
             at(task("a", TaskState::Queued), 0),
         ];
-        let board = auto_board(&tie, 0, on_rules());
+        let board = auto_board(&tie, 0, Limits::default());
         assert_eq!(
             pick(&board, &tie, &[]).as_deref(),
             Some("b"),
@@ -945,16 +937,10 @@ mod tests {
     fn auto_start_is_off_by_default_and_skips_other_coordinators() {
         let tasks = [task("t", TaskState::Queued)];
         let board = auto_board(&tasks, 0, Limits::default());
-        assert_eq!(pick(&board, &tasks, &[]), None);
-        let board = auto_board(&tasks, 0, on_rules());
-        let c = [Candidate {
-            task: &tasks[0],
-            fast_path: false,
-            created_at: 0,
-            passed_over: false,
-            auto_start: false,
-            max_waiting_in_plan: 1,
-        }];
+        let off = Pace::default();
+        let c = paced(&tasks, |_| (off.auto_start, off.max_waiting_in_plan), false);
+        assert_eq!(auto_start_pick(&sel(&["c1"]), &board, &c), None);
+        let c = paced(&tasks, |_| (true, 1), false);
         assert_eq!(auto_start_pick(&sel(&["c2"]), &board, &c), None);
         assert_eq!(auto_start_pick(&[], &board, &c), None);
     }
@@ -966,9 +952,9 @@ mod tests {
             at(after(task("waits", TaskState::Queued), "held"), 1),
             at(task("ok", TaskState::Queued), 2),
         ];
-        let board = auto_board(&tasks, 0, on_rules());
+        let board = auto_board(&tasks, 0, Limits::default());
         assert_eq!(pick(&board, &tasks, &["held"]).as_deref(), Some("ok"));
-        let mut blocked = auto_board(&tasks, 0, on_rules());
+        let mut blocked = auto_board(&tasks, 0, Limits::default());
         if let ItemState::Open(o) = &mut blocked.items[0].state {
             o.blocks.insert(BlockCause::Dependency);
         }
@@ -980,18 +966,16 @@ mod tests {
         let tasks = [task("t", TaskState::Queued)];
         let full = Limits {
             plan: 1,
-            ..on_rules()
+            ..Limits::default()
         };
-        let board = auto_board(
-            &tasks,
-            1,
-            Limits {
-                max_waiting_in_plan: 5,
-                ..full
-            },
+        let board = auto_board(&tasks, 1, full);
+        let c = paced(&tasks, |_| (true, 5), false);
+        assert_eq!(
+            auto_start_pick(&sel(&["c1"]), &board, &c),
+            None,
+            "PLAN is full"
         );
-        assert_eq!(pick(&board, &tasks, &[]), None, "PLAN is full");
-        let mut capped = auto_board(&tasks, 0, on_rules());
+        let mut capped = auto_board(&tasks, 0, Limits::default());
         capped.global_cap = 0;
         assert_eq!(pick(&capped, &tasks, &[]), None, "global cap");
     }
@@ -999,38 +983,23 @@ mod tests {
     #[test]
     fn auto_start_waits_while_the_plan_wait_cap_is_reached() {
         let tasks = [task("t", TaskState::Queued)];
-        let rules = |n| Limits {
-            max_waiting_in_plan: n,
-            ..on_rules()
+        let pick = |waiting, cap| {
+            let board = auto_board(&tasks, waiting, Limits::default());
+            let c = paced(&tasks, |_| (true, cap), false);
+            auto_start_pick(&sel(&["c1"]), &board, &c).map(|p| p.task)
         };
-        assert_eq!(waiting_in_plan(&auto_board(&tasks, 1, rules(1)), "a"), 1);
-        assert_eq!(pick(&auto_board(&tasks, 1, rules(1)), &tasks, &[]), None);
-        assert_eq!(
-            pick(&auto_board(&tasks, 1, rules(3)), &tasks, &[]).as_deref(),
-            Some("t")
-        );
-        assert_eq!(pick(&auto_board(&tasks, 3, rules(3)), &tasks, &[]), None);
+        let board = auto_board(&tasks, 1, Limits::default());
+        assert_eq!(waiting_in_plan(&board, "a"), 1);
+        assert_eq!(pick(1, 1), None);
+        assert_eq!(pick(1, 3).as_deref(), Some("t"));
+        assert_eq!(pick(3, 3), None);
     }
 
     #[test]
     fn auto_start_of_a_fast_path_task_skips_the_wait_cap_and_enters_implement() {
         let tasks = [task("t", TaskState::Queued)];
-        let board = auto_board(
-            &tasks,
-            1,
-            Limits {
-                max_waiting_in_plan: 1,
-                ..on_rules()
-            },
-        );
-        let c = [Candidate {
-            task: &tasks[0],
-            fast_path: true,
-            created_at: 0,
-            passed_over: false,
-            auto_start: false,
-            max_waiting_in_plan: 1,
-        }];
+        let board = auto_board(&tasks, 1, Limits::default());
+        let c = paced(&tasks, |_| (true, 1), true);
         let got = auto_start_pick(&sel(&["c1"]), &board, &c).expect("a pick");
         assert_eq!((got.task.as_str(), got.target), ("t", Phase::Implement));
     }
@@ -1136,7 +1105,7 @@ mod tests {
             at(task(id, TaskState::Queued), u32::try_from(i).unwrap())
         };
         let tasks: Vec<Task> = marks.iter().enumerate().map(named).collect();
-        let mut board = auto_board(&tasks, 0, on_rules());
+        let mut board = auto_board(&tasks, 0, Limits::default());
         for (item, (_, order)) in board.items.iter_mut().zip(marks) {
             item.first = (*order > 0).then_some(FirstMark { order: *order });
         }
@@ -1150,12 +1119,6 @@ mod tests {
     #[test]
     fn the_first_task_marked_last_starts_without_auto_start_and_without_the_cap() {
         let (_, mut board) = first_board(&[("a", 0), ("b", 1), ("c", 2)]);
-        let rules = Limits {
-            auto_start: false,
-            max_waiting_in_plan: 0,
-            ..Limits::default()
-        };
-        board.limits.insert("a".to_owned(), rules);
         assert_eq!(first_pick(&board).as_deref(), Some("c"));
         assert_eq!(
             first_start_pick(&[], &board),
@@ -1208,7 +1171,7 @@ mod tests {
         assert_eq!(pick(&board, &tasks, &[]).as_deref(), Some("a"));
         let one = Limits {
             plan: 1,
-            ..on_rules()
+            ..Limits::default()
         };
         board.limits.insert("a".to_owned(), one);
         assert_eq!(named(&board), [""; 0], "the only place is kept");

@@ -8,19 +8,19 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::board::Phase;
+use crate::platform::setting_wire::{MAX_CI_BOUNCES, MAX_WAITING_IN_PLAN, REVIEW_REMINDER_HOURS};
 
 /// How long an item in CI may have no check at all before the coordinator is told, in seconds
 /// (FR-018).
 pub const NO_CHECKS_AFTER_SECS: i64 = 600;
 
-const LIMIT: RangeInclusive<i64> = 1..=100;
-const GLOBAL_CAP: RangeInclusive<i64> = 1..=1000;
-const RETURN_OVERFLOW: RangeInclusive<i64> = 0..=10;
-const MAX_CI_BOUNCES: RangeInclusive<i64> = 1..=20;
-const REVIEW_REMINDER_HOURS: RangeInclusive<i64> = 1..=720;
+const LIMIT: RangeInclusive<u32> = 1..=100;
+const GLOBAL_CAP: RangeInclusive<u32> = 1..=1000;
+const RETURN_OVERFLOW: RangeInclusive<u32> = 0..=10;
 const LABEL_CHARS: RangeInclusive<usize> = 1..=50;
 
-/// The limits and rules that hold in one project.
+/// The limits and rules of one project's board; the values a coordinator may set for itself are in
+/// [`Pace`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[schemars(rename = "KanbanLimits")]
 pub struct Limits {
@@ -32,20 +32,12 @@ pub struct Limits {
     pub ci: u32,
     /// The most items in REVIEW/SHIP.
     pub review_ship: u32,
-    /// How often failed checks return an item before a user is asked.
-    pub max_ci_bounces: u32,
     /// How far returning items may pass the limit of IMPLEMENT.
     pub return_overflow: u32,
-    /// Hours in REVIEW/SHIP after which the user is reminded.
-    pub review_reminder_hours: u32,
     /// The issue label of an item that skips PLAN.
     pub fast_path_label: String,
     /// Whether a pull request without any check counts as green.
     pub no_checks_green: bool,
-    /// Whether the daemon starts the next queued task when the board has room (#2910).
-    pub auto_start: bool,
-    /// The most items of a project that wait in PLAN for IMPLEMENT before auto-start stops.
-    pub max_waiting_in_plan: u32,
 }
 
 impl Default for Limits {
@@ -55,13 +47,9 @@ impl Default for Limits {
             implement: 2,
             ci: 6,
             review_ship: 10,
-            max_ci_bounces: 3,
             return_overflow: 1,
-            review_reminder_hours: 24,
             fast_path_label: "fast-path".to_owned(),
             no_checks_green: false,
-            auto_start: false,
-            max_waiting_in_plan: 1,
         }
     }
 }
@@ -120,6 +108,8 @@ pub struct KanbanDefaults {
     pub global_cap: u32,
     /// The limits and rules.
     pub limits: Limits,
+    /// The pace, where neither a coordinator nor the project says another.
+    pub pace: Pace,
 }
 
 impl Default for KanbanDefaults {
@@ -127,6 +117,7 @@ impl Default for KanbanDefaults {
         Self {
             global_cap: 8,
             limits: Limits::default(),
+            pace: Pace::default(),
         }
     }
 }
@@ -220,11 +211,11 @@ fn set(
     slot: &mut u32,
     field: &'static str,
     value: Option<i64>,
-    range: RangeInclusive<i64>,
+    range: RangeInclusive<u32>,
 ) -> Result<(), InvalidKanban> {
     let Some(value) = value else { return Ok(()) };
     match u32::try_from(value) {
-        Ok(checked) if range.contains(&value) => {
+        Ok(checked) if range.contains(&checked) => {
             *slot = checked;
             Ok(())
         }
@@ -237,17 +228,19 @@ fn set(
 
 impl KanbanOverride {
     /// The values that hold in a project with these overrides, or the first field out of range.
-    pub fn resolve(&self, defaults: &Limits) -> Result<Limits, InvalidKanban> {
-        apply(defaults, &self.limits, &self.rules)
+    pub fn resolve(&self, defaults: &KanbanDefaults) -> Result<(Limits, Pace), InvalidKanban> {
+        apply(&defaults.limits, &defaults.pace, &self.limits, &self.rules)
     }
 }
 
 fn apply(
     defaults: &Limits,
+    default_pace: &Pace,
     limits: &PhaseLimitsOverride,
     rules: &KanbanRulesOverride,
-) -> Result<Limits, InvalidKanban> {
+) -> Result<(Limits, Pace), InvalidKanban> {
     let mut out = defaults.clone();
+    let mut pace = *default_pace;
     for (slot, field, value) in [
         (&mut out.plan, "limits.plan", limits.plan),
         (&mut out.implement, "limits.implement", limits.implement),
@@ -262,7 +255,7 @@ fn apply(
     }
     for (slot, field, value, range) in [
         (
-            &mut out.max_ci_bounces,
+            &mut pace.max_ci_bounces,
             "rules.max_ci_bounces",
             rules.max_ci_bounces,
             MAX_CI_BOUNCES,
@@ -274,16 +267,16 @@ fn apply(
             RETURN_OVERFLOW,
         ),
         (
-            &mut out.review_reminder_hours,
+            &mut pace.review_reminder_hours,
             "rules.review_reminder_hours",
             rules.review_reminder_hours,
             REVIEW_REMINDER_HOURS,
         ),
         (
-            &mut out.max_waiting_in_plan,
+            &mut pace.max_waiting_in_plan,
             "rules.max_waiting_in_plan",
             rules.max_waiting_in_plan,
-            LIMIT,
+            MAX_WAITING_IN_PLAN,
         ),
     ] {
         set(slot, field, value, range)?;
@@ -305,9 +298,9 @@ fn apply(
         out.no_checks_green = green;
     }
     if let Some(auto) = rules.auto_start {
-        out.auto_start = auto;
+        pace.auto_start = auto;
     }
-    Ok(out)
+    Ok((out, pace))
 }
 
 impl KanbanFile {
@@ -320,7 +313,8 @@ impl KanbanFile {
             self.global_cap,
             GLOBAL_CAP,
         )?;
-        defaults.limits = apply(&defaults.limits, &self.limits, &self.rules)?;
+        (defaults.limits, defaults.pace) =
+            apply(&defaults.limits, &defaults.pace, &self.limits, &self.rules)?;
         Ok(defaults)
     }
 }
@@ -329,24 +323,24 @@ impl KanbanFile {
 mod tests {
     use super::*;
 
-    fn over(json: serde_json::Value) -> Result<Limits, InvalidKanban> {
+    fn over(json: serde_json::Value) -> Result<(Limits, Pace), InvalidKanban> {
         serde_json::from_value::<KanbanOverride>(json)
             .expect("an override")
-            .resolve(&Limits::default())
+            .resolve(&KanbanDefaults::default())
     }
 
     #[test]
     fn the_defaults_are_those_of_the_issue() {
         let d = KanbanFile::default().resolve().unwrap();
         assert_eq!(d, KanbanDefaults::default());
-        let l = &d.limits;
+        let (l, p) = (&d.limits, &d.pace);
         assert_eq!((l.plan, l.implement, l.ci, l.review_ship), (3, 2, 6, 10));
-        assert_eq!((l.max_ci_bounces, l.return_overflow), (3, 1));
-        assert_eq!((l.review_reminder_hours, d.global_cap), (24, 8));
+        assert_eq!((p.max_ci_bounces, l.return_overflow), (3, 1));
+        assert_eq!((p.review_reminder_hours, d.global_cap), (24, 8));
         assert_eq!(l.fast_path_label, "fast-path");
         assert!(!l.no_checks_green);
-        assert!(!l.auto_start, "auto-start is off by default");
-        assert_eq!(l.max_waiting_in_plan, 1);
+        assert!(!p.auto_start, "auto-start is off by default");
+        assert_eq!(p.max_waiting_in_plan, 1);
         assert_eq!(l.of(Phase::Todo), None);
         assert_eq!(l.of(Phase::ReviewShip), Some(10));
     }
@@ -363,8 +357,11 @@ mod tests {
             no_checks_green: true,
             ..Limits::default()
         };
-        assert_eq!(got, want);
-        assert_eq!(over(serde_json::json!({})).unwrap(), Limits::default());
+        assert_eq!(got, (want, Pace::default()));
+        assert_eq!(
+            over(serde_json::json!({})).unwrap(),
+            (Limits::default(), Pace::default())
+        );
     }
 
     #[test]
@@ -416,13 +413,26 @@ mod tests {
         }
     }
 
+    /// The install's pace holds in a project that sets none, and stays beside what one sets.
+    #[test]
+    fn a_project_takes_the_installs_pace_for_what_it_does_not_set() {
+        let file: KanbanFile =
+            serde_json::from_value(serde_json::json!({"rules": {"max_ci_bounces": 5}})).unwrap();
+        let defaults = file.resolve().unwrap();
+        assert_eq!(defaults.pace.max_ci_bounces, 5);
+        let own: KanbanOverride =
+            serde_json::from_value(serde_json::json!({"rules": {"auto_start": true}})).unwrap();
+        let (_, pace) = own.resolve(&defaults).unwrap();
+        assert_eq!((pace.max_ci_bounces, pace.auto_start), (5, true));
+    }
+
     #[test]
     fn auto_start_resolves_from_the_override() {
         let got =
             over(serde_json::json!({"rules": {"auto_start": true, "max_waiting_in_plan": 3}}))
                 .unwrap();
-        assert!(got.auto_start);
-        assert_eq!(got.max_waiting_in_plan, 3);
+        assert!(got.1.auto_start);
+        assert_eq!(got.1.max_waiting_in_plan, 3);
         let error = over(serde_json::json!({"rules": {"max_waiting_in_plan": 0}})).unwrap_err();
         assert_eq!(error.field, "rules.max_waiting_in_plan");
         assert!(error.expected.contains("1 to 100"), "{error}");

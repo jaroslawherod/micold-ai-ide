@@ -348,8 +348,9 @@ impl ReviewClock {
         self.waited + self.since.map_or(0, |since| (now - since).max(0))
     }
 
-    /// Whether the user is reminded now: once per stay, `reminded` says it was.
+    /// Whether the user is reminded now, `hours` being those in force for the task: once per stay,
+    /// `reminded` says it was.
     pub fn is_due(self, reminded: bool, hours: u32, now: i64) -> bool {
-        !reminded && self.since.is_some() && self.seconds(now) >= i64::from(hours.min(24)) * 3600
+        !reminded && self.since.is_some() && self.seconds(now) >= i64::from(hours) * 3600
     }
 }

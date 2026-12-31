@@ -14,6 +14,11 @@ pub const MAX_WAITING_IN_PLAN: RangeInclusive<u32> = 1..=100;
 /// The range of `review_reminder_hours`, at every level.
 pub const REVIEW_REMINDER_HOURS: RangeInclusive<u32> = 1..=720;
 
+/// The whole number `text` says, when `range` has it.
+fn number(text: &str, range: RangeInclusive<u32>) -> Option<u32> {
+    text.parse().ok().filter(|number| range.contains(number))
+}
+
 /// Where a value in force comes from (FR-019). On the wire `{ level, id?, name? }`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "level", rename_all = "snake_case")]
@@ -124,7 +129,10 @@ impl CoordinatorSetting {
     pub fn value_text(self) -> Cow<'static, str> {
         match self {
             Self::Approval(value) => value.as_str().into(),
-            _ => "".into(),
+            Self::AutoStart(on) => if on { "on" } else { "off" }.into(),
+            Self::MaxCiBounces(number)
+            | Self::MaxWaitingInPlan(number)
+            | Self::ReviewReminderHours(number) => number.to_string().into(),
         }
     }
 
@@ -133,6 +141,16 @@ impl CoordinatorSetting {
     pub fn parse(name: &str, text: &str) -> Option<Self> {
         match name {
             "approval" => Approval::parse(text).map(Self::Approval),
+            "max_ci_bounces" => number(text, MAX_CI_BOUNCES).map(Self::MaxCiBounces),
+            "auto_start" => match text {
+                "on" => Some(Self::AutoStart(true)),
+                "off" => Some(Self::AutoStart(false)),
+                _ => None,
+            },
+            "max_waiting_in_plan" => number(text, MAX_WAITING_IN_PLAN).map(Self::MaxWaitingInPlan),
+            "review_reminder_hours" => {
+                number(text, REVIEW_REMINDER_HOURS).map(Self::ReviewReminderHours)
+            }
             _ => None,
         }
     }
@@ -162,7 +180,7 @@ impl TaskSetting {
     pub fn value_text(self) -> Cow<'static, str> {
         match self {
             Self::Approval(value) => value.as_str().into(),
-            Self::MaxCiBounces(_) => "".into(),
+            Self::MaxCiBounces(number) => number.to_string().into(),
         }
     }
 
@@ -171,6 +189,7 @@ impl TaskSetting {
     pub fn parse(name: &str, text: &str) -> Option<Self> {
         match name {
             "approval" => Approval::parse(text).map(Self::Approval),
+            "max_ci_bounces" => number(text, MAX_CI_BOUNCES).map(Self::MaxCiBounces),
             _ => None,
         }
     }

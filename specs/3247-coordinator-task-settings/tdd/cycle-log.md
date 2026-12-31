@@ -79,3 +79,4 @@
 
 ## T026/T028: the pace per coordinator (core)
 - Red: with stubs (`PaceInForce`, `parse`, the new fields unread, `is_due` capped at 24 hours), `cargo test -p micold-core --test main -- coordination_settings` -> `45 passed; 7 failed`; `--lib -- coordination::` -> `563 passed; 2 failed` (`auto_start_is_per_candidate`, `the_plan_wait_is_counted_...`). All assertion panics, one batch.
+- Green: `cargo test -p micold-core --lib --test main -- coordination:: coordination_settings capacity_look` -> `566 passed` and `62 passed`; then `cargo test -p micold-core --all-targets` and clippy `-D warnings` clean. The orchestrator does not compile until T029.

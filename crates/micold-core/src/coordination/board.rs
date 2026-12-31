@@ -2134,9 +2134,9 @@ fn movable(board: &Board, item: &Item, open: &Open) -> Option<Want> {
         .filter(|w| w.cause.is_return() || (open.blocks.is_empty() && !paused(board, item)))
 }
 
-/// Applies the pending move of `item`. The failed checks that reach the project's limit mark it
-/// BLOCKED (FR-035).
-fn apply_to(item: &mut Item, limits: &Limits, now: i64) -> Option<Change> {
+/// Applies the pending move of `item`. The failed checks that reach its limit mark it BLOCKED
+/// (FR-035).
+fn apply_to(item: &mut Item, now: i64) -> Option<Change> {
     let (from, want) = item.open().and_then(|o| Some((o.phase, o.want?)))?;
     let uncounted = item.uncounted;
     // The move does not bring the worker back (#2904 FR-002); in TODO the item has none.
@@ -2145,7 +2145,7 @@ fn apply_to(item: &mut Item, limits: &Limits, now: i64) -> Option<Change> {
     item.dead_since = dead_since;
     if want.cause == MoveCause::ChecksFailed && !uncounted {
         item.bounces += 1;
-        if item.bounces >= limits.max_ci_bounces {
+        if item.bounces >= item.max_ci_bounces {
             if let Some(open) = item.open_mut() {
                 open.blocks.insert(BlockCause::BounceLimit);
             }
@@ -2160,10 +2160,7 @@ fn apply_to(item: &mut Item, limits: &Limits, now: i64) -> Option<Change> {
 }
 
 fn apply(board: &mut Board, at: usize, now: i64, changes: &mut Vec<Change>) {
-    let built_in = Limits::default();
-    let item = &mut board.items[at];
-    let limits = board.limits.get(&item.project).unwrap_or(&built_in);
-    changes.extend(apply_to(item, limits, now));
+    changes.extend(apply_to(&mut board.items[at], now));
 }
 
 /// Takes the slot from the item `at`, whose worker is without a pod: it got no place for it, or its

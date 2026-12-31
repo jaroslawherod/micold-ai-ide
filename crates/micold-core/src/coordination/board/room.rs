@@ -277,7 +277,7 @@ fn need(board: &Board, item: &Item) -> Option<(Need, Step)> {
     if open.slot == Slot::Paused && !returning {
         let mut kinds = places(board, item, open.phase);
         kinds.retain(|k| *k != Kind::AllProjects);
-        if is_gone(board, item) && works_after(board, item) {
+        if is_gone(board, item) && works_after(item) {
             kinds.extend(host(board, item));
         }
         let takes = kinds.clone();
@@ -328,7 +328,7 @@ fn need(board: &Board, item: &Item) -> Option<(Need, Step)> {
     if returning || !resumed {
         kinds.retain(|k| *k != Kind::AllProjects);
     }
-    if (resumed || is_gone(board, item)) && works_after(board, item) {
+    if (resumed || is_gone(board, item)) && works_after(item) {
         let host = host(board, item);
         kinds.extend(host.clone());
         takes.extend(host);
@@ -348,14 +348,12 @@ fn need(board: &Board, item: &Item) -> Option<(Need, Step)> {
 }
 
 /// Whether the worker of `item` has something to do once the item has the room it asks for.
-fn works_after(board: &Board, item: &Item) -> bool {
+fn works_after(item: &Item) -> bool {
     let mut then = item.clone();
     if let Some(open) = then.open_mut() {
         open.slot = Slot::Taken;
     }
-    let built_in = Limits::default();
-    let limits = board.limits.get(&item.project).unwrap_or(&built_in);
-    apply_to(&mut then, limits, 0);
+    apply_to(&mut then, 0);
     wants_session(&then, then.judged)
 }
 
@@ -722,7 +720,7 @@ fn standing_obstacle(board: &Board, item: &Item) -> Option<Obstacle> {
         }
         // A pod that is being given back comes back after that: nothing is out of reach (#2968).
         let asks_host = matches!(open.slot, Slot::AfterHold { .. })
-            && works_after(board, item)
+            && works_after(item)
             && !is_gone(board, item);
         return (unreachable && asks_host).then_some(Obstacle::Unreachable);
     }

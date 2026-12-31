@@ -141,6 +141,7 @@ fn no_generated_board_with_holds_and_marks_locks_up() {
     seeds(1_500, |rng| {
         let count = 3 + rng.below(8);
         World::new(rng, count, small)
+            .with_low_bounces(rng)
             .with_orders(rng)
             .run(rng, true);
     });
@@ -860,7 +861,7 @@ fn an_item_without_a_pod_moves_on_without_one_when_its_worker_has_no_work() {
     assert_eq!(settled(&mut board, "a"), here);
     // The failure that reaches the limit asks the user, not the worker.
     let mut last = returns(item("a", Phase::Ci), Phase::Implement, 1);
-    last.bounces = Limits::default().max_ci_bounces - 1;
+    last.bounces = last.max_ci_bounces - 1;
     let mut board = without_pods(vec![last], 0);
     let (phase, _, brought, lacks) = settled(&mut board, "a");
     assert_eq!((phase, brought, lacks), (Phase::Implement, false, false));
