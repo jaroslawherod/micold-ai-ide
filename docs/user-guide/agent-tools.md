@@ -94,6 +94,6 @@ A `stuck` or `capacity_free` that is out of date before the coordinator acknowle
 
 <!-- coordinator-events:end -->
 
-A user can let a worker that waits for room go on at its last pod size; a coordinator cannot make that choice. Its
+Only a user can let a worker that waits for room go on at its last pod size, in the app; no tool does that. Its
 `starting` state then has `last_size: true`, `worker_back` says the size and that a user chose it, and
 `get_worker_diagnostics` shows the memory it runs with as `value` and the larger one for its next pod as `waiting_value`.

@@ -14,10 +14,10 @@ beforeEach(() => {
   localeStore.getState().setLocale("en");
 });
 
-async function desk() {
+async function desk(params: Record<string, string> = {}) {
   const { mock, ids } = await withCoordinators("alpha");
   const id = ids.alpha!;
-  await openDesk(mock, { id });
+  await openDesk(mock, { id, ...params });
   await run(mock, id);
   const task = (over: Partial<TaskRow> = {}) => push(mock, { type: "task", value: taskRow(id, "t1", { phase: "ci", ...over }) });
   return { mock, id, task };
@@ -34,11 +34,13 @@ function pending() {
   return { promise, refuse: () => refuse() };
 }
 
+/** The switch is in the coordinator's settings view. */
+const settings = () => desk({ view: "settings" });
+
 describe("the coordinator's switch", () => {
   it("is on by default and saves what is set", async () => {
-    const { mock, id } = await desk();
+    const { mock, id } = await settings();
     const save = jest.spyOn(mock.api.orchestrator, "setCoordinatorAutoFix");
-    await press("bar-details");
     expect(screen.getByTestId("coordinator-auto-fix").props.value).toBe(true);
     await toggle(false);
     expect(save).toHaveBeenCalledWith(id, false);
@@ -46,17 +48,15 @@ describe("the coordinator's switch", () => {
   });
 
   it("says what it does, to the eye and to a screen reader", async () => {
-    await desk();
-    await press("bar-details");
+    await settings();
     expect(screen.getByText(en["coordinator.autoFix.hint"])).toBeTruthy();
     expect(screen.getByTestId("coordinator-auto-fix").props.accessibilityLabel).toBe(`${en["coordinator.autoFix.label"]}. ${en["coordinator.autoFix.hint"]}`);
   });
 
   it("shows what was asked for while it saves, and the stored value again after a failure", async () => {
-    const { mock } = await desk();
+    const { mock } = await settings();
     const save = pending();
     jest.spyOn(mock.api.orchestrator, "setCoordinatorAutoFix").mockReturnValueOnce(save.promise);
-    await press("bar-details");
     await toggle(false);
     expect(screen.getByTestId("coordinator-auto-fix").props.value).toBe(false);
     expect(screen.getByTestId("coordinator-auto-fix").props.disabled).toBe(true);
@@ -66,9 +66,8 @@ describe("the coordinator's switch", () => {
   });
 
   it("a viewer reads it and cannot set it", async () => {
-    const { mock } = await desk();
+    const { mock } = await settings();
     await act(async () => mock.control.setRole("viewer"));
-    await press("bar-details");
     expect(screen.getByTestId("coordinator-auto-fix").props.disabled).toBe(true);
   });
 });

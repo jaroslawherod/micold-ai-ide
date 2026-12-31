@@ -103,6 +103,9 @@ The red tests are committed before their code; the commit is named `test(3218): 
 
 T030 ran for the first time after its code (T025 to T029) and passed: it is the end-to-end proof, not a red test.
 
+No red run is on record for `2fe421012` (the two fixes of review A, round 2): it falls short of the commitment above
+(`verification.md` F5) and cannot be redone.
+
 ## M3
 
 - **T032** red (tests that compile before the types): `cargo test -p micold-core --test main -- schema_hash protocol_roundtrip`:

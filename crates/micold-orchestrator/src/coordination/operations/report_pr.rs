@@ -1,6 +1,7 @@
 //! A worker names a pull request of its work (`report_pr`, FR-070): it is monitored for its
 //! coordinator and linked to its unit.
 
+use micold_core::coordination::board::Phase;
 use micold_core::coordination::task_steps::Reader;
 use micold_core::coordination::unit::StoredUnit;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
@@ -30,6 +31,17 @@ pub fn run(
     let id = unit.record.id.as_str();
     worker_may_act(env.queue, id)?;
     check_report(env, id)?;
+    let task = env
+        .queue
+        .of_unit(id)
+        .map_err(crate::coordination::messages::internal)?;
+    if task.is_some_and(|t| t.is_open() && t.place_in(Phase::Handoff)) {
+        return Err(refusal(
+            "wrong_phase",
+            "the item is in HANDOFF: if changes are still needed, say them in changes_needed of \
+             report_hand_off; the item then returns to IMPLEMENT",
+        ));
+    }
     let repository = link_check(unit, project_of, repository)?;
     let earlier = in_earlier_part(env, id, &repository, number)?;
     let named = (repository.clone(), number);

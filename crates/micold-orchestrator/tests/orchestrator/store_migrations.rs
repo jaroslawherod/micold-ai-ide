@@ -399,7 +399,7 @@ use micold_orchestrator::platform::migrate;
 use sqlx::AnyPool;
 
 /// The database a migration case runs on: a SQLite file or a fresh PostgreSQL database.
-enum Target {
+pub(super) enum Target {
     Sqlite(tempfile::TempDir),
     Postgres(super::store_support::PostgresDatabase),
 }
@@ -414,7 +414,7 @@ impl Target {
         super::store_support::PostgresDatabase::create().map(Self::Postgres)
     }
 
-    fn open(&self) -> Result<Arc<StoreHandle>, StoreError> {
+    pub(super) fn open(&self) -> Result<Arc<StoreHandle>, StoreError> {
         match self {
             Self::Sqlite(dir) => StoreHandle::open_sqlite(dir.path()),
             Self::Postgres(db) => StoreHandle::open_postgres(&db.url, None, 4),
@@ -470,7 +470,7 @@ impl Target {
         })
     }
 
-    fn execute(&self, sql: &str) {
+    pub(super) fn execute(&self, sql: &str) {
         let sql = sql.to_owned();
         self.with_pool(|pool| async move {
             sqlx::raw_sql(&sql).execute(&pool).await.unwrap();
@@ -580,6 +580,25 @@ fn migration_dir(dialect: &str, n: usize, extra: &[(&str, &str)]) -> tempfile::T
         std::fs::write(dir.path().join(name), sql).unwrap();
     }
     dir
+}
+
+/// Each dialect's database as version `version` left it, holding that version's fixture.
+pub(super) fn seeded_at(version: &str) -> Vec<Target> {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/orchestrator");
+    targets()
+        .into_iter()
+        .inspect(|target| {
+            let names = migration_names(target.dialect());
+            let last = names.iter().position(|n| n.starts_with(version)).unwrap();
+            target
+                .run_migrations(migration_dir(target.dialect(), last + 1, &[]).path())
+                .unwrap();
+            let seed = fixtures
+                .join(target.dialect())
+                .join(format!("v{version}.sql"));
+            target.execute(&std::fs::read_to_string(seed).unwrap());
+        })
+        .collect()
 }
 
 fn targets() -> Vec<Target> {

@@ -1807,6 +1807,15 @@ async fn received_is(dir: &Path, expected: &[&str]) {
     }
 }
 
+/// Wait, within 10 s, until `done` holds of what the stand-in recorded.
+async fn stand_in_has(what: &str, done: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !done() {
+        assert!(Instant::now() < deadline, "{what}: never happened");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
 /// A turn open on `m1` and `waiting` behind it: the window, and the entries that wait.
 async fn waiting_behind_m1(
     state: &Arc<DaemonState>,
@@ -2097,7 +2106,10 @@ async fn a_turn_that_ends_without_a_pause_is_followed_by_what_was_sent_now() {
     assert_ack(&window.request(send_now(1, id, &asked), 1).await, "both");
     delivered_is(dir, &["m1", "q2", "q3"]).await;
     // Both are in the CLI before the turn ends.
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    stand_in_has("both queued", || {
+        structured::queued_texts(dir) == ["m1", "q2", "q3"]
+    })
+    .await;
     end_turn(dir, 1);
     received_is(dir, &["m1", "q2", "q3"]).await;
     window
@@ -2228,7 +2240,12 @@ async fn a_message_returned_in_anothers_turn_leaves_the_activity_as_it_is() {
     std::fs::write(dir.join("cancel-queued"), "").unwrap();
     end_command(dir, 1);
     window.sees(id, "returned", |s| s.queue.len() == 1).await;
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    // The reader is past the return, activity included, once it passed on the command after it.
+    window
+        .until("the next command", |w| {
+            outline(w).iter().filter(|line| *line == "agent").count() == 2
+        })
+        .await;
     assert_eq!(activity(&state, id), ActivitySignal::AwaitingInput);
     state.stop_session(id);
 }
@@ -2251,7 +2268,7 @@ async fn a_failed_write_of_a_message_sent_now_returns_it() {
     let seen = window.sees(id, "queued", |s| s.queue.len() == 1).await;
     // The stand-in closes its stdin after it recorded the line.
     delivered_is(dir, &["CLOSE-STDIN"]).await;
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    stand_in_has("stdin closed", || dir.join("stdin-closed").exists()).await;
     assert_ack(
         &window.request(send_now(3, id, &entries(&seen)), 3).await,
         "q1",
@@ -2536,6 +2553,62 @@ async fn interrupt_and_send_of_the_message_that_opened_the_turn_interrupts_nothi
     assert!(interrupts(dir).is_empty());
     end_turn(dir, 2);
     delivered_is(dir, &["m1", "q2", "q1"]).await;
+    state.stop_session(id);
+}
+
+/// FR-012, spec edge case: a permission request that waits when the user confirms is withdrawn
+/// with the turn, and the message is received once.
+#[tokio::test(flavor = "multi_thread")]
+async fn interrupt_and_send_withdraws_a_waiting_permission_request() {
+    let project = tempfile::tempdir().unwrap();
+    let dir = project.path();
+    let input = serde_json::json!({"command": "make"});
+    let call = prompt_call_file(dir, "p1", "Bash", input, "toolu_p1");
+    // The turn is open before its request is made: the stand-in reads `m1` only after `ask`.
+    let script = format!(
+        "await-file ask\nprompt-async {}\n{}",
+        call.display(),
+        structured::receipting()
+    );
+    fake_stream_cli();
+    let session = structured_session(SessionLocation::Default);
+    let id = session.id;
+    let state = service(dir, vec![session]);
+    let bindings = tempfile::tempdir().unwrap();
+    mcp::serve_tool_server(&state, bindings.path().to_path_buf()).await;
+    stream_script(dir, &script);
+    state.start_session(id, LaunchMode::Fresh).expect("starts");
+    micold_daemon::platform::server::spawn_input_driver(Arc::clone(&state));
+    let (mut window, waiting) = waiting_behind_m1(&state, dir, id, &["q1"]).await;
+    std::fs::write(dir.join("ask"), "").unwrap();
+    received_is(dir, &["m1"]).await;
+    window
+        .until("the request shown", |w| !w.requested.is_empty())
+        .await;
+    let request = window.requested[0];
+    assert!(window.resolved.is_empty(), "pending until confirmed");
+
+    let turn = open_turn_of(&window, id);
+    assert_ack(
+        &window
+            .request(interrupt_and_send(1, id, turn, waiting[0]), 1)
+            .await,
+        "q1",
+    );
+    window
+        .until("the request withdrawn", |w| !w.resolved.is_empty())
+        .await;
+    received_is(dir, &["m1", "q1"]).await;
+    delivered_stays(dir, &["m1", "q1"]).await;
+    let withdrawn = Resolution::Withdrawn {
+        reason: WithdrawReason::TurnEnded,
+    };
+    assert_eq!(window.resolved, [(request, withdrawn)], "withdrawn once");
+    assert_eq!(
+        prompt_answers(dir, 1),
+        [serde_json::json!({"behavior": "deny", "message": "The turn ended before you answered."})]
+    );
+    assert_eq!(structured::received_texts(dir), ["m1", "q1"], "once");
     state.stop_session(id);
 }
 

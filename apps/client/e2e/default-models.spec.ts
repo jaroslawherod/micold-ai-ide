@@ -3,7 +3,7 @@
 // coordinator's view and dialog, and never shown for a session that was started before the change.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { createCoordinator, openDeskPart, openSettings, provisionMock, pushChange, signInToDesk, startInLocale, withDetails } from "./helpers";
+import { createCoordinator, openDeskPart, openSettings, provisionMock, pushChange, signInToDesk, startInLocale, withCoordinatorSettings, withDetails } from "./helpers";
 
 /** A started coordinator: its own word, or its conversation's run state (3069 FR-023). */
 const RUNNING = /^(running|Running|Idle)$/;
@@ -11,7 +11,7 @@ const RUNNING = /^(running|Running|Idle)$/;
 const coordinators = (page: Page) => page.getByTestId("default-model-coordinator");
 const workers = (page: Page) => page.getByTestId("default-model-worker");
 const own = (page: Page) => page.getByTestId("coordinator-choices");
-const newWorkers = (page: Page) => page.getByTestId("coordinator-worker-choices-shown");
+const newWorkers = (page: Page) => page.getByTestId("coordinator-settings-worker-model");
 
 const pick = async (page: Page, role: "coordinator" | "worker", model: string) => {
   await page.getByTestId(`default-model-${role}`).click();
@@ -60,10 +60,8 @@ test("the defaults picked in Settings are what a new coordinator and its worker 
   await back(page);
 
   await createCoordinator(page, "payments");
-  await withDetails(page, async () => {
-    await expect(own(page)).toHaveText("Coordinator: model Default (Opus), effort Default");
-    await expect(newWorkers(page)).toHaveText("New workers: model Default (Haiku), effort Default");
-  });
+  await withDetails(page, () => expect(own(page)).toHaveText("Coordinator: model Default (Opus), effort Default"));
+  await withCoordinatorSettings(page, () => expect(newWorkers(page)).toHaveText("Model: Default (Haiku)"));
   await start(page);
   await withDetails(page, () => expect(own(page)).toHaveText("Coordinator: model Opus, effort Default"));
   await mock(page, "startWorker", "coord-1");
@@ -71,11 +69,11 @@ test("the defaults picked in Settings are what a new coordinator and its worker 
   await expect(page.getByTestId("coordinator-tab-body")).toContainText("Haiku");
 
   // The values are those of the installation: an open view follows a change, a running session does not.
-  await withDetails(page, async () => {
+  await withCoordinatorSettings(page, async () => {
     await pushChange(page, { kind: "default-models", defaultModels: { coordinator: "sonnet", worker: "opus" } });
-    await expect(newWorkers(page)).toHaveText("New workers: model Default (Opus), effort Default");
-    await expect(own(page)).toHaveText("Coordinator: model Opus, effort Default");
+    await expect(newWorkers(page)).toHaveText("Model: Default (Opus)");
   });
+  await withDetails(page, () => expect(own(page)).toHaveText("Coordinator: model Opus, effort Default"));
   await fromMenu(page, "coordinator-edit");
   await expect(page.getByTestId("coordinator-own-choices-model")).toHaveText("Model: Default (Sonnet)");
   await expect(page.getByTestId("coordinator-worker-choices-model")).toHaveText("Model: Default (Opus)");
@@ -85,16 +83,14 @@ test("the defaults picked in Settings are what a new coordinator and its worker 
   await page.getByTestId("coordinator-worker-choices-model-sonnet").click();
   await page.getByTestId("new-coordinator-submit").click();
   await expect(page.getByTestId("new-coordinator-dialog")).toHaveCount(0);
-  await withDetails(page, () => expect(newWorkers(page)).toHaveText("New workers: model Sonnet, effort Default"));
+  await withCoordinatorSettings(page, () => expect(newWorkers(page)).toHaveText("Model: Sonnet"));
 });
 
 test("with both at Default everything reads as before, and stays so for a session started then", async ({ page }) => {
   await signInToDesk(page);
   await createCoordinator(page, "payments");
-  await withDetails(page, async () => {
-    await expect(own(page)).toHaveText("Coordinator: model Default, effort Default");
-    await expect(newWorkers(page)).toHaveText("New workers: model Default, effort Default");
-  });
+  await withDetails(page, () => expect(own(page)).toHaveText("Coordinator: model Default, effort Default"));
+  await withCoordinatorSettings(page, () => expect(newWorkers(page)).toHaveText("Model: Default"));
   await start(page);
   await pushChange(page, { kind: "default-models", defaultModels: { coordinator: "opus", worker: null } });
   await withDetails(page, () => expect(own(page)).toHaveText("Coordinator: model Default, effort Default"));
@@ -120,10 +116,8 @@ test("a viewer has no pickers and sees which default applies", async ({ page }) 
   await createCoordinator(page, "payments");
   await pushChange(page, { kind: "default-models", defaultModels: { coordinator: "opus", worker: "haiku" } });
   await provisionMock(page, "setRole", "viewer");
-  await withDetails(page, async () => {
-    await expect(own(page)).toHaveText("Coordinator: model Default (Opus), effort Default");
-    await expect(newWorkers(page)).toHaveText("New workers: model Default (Haiku), effort Default");
-  });
+  await withDetails(page, () => expect(own(page)).toHaveText("Coordinator: model Default (Opus), effort Default"));
+  await withCoordinatorSettings(page, () => expect(newWorkers(page)).toHaveText("Model: Default (Haiku)"));
   await page.getByTestId("settings-open").click();
   await expect(page.getByTestId("settings-page")).toBeVisible();
   await expect(page.getByTestId("settings-body-coordinators")).toHaveCount(0);
@@ -168,9 +162,11 @@ for (const { name, locale, dir, text, width = 390 } of [
     }
     await back(page);
     await createCoordinator(page, "payments");
-    await withDetails(page, async () => {
+    await withCoordinatorSettings(page, async () => {
       await expect(newWorkers(page)).toContainText("(Haiku)");
       await expect(newWorkers(page)).toBeInViewport({ ratio: 1 });
+    });
+    await withDetails(page, async () => {
       // The panel keeps its width also where its button stands near the left edge: it was 91 px (#3072).
       await expect.poll(async () => (await page.getByTestId("bar-details-panel").boundingBox())!.width).toBeGreaterThan(280);
     });

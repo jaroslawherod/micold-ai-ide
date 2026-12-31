@@ -255,7 +255,8 @@ test("against a real orchestrator: a message sent now is in the transcript once 
   }
   await expect(waiting(page)).toHaveText([/q1/]);
   await byKeyboard(page, "Send now: q1");
-  await expect(handed(page)).toHaveText(["q1"]);
+  // The row holds its menu (Interrupt and send now), whose icon is a glyph in its text.
+  await expect(handed(page)).toHaveText([/^q1/]);
   await expect(page.getByTestId("handed-says")).toHaveText("The worker receives this when its current command finishes.");
   await expect(transcript(page).getByText("q1", { exact: true })).toHaveCount(0);
   writeFileSync(process.env.MICOLD_REAL_SEEN!, "");

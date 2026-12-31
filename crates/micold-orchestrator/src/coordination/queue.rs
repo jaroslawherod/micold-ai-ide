@@ -10,10 +10,12 @@ use micold_core::coordination::board::{
     kept_pools, wait_cause, BlockCause, Checks, DecisionKind, Ending, Gate, ItemState, Occupancy,
     Phase, Pool, Ready, Slot, WaitCause,
 };
+use micold_core::coordination::coordinator::CoordinatorRecord;
 use micold_core::coordination::message::{pointer_text, MessageKind, MessageStore};
 use micold_core::coordination::queue::{
     capacity_free_for, covered, judge, Candidate, Looked, Room, StartRefusal, Task,
 };
+use micold_core::coordination::settings::InForce;
 use micold_core::coordination::task_flow::ContextIssue;
 use micold_core::coordination::task_steps::StepsView;
 use micold_core::coordination::unit::{StoredUnit, UnitState};
@@ -22,7 +24,9 @@ use micold_core::coordination::worker_pod::WorkerRecord;
 use micold_core::coordination::worker_pod::{Ended, WorkerState};
 use micold_core::fleet::store::UnitStore;
 use micold_core::platform::client_api::flow_refusal::FlowUnread;
-use micold_core::platform::client_api::messages::{RefusedReport, TaskStepsRow};
+use micold_core::platform::client_api::messages::{
+    OverriddenBy, RefusedReport, SettingCoordinator, SettingInForce, TaskSettingsRow, TaskStepsRow,
+};
 use micold_core::platform::protocol::messages::{CoordinatorCallError, TaskFlowRef};
 use micold_daemon::trackers::github_http::HttpGh;
 use serde_json::{json, Value};
@@ -42,6 +46,7 @@ use super::operations::{
 };
 use super::task_steps_store::version;
 use crate::coordination::board_store::{Capacity, Loaded};
+use crate::coordination::coordinator_runtime_store::RuntimeRow;
 use crate::coordination::decisions_store::StoredDecision;
 use crate::coordination::queue_store::{SqlQueueStore, StoredTask};
 
@@ -228,7 +233,7 @@ fn decision_row(
 
 /// A task as `list_queue` returns it: no brief, no daemon (FR-062, FR-085).
 pub fn task_value(t: &StoredTask, loaded: &Loaded) -> Value {
-    json!({
+    let mut row = json!({
         "id": t.task.id,
         "title": t.task.title,
         "project": t.task.project,
@@ -254,7 +259,47 @@ pub fn task_value(t: &StoredTask, loaded: &Loaded) -> Value {
             if matches!(o.slot, Slot::AfterHold { .. })),
         "first": super::holds::first_value(t, loaded),
         "auto_fix": super::auto_fix::auto_fix_value(t, loaded),
+        "settings": task_settings(t, loaded),
         "refused_reports": refused_reports(t, loaded),
+    });
+    if let Some(given) = &t.handoff {
+        row["handoff"] = json!(given.report);
+    }
+    row
+}
+
+/// Which of the `live` coordinators of `project` go before its values.
+fn overridden_by(
+    project: &str,
+    live: &[(CoordinatorRecord, Option<RuntimeRow>)],
+    loaded: &Loaded,
+) -> OverriddenBy {
+    let own_approval = live.iter().filter(|(c, _)| {
+        let own = loaded.settings.get(c.id.as_str());
+        own.is_some_and(|own| own.approval.is_some()) && c.projects.iter().any(|p| p == project)
+    });
+    OverriddenBy {
+        approval: own_approval
+            .map(|(c, _)| SettingCoordinator {
+                id: c.id.to_string(),
+                name: c.name.clone(),
+            })
+            .collect(),
+    }
+}
+
+/// `value` as the clients and the agents read it, with its source.
+pub(super) fn in_force<T>(value: InForce<T>) -> SettingInForce<T> {
+    SettingInForce {
+        in_force: value.value,
+        source: value.source,
+    }
+}
+
+/// The values in force for `t` and their sources (#3247); none once it ended.
+fn task_settings(t: &StoredTask, loaded: &Loaded) -> Option<TaskSettingsRow> {
+    t.is_open().then(|| TaskSettingsRow {
+        approval: in_force(loaded.approval_of(t)),
     })
 }
 
@@ -286,7 +331,7 @@ fn returning(t: &StoredTask) -> bool {
 
 /// The board of `project` as `list_queue` returns it: the slots held, the limit and the items
 /// without a slot of every phase, of every coordinator's items; the rules and the global cap.
-pub(super) fn board_value(project: &str, loaded: &Loaded) -> Value {
+pub(super) fn board_value(coordinator: &str, project: &str, loaded: &Loaded) -> Value {
     let held = Occupancy::of(&loaded.board);
     let with = |phase: Phase, slot: Slot| {
         loaded
@@ -331,7 +376,10 @@ pub(super) fn board_value(project: &str, loaded: &Loaded) -> Value {
             "auto_start": rules.auto_start,
             "max_waiting_in_plan": rules.max_waiting_in_plan,
         },
-        "require_approval": !loaded.approval_off.contains(project),
+        "require_approval": !loaded.approval_off().contains(project),
+        "settings": TaskSettingsRow {
+            approval: in_force(loaded.approval.in_force(coordinator, project)),
+        },
         "global_cap": { "n": held.active(), "limit": loaded.board.global_cap },
     })
 }
@@ -1303,6 +1351,7 @@ pub(super) fn phase_row(t: &StoredTask) -> micold_core::platform::client_api::me
             Phase::Implement => TaskPhase::Implement,
             Phase::Ci => TaskPhase::Ci,
             Phase::ReviewShip => TaskPhase::ReviewShip,
+            Phase::Handoff => TaskPhase::Handoff,
         },
         ItemState::Ended(Ending::Done) => TaskPhase::Done,
         ItemState::Ended(Ending::Failed) => TaskPhase::Failed,
@@ -1396,6 +1445,11 @@ pub fn task_row(
         first: super::holds::first_row(t, loaded, sessions).map(Box::new),
         auto_fix: loaded.auto_fix_of(t),
         go_ahead: super::auto_fix::go_ahead_row(t).map(Box::new),
+        settings: task_settings(t, loaded).map(Box::new),
+        handoff: t.handoff.as_ref().map(|h| Box::new(h.report.clone())),
+        handoff_missing: t.handoff.is_none()
+            && t.place == ItemState::Ended(Ending::Done)
+            && t.evidence.0.values().any(|e| e.handed),
         steps: None,
         refused_reports: refused_reports(t, loaded),
     }
@@ -1512,6 +1566,7 @@ impl crate::coordination::service::CoordinationService {
         use micold_core::platform::client_api::messages::{BoardLimits, BoardRules, ProjectBoard};
         let rows = self.projects().rows.list().map_err(internal)?;
         let loaded = self.queue.board(&[]).map_err(internal)?;
+        let live = self.live_coordinators().map_err(internal)?;
         Ok(rows
             .into_iter()
             .map(|row| {
@@ -1543,7 +1598,8 @@ impl crate::coordination::service::CoordinationService {
                         .cloned()
                         .unwrap_or_default(),
                     global_cap: loaded.board.global_cap,
-                    require_approval: !loaded.approval_off.contains(&row.identity),
+                    require_approval: !loaded.approval_off().contains(&row.identity),
+                    overridden_by: overridden_by(&row.identity, &live, &loaded),
                     project: row.identity,
                 }
             })

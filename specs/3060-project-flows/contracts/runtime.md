@@ -5,7 +5,7 @@
 | Tool | Arguments | Answers and refusals |
 |---|---|---|
 | `report_not_ready` | `missing: [text]` (1 to 20, each up to 1 KiB, together up to 12 KiB) | The item is in To do and the unit closed; a repeat gets the same answer, so it has no `request_id`. `wrong_phase` once a plan was recorded; `on_hold`; `too_large`. The next start has a branch that ends in `-r<N>` |
-| `report_hand_off` | `outcome: finished \| left`, `body` (up to 8 KiB) | The hand-off ended; a repeat gets the same answer, so it has no `request_id`. `no_hand_off` when none runs, `too_large` |
+| `report_hand_off` | `prs_merged`, `issue: closed \| open \| none`, `body` (up to 8 KiB), `changes_needed?`, `remaining?` (#3159) | The hand-off ended, or with `changes_needed` the task is back in IMPLEMENT; `handoff_contradicts`; a repeat gets the same answer, so it has no `request_id`. `no_hand_off` when none runs, `too_large` |
 
 Both are added to the catalog, to `tools.rs` of the daemon, and to the worker's prompt, which
 `role_prompt_contract.rs` checks.

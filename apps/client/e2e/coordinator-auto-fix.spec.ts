@@ -2,7 +2,7 @@
 // keyboard, with touch and as a viewer, against the fake backend. The last case is the same question against
 // a real orchestrator and daemon.
 import { expect, test, type Page } from "@playwright/test";
-import { boardTask, createCoordinator, dialRealOrchestrator, openDeskPart, provisionMock, pushChange, signInToDesk, withDetails } from "./helpers";
+import { boardTask, createCoordinator, dialRealOrchestrator, openDeskPart, provisionMock, pushChange, signInToDesk, withCoordinatorSettings } from "./helpers";
 
 const WIDE = { width: 1280, height: 900 };
 const PHONE = { width: 360, height: 800 };
@@ -52,7 +52,7 @@ async function asked(page: Page, size = WIDE) {
 test("the switch is set with the keyboard in two presses, and the tasks that follow it say so", async ({ page }) => {
   await desk(page);
   await pushChange(page, boardTask("a", "ci", 0));
-  await withDetails(page, async () => {
+  await withCoordinatorSettings(page, async () => {
     const toggle = page.getByRole("switch", { name: "Fix failed checks and conflicts automatically" });
     await expect(toggle).toBeChecked();
     await toggle.focus();
@@ -102,9 +102,7 @@ test("a viewer reads the question and the values, and changes none", async ({ pa
   await provisionMock(page, "setRole", "viewer");
   await expect(card.getByRole("button", { name: "Answer Go on" })).toHaveCount(0);
   await expect(card.getByRole("button", { name: "Answer Leave it" })).toHaveCount(0);
-  await withDetails(page, async () => {
-    await expect(page.getByRole("switch", { name: "Fix failed checks and conflicts automatically" })).toBeDisabled();
-  });
+  await withCoordinatorSettings(page, () => expect(page.getByRole("switch", { name: "Fix failed checks and conflicts automatically" })).toBeDisabled());
   await openDeskPart(page, "kanban");
   await expect(taskSwitch(page)).toBeDisabled();
 });
@@ -120,10 +118,10 @@ test.describe("on a touch phone", () => {
 
   test("the switch and what it says are inside the window", async ({ page }) => {
     await desk(page, PHONE);
-    await withDetails(page, async () => {
-      // The panel grows from its anchor as it opens, so it is measured once that is over.
-      await page.waitForTimeout(800);
-      expect((await page.getByTestId("bar-details-panel").boundingBox())!.x).toBeGreaterThanOrEqual(0);
+    await withCoordinatorSettings(page, async () => {
+      const box = (await page.getByTestId("coordinator-settings").boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(PHONE.width);
     });
   });
 

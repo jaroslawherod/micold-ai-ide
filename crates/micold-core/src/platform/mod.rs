@@ -17,6 +17,7 @@ pub mod process;
 pub mod protocol;
 pub mod ratelimit;
 pub mod retired_env;
+pub mod setting_wire;
 pub mod settings;
 pub(crate) mod text_enum;
 pub mod theme;

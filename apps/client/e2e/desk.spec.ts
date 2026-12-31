@@ -1,7 +1,7 @@
 // #2989 FR-023: the coordinator desk, wide, on a phone and between, against the mock. `?mock-coordinators=` seeds running coordinators
 // (`coord-1`, ...) that a reload finds again; the mock's sign-in is in memory, so a reload signs in again.
 import { expect, test, type Page } from "@playwright/test";
-import { openAllSessions, openDeskPart, pushChange, signInToDesk, taskAction, withDetails } from "./helpers";
+import { openAllSessions, openDeskPart, pushChange, signInToDesk, taskAction, withCoordinatorSettings, withDetails } from "./helpers";
 
 /** A started coordinator: its own word, or its conversation's run state (3069 FR-023). */
 const RUNNING = /^(running|Running|Idle)$/;
@@ -414,16 +414,20 @@ for (const [width, height] of [[375, 667], [390, 844], [600, 844]] as const)
 
 // #2811 on the desk: FR-002, FR-005, FR-008. The edit dialog's pickers stay in reach on a phone.
 for (const [width, height] of [[375, 667], [1440, 900]] as const)
-  test(`the details panel says what the coordinator and new workers run on, and the menu changes it, at ${width}x${height}`, async ({ page }) => {
+  test(`the details panel and the settings view say what the coordinator and new workers run on, at ${width}x${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await signInToDesk(page, TWO);
     const own = page.getByTestId("coordinator-choices");
-    const workers = page.getByTestId("coordinator-worker-choices-shown");
-    await withDetails(page, async () => {
-      await expect(own).toBeInViewport({ ratio: 1 });
-      await expect(workers).toHaveText("New workers: model Default, effort Default");
-      await expect(workers).toBeInViewport({ ratio: 1 });
-    });
+    const workers = async (model: string, effort: string) => {
+      for (const [picker, text] of [["model", `Model: ${model}`], ["effort", `Effort: ${effort}`]] as const) {
+        const chip = page.getByTestId(`coordinator-settings-worker-${picker}`);
+        await chip.scrollIntoViewIfNeeded();
+        await expect(chip).toHaveText(text);
+        await expect(chip).toBeInViewport({ ratio: 1 });
+      }
+    };
+    await withDetails(page, () => expect(own).toBeInViewport({ ratio: 1 }));
+    await withCoordinatorSettings(page, () => workers("Default", "Default"));
     await page.getByTestId("desk-menu").click();
     await page.getByTestId("coordinator-edit").click();
     for (const [picker, value] of [["model", "opus"], ["effort", "high"]] as const) {
@@ -434,7 +438,7 @@ for (const [width, height] of [[375, 667], [1440, 900]] as const)
     expect(await fits(page)).toBe(true);
     await page.getByTestId("new-coordinator-submit").click();
     await expect(page.getByTestId("new-coordinator-dialog")).toHaveCount(0);
-    await withDetails(page, () => expect(workers).toHaveText("New workers: model Opus, effort High"));
+    await withCoordinatorSettings(page, () => workers("Opus", "High"));
     expect(await fits(page)).toBe(true);
     await page.screenshot({ path: `e2e/screenshots-out/desk-choices-${width}.png` });
   });

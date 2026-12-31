@@ -237,6 +237,8 @@ impl From<CoordinatorRecord> for CoordinatorRow {
         Self {
             choices: (&record.choices).into(),
             auto_fix: record.auto_fix,
+            // Needs the values of the projects, which a record does not have (#3247).
+            settings: None,
             id: record.id.to_string(),
             name: record.name,
             projects: record.projects,

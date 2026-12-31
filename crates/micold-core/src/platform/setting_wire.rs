@@ -1,0 +1,148 @@
+//! What the settings of a coordinator and of a task (#3247) say on the wire. The rules that use them
+//! are in [`crate::coordination::settings`].
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// Where a value in force comes from (FR-019). On the wire `{ level, id?, name? }`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "level", rename_all = "snake_case")]
+#[schemars(rename = "SettingSource")]
+pub enum Source {
+    /// The task's own override.
+    Task,
+    /// A "required" of a task linked to this one (FR-038).
+    LinkedTask {
+        /// That task's id.
+        id: String,
+        /// Its title.
+        #[serde(rename = "name")]
+        title: String,
+    },
+    /// The task's coordinator.
+    Coordinator,
+    /// The task's project.
+    Project {
+        /// Its registry identity.
+        #[serde(rename = "id")]
+        identity: String,
+    },
+    /// Nobody set it.
+    Installation,
+}
+
+impl Source {
+    /// Its text in the store and in the audit entry of a merge (FR-015). A linked task's "required"
+    /// is a task's.
+    pub fn as_text(&self) -> String {
+        match self {
+            Self::Task | Self::LinkedTask { .. } => "task".to_string(),
+            Self::Coordinator => "coordinator".to_string(),
+            Self::Project { identity } => format!("project:{identity}"),
+            Self::Installation => "installation".to_string(),
+        }
+    }
+}
+
+/// Whether a merge needs the owner's approval.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Approval {
+    /// The owner approves each merge. What holds where nobody set it.
+    #[default]
+    Required,
+    /// A green pull request merges without one.
+    NotRequired,
+}
+
+impl Approval {
+    /// Its text in the store, on the wire and in the audit log.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Required => "required",
+            Self::NotRequired => "not_required",
+        }
+    }
+
+    /// The value `text` names.
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::Required, Self::NotRequired]
+            .into_iter()
+            .find(|value| value.as_str() == text)
+    }
+
+    /// The value of a project's `require_approval`.
+    pub fn of_required(required: bool) -> Self {
+        if required {
+            Self::Required
+        } else {
+            Self::NotRequired
+        }
+    }
+}
+
+/// One value of a coordinator. One variant per setting that has the level: another one cannot be
+/// named (FR-001).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "setting", content = "value", rename_all = "snake_case")]
+pub enum CoordinatorSetting {
+    /// Whether its tasks' merges need the owner's approval.
+    Approval(Approval),
+}
+
+impl CoordinatorSetting {
+    /// The setting's name in the store and in the audit log.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Approval(_) => "approval",
+        }
+    }
+
+    /// The value's text in the store and in the audit log.
+    pub fn value_text(self) -> &'static str {
+        match self {
+            Self::Approval(value) => value.as_str(),
+        }
+    }
+}
+
+/// A change of the approval that an owner is about to make.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ApprovalChange {
+    /// Set or remove a coordinator's value.
+    Coordinator {
+        /// Its id.
+        coordinator: String,
+        /// The value; absent removes it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<Approval>,
+    },
+    /// Replace a coordinator's project selection.
+    Projects {
+        /// Its id.
+        coordinator: String,
+        /// The whole selection.
+        projects: Vec<String>,
+    },
+    /// Set a project's `require_approval`.
+    Project {
+        /// Its registry identity.
+        project: String,
+        /// The value.
+        required: bool,
+    },
+}
+
+/// What an [`ApprovalChange`] reaches (FR-014). Every list is sorted.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ApprovalPreview {
+    /// The identities of the projects it reaches.
+    pub projects: Vec<String>,
+    /// The ids of the open tasks in REVIEW/SHIP that would no longer need the approval.
+    pub tasks: Vec<String>,
+    /// The projects of `projects` that count pull requests without checks as green.
+    pub no_checks_green: Vec<String>,
+    /// Whether the change needs the owner's confirmation.
+    pub needs_confirm: bool,
+}

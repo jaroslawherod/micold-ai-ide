@@ -101,7 +101,7 @@ test("US1.4 All sessions' filters are in the bar, counted, and each lists only i
 test("US1.5 US1.6 the details control and the menu hold what the header rows held", async ({ page }) => {
   await signInToDesk(page, TWO);
   await withDetails(page, async () => {
-    for (const part of ["coordinator-projects", "coordinator-choices", "coordinator-worker-choices-shown", "transcript-usage"]) await expect(page.getByTestId(part)).toBeVisible();
+    for (const part of ["coordinator-projects", "coordinator-choices", "transcript-usage"]) await expect(page.getByTestId(part)).toBeVisible();
     await expect(page.getByTestId("transcript-usage")).toContainText(/tool call.*subagent/);
     await expect(page.getByRole("switch", { name: "Raw events" })).toBeVisible();
   });

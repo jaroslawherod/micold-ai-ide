@@ -301,7 +301,7 @@ pub(crate) fn start_worker(
 /// session, and with a pod of its own that too, may have to come back first.
 const HANDS_OFF_WITHIN: Duration = Duration::from_secs(240);
 
-/// The worker of a task that is Done reports its hand-off (#3060 FR-028), once it was asked for it. The CLI of the
+/// The worker of a task in HANDOFF reports its hand-off (#3060 FR-028, #3159), once it was asked for it. The CLI of the
 /// cluster is signed out, so the test calls the tool in its place, as the AI CLI that `find` gives: its daemon and
 /// its binding file. That one is looked for each time, for a parked worker is brought back in a new process.
 #[allow(dead_code)]
@@ -312,12 +312,12 @@ pub(crate) fn hands_off(api: &Api, find: impl Fn() -> Option<(String, String)>) 
     let said = api.until_explained(what, HANDS_OFF_WITHIN, why, || {
         let (daemon, file) = find()?;
         let (tools, _forward) = try_tools_in(&api.cluster, api, &daemon, &file)?;
-        let report = json!({"outcome":"finished","body":"it said hello"});
+        let report = json!({"prs_merged":true,"issue":"closed","body":"it said hello"});
         let said = tools.try_result("report_hand_off", report)?;
         last.replace(said.to_string());
         (said["isError"] == false).then_some(said)
     });
-    assert_eq!(said["structuredContent"]["hand_off"], "ended", "{said}");
+    assert!(said["structuredContent"]["task"].is_string(), "{said}");
 }
 
 /// A task in REVIEW/SHIP and its pull request.

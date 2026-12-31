@@ -3,6 +3,7 @@
 //! `fake-good*` token, so a clone that works proves the daemon got a token, and the fake's log says
 //! which one. Never another project's, never a value in a reply or a process.
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -30,6 +31,35 @@ fn held(api: &Api, daemon: &str) -> Vec<Value> {
     let mut tokens = reply["tokens"].as_array().expect("tokens").clone();
     tokens.retain(|t| t["project"] == ACME_PROJECT || t["project"] == GLOBEX_PROJECT);
     tokens
+}
+
+/// The task sockets `daemon`'s processes name in their environment, for the tasks in `rows` only:
+/// the daemon is the suite's, and another test's task may hold its socket.
+fn sockets_of(api: &Api, rows: &[Value]) -> BTreeSet<String> {
+    const PAIRS: &str = r#"for p in /proc/[0-9]*; do
+  e=$(tr '\0' '\n' < $p/environ 2>/dev/null)
+  id=$(printf '%s\n' "$e" | sed -n 's/^MICOLD_TASK_ID=//p')
+  sock=$(printf '%s\n' "$e" | sed -n 's/^MICOLD_TASK_SOCK=//p')
+  [ -n "$id" ] && [ -n "$sock" ] && echo "$id $sock"
+done; true"#;
+    api.exec_daemon(0, &["sh", "-c", PAIRS])
+        .lines()
+        .filter_map(|line| line.split_once(' '))
+        .filter(|(id, _)| rows.iter().any(|r| r["task"] == *id))
+        .map(|(_, sock)| sock.to_owned())
+        .collect()
+}
+
+/// Which of `sockets` are sockets in daemon 0 now, one per line.
+fn present(api: &Api, sockets: &BTreeSet<String>) -> String {
+    let mut command = vec![
+        "sh",
+        "-c",
+        r#"for s; do [ -S "$s" ] && echo "$s"; done; true"#,
+        "sh",
+    ];
+    command.extend(sockets.iter().map(String::as_str));
+    api.exec_daemon(0, &command)
 }
 
 /// Every git request for `repo` carried `own` and nothing else, and there were some.
@@ -221,7 +251,14 @@ fn each_project_clones_fetches_and_works_with_its_own_token() {
         }
     }
 
-    // SC-004: ending the sessions ends the tasks, and no socket directory stays.
+    // SC-004: ending the sessions ends the tasks, and no socket of theirs stays.
+    let sockets = sockets_of(&api, &rows);
+    assert_eq!(
+        sockets.len(),
+        3,
+        "a socket per task: {sockets:?} for {rows:?}"
+    );
+    assert_eq!(present(&api, &sockets).lines().count(), 3, "{sockets:?}");
     for session in &sessions {
         api.check(
             ws.ask(json!({"type":"end_session","daemon":daemon,"session":session}))
@@ -234,21 +271,5 @@ fn each_project_clones_fetches_and_works_with_its_own_token() {
         Duration::from_secs(60),
         || held(&api, daemon).is_empty().then_some(()),
     );
-    let left = api.exec_daemon(
-        0,
-        &[
-            "find",
-            "/",
-            "-maxdepth",
-            "6",
-            "-path",
-            "*/micold-tasks-*/*",
-            "-type",
-            "s",
-            "-not",
-            "-path",
-            "/proc/*",
-        ],
-    );
-    assert_eq!(left.trim(), "", "a task socket is left");
+    assert_eq!(present(&api, &sockets), "", "a task socket is left");
 }

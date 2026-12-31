@@ -12,7 +12,7 @@ them (the *light preset*), so you need nothing here to start. A project can add 
 | Plan | `write-plan`, `review-plan` |
 | Implement | `build`, `check`, `review`, `open-pr` |
 | Implement, when the task comes back | `on-red`, `on-changes`, `on-conflict` |
-| Done | `hand-off` |
+| Handoff, after the merge | `hand-off` |
 
 By default `ready` checks that the issue has a goal, a scope and acceptance lines; `write-plan`, `build`,
 `review`, `open-pr` and `hand-off` do what their names say; the others do nothing until you say what.

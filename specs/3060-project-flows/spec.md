@@ -232,10 +232,10 @@ is closed with a comment on each acceptance line. Then send the worker a message
 2. **Given** an acceptance line that does not hold on the default branch, **When** the hand-off ends,
    **Then** the issue is open, the comment names the line, a follow-up issue exists, and the coordinator
    is told.
-3. **Given** a hand-off that is under way, **When** the board is read, **Then** the task is in Done, takes
+3. **Given** a hand-off that is under way, **When** the board is read, **Then** the task is in HANDOFF (#3159), takes
    no place in a column, and holds up no task that comes after it.
 4. **Given** a hand-off that fails, or does not end in its time, **When** the runtime gives up, **Then**
-   the task stays Done, the coordinator is told that the hand-off is not finished, and the unit is closed.
+   the task is Done, the coordinator is told that the hand-off is not finished, and the unit is closed.
 5. **Given** a task that was rejected, cancelled or ended as failed, **When** it ends, **Then** there is no
    hand-off.
 6. **Given** a worker whose hand-off has not ended, **When** the coordinator sends it a message, **Then**
@@ -249,8 +249,8 @@ is closed with a comment on each acceptance line. Then send the worker a message
    work is saved, **Then** the pod stays while that session runs, and it is removed once the person has
    ended the session.
 10. **Given** a task without a pull request, **When** its worker reports success, **Then** the task is in
-    Done and takes no place, a task that comes after it can start, and the worker then gets its hand-off
-    turn; **When** that hand-off is given up, **Then** the task stays Done and the coordinator is told.
+    HANDOFF and takes no place, a task that comes after it can start, and the worker then gets its hand-off
+    turn; **When** that hand-off is given up, **Then** the task is Done and the coordinator is told.
 11. **Given** a project that replaces `hand-off` with a step that leaves the issue open, **When** the
     hand-off ends, **Then** the coordinator is told that the issue is open.
 
@@ -489,14 +489,16 @@ read and write. Their form is therefore part of this specification.
   the result on the issue, and close the issue when all lines hold and no other work of it is left.
   Otherwise the issue MUST be open at the end and what is left MUST exist as an issue. A step that replaces
   `hand-off` takes over this work. Whichever step ran, when the issue is open after the hand-off, the
-  coordinator MUST be told.
-- **FR-030**: During the hand-off the task MUST be in Done, take no place in a column and hold up no other
+  coordinator MUST be told. The hand-off ends with a report that says whether the pull requests are merged,
+  whether changes of the task are still needed and whether the issue is closed, open or none; with changes needed the
+  task MUST return to IMPLEMENT, and else it is Done (#3159).
+- **FR-030**: During the hand-off the task MUST be in HANDOFF (#3159), take no place in a column and hold up no other
   task. The unit MUST be closed, and its pod be free to go, when the hand-off ended or was given up, unless
   a person's session runs in it (FR-035).
 - **FR-031**: A hand-off MUST have a time limit. One that fails or passes it MUST be tried once more, and
-  then be given up: the task stays Done, and the coordinator is told that it is not finished.
-- **FR-032**: When the worker of a task without a pull request reports success, the task MUST move to Done
-  at once, as today, and the hand-off MUST then run as after a merge: FR-028 to FR-031 and FR-033 hold for
+  then be given up: the task is Done, and the coordinator is told that it is not finished.
+- **FR-032**: When the worker of a task without a pull request reports success, the task MUST move to
+  HANDOFF at once, and the hand-off MUST then run as after a merge: FR-028 to FR-031 and FR-033 hold for
   it unchanged. A rejected, cancelled or failed task MUST get none.
 - **FR-033**: A message to the worker of a finished task MUST be delivered while its hand-off has not
   ended.

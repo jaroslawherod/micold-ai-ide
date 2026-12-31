@@ -49,9 +49,13 @@ fn by(kind: DecisionKind, user: &str, head: &str) -> NewDecision {
 impl World {
     /// A task in REVIEW/SHIP with pull request 12 at `h1`, and its monitor.
     pub(super) fn in_review(&self) -> (String, String) {
-        let task = self.add("a", "one", None);
+        self.reviewed(self.add("a", "one", None), 12)
+    }
+
+    /// Takes `task` to REVIEW/SHIP with pull request `number` at `h1`; the task and its monitor.
+    pub(super) fn reviewed(&self, task: String, number: u64) -> (String, String) {
         self.planned(&task);
-        let monitor = self.report(&task, 12);
+        let monitor = self.report(&task, number);
         self.read_at(&monitor, "h1", "", PrState::Open, Ci::Passing);
         assert_eq!(self.phase(&task), "review_ship");
         (task, monitor)
@@ -289,7 +293,7 @@ fn the_reminder_is_due_once_in_a_stay_and_a_merge_past_the_gate_is_marked_once()
         assert_eq!(w.change_at(w.now + day + 9, |_| ()).1.overdue.len(), 0);
 
         w.read_at(&monitor, "h1", "", PrState::Merged, Ci::Passing);
-        assert_eq!(w.phase(&task), "done");
+        assert_eq!(w.phase(&task), "handoff");
         let t = w.queue.get(&task).unwrap().unwrap();
         assert!(t.merged_without_approval);
         assert_eq!(w.change(|_| ()).1.unapproved.len(), 0);
@@ -329,7 +333,7 @@ type Answer = Result<(u16, Value), NoAnswer>;
 /// GitHub with pull requests by repository and number. Each request is kept, and `before` runs with
 /// its method and path first: a test acts between two steps of the gate there.
 #[derive(Default)]
-struct Hub {
+pub(super) struct Hub {
     pulls: Mutex<BTreeMap<(String, u64), Pull>>,
     sent: Mutex<Vec<String>>,
     /// The next answer to a merge request; the merge itself happens unless it is a refusal.
@@ -341,7 +345,7 @@ struct Hub {
     settings: Mutex<Value>,
 }
 
-type Before<'a> = &'a dyn Fn(&str, &str);
+pub(super) type Before<'a> = &'a dyn Fn(&str, &str);
 
 struct Sender<'a> {
     hub: Arc<Hub>,
@@ -349,7 +353,7 @@ struct Sender<'a> {
 }
 
 impl Hub {
-    fn with(pulls: &[(&str, u64)]) -> Arc<Self> {
+    pub(super) fn with(pulls: &[(&str, u64)]) -> Arc<Self> {
         let hub = Self::default();
         for (repository, number) in pulls {
             hub.set(repository, *number, |_| ());
@@ -371,7 +375,7 @@ impl Hub {
             .collect()
     }
 
-    fn merges(&self) -> usize {
+    pub(super) fn merges(&self) -> usize {
         self.writes()
             .iter()
             .filter(|s| s.starts_with("PUT"))
@@ -461,11 +465,21 @@ impl GhRest for Sender<'_> {
 
 impl World {
     /// One run of the gate at `clock`, with its audit entries as `actor action detail`.
-    fn gate_at(&self, hub: &Arc<Hub>, clock: &AtomicI64, before: Before<'_>) -> Vec<String> {
+    pub(super) fn gate_at(
+        &self,
+        hub: &Arc<Hub>,
+        clock: &AtomicI64,
+        before: Before<'_>,
+    ) -> Vec<String> {
         self.gate_by(hub, &|| clock.load(Ordering::SeqCst), before)
     }
 
-    fn gate_by(&self, hub: &Arc<Hub>, clock: &dyn Fn() -> i64, before: Before<'_>) -> Vec<String> {
+    pub(super) fn gate_by(
+        &self,
+        hub: &Arc<Hub>,
+        clock: &dyn Fn() -> i64,
+        before: Before<'_>,
+    ) -> Vec<String> {
         let entries = Mutex::new(Vec::new());
         let target = |_: &str, label: &str| {
             let url = format!("https://github.com/octo/{label}");
@@ -491,7 +505,7 @@ impl World {
         entries.into_inner().unwrap()
     }
 
-    fn gate(&self, hub: &Arc<Hub>) -> Vec<String> {
+    pub(super) fn gate(&self, hub: &Arc<Hub>) -> Vec<String> {
         self.gate_after(hub, 0)
     }
 
@@ -559,7 +573,7 @@ impl World {
     }
 
     /// Whether project "a" needs an approval.
-    fn require(&self, required: bool) {
+    pub(super) fn require(&self, required: bool) {
         let change = RowChange {
             require_approval: Some(required),
             ..RowChange::default()
@@ -596,7 +610,7 @@ impl World {
         unit.unwrap().record.state
     }
 
-    /// The hand-off of `task`, which is done, comes to its end, and with it `unit`; until then the unit stays (#3060).
+    /// The hand-off of `task`, which is merged or reported, comes to its end, and with it `unit`; until then the unit stays (#3060).
     fn ends_with_its_hand_off(&self, hub: &Arc<Hub>, task: &str, unit: &str) {
         let before = self.unit_state(unit);
         assert_ne!(before, UnitState::Done, "its hand-off is open");
@@ -608,6 +622,9 @@ impl World {
             ..open.clone()
         };
         assert!(store.change(task, &open, &ended).unwrap());
+        // The board's tick: the task is Done now.
+        self.advance();
+        assert_eq!(self.phase(task), "done");
         assert_eq!(self.gate(hub), [""; 0], "it merged nothing");
         assert_eq!(self.unit_state(unit), UnitState::Done);
     }
@@ -630,7 +647,7 @@ fn an_approved_item_merges_once_at_the_approved_head_and_its_unit_is_closed() {
         let entry = w.asks(&task, DecisionKind::Approve, "h1").unwrap();
         assert_eq!(entry, "ann item.approved repo#12@h1");
         assert_eq!(w.gate(&hub), ["ann item.merged repo#12@h1 approved"]);
-        assert_eq!(w.phase(&task), "done");
+        assert_eq!(w.phase(&task), "handoff");
         w.ends_with_its_hand_off(&hub, &task, &unit);
         assert_eq!(hub.writes(), [MERGED]);
         let t = w.queue.get(&task).unwrap().unwrap();
@@ -652,7 +669,7 @@ fn the_unit_of_every_item_that_is_done_is_closed() {
         assert_eq!(w.unit_state(&unit), UnitState::Running, "it waits");
         w.read_at(&monitor, "h1", "", PrState::Merged, Ci::Passing);
         w.advance();
-        assert_eq!(w.phase(&task), "done");
+        assert_eq!(w.phase(&task), "handoff");
         assert_eq!(w.gate(&hub), [""; 0], "it merged nothing");
         w.ends_with_its_hand_off(&hub, &task, &unit);
         assert_eq!(hub.writes(), [""; 0]);
@@ -664,7 +681,7 @@ fn the_unit_of_every_item_that_is_done_is_closed() {
         let unit = w.queue.get(&task).unwrap().unwrap().unit.unwrap();
         w.message(MessageKind::Done, &unit, Some(Outcome::Succeeded), vec![]);
         w.advance();
-        assert_eq!(w.phase(&task), "done");
+        assert_eq!(w.phase(&task), "handoff");
         w.gate(&hub);
         w.ends_with_its_hand_off(&hub, &task, &unit);
     });
@@ -831,7 +848,7 @@ fn the_fresh_read_decides_and_the_setting_and_the_rule_make_four_rows() {
                     w.gate(&hub);
                     w.gate(&hub);
                     assert_eq!(hub.merges(), 1);
-                    assert_eq!(w.phase(&task), "done");
+                    assert_eq!(w.phase(&task), "handoff");
                 }
             });
         }
@@ -852,9 +869,9 @@ fn an_automatic_merge_names_the_setting_and_waits_for_the_dependency_and_the_che
         w.read_at(&open[0].id, "h1", "", PrState::Open, Ci::Passing);
         assert_eq!(
             w.gate(&hub),
-            ["micold item.merged repo#12@h1 setting: approval before merge is off"]
+            ["micold item.merged repo#12@h1 setting: approval before merge is off source=project:a"]
         );
-        assert_eq!(w.phase(&first), "done");
+        assert_eq!(w.phase(&first), "handoff");
         assert_eq!(w.gate(&hub), [""; 0]);
     });
 }
@@ -882,7 +899,7 @@ fn switching_the_approval_on_stops_what_is_not_claimed_and_records_what_is_under
             }
         });
         assert_eq!(hub.merges(), 1);
-        assert_eq!(w.phase(&task), "done");
+        assert_eq!(w.phase(&task), "handoff");
         let t = w.queue.get(&task).unwrap().unwrap();
         assert!(!t.merged_without_approval);
     });
@@ -901,7 +918,7 @@ fn a_check_that_fails_under_the_claim_moves_nothing_until_the_merge_is_read() {
                 assert_eq!(w.phase(&task), "review_ship");
             }
         });
-        assert_eq!(w.phase(&task), "done");
+        assert_eq!(w.phase(&task), "handoff");
     });
 }
 
@@ -941,7 +958,7 @@ fn a_slow_github_does_not_use_up_the_claim() {
             }
         });
         assert_eq!(hub.merges(), 1);
-        assert_eq!(w.phase(&task), "done");
+        assert_eq!(w.phase(&task), "handoff");
     });
 }
 
@@ -959,7 +976,7 @@ fn a_second_run_sends_nothing_while_the_first_one_holds_the_claim() {
             }
         });
         assert_eq!(hub.merges(), 1);
-        assert_eq!(w.phase(&task), "done");
+        assert_eq!(w.phase(&task), "handoff");
     });
 }
 
@@ -983,7 +1000,7 @@ fn a_stale_claim_is_taken_over_by_a_read_and_a_merge_is_never_repeated() {
             w.gate_at(&hub, &later, &|_, _| ());
             w.gate_at(&hub, &later, &|_, _| ());
             assert_eq!(hub.merges(), merges);
-            let phase = if head == "h2" { "ci" } else { "done" };
+            let phase = if head == "h2" { "ci" } else { "handoff" };
             assert_eq!(w.phase(&task), phase);
             assert!(!w.queue.get(&task).unwrap().unwrap().merged_without_approval);
         });
@@ -1002,7 +1019,7 @@ fn a_stale_claim_is_read_when_the_poller_saw_the_merge_first() {
         assert_eq!(w.phase(&task), "review_ship", "held");
         let entries = w.gate_at(&hub, &AtomicI64::new(w.now + 60), &|_, _| ());
         assert_eq!(entries, ["ann item.merged repo#12@h1 approved"]);
-        assert_eq!(w.phase(&task), "done");
+        assert_eq!(w.phase(&task), "handoff");
         assert_eq!(hub.merges(), 0);
     });
 }
@@ -1024,7 +1041,7 @@ fn an_item_stays_held_while_github_cannot_be_read_after_the_request() {
         assert_eq!(w.phase(&task), "review_ship");
         hub.unreadable.store(false, Ordering::SeqCst);
         w.gate_at(&hub, &AtomicI64::new(w.now + 60), &|_, _| ());
-        assert_eq!(w.phase(&task), "done");
+        assert_eq!(w.phase(&task), "handoff");
         assert_eq!(hub.merges(), 1);
     });
 }
@@ -1052,7 +1069,7 @@ fn a_refused_merge_keeps_the_approval_and_is_sent_again_only_for_new_facts_or_on
         retry(&w.env(), &task).unwrap();
         w.gate(&hub);
         assert_eq!(hub.merges(), 2);
-        assert_eq!(w.phase(&task), "done");
+        assert_eq!(w.phase(&task), "handoff");
     });
 }
 
@@ -1068,7 +1085,7 @@ fn a_lost_answer_is_settled_by_the_read_and_a_moved_base_is_tried_again() {
             w.gate(&hub);
             w.gate_after(&hub, 10);
             assert_eq!(hub.merges(), merges);
-            assert_eq!(w.phase(&task), "done");
+            assert_eq!(w.phase(&task), "handoff");
         });
     }
 }
@@ -1181,7 +1198,7 @@ fn a_merge_by_a_person_and_a_long_wait_are_told_once() {
         w.change_at(w.now + 24 * 3600, |_| ());
         w.read_at(&monitor, "h1", "", PrState::Merged, Ci::Passing);
         w.advance();
-        assert_eq!(w.phase(&task), "done");
+        assert_eq!(w.phase(&task), "handoff");
         assert_eq!(w.events("merged_without_approval").len(), 1);
     });
     each(|w| {
@@ -1314,7 +1331,7 @@ fn without_approval_a_draft_that_github_calls_blocked_is_made_ready_and_merged()
         let (task, _) = w.in_review();
         w.gate(&hub);
         assert_eq!(hub.writes(), ["READY repo#12", MERGED]);
-        assert_eq!(w.phase(&task), "done");
+        assert_eq!(w.phase(&task), "handoff");
     });
 }
 
@@ -1352,7 +1369,7 @@ fn a_merge_that_could_not_be_sent_waits_longer_each_time_and_says_why() {
         *hub.fails.lock().unwrap() = None;
         retry(&w.env(), &task).unwrap();
         w.gate_after(&hub, 200);
-        assert_eq!(w.phase(&task), "done");
+        assert_eq!(w.phase(&task), "handoff");
         assert_eq!(w.decisions(&task)[0].error, None);
     });
     each(|w| {
@@ -1524,7 +1541,7 @@ fn a_merge_forgets_the_refusal_before_it() {
         w.change(|b| b.edit_decision(&task, |d| d.merging = claim));
         hub.set("repo", 12, |p| p.state = "MERGED");
         w.gate_after(&hub, 60);
-        assert_eq!(w.phase(&task), "done");
+        assert_eq!(w.phase(&task), "handoff");
         assert_eq!(w.decisions(&task)[0].decision.heads[0].reason, None);
     });
 }
@@ -1574,7 +1591,7 @@ fn a_merge_of_another_commit_under_the_claim_is_not_the_approved_one() {
         let decided = &w.decisions(&task)[0];
         assert_eq!(decided.decision.heads[0].result, None);
         assert_eq!(decided.merging, None);
-        assert_eq!(w.phase(&task), "done");
+        assert_eq!(w.phase(&task), "handoff");
         let t = w.queue.get(&task).unwrap().unwrap();
         assert!(t.merged_without_approval);
         assert_eq!(w.events("merged_without_approval").len(), 1);
@@ -1693,7 +1710,7 @@ fn a_withdrawal_is_refused_once_the_merge_is_claimed_or_done() {
         });
         let refused = under_way.into_inner().unwrap();
         assert_eq!(refused, Some(Err("merge_under_way".to_owned())));
-        assert_eq!(w.phase(&task), "done");
+        assert_eq!(w.phase(&task), "handoff");
         assert_eq!(w.withdraws(&task), Err("already_merged".to_owned()));
         assert!(w.decisions(&task)[0].void.is_none());
     });

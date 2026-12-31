@@ -22,3 +22,4 @@ The tasks name some files in a short form (`{messages,classify}.rs`), which the 
 | `crates/micold-orchestrator/tests/orchestrator/board_sessions.rs` | `send_now` in its list of the operations that wake a session (T011) |
 | `crates/micold-orchestrator/tests/orchestrator/ws_support.rs` | a daemon without `send-now/1`, for T010 |
 | `crates/micold-orchestrator/tests/orchestrator/ws_turn_queue.rs` | its rig is shared with `ws_send_now.rs` instead of copied (T010) |
+| `crates/micold-daemon/src/platform/write_order.rs`, `crates/micold-daemon/src/platform/mod.rs`, `crates/micold-daemon/src/platform/runtime.rs` | `WriteOrder` keeps hand-over writes in the order they were decided (R5), its module line, and the `InputFeed` type alias |
