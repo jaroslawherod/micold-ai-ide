@@ -556,6 +556,19 @@ check "brief: story named only in Satisfies" 0 'hover underlines it' "$B" milest
 check "brief: non-checkbox bullets are not tasks" 0 '^ok$' bash -c "! '$B' milestone '$d/f' M3 | grep -q 'together' && echo ok"
 check "brief: lists other milestones' task ranges" 0 '^- M1 — Open links: T001–T002' "$B" milestone "$d/f" M3
 check "brief: unknown milestone fails" 1 'no milestone M9' "$B" milestone "$d/f" M9
+# The milestones are read as the board reads them (flow/micold_flow/milestones.py, #3062).
+mkdir -p "$d/g"; cp "$d/f/spec.md" "$d/g/spec.md"
+cat > "$d/g/tasks.md" <<'MD'
+# Tasks
+- [ ] T001 One
+- [ ] T001a One more
+- [-] T002 Withdrawn
+- [ ] T003 Three
+## Milestones
+### M1 — Lettered
+- **Tasks**: T001–T003
+MD
+check "brief: a range holds its lettered task and not its withdrawn one" 0 '^ok$' bash -c "out=\$('$B' milestone '$d/g' M1); grep -q '^## Tasks of M1 (3 of 3)' <<<\"\$out\" && grep -q 'T001a One more' <<<\"\$out\" && ! grep -q 'Withdrawn\|Not found' <<<\"\$out\" && echo ok"
 check "brief: section stops at a sibling heading" 0 '^ok$' bash -c "out=\$('$B' section '$d/f/spec.md' 'User Story 1'); grep -q 'click opens' <<<\"\$out\" && ! grep -q 'Story 2' <<<\"\$out\" && echo ok"
 check "brief: items by ID" 0 '^- \*\*SC-001' "$B" items "$d/f/spec.md" FR-002 SC-001
 check "brief: missing item fails" 1 'not found.*FR-009' "$B" items "$d/f/spec.md" FR-009

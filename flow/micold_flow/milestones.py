@@ -24,6 +24,7 @@ class Milestone(NamedTuple):
     name: str
     goal: str
     tasks: list
+    lines: list  # its heading and what stands under it, up to the next milestone
 
 
 def section(lines, title):
@@ -101,7 +102,8 @@ def parse(text, known=()):
     made = []
     for number, (at, one, name) in enumerate(heads):
         block = lines[at + 1:heads[number + 1][0] if number + 1 < len(heads) else len(lines)]
-        made.append(Milestone(one, name, field(block, "Deliverable"), ids(field(block, "Tasks"), "T", known)))
+        made.append(Milestone(one, name, field(block, "Deliverable"), ids(field(block, "Tasks"), "T", known),
+                              [lines[at], *block]))
     return made
 
 
