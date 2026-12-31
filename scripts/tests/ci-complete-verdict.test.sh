@@ -179,11 +179,12 @@ fi
 rm -f "$tmp"
 
 # #3206: a job skipped because its inputs passed in an earlier run (scripts/ci/ci-reuse.sh) passes, on a pull request or a
-# merge group without a full-CI label, and only the job it names.
+# merge group or a push to main without a full-CI label, and only the job it names.
 reused_rust=(LINT=skipped TEST=skipped TESTEXTRAS=skipped SHELLSUITES=skipped DIFFCOVERAGE=skipped GUARDRAIL_COVERAGE_BLOCK=true REUSED=" lint test test-extras shell ")
 run "reused Rust jobs and shell suites pass" 0 "${reused_rust[@]}"
 run "reused: a merge group too" 0 "${reused_rust[@]}" EVENT=merge_group
-run "reused: not on a push" 1 "${reused_rust[@]}" EVENT=push
+run "reused: a push to main too" 0 "${reused_rust[@]}" EVENT=push
+run "reused: not on a dispatch" 1 "${reused_rust[@]}" EVENT=workflow_dispatch
 run "reused: not on the nightly" 1 "${reused_rust[@]}" EVENT=schedule
 run "reused: not under full-ci" 1 "${reused_rust[@]}" FULL_CI=true
 run "reused: only the named job" 1 TEST=skipped REUSED=" test-extras "

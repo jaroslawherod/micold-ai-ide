@@ -94,7 +94,6 @@ doubts "an old result (over 3 days)" '.artifacts[0].created_at = "2001-09-05T00:
 doubts "this run's own artifact" '.artifacts[0].workflow_run.id = 100' .
 doubts "another artifact name" '.artifacts[0].name = "ok-other"' .
 doubts "a garbled answer" '"nonsense"' .
-doubts "a push to main" . . EVENT=push
 doubts "the nightly" . . EVENT=schedule
 doubts "a dispatch" . . EVENT=workflow_dispatch
 doubts "the full-ci label" . . FORCE_FULL_CI=true
@@ -103,8 +102,14 @@ forget; reuse; record lint; touch "$work/api/down"; reuse
 check "an API error runs the job" '[ "$status" = 0 ] && [ "$(val reused)" = " " ]'
 forget; reuse; record lint; reuse EVENT=merge_group
 check "a merge group reuses" '[ "$(val reused)" = " lint " ]'
-forget; reuse EVENT=push
-check "a push still records its keys" '[ "$(val keys | jq length)" = 15 ] && [ -z "$(val reused)" ]'
+forget; reuse EVENT=push; record lint; reuse EVENT=push
+check "a push to main reuses" '[ "$(val reused)" = " lint " ]'
+forget; reuse EVENT=push; record kube-chart; reuse EVENT=push KUBE_PATHS=false
+check "a push reuses the chart job whatever paths it changed" '[ "$(val reused)" = " kube-chart " ]'
+forget; reuse; record test; reuse EVENT=push
+check "a push does not take a pull request's test result: its key has the diff" '[ "$(val reused)" = " " ]'
+forget; reuse EVENT=schedule
+check "the nightly still records its keys" '[ "$(val keys | jq length)" = 15 ] && [ -z "$(val reused)" ]'
 
 # A plan or selection change is another key.
 forget

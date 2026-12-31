@@ -40,7 +40,8 @@ Every doubt still selects everything. A comment line in Rust names nothing. Each
 
 `scripts/ci/ci-e2e-map.txt` maps paths to the kind jobs (`core`, `provisioning`, `auth2`, ...), `prod`,
 `policy`, `compose`, `local` and the web client browsers. A pull request runs what its paths need, in
-Chromium. Main, the nightly, a dispatch, a release and the `run-e2e` label run everything.
+Chromium. Main, the nightly, a dispatch, a release and the `run-e2e` label select everything (on `main`, a
+job that passed before is [reused](#reusing-a-green-result)).
 [Declare a kind check](kube-e2e.md#declare-a-kind-check) explains how checks are split between jobs.
 
 ## Build reuse
@@ -75,13 +76,17 @@ scripts and lock files are tracked files. Left out, by class of job:
 concluded `success` on its first attempt, and for 3 days. An expired or deleted artifact runs the job.
 Artifacts do not use the 10 GB cache.
 
-**Who reuses.** Pull requests and merge groups. Pushes to `main`, the nightly, a dispatch, a release
+**Who reuses.** Pull requests, merge groups and pushes to `main`. The nightly, a dispatch, a release
 and the `full-ci`, `ci:full` and `run-e2e` labels run everything, and so does a change under
 `.github/` or `scripts/ci/`. Any error runs the job.
 
 **What a key does not see.** The floating toolchain and images, the runner image, the clock and
 flakiness. The 3 days, the second-attempt rule and the runs that reuse nothing bound this. To run
 everything on a pull request, label it `full-ci`.
+
+A push to `main` is therefore no longer a second run of what merged; the nightly is. A release whose
+commit has a skipped e2e job dispatches a full run first. A job skipped on `main` also does not refresh
+the caches it would have saved.
 
 `assertion freeze`, `docs check` and `mutants` are never skipped this way.
 

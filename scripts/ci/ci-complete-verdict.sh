@@ -34,11 +34,11 @@ set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 status=0
-# #3206: a job skipped because the same inputs passed in an earlier run (scripts/ci/ci-reuse.sh, $REUSED). Only a pull request
-# or a merge group without a full-CI label reuses; elsewhere such a skip is judged like any other.
+# #3206: a job skipped because the same inputs passed in an earlier run (scripts/ci/ci-reuse.sh, $REUSED). Only a pull request,
+# a merge group or a push to main without a full-CI label reuses; elsewhere such a skip is judged like any other.
 is_reused() { # <job id> <result>
   [ "$2" = skipped ] && [ "${FULL_CI:-}" != true ] || return 1
-  case "${EVENT:-}" in pull_request | merge_group) ;; *) return 1 ;; esac
+  case "${EVENT:-}" in pull_request | merge_group | push) ;; *) return 1 ;; esac
   case "${REUSED:-}" in *" $1 "*) return 0 ;; esac
   return 1
 }

@@ -15,8 +15,8 @@
 # and `kube-chart` on a pull request, the diff of those files against the base (diff coverage, no-new-images and
 # chart-local.test.sh read it).
 #
-# A result is reused only on a pull request or a merge group without a full-CI label, whose change
-# leaves .github/ and scripts/ci/ alone, and only from a ci.yml run of this repository that concluded
+# A result is reused only on a pull request, a merge group or a push to main without a full-CI label,
+# whose change leaves .github/ and scripts/ci/ alone, and only from a ci.yml run of this repository that concluded
 # `success` on its first attempt within the last 3 days. A doubt runs the job: on any error this
 # prints nothing about reuse and still exits 0.
 #
@@ -136,7 +136,7 @@ printf 'keys=%s\n' "$keys"
 
 # --- what may be reused -------------------------------------------------------------------------
 
-case "${EVENT:-}" in pull_request | merge_group) ;; *) doubt "a ${EVENT:-unknown} run reuses nothing" ;; esac
+case "${EVENT:-}" in pull_request | merge_group | push) ;; *) doubt "a ${EVENT:-unknown} run reuses nothing" ;; esac
 [ "${FORCE_FULL_CI:-}" != true ] || doubt "the full-ci label"
 [ "${CI_PLAN_E2E_FULL:-}" != true ] || doubt "the run-e2e label"
 [ "${DOCS_ONLY:-}" = false ] || doubt "documentation only, or not classified"
@@ -194,7 +194,9 @@ one test "${PLAN_RUST:-}"
 one test-extras "${PLAN_RUST:-}"
 one shell "${PLAN_SHELL:-}"
 one client "$client"
-one kube-chart "$slow" "$([ "${KUBE_PATHS:-}" = true ] && echo true || echo false)"
+# A push runs the chart job whatever paths it changed.
+chart=false; { [ "${KUBE_PATHS:-}" != true ] && [ "${EVENT:-}" != push ]; } || chart=true
+one kube-chart "$slow" "$chart"
 
 matrices=""
 # The browsers: the passed ones leave the matrix; the job is skipped when none is left.
