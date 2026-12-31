@@ -360,11 +360,11 @@ tasks:
     model: sonnet
     effort: high
     executes: autopilot-worker
-    state: running
+    state: done
     gates:
       - gate: scoped-gate
         status: run
-        result: pending
+        result: "green at 86fa635dd: fmt, clippy -D warnings; core coordination_settings 45; orchestrator settings, merge_gate, store_migrations, board, ws_board_contract, queue 274; settings_e2e 3; client coordination and i18n 818"
       - gate: client-e2e
         status: excluded
         reason: no visible change in this task
@@ -379,11 +379,11 @@ tasks:
     model: sonnet
     effort: high
     executes: autopilot-worker
-    state: running
+    state: done
     gates:
       - gate: scoped-gate
         status: run
-        result: pending
+        result: "green at 86fa635dd: fmt, clippy -D warnings; core coordination_settings 45; orchestrator settings, merge_gate, store_migrations, board, ws_board_contract, queue 274; settings_e2e 3; client coordination and i18n 818"
       - gate: client-e2e
         status: excluded
         reason: no visible change in this task
@@ -398,11 +398,11 @@ tasks:
     model: sonnet
     effort: high
     executes: autopilot-worker
-    state: running
+    state: done
     gates:
       - gate: scoped-gate
         status: run
-        result: pending
+        result: "green at 86fa635dd: fmt, clippy -D warnings; core coordination_settings 45; orchestrator settings, merge_gate, store_migrations, board, ws_board_contract, queue 274; settings_e2e 3; client coordination and i18n 818"
       - gate: client-e2e
         status: excluded
         reason: no visible change in this task
@@ -417,11 +417,11 @@ tasks:
     model: sonnet
     effort: high
     executes: autopilot-worker
-    state: running
+    state: done
     gates:
       - gate: scoped-gate
         status: run
-        result: pending
+        result: "green at 86fa635dd: fmt, clippy -D warnings; core coordination_settings 45; orchestrator settings, merge_gate, store_migrations, board, ws_board_contract, queue 274; settings_e2e 3; client coordination and i18n 818"
       - gate: client-e2e
         status: excluded
         reason: no visible change in this task
@@ -436,11 +436,11 @@ tasks:
     model: sonnet
     effort: high
     executes: autopilot-worker
-    state: running
+    state: done
     gates:
       - gate: scoped-gate
         status: run
-        result: pending
+        result: "green at 86fa635dd: fmt, clippy -D warnings; core coordination_settings 45; orchestrator settings, merge_gate, store_migrations, board, ws_board_contract, queue 274; settings_e2e 3; client coordination and i18n 818"
       - gate: client-e2e
         status: excluded
         reason: no visible change in this task
@@ -455,11 +455,11 @@ tasks:
     model: sonnet
     effort: high
     executes: autopilot-worker
-    state: running
+    state: done
     gates:
       - gate: scoped-gate
         status: run
-        result: pending
+        result: "green at 86fa635dd: fmt, clippy -D warnings; core coordination_settings 45; orchestrator settings, merge_gate, store_migrations, board, ws_board_contract, queue 274; settings_e2e 3; client coordination and i18n 818"
       - gate: client-e2e
         status: excluded
         reason: no visible change in this task
@@ -474,11 +474,11 @@ tasks:
     model: sonnet
     effort: high
     executes: autopilot-worker
-    state: running
+    state: done
     gates:
       - gate: scoped-gate
         status: run
-        result: pending
+        result: "green at 86fa635dd: fmt, clippy -D warnings; core coordination_settings 45; orchestrator settings, merge_gate, store_migrations, board, ws_board_contract, queue 274; settings_e2e 3; client coordination and i18n 818"
       - gate: client-e2e
         status: excluded
         reason: no visible change in this task
@@ -493,14 +493,14 @@ tasks:
     model: sonnet
     effort: high
     executes: autopilot-worker
-    state: running
+    state: done
     gates:
       - gate: scoped-gate
         status: run
-        result: pending
+        result: "green at 86fa635dd: fmt, clippy -D warnings; core coordination_settings 45; orchestrator settings, merge_gate, store_migrations, board, ws_board_contract, queue 274; settings_e2e 3; client coordination and i18n 818"
       - gate: client-e2e
         status: run
-        result: pending
+        result: "coordinator-settings, coordinator-auto-fix, coordinator-approval: 31 passed, 1 skipped (real orchestrator); chromium only"
       - gate: full-workspace
         status: excluded
         reason: CI runs it
@@ -512,14 +512,14 @@ tasks:
     model: sonnet
     effort: high
     executes: autopilot-worker
-    state: running
+    state: done
     gates:
       - gate: scoped-gate
         status: run
-        result: pending
+        result: "green at 86fa635dd: fmt, clippy -D warnings; core coordination_settings 45; orchestrator settings, merge_gate, store_migrations, board, ws_board_contract, queue 274; settings_e2e 3; client coordination and i18n 818"
       - gate: client-e2e
         status: run
-        result: pending
+        result: "coordinator-settings, coordinator-auto-fix, coordinator-approval: 31 passed, 1 skipped (real orchestrator); chromium only"
       - gate: full-workspace
         status: excluded
         reason: CI runs it
@@ -531,14 +531,14 @@ tasks:
     model: sonnet
     effort: high
     executes: autopilot-worker
-    state: running
+    state: done
     gates:
       - gate: scoped-gate
         status: run
-        result: pending
+        result: "green at 86fa635dd: fmt, clippy -D warnings; core coordination_settings 45; orchestrator settings, merge_gate, store_migrations, board, ws_board_contract, queue 274; settings_e2e 3; client coordination and i18n 818"
       - gate: client-e2e
         status: run
-        result: pending
+        result: "coordinator-settings, coordinator-auto-fix, coordinator-approval: 31 passed, 1 skipped (real orchestrator); chromium only"
       - gate: full-workspace
         status: excluded
         reason: CI runs it
