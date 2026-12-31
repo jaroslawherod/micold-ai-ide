@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: task-4388f0b7
 started: 2026-12-30
 phase: M2
-next_step: "M2: T019-T021 orchestrator and API (see handover), T022-T023 client, T024-T025, then verify, review, PR"
+next_step: "M2: ui-review, rerun Playwright specs, open the PR (see handover)"
 prs:
   - pr: 3264
     purpose: design
@@ -673,39 +673,41 @@ reviews:
     snapshot: "cbbbe4d8c86ec5ed6702c3b12ccb111ca961b57a:b1179b489367833816ee8afa2da7e08157dc5c6d"
     head: 4ac3837f66ca60faa70fda0cf241e4de88e969e1
     verdict: "CLEAN: 2 MINOR, both fixed in tasks.md only"
+  - review: Review A M2
+    round: 1
+    scope: M2
+    snapshot: "c55e749f42b54bc6f87f49a6e4139df6cbe0f9eb:d3e711d3469442f2f2c6690bb65d0604016724a6"
+    head: 86fa635ddfce2fe0eccfe9ec03c2602ad0256ae2
+    verdict: "CHANGES: 1 MAJOR, 2 MINOR (F1 and F3 fixed; F2 declined)"
+  - review: Review A M2
+    round: 2
+    scope: M2
+    snapshot: "abfc80e9699422cfcfc0a6fc6d56445d4c522922:c483d05741c0da77980d9ebfd9c2bbccc99ea6d4"
+    head: c483d05741c0da77980d9ebfd9c2bbccc99ea6d4
+    verdict: "CLEAN: scoped round 2 (sonnet)"
+  - review: Review B M2
+    round: 1
+    scope: M2
+    snapshot: "abfc80e9699422cfcfc0a6fc6d56445d4c522922:c483d05741c0da77980d9ebfd9c2bbccc99ea6d4"
+    head: 398699fb972713f6b25dc87e4c2b123117f109de
+    verdict: "CHANGES: 3 MAJOR, 2 MINOR (all fixed or recorded)"
+  - review: Review B M2
+    round: 2
+    scope: M2
+    snapshot: "56f07596a8ee663b5dc262c0b50fdbb1399b182f:398699fb972713f6b25dc87e4c2b123117f109de"
+    head: 641336247d796d67afc7e87c4e42bf6da9635df9
+    verdict: "MINOR-ONLY: cycle-log wording, fixed"
 declined: []
 handover: |
-  M2, T016-T017 done (5b3002331). origin/main merged (e32e3bac9). No product code written by unit part 2.
-  WIP 79e37e311: tests in orchestrator tests/orchestrator/settings/overrides.rs (T018) plus a set_task_setting stub in
-  src/coordination/settings.rs. Never compiled. No LSP tool here; use grep. Next: T019, T020, T021, then T022.
-  Design worked out for T019-T021 (paths under crates/micold-orchestrator/src/coordination):
-  1. queue_store.rs: StoredTask gets `settings: TaskSettings` (decode: default; only decode builds it); add it to shown()
-     so a change bumps the version.
-  2. settings_store.rs: task_rows_in(conn, tenant) and task_prs_in, keyed by task, beside coordinator_rows_in.
-  3. board_store.rs load(): fill t.settings via TaskSettings::read (log unreadable); Loaded gets `prs` (task_prs rows
-     plus follow.reported). approval_tasks() fills prs (union t.follow.reported), required, waived.
-  4. board_store.rs: cache core approval::shown() in Loaded (approval_of reads it; never per-task compute, 10k test);
-     refresh_approvals() also sets facts.approval_off of open tasks; call at end of load, in step() and set_approval.
-     Drop the approval param of facts_in (line ~1735 sets approval_off).
-  5. change_beside: after load and before cloning `before`, settle() and store the void marks (approval_waived rows);
-     non-empty marks make the early return commit. advance(): also go to change() when marks are unstored.
-     In the ids loop, store approval_required/approval_waived when t.settings != old.settings.
-  6. workspaces/projects_store.rs#update: when require_approval is Some, lock_board_in first, then settle before the
-     UPDATE (reuse SqlQueueStore load via a pub(crate) settle fn).
-  7. set_task_setting (keep the stub signature): stored(&env) + Asker::User.open(b.task(id)) (operations/mod.rs:85),
-     core approval::preview/apply, time from super::board::wall_ms(), confirm names projects and, for a lift, tasks;
-     extend confirms(). Audit task.setting_set "setting=approval before=<shown|none> after=<v|none>", lift adds
-     " lifted=<other changed ids>". Answer via changed_by_user. set_task_auto_fix is another column: leave its
-     behaviour, share only the open check.
-  8. preview_approval kind task: refuse ended/unknown (TokenFailure has no such variant: add one and map it in ws.rs).
-     merge_gate.rs:599 already records source.as_text() ("task" for linked too).
-  9. T021: RequestBody::SetTaskSetting { task, flattened TaskSettingChange::Approval(Option<String>), confirm },
-     like SetCoordinatorSetting (messages.rs:1254, 3360; ws.rs:2170; classify.rs:317 and 520; messages.rs:2346 list).
-     TaskSettingsRow.approval (messages.rs:3437, built in queue.rs:300) becomes { choice?, in_force, source, default:
-     { in_force, source } } from core Shown; regenerate packages/protocol; update tests/coordination_settings.rs:1169.
-  WIP test bug to fix in T018: a_void_waiver_stays_void_after_the_other_tasks_requirement_is_lifted lifts at `other`,
-  which by data-model (*Changes*) also removes one's void waiver. Instead: project not required, `other` in coordinator
-  c2 with c2 value required (set_coordinator_setting), waive `one` (c1), link both, then remove c2's value.
+  M2: T016-T025 done, committed and pushed. Scoped checks green (fmt, platform imports, clippy -D warnings, targeted
+  Rust and client tests). Review A (rounds 1-2) and Review B (rounds 1-2) recorded and clean. No PR yet.
+  Left, in order: (1) ui-review skill (visual-change.sh exits 0; screens: card Settings button and marks, task dialog
+  `task-settings` in e2e/visual/screens.ts, lift confirmation, coordinator settings view; recorded R-CARD-1 deviation;
+  chromium only; screenshots outside the repo); (2) rebuild dist-mock and rerun coordinator-settings,
+  coordinator-auto-fix and coordinator-approval specs (not rerun since 86fa635dd moved the dialog into BoardPane);
+  (3) merge origin/main, open the draft PR (tasks/pr.md, `Refs #3247`; name the R-CARD-1 deviation and drift-M2.md's
+  Deviations), record the PR number. Never merge or enable auto-merge.
+  Declined: Review A F2 (auto-fix failure shows only in the dialog, as for the board's other dialogs).
 escalation: None.
 followups: []
 phase_times:
