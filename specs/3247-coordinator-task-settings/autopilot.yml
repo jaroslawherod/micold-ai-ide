@@ -554,11 +554,11 @@ tasks:
     model: sonnet
     effort: high
     executes: autopilot-worker
-    state: running
+    state: done
     gates:
       - gate: scoped-gate
         status: run
-        result: "pending"
+        result: "red as expected at f7f4ecfd7: 7 coordination_settings and 2 coordination unit tests failed on assertions"
       - gate: full-workspace
         status: excluded
         reason: CI runs it
@@ -570,7 +570,7 @@ tasks:
     model: sonnet
     effort: high
     executes: autopilot-worker
-    state: queued
+    state: running
     gates:
       - gate: scoped-gate
         status: run
@@ -586,11 +586,11 @@ tasks:
     model: sonnet
     effort: high
     executes: autopilot-worker
-    state: running
+    state: done
     gates:
       - gate: scoped-gate
         status: run
-        result: "pending"
+        result: "green at 2355caa77: micold-core all targets, clippy -D warnings, fmt"
       - gate: full-workspace
         status: excluded
         reason: CI runs it
@@ -602,7 +602,7 @@ tasks:
     model: sonnet
     effort: high
     executes: autopilot-worker
-    state: queued
+    state: running
     gates:
       - gate: scoped-gate
         status: run
@@ -805,7 +805,7 @@ reviews:
     verdict: "MINOR-ONLY: cycle-log wording, fixed"
 declined: []
 handover: |
-  M3 started on origin/main 7b0ede236. Nothing done yet.
+  M3: T026, T028 done and pushed (2355caa77; workspace does not compile until T029). T027+T029 running (worker), then T030, T031.
 escalation: None.
 followups: []
 phase_times:
@@ -834,6 +834,11 @@ phase_times:
     started_at: "2026-12-30T13:13:53Z"
     ended_at: "2026-12-31T12:20:20Z"
     wall_seconds: 83187
+  - phase: M2
+    kind: work
+    started_at: "2026-12-31T12:20:20Z"
+    ended_at: "2026-12-31T16:04:40Z"
+    wall_seconds: 13460
 tokens:
   - phase: spec
     kind: unit
@@ -1884,4 +1889,289 @@ tokens:
     wall_s: 568916
     tool_calls: 1312
     rebuilds: 11
+    review_rounds: -
+  - phase: M2
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: self
+    input: 40
+    cache_read: 5271780
+    cache_write: 345968
+    output: 8303
+    cost_eq: 1260669
+    wall_s: 13564
+    tool_calls: 18
+    rebuilds: 1
+    review_rounds: -
+  - phase: M2
+    kind: unit
+    unit: "T022-T023 client task settings dialog [a00148]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 42
+    cache_read: 2180189
+    cache_write: 148480
+    output: 39280
+    cost_eq: 600061
+    wall_s: 15837
+    tool_calls: 34
+    rebuilds: 0
+    review_rounds: -
+  - phase: M2
+    kind: unit
+    unit: "Milestone M2 3247 part 2 [a07444]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 4
+    cache_read: 313909
+    cache_write: 3324
+    output: 580
+    cost_eq: 38450
+    wall_s: 22
+    tool_calls: 2
+    rebuilds: 0
+    review_rounds: -
+  - phase: M2
+    kind: unit
+    unit: "Implement T018-T020 orchestrator [a0f82c]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 86
+    cache_read: 4766855
+    cache_write: 145772
+    output: 38538
+    cost_eq: 851676
+    wall_s: 4442
+    tool_calls: 65
+    rebuilds: 0
+    review_rounds: -
+  - phase: M2
+    kind: unit
+    unit: "Review A M2 3247 round 2 [a1a272]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 12
+    cache_read: 133229
+    cache_write: 36376
+    output: 3131
+    cost_eq: 74460
+    wall_s: 535
+    tool_calls: 6
+    rebuilds: 0
+    review_rounds: -
+  - phase: M2
+    kind: unit
+    unit: "general-purpose [a2e40e]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 34
+    cache_read: 1625538
+    cache_write: 152761
+    output: 33407
+    cost_eq: 520574
+    wall_s: 16572
+    tool_calls: 30
+    rebuilds: 1
+    review_rounds: -
+  - phase: M2
+    kind: unit
+    unit: "general-purpose [a37d0a]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 26
+    cache_read: 712258
+    cache_write: 92163
+    output: 8101
+    cost_eq: 226961
+    wall_s: 18255
+    tool_calls: 24
+    rebuilds: 0
+    review_rounds: -
+  - phase: M2
+    kind: unit
+    unit: "Implement T021 task-setting API [a4da30]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 88
+    cache_read: 4771174
+    cache_write: 159406
+    output: 42914
+    cost_eq: 891033
+    wall_s: 6726
+    tool_calls: 74
+    rebuilds: 0
+    review_rounds: -
+  - phase: M2
+    kind: unit
+    unit: "T024-T025 e2e tests and user guide [a57f5c]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 38
+    cache_read: 1433968
+    cache_write: 106550
+    output: 18705
+    cost_eq: 370147
+    wall_s: 16312
+    tool_calls: 28
+    rebuilds: 0
+    review_rounds: -
+  - phase: M2
+    kind: unit
+    unit: "Review A M2 3247 [a86065]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 24
+    cache_read: 618386
+    cache_write: 112296
+    output: 14077
+    cost_eq: 272618
+    wall_s: 16673
+    tool_calls: 24
+    rebuilds: 0
+    review_rounds: -
+  - phase: M2
+    kind: unit
+    unit: "Milestone M2 3247 part 3 [a86098]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 12
+    cache_read: 87262
+    cache_write: 74861
+    output: 5358
+    cost_eq: 129104
+    wall_s: 12663
+    tool_calls: 8
+    rebuilds: 1
+    review_rounds: -
+  - phase: M2
+    kind: unit
+    unit: "Milestone M2 3247 part 4 [a86eeb]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 134
+    cache_read: 6020414
+    cache_write: 364015
+    output: 44133
+    cost_eq: 1277859
+    wall_s: 18028
+    tool_calls: 71
+    rebuilds: 3
+    review_rounds: -
+  - phase: M2
+    kind: unit
+    unit: "Milestone M3 3247 [a91bda]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 30
+    cache_read: 628972
+    cache_write: 55809
+    output: 8738
+    cost_eq: 176378
+    wall_s: 21632
+    tool_calls: 18
+    rebuilds: 0
+    review_rounds: -
+  - phase: M2
+    kind: unit
+    unit: "Review B M2 3247 round 2 [a981f0]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 20
+    cache_read: 276413
+    cache_write: 41203
+    output: 7067
+    cost_eq: 114500
+    wall_s: 1280
+    tool_calls: 13
+    rebuilds: 0
+    review_rounds: -
+  - phase: M2
+    kind: unit
+    unit: "Review B M2 3247 [aa604c]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 38
+    cache_read: 2031353
+    cache_write: 153426
+    output: 18374
+    cost_eq: 486826
+    wall_s: 746
+    tool_calls: 31
+    rebuilds: 1
+    review_rounds: -
+  - phase: M2
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 2874
+    cache_read: 147669861
+    cache_write: 8547125
+    output: 1481131
+    cost_eq: 34120143
+    wall_s: 831483
+    tool_calls: 2046
+    rebuilds: 25
+    review_rounds: "14"
+  - phase: M2
+    kind: model
+    unit: "model:haiku-5-5"
+    model_name: haiku-5-5
+    effort_level: -
+    executes: -
+    input: 132
+    cache_read: 6195752
+    cache_write: 302444
+    output: 79317
+    cost_eq: 1394347
+    wall_s: 24347
+    tool_calls: 85
+    rebuilds: 0
+    review_rounds: -
+  - phase: M2
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 212
+    cache_read: 7104579
+    cache_write: 1065763
+    output: 186745
+    cost_eq: 2976598
+    wall_s: 74933
+    tool_calls: 203
+    rebuilds: 7
+    review_rounds: -
+  - phase: M2
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 2530
+    cache_read: 134369530
+    cache_write: 7178918
+    output: 1215069
+    cost_eq: 29749198
+    wall_s: 732203
+    tool_calls: 1758
+    rebuilds: 18
     review_rounds: -
