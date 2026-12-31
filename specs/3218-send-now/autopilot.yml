@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-9fd9bc69
 started: 2026-12-29
 phase: milestones
-next_step: "milestone M3: PR #3278 red CI fixed (two racy interrupt tests) and main merged, protocol 147; wait for CI and merge"
+next_step: "close: checks done and pushed; waiting for the answer on T040 and T041 (escalation), then spec status, phase done and the close PR"
 prs:
   - pr: 3222
     purpose: design
@@ -28,7 +28,8 @@ prs:
     sha: 1a91502b2
   - pr: 3278
     purpose: M3
-    state: open
+    state: merged
+    sha: 963900a12
 milestones:
   - id: M1
     pr: 3241
@@ -47,7 +48,7 @@ milestones:
     tasks: T032-T039
     tier: full
     deliverable: "Interrupt and send now, with its warning, through all layers"
-    state: running
+    state: done
 tasks:
   - id: spec
     unit: Spec 3218
@@ -368,7 +369,17 @@ reviews:
     snapshot: "ff8d3f35350af1c442510b2ac2ff04f8588ad80d:a0f415d503bef18a327c981ec62f732a5d08d910"
     head: 8534fd3693160ed4ae53ebefa4462f3ecfd8e727
     verdict: CLEAN
+  - review: Close review
+    round: 1
+    scope: design
+    snapshot: "b2d5bc018e35a13a350801ea4adff40eaa5adeab:10ef95fc61f8f1e89f10eaa4c1a7de94729d0662"
+    head: 2f97c6b8d89b2c525d9fbe6709c491388e0f6d7d
+    verdict: "MINOR-ONLY: 1 MINOR, fixed"
 declined:
+  - milestone: close
+    review: tdd-verify
+    finding: "F7: one QueueCard test title does not say which refusal failed; F4: the sleep at structured_session.rs:1290 stays"
+    why: "F7 is a title only; the sleep proves an absence and nothing observable says the thread waits"
   - milestone: M2
     review: UI
     finding: "F2: the labels of the narrow row's menu carry the message's text and are cut off"
@@ -378,8 +389,16 @@ declined:
     finding: "round 1 F2: a late started of a returned message while another turn is open does not take that turn over"
     why: "When both wait in the CLI it answers them in one turn with one result (research S-5, S-8), so ending the open turn there is right; taking it over would leave a turn open with no result to come. Only a message written in the instant between the CLI's result and its started differs, and then the session reads as in any turn that the CLI began itself (#2995)"
 handover: None.
-escalation: None.
-followups: []
+escalation: |
+  Unit Close 3218, category 4 (missing access). Two questions, one batch.
+  Q1: quickstart §B (T040, by hand with the real Claude Code on the kind stack) cannot run here: claude auth status says loggedIn false, no docker, no kind. How is the feature closed?
+    A (Recommended): close with T040 left unticked and recorded as not run (quickstart.md, Result). Evidence: N1-N9 (10 tests green), send_now_e2e green on a fresh export, research.md probes S-1 to S-15 with the real CLI 2.1.358 against a stub model (S-15 covers step 6).
+    B: you run quickstart §B steps 1-6 yourself and report the result; the close unit records it.
+  Q2: T041, CI runs no in_the_browser test, so send_now_e2e went stale with M3 and was only found here (fixed, passes). What now?
+    A (Recommended): accept that in_the_browser tests stay manual in this feature (the repo convention, mise run client-e2e-real) and file a follow-up issue to run them in CI.
+    B: add them to CI in the close PR (a CI change that also covers six tests of other features).
+followups:
+  - "CI runs no in_the_browser test (mise run client-e2e-real); send_now_e2e went stale unnoticed. Not filed yet: waits for escalation Q2."
 phase_times:
   - phase: clarify
     kind: work
