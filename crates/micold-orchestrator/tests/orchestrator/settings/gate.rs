@@ -48,7 +48,7 @@ fn only_the_coordinator_set_to_not_required_merges_without_approval() {
         assert_eq!(w.gate(&hub), [auto_merged(12, "coordinator")]);
         assert_eq!(w.gate(&hub), [""; 0]);
         assert_eq!(hub.merges(), 1);
-        assert_eq!(w.phase(&one), "done");
+        assert_eq!(w.phase(&one), "handoff");
         assert_eq!(w.phase(&two), "review_ship");
     });
 }
@@ -60,11 +60,11 @@ fn a_coordinator_set_to_required_waits_until_the_value_is_removed() {
         let hub = pulls();
         assert_eq!(w.gate(&hub), [auto_merged(13, "project:a")]);
         assert_eq!(w.gate(&hub), [""; 0]);
-        assert_eq!(w.phase(&two), "done");
+        assert_eq!(w.phase(&two), "handoff");
         assert_eq!(w.phase(&one), "review_ship");
         store.set(C1, "approval", None).unwrap();
         assert_eq!(w.gate(&hub), [auto_merged(12, "project:a")]);
-        assert_eq!(w.phase(&one), "done");
+        assert_eq!(w.phase(&one), "handoff");
     });
 }
 
@@ -139,7 +139,7 @@ fn required_set_between_claim_and_send_lets_the_owners_approval_go_out() {
         });
         assert_eq!(told, ["ann item.merged repo#12@h1 approved"]);
         assert_eq!(hub.merges(), 1);
-        assert_eq!(w.phase(&task), "done");
+        assert_eq!(w.phase(&task), "handoff");
     });
 }
 
@@ -156,6 +156,6 @@ fn a_change_after_the_send_leaves_the_claimed_source_in_the_audit() {
             store.set(C1, "approval", Some("required")).unwrap();
         });
         assert_eq!(told, [auto_merged(12, "coordinator")]);
-        assert_eq!(w.phase(&task), "done");
+        assert_eq!(w.phase(&task), "handoff");
     });
 }

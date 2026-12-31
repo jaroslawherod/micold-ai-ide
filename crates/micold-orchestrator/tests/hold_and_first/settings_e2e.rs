@@ -36,8 +36,8 @@ async fn one_coordinator_merges_without_approval_and_the_other_waits() {
     at_work(&dir).await;
     rig.to_ci(&merges, other).await;
     rig.checks(other, "h1", Some("SUCCESS"), Value::Null).await;
-    until("the second task is merged and done", 30, async || {
-        rig.item(&merges).await.phase_text() == "done"
+    until("the second task is merged", 30, async || {
+        rig.item(&merges).await.phase_text() == "handoff"
     })
     .await;
     assert!(!rig.item(&merges).await.merged_without_approval);
