@@ -2,7 +2,7 @@
 // whether its worker fixes failed checks and conflicts unasked (#3072). Each is saved as it is changed; a
 // viewer reads both and changes none.
 // What is inside the dialog is built here: its portal has no translator, API or snapshot.
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, type RefObject } from "react";
 import { View } from "react-native";
 import type { TaskRow } from "@micold/protocol";
 import { useT } from "../../../i18n/IntlProvider";
@@ -17,6 +17,16 @@ import { approvalSource } from "../board";
 import { useSavedValue } from "../useSavedValue";
 import { SettingControl } from "./SettingControl";
 import { APPROVAL_NAMES, useApprovalSetting, type ApprovalChoice } from "./useApprovalSetting";
+
+/** Gives `target` the keyboard once `pending` and no longer `busy`. Inside the dialog: its portal renders after its owner's effects, so only here is the switch enabled again. */
+function Refocus({ busy, pending, target }: { busy: boolean; pending: RefObject<boolean>; target: RefObject<{ focus(): void } | null> }) {
+  useEffect(() => {
+    if (busy || !pending.current) return;
+    pending.current = false;
+    target.current?.focus();
+  }, [busy, pending, target]);
+  return null;
+}
 
 export function TaskSettings({ task, onClose }: { task: TaskRow; onClose(): void }) {
   const t = useT();
@@ -41,11 +51,6 @@ export function TaskSettings({ task, onClose }: { task: TaskRow; onClose(): void
   // The button leaves with its press, so the keyboard goes to the switch once that takes it again.
   const switchRef = useRef<{ focus(): void }>(null);
   const refocus = useRef(false);
-  useEffect(() => {
-    if (autoFix.busy || !refocus.current) return;
-    refocus.current = false;
-    switchRef.current?.focus();
-  }, [autoFix.busy]);
 
   return (
     <>
@@ -79,6 +84,7 @@ export function TaskSettings({ task, onClose }: { task: TaskRow; onClose(): void
                 switchRef={switchRef}
                 testID={`task-auto-fix-${task.id}`}
               />
+              <Refocus busy={autoFix.busy} pending={refocus} target={switchRef} />
               {own && mayChange ? (
                 <View style={{ alignItems: "flex-start" }}>
                   <AppButton

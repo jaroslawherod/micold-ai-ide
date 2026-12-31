@@ -5,7 +5,7 @@
 // session and composer menus, changes of a worktree, the new-session, add-project and new-worktree
 // dialogs (both steps of new-session), project setup, the forget and end-session confirmations, a select field's
 // menu, Settings (each tab but Users); the
-// coordinator desk with its menu, a plan near its limit, its rail and its Edit dialog (#3030), a task with its steps and a project's flow (#3061). M5 adds a screen here
+// coordinator desk with its menu, a plan near its limit, its rail and its Edit dialog (#3030), a task with its steps and a project's flow (#3061), a task's settings (#3247). M5 adds a screen here
 // when an area adds one.
 import type { Page } from "@playwright/test";
 import { boardPr, boardTask, openDeskPart, openSettingsPage, pushChange, queueControl } from "../helpers";
@@ -152,6 +152,18 @@ export const screens: Screen[] = [
   // The coordinator's own settings (#3247), and the question before merges go without approval.
   { name: "coordinator-settings", query: "", desk: true, steps: async (page) => { await tid(page, "desk-menu").click(); await tid(page, "desk-open-settings").click(); await tid(page, "coordinator-settings").waitFor(); } },
   { name: "coordinator-settings-confirm", query: "", desk: true, steps: async (page) => { await tid(page, "desk-menu").click(); await tid(page, "desk-open-settings").click(); await tid(page, "coordinator-approval-not_required").click(); await tid(page, "approval-confirm-projects").waitFor(); } },
+  // A task's own settings (#3247): a task in To do, the column a phone's board opens on.
+  {
+    name: "task-settings",
+    query: "",
+    desk: true,
+    steps: async (page) => {
+      await openDeskPart(page, "kanban");
+      await pushChange(page, boardTask("a", "todo", 0, { title: "Add the export" }));
+      await tid(page, "task-settings-a").click();
+      await tid(page, "task-settings-dialog").waitFor();
+    },
+  },
   {
     name: "board-steps-dialog",
     query: "",
