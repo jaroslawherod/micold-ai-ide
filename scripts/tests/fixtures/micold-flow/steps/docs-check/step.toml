@@ -1,0 +1,3 @@
+kind = "command"
+run = 'bash "$MICOLD_FLOW_STEP/run.sh"'
+harness.minutes = 5

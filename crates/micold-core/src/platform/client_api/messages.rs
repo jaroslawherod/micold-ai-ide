@@ -4421,6 +4421,9 @@ pub struct TaskStepsRow {
     /// The step in hand, or the one its flow stopped at; absent between two steps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub standing: Option<crate::platform::client_api::task_steps::ShortStanding>,
+    /// The task's flow by name, under a preset with named flows, once it is chosen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow: Option<String>,
     /// How many passed.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub passed: u32,

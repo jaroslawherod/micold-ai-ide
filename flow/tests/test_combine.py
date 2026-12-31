@@ -53,7 +53,7 @@ class Layers(unittest.TestCase):
         layers = {"framework": {"review": {"before": [{"run": "f1"}], "after": [{"run": "f2"}]}},
                   "preset": {"review": {"default": {"step": "review"}, "before": [{"run": "p1"}], "after": [{"run": "p2"}]}}}
         flow = HEAD + '[actions.review]\nbefore = [{ run = "a" }, { run = "b" }]\nafter = [{ run = "c" }]\n'
-        with mock.patch.object(module, "layers", lambda: layers):
+        with mock.patch.object(module, "layers", lambda preset="light": {**layers, "flows": [], "given_up": {}}):
             result = combined(self, {FLOW: flow})
         self.assertEqual(names(result, "review"), [
             ("before", "framework", "f1"), ("before", "preset", "p1"), ("before", "project", "a"), ("before", "project", "b"),

@@ -44,7 +44,7 @@ impl Stand {
 
     /// Waits until the ends of the hand-offs are settled: their issues are read and the coordinator is told
     /// what there is to tell. The board does that on its own, also after the pod of the worker is gone.
-    async fn is_settled(&self) {
+    pub(super) async fn is_settled(&self) {
         until("its end is settled", async || {
             let left = read(self.dir(), |db| {
                 SqlHandOffsStore::new(db, TenantId::default()).unsettled()
@@ -165,7 +165,8 @@ async fn an_issue_that_cannot_be_read_is_told_after_ten_minutes() {
         let github = &stand.listener.github;
         let path = format!("/repos/acme/a/issues/{issue}");
         github.fail(&path, 503);
-        let report = json!({"prs_merged": true, "issue": "closed", "body": "announced"});
+        let report = json!({"prs_merged": true, "issue": "closed", "body": "announced",
+            "remaining": ["the second colour"]});
         let said = stand.worker_says(&row, "report_hand_off", report).await;
         said.unwrap();
         stand.nothing_left(&office).await;
@@ -190,6 +191,8 @@ async fn an_issue_that_cannot_be_read_is_told_after_ten_minutes() {
         assert_eq!(told["issue"], format!("acme/a#{issue}"));
         let why = told["unknown"].as_str().unwrap();
         assert!(why.contains("503"), "{why}");
+        // What the report names as left is not lost with the read (#3062).
+        assert_eq!(told["remaining"], json!(["the second colour"]), "{told}");
     }
 }
 

@@ -8,7 +8,10 @@ import tomllib
 import unittest
 from pathlib import Path
 
+from micold_flow.combine import layers
+
 from .support import FLOW, HEAD, RUBRIC, WORKER, project, step, write
+from .test_general import SPEC_KIT, speckit_project
 
 FLOW_FOLDER = Path(__file__).resolve().parent.parent
 MISTAKE = {FLOW: HEAD + '[actions.chek]\nskip = "x"\n'}
@@ -127,10 +130,12 @@ class Copy(unittest.TestCase):
         self.assertNotIn("framework", out)
 
     def test_every_default_step_can_be_copied_and_used(self):
+        of_light = {entry["step"] for parts in layers("light")["preset"].values() for entry in parts.values()}
         for source in sorted((FLOW_FOLDER / "steps").iterdir()):
-            root = project(self, {FLOW: HEAD})
+            head = HEAD if source.name in of_light else SPEC_KIT
+            root = project(self, {**speckit_project(), FLOW: head})
             _, out, _ = call(root, "copy", source.name)
-            write(root, {FLOW: HEAD + out.split("\n\n", 1)[1]})
+            write(root, {FLOW: head + out.split("\n\n", 1)[1]})
             self.assertEqual(call(root, "check")[:2], (0, ""), source.name)
 
     def test_nothing_is_overwritten(self):

@@ -1,0 +1,19 @@
+# This repository's own flow: only the steps that hold here alone (#3062 FR-016). Everything else is the preset's.
+framework = 1
+preset = "spec-kit"
+
+[actions.check]
+replace = { step = "scoped-gate" }
+after = [{ step = "docs-check", paths = ["docs/**", "specs/**", ".claude/**"] }]
+
+[actions.review]
+after = [{ step = "visual-review", paths = ["apps/client/src/**", "crates/micold-core/src/platform/tokens/**", "docs/development/ui-design-rules.md"] }]
+
+[actions.on-red]
+before = [{ step = "ci-triage" }]
+
+[actions.open-pr]
+before = [
+  { step = "title-rules", flow = ["bug", "bugfix", "design", "milestone", "chore"] },
+  { step = "title-rules", flow = "plan", labels = ["plan:file"] },
+]

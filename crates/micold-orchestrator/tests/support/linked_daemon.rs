@@ -150,6 +150,20 @@ impl Daemon {
     pub fn drop_link(&self) {
         self.link.abort();
     }
+
+    /// [`Self::drop_link`], and wait until the task has ended. Dropping a `Daemon` leaves its task
+    /// dialling, so one that is replaced must be ended first: else both claim its id on the next
+    /// orchestrator, and the one refused does not try again within [`within`]'s deadline (#3346).
+    /// The ended task has also taken its gateway out of the state.
+    pub async fn end(self) {
+        self.drop_link();
+        within("the link ends", async {
+            while !self.link.is_finished() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await;
+    }
 }
 
 /// Relays each link that a daemon makes to `listen` on to `upstream`. `passes` may change what the daemon

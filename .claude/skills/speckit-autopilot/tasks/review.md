@@ -37,7 +37,8 @@ cache reuses them across reviewers; everything that varies goes in part 5.
    be pointed at. Taste is MINOR. At most 8 findings, most severe first, and at most 3 of them
    MINOR. More BLOCKER or MAJOR than fit: end with `+<n> more`. Nothing else: no summary, no
    praise, no list of what was checked.
-4. **Rubric.** The file under [../rubrics/](../rubrics/) your task names, verbatim.
+4. **Rubric.** The file under [../rubrics/](../rubrics/) your task names, verbatim, and behind it
+   [../rubrics/micold.md](../rubrics/micold.md), verbatim. Read the named file through its path: some are links into `flow/`.
 5. **What to review.** The artifact and feature (`<artifact> for feature <NNN>`), its paths and
    `.specify/memory/constitution.md`. For code, instead of spec.md and tasks.md, the milestone
    brief (`scripts/autopilot/brief.py milestone <feature-dir> M<K>`); for a bug, the BUG record and

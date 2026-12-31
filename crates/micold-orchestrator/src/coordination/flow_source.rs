@@ -11,6 +11,7 @@ use micold_core::trackers::github::GithubRepo;
 use micold_daemon::trackers::github_http::{GhRest, NoAnswer};
 use serde_json::Value;
 
+use crate::coordination::flow_program::FlowProgram;
 use crate::trackers::github_writes::words;
 
 /// The most requests at once.
@@ -383,7 +384,8 @@ impl Repository<'_> {
             }
         }
         self.load(flat, &mut files)?;
-        let named = names_in_steps(&files);
+        let mut named = names_in_steps(&files);
+        named.extend(FlowProgram::installed().preset_needs(&files));
         skills.retain(|skill| {
             let name = skill.path.rsplit('/').next().unwrap_or_default();
             named.contains(name)

@@ -23,7 +23,7 @@ const combined = (more: Partial<Extract<ProjectFlow, { kind: "combined" }>> = {}
   has_files: true,
   worker_prompt: "none",
   actions: [
-    { action: "check", column: "implement", steps: [step("check/1", "test", { paths: ["src/**"], labels: ["Docs"], flow: "default" }), step("check/2", "later", { kind: "another", layer: "framework" })] },
+    { action: "check", column: "implement", steps: [step("check/1", "test", { paths: ["src/**"], labels: ["Docs"], flow: ["default"] }), step("check/2", "later", { kind: "another", layer: "framework" })] },
     { action: "review", column: "implement", skipped: "Reviews happen on GitHub.", steps: [] },
     { action: "prepare", column: "todo", steps: [] },
     { action: "odd", column: "elsewhere", steps: [] },

@@ -58,8 +58,10 @@ fn as_in_the_settings(shown: &Value) -> Value {
         for key in ["paths", "labels"] {
             made[key] = step["when"][key].clone();
         }
-        if !step["when"]["flow"].is_null() {
-            made["flow"] = step["when"]["flow"].clone();
+        match &step["when"]["flow"] {
+            Value::Null => {}
+            names @ Value::Array(_) => made["flow"] = names.clone(),
+            name => made["flow"] = json!([name]),
         }
         made
     };
@@ -88,7 +90,29 @@ async fn the_settings_show_what_the_command_shows_of_the_same_files() {
     let (stand, _office) = Stand::with_office().await;
     let mut ws = stand.api.client().await;
     let replaces = "<!-- micold: replace -->\nYou work on {{ task }}.\n";
-    let cases: [Case; 5] = [
+    const SPEC_KIT: &str = "framework = 1\npreset = \"spec-kit\"\n";
+    const SKILL: &str = "---\nname: x\n---\nDo it.\n";
+    // Built here: a literal path would read as this repository's own skill (documentation_is_not_read).
+    let skills = [
+        "analyze",
+        "bugfix-patch",
+        "bugfix-report",
+        "bugfix-verify",
+        "clarify",
+        "converge",
+        "implement",
+        "plan",
+        "specify",
+        "tasks",
+        "tdd-plan",
+        "tdd-run",
+        "tdd-verify",
+    ]
+    .map(|step| format!(".claude/skills/speckit-{step}/SKILL.md"));
+    let mut spec_kit = vec![(FLOW, SPEC_KIT)];
+    spec_kit.extend(skills.iter().map(|path| (path.as_str(), SKILL)));
+    let cases: [Case; 6] = [
+        (&spec_kit, true, "none"),
         (&[("src/main.rs", "fn main() {}\n")], false, "none"),
         (&[(FLOW, LIGHT)], true, "none"),
         (&[(FLOW, OWN)], true, "none"),
@@ -111,6 +135,7 @@ async fn the_settings_show_what_the_command_shows_of_the_same_files() {
         assert_eq!(flow["worker_prompt"], show["worker_prompt"], "{files:?}");
         assert_eq!(flow["warnings"], show["warnings"], "{files:?}");
         assert_eq!(flow["actions"], as_in_the_settings(&show), "{files:?}");
+        assert_eq!(flow["flows"], show["flows"], "{files:?}");
     }
     // The replacement leaves the hand-off alone.
     let flow = read_of(&mut ws, A).await;

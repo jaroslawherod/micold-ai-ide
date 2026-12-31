@@ -94,6 +94,7 @@ Windows checkouts without links would see a path as text; no run of the skill is
 | Gate list of each task | dropped: the steps and their results are the list |
 | Rubric points that name this repository (eight principles, kind stack, crates, geometry gates) | the constitution of the project, which each rubric reads; this repository's own steps |
 | UI review | own step |
+| An open marker becomes a clarify question (rubric of the specification) | the step `clarify`; `rubrics/micold.md` for boardless runs |
 | Design, milestones and a close as pull requests of one run | tasks of one issue; the close goes into the closing milestone |
 | `effort:*` as a level | dropped but beside `bug` and `chore` (spec, FR-003) |
 | Review of a plan before building in `bug` and `chore` | added: `review-plan` (FR-005) |
