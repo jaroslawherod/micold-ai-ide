@@ -9,6 +9,8 @@ import { errorKeyOf, jiraErrorKeyOf, JIRA_REFUSAL_REASONS, REFUSAL_REASONS, refu
 const REASONS = [
   // A coordinator's state area (#3160).
   "area_missing", "file_missing", "invalid_area_path", "daemon_offline", "daemon_too_old",
+  // A worker told to go on at its last size (#3079).
+  "not_waiting_for_room", "has_room", "last_size_unknown", "cluster_unavailable", "not_stored",
   // Workers in pods of their own (#2915).
   "worker_daemon",
   "not_kept",
@@ -150,6 +152,7 @@ const REASONS = [
   "task_finished",
   "not_blocked",
   "on_hold",
+  "owner_only",
   "waits_for_room",
   "held_dependency",
   "not_in_review",

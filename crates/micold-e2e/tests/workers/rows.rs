@@ -164,12 +164,13 @@ fn merged_on_github(crew: &Crew<'_>, task: &str, daemon: &str) {
     );
     assert!(!of_worker("pvc").is_empty(), "its claim stays");
     is("MERGED");
-    reached("done");
+    reached("handoff");
     hands_off(api, || {
         crew.pod(daemon)?;
         let file = binding_files_in(&api.cluster, daemon).into_iter().next()?;
         Some((daemon.to_owned(), file))
     });
+    reached("done");
     crew.gone(daemon, RELEASED);
 }
 

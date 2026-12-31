@@ -233,6 +233,16 @@ export async function seedBoard(page: Page): Promise<void> {
   await expect(page.getByTestId("task-t3")).toBeVisible();
 }
 
+/** Adds a project to the first daemon through the sidebar's dialog. */
+export async function addProject(page: Page, by: "url" | "path", value: string): Promise<void> {
+  await page.getByTestId("add-project-action").first().click();
+  const dialog = page.getByTestId("add-project-dialog");
+  await dialog.getByRole("radio", { name: by === "url" ? "GitHub URL" : "Path on the daemon" }).click();
+  await page.getByTestId(`add-project-${by}`).fill(value);
+  await dialog.getByRole("button", { name: "Add" }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
 /** Runs `check` with the top bar's details panel open (3069 FR-006), and closes it again. */
 export async function withDetails(page: Page, check: () => Promise<void>): Promise<void> {
   await page.getByTestId("bar-details").click();
@@ -240,6 +250,16 @@ export async function withDetails(page: Page, check: () => Promise<void>): Promi
   await check();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("bar-details-panel")).toHaveCount(0);
+}
+
+/** The selected coordinator's settings view, opened from the desk menu and left by its back control. */
+export async function withCoordinatorSettings(page: Page, check: () => Promise<void>): Promise<void> {
+  await page.getByTestId("desk-menu").click();
+  await page.getByTestId("desk-open-settings").click();
+  await expect(page.getByTestId("coordinator-settings")).toBeVisible();
+  await check();
+  await page.getByTestId("desk-view-back").click();
+  await expect(page.getByTestId("coordinator-settings")).toHaveCount(0);
 }
 
 /** Opens a session from All sessions: the card of project-11's `worktree`, its line `session` (the first without it). */

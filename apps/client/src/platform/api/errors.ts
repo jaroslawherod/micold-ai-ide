@@ -145,8 +145,15 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   tracker_other: "refusal.tracker.trackerOther",
   no_github_repository: "refusal.tracker.noGithubRepository",
   github_repository_forbidden: "refusal.tracker.githubRepositoryForbidden",
+  // A worker that waits for room, told to go on at its last size (#3079).
+  not_waiting_for_room: "refusal.worker.notWaitingForRoom",
+  has_room: "refusal.worker.hasRoom",
+  last_size_unknown: "refusal.worker.lastSizeUnknown",
+  cluster_unavailable: "refusal.worker.clusterUnavailable",
+  not_stored: "coordinator.worker.lastSize.notStored",
   // Coordinators (#2451, #2778 FR-002) and a project's repositories (#2778 FR-083).
   duplicate_name: "refusal.coordinator.duplicateName",
+  owner_only: "refusal.coordinator.ownerOnly",
   reserved_name: "refusal.coordinator.reservedName",
   invalid_name: "refusal.coordinator.invalidName",
   invalid_project: "refusal.coordinator.invalidProject",

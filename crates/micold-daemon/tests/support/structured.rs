@@ -74,7 +74,7 @@ pub const COMPACTION: &[&str] = &COMPACTION_VARS;
 ///   `started`, but for a slash command, and another command runs. `turn-<n>` ends the n-th turn with
 ///   `<file>`, and what is still queued begins the next: the plain messages up to a slash command
 ///   together, a slash command alone. An interrupt ends the turn as `on-interrupt <interrupted>`.
-///   Every text `started` is appended to `received-record`. While `receipts-late` exists no line is
+///   Every text `started` is appended to `received-record`, every queued one to `queued-record`. While `receipts-late` exists no line is
 ///   written; when `cancel-queued` exists the next pause `cancelled`s what is queued. While
 ///   `own-turn` exists and no other turn is open, the CLI is in a turn it began itself, which ends
 ///   with `<file>`;
@@ -113,7 +113,7 @@ pub const COMPACTION: &[&str] = &COMPACTION_VARS;
 /// `await-stdin`, `control` or `on-message`: only the `initialize` directive reads it.
 ///
 /// A stdin line containing `CLOSE-STDIN` is recorded and then the stand-in closes its stdin and
-/// reads no more, so the daemon's next write to it fails while the process runs on (#941 T024).
+/// reads no more (`stdin-closed` is written once it did), so the daemon's next write to it fails while the process runs on (#941 T024).
 ///
 /// When the script ends it idles until killed.
 const STAND_IN_SOURCE: &str = r##"
@@ -411,6 +411,7 @@ fn main() {
             let _ = lines_tx.send(line);
             if close {
                 close_stdin();
+                let _ = std::fs::write("stdin-closed", "");
                 break;
             }
         }
@@ -641,9 +642,13 @@ fn lifecycle(out: &mut impl Write, message: &(String, String), state: &str) {
     );
     let _ = out.flush();
     if state == "started" {
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("received-record") {
-            let _ = f.write_all(format!("{}\n", message.1).as_bytes());
-        }
+        record_line("received-record", &message.1);
+    }
+}
+
+fn record_line(file: &str, text: &str) {
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
+        let _ = f.write_all(format!("{text}\n").as_bytes());
     }
 }
 
@@ -688,6 +693,7 @@ fn receipting(lines: &mpsc::Receiver<String>, out: &mut impl Write, file: &str, 
                     .unwrap_or_default();
                 let message = (string_after(&line, "uuid").unwrap_or_default(), text);
                 lifecycle(out, &message, "queued");
+                record_line("queued-record", &message.1);
                 queued.push(message);
                 if open.is_empty() {
                     // The first message starts its turn, and what follows finds it running.
@@ -972,7 +978,16 @@ pub fn receipting() -> String {
 
 /// The texts the stand-in in `dir` gave to its agent, in order ([`receipting`]).
 pub fn received_texts(dir: &Path) -> Vec<String> {
-    std::fs::read_to_string(dir.join("received-record"))
+    recorded_lines(dir, "received-record")
+}
+
+/// The texts a `receipting` stand-in has queued, in arrival order.
+pub fn queued_texts(dir: &Path) -> Vec<String> {
+    recorded_lines(dir, "queued-record")
+}
+
+fn recorded_lines(dir: &Path, file: &str) -> Vec<String> {
+    std::fs::read_to_string(dir.join(file))
         .unwrap_or_default()
         .lines()
         .map(str::to_owned)

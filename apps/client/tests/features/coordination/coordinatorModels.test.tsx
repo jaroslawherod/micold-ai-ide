@@ -21,13 +21,17 @@ beforeEach(() => {
   loadPage();
 });
 
-/** The desk with coordinator `id` selected and the bar's details panel open: it has the two lines. */
+/** The settings view of coordinator `id`, which names the workers', with the bar's details panel open for its own. */
 const view = async (mock: Mock, id: string) => {
-  await openDesk(mock, { id });
+  await openDesk(mock, { id, view: "settings" });
   await press("bar-details");
 };
 const own = () => screen.getByTestId("coordinator-choices");
-const workers = () => screen.getByTestId("coordinator-worker-choices-shown");
+/** The new workers' model and effort, as the settings view's chips name them. */
+const workers = (model: string, effort: string) => {
+  expect(screen.getByTestId("coordinator-settings-worker-model")).toHaveAccessibleName(`Model: ${model}`);
+  expect(screen.getByTestId("coordinator-settings-worker-effort")).toHaveAccessibleName(`Effort: ${effort}`);
+};
 const defaults = (mock: Mock, coordinator: string | null, worker: string | null) =>
   act(async () => mock.control.pushChange({ kind: "default-models", defaultModels: { coordinator, worker } }));
 /** The coordinator's row with `runtime`, as the feed brings it. */
@@ -42,10 +46,10 @@ describe("the models the desk's details panel names", () => {
     const { id } = await mock.api.orchestrator.createCoordinator("payments", [PROJECT]);
     await view(mock, id);
     expect(own()).toHaveTextContent("Coordinator: model Default, effort Default");
-    expect(workers()).toHaveTextContent("New workers: model Default, effort Default");
+    workers("Default", "Default");
     await defaults(mock, "opus", "haiku");
     expect(own()).toHaveTextContent("Coordinator: model Default (Opus), effort Default");
-    expect(workers()).toHaveTextContent("New workers: model Default (Haiku), effort Default");
+    workers("Default (Haiku)", "Default");
   });
 
   it("are the coordinator's own choices where it has them", async () => {
@@ -54,7 +58,7 @@ describe("the models the desk's details panel names", () => {
     await view(mock, id);
     await defaults(mock, "haiku", "haiku");
     expect(own()).toHaveTextContent("Coordinator: model Sonnet, effort High");
-    expect(workers()).toHaveTextContent("New workers: model Opus, effort Default");
+    workers("Opus", "Default");
   });
 
   it("are what a running session runs on, and the default again once it ended", async () => {

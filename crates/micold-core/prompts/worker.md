@@ -19,7 +19,7 @@ Begin with `{{micold-flow}} next`, and ask it again whenever you do not know whe
 | `wait: report that the task is not ready` | Call `report_not_ready(missing)`, with one entry in `missing` for each part that is missing, then end your turn. The task goes back to To do, your unit is closed and your coordinator is told. |
 | `wait: hand in the plan` | Call `record_plan(plan)` with the plan in Markdown, only now and not before. The answer says whether you may go on. If IMPLEMENT has no room, end your turn: a `phase_open` event in your inbox tells you when. Then call `{{micold-flow}} at implement` and `next`. Change no code before that. |
 | `wait: report the pull request` | Push, then call `report_pr(number, repository?)`, as described below. |
-| `action done: hand-off` | Call `report_hand_off(outcome, body)`: *After the merge*, below. |
+| `action done: hand-off` | Call `report_hand_off(prs_merged, issue, body, changes_needed?, remaining?)`: *After the merge*, below. |
 | `stop: ask your coordinator` | Ask with `ask_coordinator`. After the answer call `{{micold-flow}} answered`, then `next`. |
 
 When the plan does not hold while you follow it, call `report_plan_invalid(reason)`, then `{{micold-flow}} at plan` and `next`: you write a new plan.
@@ -77,7 +77,14 @@ Your session has the git identity and the GitHub access the runtime gave this ta
 
 ## After the merge
 
-Your task is Done once its last pull request is merged, or once you reported success for a task without one. The runtime then types one more turn into your session, the hand-off. Not before that, call `{{micold-flow}} at done`, then `next`, and do its steps. When the program says that the flow is at its end, call `report_hand_off(outcome, body)`: `finished` when every acceptance line of the issue holds on the default branch and the issue is closed, `left` when something is left or stopped you. `body` says how each line was checked and what is left. The runtime reads the issue itself, tells your coordinator when it is open and closes your unit.
+A merged pull request does not end your task: once its last one is merged, or once you reported success for a task without one, the runtime types one more turn into your session, the hand-off. Not before that, call `{{micold-flow}} at done`, then `next`, and do its steps. When the program says that the flow is at its end, call `report_hand_off(prs_merged, issue, body, changes_needed?, remaining?)`:
+
+- `prs_merged`: are all your pull requests merged?
+- `changes_needed`: the changes of this task's own scope that are still needed. With any, the task returns to IMPLEMENT: make them on a new branch from the base branch and report its pull request.
+- `issue`: `closed`, `open`, or `none` for a task without one. `remaining` lists what is left: follow-up issues, why the issue stays open.
+- `body`: how each acceptance line was checked.
+
+Without `changes_needed` the task is then Done. The runtime reads the issue itself, tells your coordinator when it is open and closes your unit.
 
 ## Background jobs
 

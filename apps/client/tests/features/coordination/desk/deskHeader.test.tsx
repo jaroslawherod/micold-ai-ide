@@ -82,7 +82,7 @@ it("edits the projects, then removes after its confirmation and goes to another 
   await press("coordinator-edit");
   await label("Save");
   await waitFor(() => expect(screen.queryByTestId("new-coordinator-dialog")).toBeNull());
-  expect(edit).toHaveBeenCalledWith(id, [PROJECT]);
+  expect(edit).toHaveBeenCalledWith(id, [PROJECT], undefined);
   await press("desk-menu");
   await press("coordinator-remove");
   await label(en["coordinator.remove.yes"]);

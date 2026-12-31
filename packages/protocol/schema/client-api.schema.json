@@ -265,6 +265,163 @@
       ],
       "type": "object"
     },
+    "Approval": {
+      "description": "Whether a merge needs the owner's approval.",
+      "oneOf": [
+        {
+          "const": "required",
+          "description": "The owner approves each merge. What holds where nobody set it.",
+          "type": "string"
+        },
+        {
+          "const": "not_required",
+          "description": "A green pull request merges without one.",
+          "type": "string"
+        }
+      ]
+    },
+    "ApprovalChange": {
+      "description": "A change of the approval that an owner is about to make.",
+      "oneOf": [
+        {
+          "description": "Set or remove a coordinator's value.",
+          "properties": {
+            "coordinator": {
+              "description": "Its id.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "coordinator",
+              "type": "string"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/Approval"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The value; absent removes it."
+            }
+          },
+          "required": [
+            "kind",
+            "coordinator"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Replace a coordinator's project selection.",
+          "properties": {
+            "coordinator": {
+              "description": "Its id.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "projects",
+              "type": "string"
+            },
+            "projects": {
+              "description": "The whole selection.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "coordinator",
+            "projects"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Set a project's `require_approval`.",
+          "properties": {
+            "kind": {
+              "const": "project",
+              "type": "string"
+            },
+            "project": {
+              "description": "Its registry identity.",
+              "type": "string"
+            },
+            "required": {
+              "description": "The value.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "project",
+            "required"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ApprovalConfirmation": {
+      "description": "What an owner confirmed, as the preview named it (#3247, FR-014).",
+      "properties": {
+        "projects": {
+          "default": [],
+          "description": "The identities of the projects reached.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "tasks": {
+          "default": [],
+          "description": "The ids of the tasks named; compared only where a \"required\" of linked tasks is lifted.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "ApprovalPreview": {
+      "description": "What an [`ApprovalChange`] reaches (FR-014). Every list is sorted.",
+      "properties": {
+        "needs_confirm": {
+          "description": "Whether the change needs the owner's confirmation.",
+          "type": "boolean"
+        },
+        "no_checks_green": {
+          "description": "The projects of `projects` that count pull requests without checks as green.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "projects": {
+          "description": "The identities of the projects it reaches.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "tasks": {
+          "description": "The ids of the open tasks in REVIEW/SHIP that would no longer need the approval.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "projects",
+        "tasks",
+        "no_checks_green",
+        "needs_confirm"
+      ],
+      "type": "object"
+    },
     "AreaFile": {
       "description": "One file of an area.",
       "properties": {
@@ -5004,6 +5161,17 @@
         {
           "description": "Replace a coordinator's project selection in one step; answered `coordinator`. The same set\nsucceeds and is not audited (#2451, FR-004). User-only, as `create_coordinator`; an unknown\ncoordinator is `not_found`.",
           "properties": {
+            "confirm": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/ApprovalConfirmation"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What the owner confirmed, needed when the coordinator merges without approval and a\nproject is added (#3247, FR-012): only an owner may then; refused `owner_only`, or\nanswered `confirmation_outdated`."
+            },
             "coordinator": {
               "description": "The coordinator's id.",
               "type": "string"
@@ -5074,6 +5242,83 @@
             "type",
             "coordinator",
             "on"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Set or remove one value of a coordinator (#3247, FR-005); answered `coordinator`, or\n`invalid_setting` or `confirmation_outdated` with nothing changed. It holds for every task\nof the coordinator without an override. The same value succeeds and is not audited. Owner\nand operator; the approval only an owner, refused `owner_only` (FR-011). Refused\n`not_found`.",
+          "oneOf": [
+            {
+              "description": "Whether merges need the owner's approval. Text, so that another choice is answered\n`invalid_setting` with the choices.",
+              "properties": {
+                "setting": {
+                  "const": "approval",
+                  "type": "string"
+                },
+                "value": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/definitions/Approval"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "setting",
+                "value"
+              ],
+              "type": "object"
+            }
+          ],
+          "properties": {
+            "confirm": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/ApprovalConfirmation"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What the preview named, needed where the change lets merges go without approval."
+            },
+            "coordinator": {
+              "description": "The coordinator's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "set_coordinator_setting",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "coordinator"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "What a change of the approval reaches (#3247, FR-014); answered `approval_preview`.\nNothing is changed. Owner only.",
+          "properties": {
+            "change": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ApprovalChange"
+                }
+              ],
+              "description": "The change about to be made."
+            },
+            "type": {
+              "const": "preview_approval",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "change"
           ],
           "type": "object"
         },
@@ -6255,6 +6500,17 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "settings": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CoordinatorSettingsRow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its values of the settings, and what its tasks get per project (#3247, FR-017)."
         }
       },
       "required": [
@@ -6376,6 +6632,82 @@
       ],
       "type": "object"
     },
+    "CoordinatorSettingRow": {
+      "description": "One setting of a coordinator.",
+      "properties": {
+        "projects": {
+          "description": "What its tasks get per project it may use.",
+          "items": {
+            "$ref": "#/definitions/SettingInProject"
+          },
+          "type": "array"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Approval"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The coordinator's own value."
+        }
+      },
+      "required": [
+        "projects"
+      ],
+      "type": "object"
+    },
+    "CoordinatorSettingRow2": {
+      "description": "One setting of a coordinator.",
+      "properties": {
+        "projects": {
+          "description": "What its tasks get per project it may use.",
+          "items": {
+            "$ref": "#/definitions/SettingInProject2"
+          },
+          "type": "array"
+        },
+        "value": {
+          "description": "The coordinator's own value.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "projects"
+      ],
+      "type": "object"
+    },
+    "CoordinatorSettingsRow": {
+      "description": "See [`CoordinatorRow::settings`]: one field per setting with a coordinator level.",
+      "properties": {
+        "approval": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/CoordinatorSettingRow"
+            }
+          ],
+          "description": "Whether merges need the owner's approval."
+        },
+        "auto_fix": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/CoordinatorSettingRow2"
+            }
+          ],
+          "description": "Whether workers fix failed checks and conflicts without being asked; `value` is absent\nwhile on."
+        }
+      },
+      "required": [
+        "approval",
+        "auto_fix"
+      ],
+      "type": "object"
+    },
     "CoordinatorView": {
       "description": "A coordinator in the client's list and feed (#2778, FR-001, FR-007): its row and runtime, and no\ndaemon.",
       "properties": {
@@ -6420,6 +6752,17 @@
             }
           ],
           "description": "Its runtime, daemon-free."
+        },
+        "settings": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CoordinatorSettingsRow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its values of the settings, and what its tasks get per project (#3247, FR-017)."
         }
       },
       "required": [
@@ -8618,6 +8961,45 @@
         }
       ]
     },
+    "Handoff": {
+      "additionalProperties": false,
+      "description": "The three answers of a handoff report, with what is left.",
+      "properties": {
+        "changes_needed": {
+          "default": [],
+          "description": "Changes of the task's own scope that are still needed; they send it back to IMPLEMENT.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "issue": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/IssueAnswer"
+            }
+          ],
+          "description": "The issue: closed, open or none."
+        },
+        "prs_merged": {
+          "description": "Whether all of its pull requests are merged.",
+          "type": "boolean"
+        },
+        "remaining": {
+          "default": [],
+          "description": "What else is left: follow-up issues, why the issue stays open.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "prs_merged",
+        "issue"
+      ],
+      "type": "object"
+    },
     "HeldToken": {
       "description": "One token a daemon holds for a task (#2126 M6, FR-017): what the held-tokens view shows. Never a\nvalue.",
       "properties": {
@@ -8823,6 +9205,26 @@
         "dir"
       ],
       "type": "object"
+    },
+    "IssueAnswer": {
+      "description": "What the worker says of the task's issue.",
+      "oneOf": [
+        {
+          "const": "closed",
+          "description": "The worker closed it: the task is complete.",
+          "type": "string"
+        },
+        {
+          "const": "open",
+          "description": "It stays open, or closing it is only recommended: `remaining` says why.",
+          "type": "string"
+        },
+        {
+          "const": "none",
+          "description": "The task has no issue.",
+          "type": "string"
+        }
+      ]
     },
     "IssuePrompt": {
       "description": "What a coordinator wants to write to GitHub issues, in full (#2816, FR-007).",
@@ -9838,6 +10240,19 @@
         }
       ]
     },
+    "OverriddenBy": {
+      "description": "See [`ProjectBoard::overridden_by`]: per project setting, who goes before the project.",
+      "properties": {
+        "approval": {
+          "description": "Coordinators of the project with their own approval.",
+          "items": {
+            "$ref": "#/definitions/SettingCoordinator"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
     "PartRow": {
       "description": "The tokens of one part of the work.",
       "properties": {
@@ -10279,6 +10694,11 @@
         {
           "const": "review_ship",
           "description": "Green; waits for a review and its merge.",
+          "type": "string"
+        },
+        {
+          "const": "handoff",
+          "description": "Merged; its worker says whether the task is complete (#3159).",
           "type": "string"
         }
       ]
@@ -10792,6 +11212,14 @@
           ],
           "description": "The limits."
         },
+        "overridden_by": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/OverriddenBy"
+            }
+          ],
+          "description": "The coordinators whose own value goes before the project's (#3247, FR-020)."
+        },
         "own": {
           "allOf": [
             {
@@ -10805,7 +11233,7 @@
           "type": "string"
         },
         "require_approval": {
-          "description": "Whether a merge needs the owner's approval (FR-049).",
+          "description": "Whether a merge needs the owner's approval (FR-049). The project's own value: a\ncoordinator or a task may say otherwise.",
           "type": "boolean"
         },
         "rules": {
@@ -14801,6 +15229,76 @@
           "type": "object"
         },
         {
+          "description": "The answer to `preview_approval` (#3247).",
+          "properties": {
+            "preview": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ApprovalPreview"
+                }
+              ],
+              "description": "What the change reaches."
+            },
+            "type": {
+              "const": "approval_preview",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "preview"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A change of the approval whose confirmation is missing or names something else than it\nreaches now (#3247, FR-014): nothing was changed.",
+          "properties": {
+            "preview": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ApprovalPreview"
+                }
+              ],
+              "description": "What it reaches now."
+            },
+            "type": {
+              "const": "confirmation_outdated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "preview"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A value outside its setting's choices (#3247, FR-005): nothing was changed.",
+          "properties": {
+            "choices": {
+              "description": "What it can be.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "setting": {
+              "description": "The setting.",
+              "type": "string"
+            },
+            "type": {
+              "const": "invalid_setting",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "setting",
+            "choices"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The answer to `set_default_model` (#2992).",
           "properties": {
             "default_models": {
@@ -16046,6 +16544,193 @@
           "const": "stopped",
           "description": "Not running.",
           "type": "string"
+        }
+      ]
+    },
+    "SettingCoordinator": {
+      "description": "A coordinator that has a value of its own.",
+      "properties": {
+        "id": {
+          "description": "Its id.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Its name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "SettingInForce": {
+      "description": "A value in force and where it comes from (#3247, FR-019).",
+      "properties": {
+        "in_force": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Approval"
+            }
+          ],
+          "description": "The value."
+        },
+        "source": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/SettingSource"
+            }
+          ],
+          "description": "Its level."
+        }
+      },
+      "required": [
+        "in_force",
+        "source"
+      ],
+      "type": "object"
+    },
+    "SettingInProject": {
+      "description": "What a coordinator's tasks of one project get.",
+      "properties": {
+        "in_force": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Approval"
+            }
+          ],
+          "description": "The value."
+        },
+        "project": {
+          "description": "The project's registry identity.",
+          "type": "string"
+        },
+        "source": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/SettingSource"
+            }
+          ],
+          "description": "Its level."
+        }
+      },
+      "required": [
+        "project",
+        "in_force",
+        "source"
+      ],
+      "type": "object"
+    },
+    "SettingInProject2": {
+      "description": "What a coordinator's tasks of one project get.",
+      "properties": {
+        "in_force": {
+          "description": "The value.",
+          "type": "boolean"
+        },
+        "project": {
+          "description": "The project's registry identity.",
+          "type": "string"
+        },
+        "source": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/SettingSource"
+            }
+          ],
+          "description": "Its level."
+        }
+      },
+      "required": [
+        "project",
+        "in_force",
+        "source"
+      ],
+      "type": "object"
+    },
+    "SettingSource": {
+      "description": "Where a value in force comes from (FR-019). On the wire `{ level, id?, name? }`.",
+      "oneOf": [
+        {
+          "description": "The task's own override.",
+          "properties": {
+            "level": {
+              "const": "task",
+              "type": "string"
+            }
+          },
+          "required": [
+            "level"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A \"required\" of a task linked to this one (FR-038).",
+          "properties": {
+            "id": {
+              "description": "That task's id.",
+              "type": "string"
+            },
+            "level": {
+              "const": "linked_task",
+              "type": "string"
+            },
+            "name": {
+              "description": "Its title.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "level",
+            "id",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The task's coordinator.",
+          "properties": {
+            "level": {
+              "const": "coordinator",
+              "type": "string"
+            }
+          },
+          "required": [
+            "level"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The task's project.",
+          "properties": {
+            "id": {
+              "description": "Its registry identity.",
+              "type": "string"
+            },
+            "level": {
+              "const": "project",
+              "type": "string"
+            }
+          },
+          "required": [
+            "level",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Nobody set it.",
+          "properties": {
+            "level": {
+              "const": "installation",
+              "type": "string"
+            }
+          },
+          "required": [
+            "level"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -18057,8 +18742,13 @@
           "type": "string"
         },
         {
+          "const": "handoff",
+          "description": "Merged; its worker says whether the task is complete (#3159).",
+          "type": "string"
+        },
+        {
           "const": "done",
-          "description": "Merged, or done without a pull request.",
+          "description": "Merged and handed off, or done without a pull request.",
           "type": "string"
         },
         {
@@ -18191,6 +18881,21 @@
           ],
           "description": "It waits for the user's go-ahead to fix failed checks or a conflict (#3072)."
         },
+        "handoff": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Handoff"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What its worker last reported after the merge (#3159)."
+        },
+        "handoff_missing": {
+          "description": "It is done, and its worker gave no handoff report after the merge (#3159).",
+          "type": "boolean"
+        },
         "hold": {
           "anyOf": [
             {
@@ -18296,6 +19001,17 @@
             "null"
           ]
         },
+        "settings": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TaskSettingsRow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The values in force for this task and their sources (#3247); absent once it ended."
+        },
         "slot_released": {
           "description": "It gave its place up because its worker is dead, and holds none until that runs again (#2904).",
           "type": "boolean"
@@ -18373,6 +19089,23 @@
         "phase_since",
         "holds_slot",
         "position"
+      ],
+      "type": "object"
+    },
+    "TaskSettingsRow": {
+      "description": "See [`TaskRow::settings`].",
+      "properties": {
+        "approval": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/SettingInForce"
+            }
+          ],
+          "description": "Whether its merge needs the owner's approval."
+        }
+      },
+      "required": [
+        "approval"
       ],
       "type": "object"
     },

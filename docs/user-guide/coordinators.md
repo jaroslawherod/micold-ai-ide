@@ -68,17 +68,43 @@ A green pull request waits in **Review and ship**. In the card's **⋮** menu on
 - **Ask for changes**: write a note; the task goes back to **Implement**.
 - **Reject**: closes the pull request; end the task or put it back in **To do**.
 
-A project can be set to merge without approval (**Settings › Projects**).
+A project (**Settings › Projects**) or a coordinator (**⋮ → Coordinator settings**) can be set to merge
+without approval. The coordinator's **Approval before a merge** goes first; on **Default** each project's setting
+holds, and where nobody set one, approval is required. The view and the board say where the value comes from.
+
+- Only an owner changes it, and only an owner adds a project to a coordinator set to **Not required**.
+- A change that lets merges go without approval asks you to confirm and lists what it reaches.
+- It holds from the next merge. Switching back to **Required** also stops an automatic merge not yet sent to
+  GitHub; a merge you approved still goes out.
+- No agent can change it.
+
+## After the merge
+
+A merged task is not **Done** yet. It waits in **Handoff**, taking no place in a column, while its worker checks
+the result, closes the issue and reports. The card shows whether all pull requests are merged, whether changes
+are still needed and whether the issue is closed. With changes needed the task goes back to **Implement**. A task
+whose worker could not report is **Done**, *without a handoff report*. A task without a pull request passes
+through Handoff too.
 
 ## Models and settings
 
 | What | Where |
 |---|---|
-| Model and effort of this coordinator and its new workers | **⋮ → Edit projects and models** |
+| Approval before a merge, for one coordinator | **⋮ → Coordinator settings** |
+| Model and effort of this coordinator and its new workers | **⋮ → Edit projects and models**; the workers' two also in **Coordinator settings** |
 | Default models for all | **Settings › Coordinators** |
-| Fix failed checks and conflicts without asking | The coordinator's **Details**; per task, **Fix automatically** on its card |
+| Fix failed checks and conflicts without asking | **⋮ → Coordinator settings**; per task, **Fix automatically** on its card |
 | Memory, CPU, start-up script, extra instructions of a project's workers | Ask the coordinator, or see **Worker settings** in the project's settings, where you can **Revert** a change |
-| Board limits and approval | **Settings › Projects** |
+| Board limits, and a project's approval | **Settings › Projects** |
+
+## A worker that waits for room
+
+A larger memory or CPU value applies when a worker's pod is next made. When the cluster has no room for that pod, the
+worker waits, and its row in **Workers** shows the size it waits for and the one it had. Its files are kept.
+
+**Go on with …** on that row starts it now with its last size. The larger value stays and applies to its next pod.
+Only an owner or operator can choose this, not a viewer; nothing falls back to the smaller size by itself. The choice is not offered when the last
+size is not known.
 
 ## Its memory
 

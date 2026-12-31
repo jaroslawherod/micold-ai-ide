@@ -5,6 +5,7 @@ import React from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Text, useTheme } from "react-native-paper";
 import { shape, spacing } from "../theme/tokens.generated";
+import { pressOnSpace, type KeyEvent } from "./Choice";
 
 export interface ChoiceGroupOption<T extends string> {
   value: T;
@@ -39,6 +40,7 @@ export function ChoiceGroup<T extends string>({ label, value, options, onChange,
             aria-checked={checked}
             disabled={disabled}
             onPress={() => onChange(o.value)}
+            {...({ onKeyDown: (e: KeyEvent) => pressOnSpace(e, disabled, () => onChange(o.value)) } as object)}
             testID={optionTestIDPrefix ? `${optionTestIDPrefix}${o.value}` : undefined}
             style={[
               styles.option,

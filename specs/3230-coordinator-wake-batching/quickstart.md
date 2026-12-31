@@ -24,3 +24,8 @@ There is no visual change, so no visual pass. With a coordinator at rest and its
 3. Start a worker. No line appears for `worker_started`. Ask the coordinator to call `read_inbox`: the event is there.
 4. Repeat 2 and restart the orchestrator (`kubectl rollout restart`) after 30 seconds. One line appears, not earlier.
 5. With every place taken, let the coordinator be refused a start, free a place, let it acknowledge the `capacity_free` and start nothing. Take the place away and give it back: no line.
+
+## Results (close, 2026-12-31)
+
+- A, on `5e4ef217c` with the close PR's test changes, `CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2`: `micold-core coordination::wake` 11 passed; `micold-core coordinator_event_guide` 1 passed; `micold-orchestrator --lib coordination::` 278 passed, 1 ignored; `--test orchestrator coordinator_wake` 7 passed. Clippy of both crates clean.
+- B: not run. The pod of the close unit has no `kind`, `kubectl` or `docker`, so no behaviour was checked by hand on a cluster.

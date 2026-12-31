@@ -196,19 +196,22 @@ impl SqlPrStore {
 
     /// The units of the items that did not end.
     pub fn open_item_units(&self) -> Result<std::collections::BTreeSet<String>, StoreError> {
-        self.units_of_items(" AND phase IN ('todo', 'plan', 'implement', 'ci', 'review_ship')")
+        self.units_of_items(
+            " AND phase IN ('todo', 'plan', 'implement', 'ci', 'review_ship', 'handoff')",
+        )
     }
 
     /// The units of the open items of which more pull requests are to come: the worker said so, or
-    /// a part merged and the next one has not ended the task (#2814 FR-039).
+    /// a part merged and the next one has not ended the task (#2814 FR-039); and those in HANDOFF,
+    /// whose worker is still asked (#3159).
     pub fn units_with_more_to_come(
         &self,
     ) -> Result<std::collections::BTreeSet<String>, StoreError> {
         let rows = self.db.run(async {
             sqlx::query(
-                "SELECT unit_id, follow FROM queue_tasks WHERE tenant_id = $1 \
-                 AND unit_id IS NOT NULL AND follow IS NOT NULL \
-                 AND phase IN ('todo', 'plan', 'implement', 'ci', 'review_ship')",
+                "SELECT unit_id, follow, phase FROM queue_tasks WHERE tenant_id = $1 \
+                 AND unit_id IS NOT NULL AND (phase = 'handoff' OR follow IS NOT NULL \
+                 AND phase IN ('todo', 'plan', 'implement', 'ci', 'review_ship'))",
             )
             .bind(self.tenant())
             .fetch_all(self.db.pool())
@@ -216,10 +219,13 @@ impl SqlPrStore {
         })?;
         rows.iter()
             .map(|row| {
-                let text: String = row.try_get("follow")?;
-                let follow: Follow =
-                    serde_json::from_str(&text).map_err(|e| sqlx::Error::Decode(e.into()))?;
-                let more = follow.more || follow.parts > 0;
+                let text: Option<String> = row.try_get("follow")?;
+                let follow: Option<Follow> = text
+                    .map(|text| serde_json::from_str(&text))
+                    .transpose()
+                    .map_err(|e| sqlx::Error::Decode(e.into()))?;
+                let phase: String = row.try_get("phase")?;
+                let more = phase == "handoff" || follow.is_some_and(|f| f.more || f.parts > 0);
                 more.then(|| row.try_get::<String, _>("unit_id"))
                     .transpose()
             })
@@ -428,6 +434,9 @@ impl SqlPrStore {
                     .bind(seq + 1)
                     .execute(&mut *tx)
                     .await?;
+                // The task's link to it, which never ends (#3247 R4).
+                let pr = format!("{repository}#{number}");
+                super::settings_store::link_unit_in(&mut tx, &self.tenant(), unit, &pr).await?;
             }
             tx.commit().await?;
             Ok(Some(id))

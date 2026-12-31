@@ -75,7 +75,7 @@ async fn the_worker_settles_the_issue_after_the_merge_and_then_its_pod_goes() {
     assert!(told.contains("make it blue"), "one conversation: {told}");
     let at = stand.worktree(&row);
     let launched = Launched::last_in(&at);
-    assert_eq!(stand.task(&office, &task).await["phase"], "done");
+    assert_eq!(stand.task(&office, &task).await["phase"], "handoff");
     assert_eq!(stand.unit(&row).await.record.state, UnitState::Running);
     let (second, _) = stand.works_on(&office, next["id"].as_str().unwrap()).await;
     assert_ne!(second.unit, row.unit);
@@ -87,12 +87,12 @@ async fn the_worker_settles_the_issue_after_the_merge_and_then_its_pod_goes() {
 
     let github = &stand.listener.github;
     github.issue_is("acme/a", ISSUE, "closed");
-    let report = json!({"outcome": "finished", "body": "- blue: holds, blue.txt is on main"});
+    let report = json!({"prs_merged": true, "issue": "closed", "body": "- blue: holds, blue.txt is on main"});
     let of_another = stand.call(&office, "report_hand_off", report.clone()).await;
     let refused = of_another.unwrap_err();
     assert_eq!(refused.code, "coordinator_not_ready", "{refused:?}");
     let said = stand.worker_says(&row, "report_hand_off", report).await;
-    assert_eq!(said.unwrap()["hand_off"], "ended");
+    assert!(said.unwrap()["task"].is_string());
     until("its pod went", async || {
         let left = stand.workers().await;
         left.iter().all(|w| w.unit == second.unit)
@@ -130,7 +130,7 @@ async fn an_issue_that_a_projects_own_hand_off_leaves_open_is_told_once() {
         panic!("one step: {did:?}")
     };
     assert!(printed.contains("announced: first"), "{printed}");
-    let report = json!({"outcome": "finished", "body": "announced"});
+    let report = json!({"prs_merged": true, "issue": "closed", "body": "announced"});
     let said = stand.worker_says(&row, "report_hand_off", report).await;
     said.unwrap();
     stand.nothing_left(&office).await;
@@ -165,7 +165,7 @@ async fn an_issue_that_cannot_be_read_is_told_after_ten_minutes() {
         let github = &stand.listener.github;
         let path = format!("/repos/acme/a/issues/{issue}");
         github.fail(&path, 503);
-        let report = json!({"outcome": "finished", "body": "announced"});
+        let report = json!({"prs_merged": true, "issue": "closed", "body": "announced"});
         let said = stand.worker_says(&row, "report_hand_off", report).await;
         said.unwrap();
         stand.nothing_left(&office).await;
@@ -240,7 +240,7 @@ async fn a_worker_with_the_projects_own_instructions_gets_the_hand_off_with_its_
     let program = launched.variable("MICOLD_FLOW_PROGRAM");
     assert_eq!(program, launched.program().to_string_lossy());
     assert_eq!(names(&launched.walks(&["at", "done"])), ["hand-off"]);
-    let report = json!({"outcome": "left", "body": "the logo is still red"});
+    let report = json!({"prs_merged": true, "issue": "open", "remaining": ["the logo"], "body": "the logo is still red"});
     let said = stand.worker_says(&row, "report_hand_off", report).await;
     said.unwrap();
     stand.nothing_left(&office).await;
@@ -310,7 +310,7 @@ impl Stand {
 
     /// The worker of `row` ends its hand-off, and its unit is closed.
     async fn reports_the_end(&self, row: &WorkerRecord) {
-        let report = json!({"outcome": "finished", "body": "each line holds"});
+        let report = json!({"prs_merged": true, "issue": "closed", "body": "each line holds"});
         let said = self.worker_says(row, "report_hand_off", report).await;
         said.unwrap();
         until("its unit is closed", async || {
