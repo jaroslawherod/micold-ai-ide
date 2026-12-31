@@ -377,6 +377,24 @@ reviews:
     snapshot: "e2d6edc07c420d22bbcd0896e177a9b340adcfdc:f8584cccaa2136e6d894a6b79994da735677d83c"
     head: f8584cccaa2136e6d894a6b79994da735677d83c
     verdict: CLEAN
+  - review: Review A
+    round: 3
+    scope: M2
+    snapshot: "a4184afcf24dbdb58ccc3bb0249b7207ae9705d0:b5264377d0fcd601512e5cc6d59856e488b319d0"
+    head: b5264377d0fcd601512e5cc6d59856e488b319d0
+    verdict: "MINOR-ONLY: 1 nit (pl wording), declined"
+  - review: Review B
+    round: 4
+    scope: M2
+    snapshot: "a4184afcf24dbdb58ccc3bb0249b7207ae9705d0:b5264377d0fcd601512e5cc6d59856e488b319d0"
+    head: b5264377d0fcd601512e5cc6d59856e488b319d0
+    verdict: "MINOR-ONLY: 1 nit (pl wording), declined"
+  - review: UI review
+    round: 2
+    scope: M2
+    snapshot: "a4184afcf24dbdb58ccc3bb0249b7207ae9705d0:b5264377d0fcd601512e5cc6d59856e488b319d0"
+    head: b5264377d0fcd601512e5cc6d59856e488b319d0
+    verdict: "MINOR-ONLY: 1 nit (pl wording), declined"
 declined:
   - milestone: M1
     review: Review A
