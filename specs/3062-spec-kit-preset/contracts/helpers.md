@@ -31,7 +31,7 @@ the table `ID | Milestone | Flow, effort | Depends on | Task`, and `#### <ID> <t
 - **Found again**: by its marker in the epic's sub-issues and in all issues made since the epic, page by page. Never by GitHub's search.
 - **The issue's text**: only the parts between markers and the status line change; read just before it is written, and read back after. Another text there: once more, at most 3 times.
 - **Claim**: a comment `<!-- epic-closing:<n>:<total>:<issue> -->`. All comments are read back; the one with the lowest id for this total holds it. The same issue finds its own again, so a hand-off
-  that runs again goes on, also when the total has risen since. It ends by an edit of the same comment, to `<!-- epic-closing:<n>:<total>:<issue>:ended -->`. The others print `another hand-off closes this epic` and end with 0. A filed rest raises the total, so the next last issue claims anew. A plan task changed later adds its issues the same way.
+  that runs again goes on, also when the total has risen since. It ends by an edit of the same comment, to `<!-- epic-closing:<n>:<total>:<issue>:ended -->`. The others print `another hand-off closes this epic`, end their own claim and end with 0. An ended claim goes on holding its total, so a late hand-off finds it; on an epic that was reopened (`state_reason`) it holds nothing, and a result comment older than the claim counts nothing. A filed rest raises the total, so the next last issue claims anew. A plan task changed later adds its issues the same way.
 - **Safe to run again** (FR-027): `close` and `left` do their writes in the order of the table and look for each before they make it. `<total>` is that of the claim, not of the list.
 
   | Write | Looked for as |

@@ -12,9 +12,9 @@ what shows it; do not go by memory. Write the result into a file, a line for eac
 
 - Every line holds: `"$MICOLD_FLOW_PROGRAM" epic close <epic> --issue <issue> --result <file>`.
 - Else write what is left into a second file and run
-  `"$MICOLD_FLOW_PROGRAM" epic left <epic> --issue <issue> --result <file> --title "<title>" --body <file>`. Then tell
-  your coordinator with `ask_coordinator`: the lines that do not hold and the new issue, with the options to queue a task
-  for it (recommended) or to leave it. Do not wait for the answer, and name the new issue in `remaining` of your report.
+  `"$MICOLD_FLOW_PROGRAM" epic left <epic> --issue <issue> --result <file> --title "<title>" --body <file>`. Then name
+  in `remaining` of your report each line that does not hold and the new issue: the runtime tells your coordinator, who
+  queues a task for it or leaves it.
 
 When the answer says that the end was begun, go on with the call that it names. When it did not reach GitHub, run it
 again: nothing is written twice.

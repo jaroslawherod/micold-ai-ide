@@ -344,18 +344,16 @@ async fn an_epic_that_is_one_deliverable_is_given_another_flow() {
     assert_eq!(task.issues_of(&stand), Vec::<u64>::new());
 }
 
-/// What the worker does with the end of an epic: its hand-off report, and what it asks its coordinator.
-type End = (Value, Option<Value>);
-
 /// The task of an issue of an epic, by the flow `chore`: to a merged pull request, and its hand-off with the
-/// update of the epic. `end` is what the worker does when `progress` hands it the end of the epic.
+/// update of the epic. `end` is what the worker does when `progress` hands it the end of the epic, and gives its
+/// hand-off report.
 async fn an_issue_of_the_epic_is_done(
     stand: &Stand,
     office: &Office,
     epic: u64,
     issue: u64,
     number: u64,
-    end: impl FnOnce(&Task, &str) -> End,
+    end: impl FnOnce(&Task, &str) -> Value,
 ) {
     let task = Task::started(stand, office, issue, &["flow:chore"]).await;
     let at = stand.worktree(&task.row);
@@ -375,7 +373,6 @@ async fn an_issue_of_the_epic_is_done(
     let hand_off = stand.goes_to_the_hand_off(office, &task, number).await;
     let mut end = Some(end);
     let mut report = json!({"prs_merged": true, "issue": "closed", "body": "each line holds"});
-    let mut ask = None;
     let did = hand_off.walks_doing(&["at", "done"], |step| match step {
         "hand-off" => {
             stand.listener.github.issue_is("acme/a", issue, "closed");
@@ -384,20 +381,12 @@ async fn an_issue_of_the_epic_is_done(
         "update-epic" => {
             let said = task.epic(stand, 0, &["progress", &issue.to_string()]);
             if said.contains(&format!("epic close {epic}")) {
-                (report, ask) = end.take().unwrap()(&task, &said);
+                report = end.take().unwrap()(&task, &said);
             }
         }
         other => panic!("{other}"),
     });
     assert_eq!(names(&did), ["hand-off", "update-epic"]);
-    if let Some(ask) = ask {
-        let subject = ask["subject"].as_str().unwrap().to_owned();
-        let said = stand.worker_says(&task.row, "ask_coordinator", ask).await;
-        said.unwrap();
-        let inbox = stand.call(office, "read_inbox", json!({})).await.unwrap();
-        let asked = inbox["questions"].to_string();
-        assert!(asked.contains(&subject), "{subject}: {inbox}");
-    }
     let said = stand
         .worker_says(&task.row, "report_hand_off", report)
         .await;
@@ -464,8 +453,7 @@ async fn the_issues_of_an_epic_count_on_it_and_the_last_one_closes_it() {
             0,
             &["close", &epic, "--issue", &issue, "--result", path],
         );
-        let report = json!({"prs_merged": true, "issue": "closed", "body": "the epic is closed"});
-        (report, None)
+        json!({"prs_merged": true, "issue": "closed", "body": "the epic is closed"})
     })
     .await;
     assert_eq!(state(&planner), "closed");
@@ -492,6 +480,7 @@ async fn a_line_that_does_not_hold_keeps_the_epic_open_and_files_the_rest() {
     })
     .await;
     let number = PULL + 100;
+    let mut left = String::new();
     an_issue_of_the_epic_is_done(&stand, &office, EPIC, second, number, |task, _| {
         let (result, rest) = files();
         let (epic, issue) = (EPIC.to_string(), second.to_string());
@@ -512,13 +501,14 @@ async fn a_line_that_does_not_hold_keeps_the_epic_open_and_files_the_rest() {
             ],
         );
         let filed = said.split_whitespace().next().unwrap().to_owned();
-        let report = json!({"prs_merged": true, "issue": "closed", "body": "a line does not hold",
-            "remaining": [format!("{filed} of the epic #{EPIC}")]});
-        let ask = json!({"subject": format!("Left of #{EPIC}: {filed}"), "request_id": "left-1",
-            "body": "A cart cannot be paid yet.", "options": ["queue it", "leave it"]});
-        (report, Some(ask))
+        left = format!("{filed} of the epic #{EPIC}: a cart cannot be paid yet");
+        json!({"prs_merged": true, "issue": "closed", "body": "a line does not hold",
+            "remaining": [left]})
     })
     .await;
+    // The task is over, and its coordinator still reads what is left.
+    let inbox = stand.call(&office, "read_inbox", json!({})).await.unwrap();
+    assert!(inbox.to_string().contains(&left), "{left}: {inbox}");
     let issues = planner.issues_of(&stand);
     let rest = *issues.last().unwrap();
     assert_eq!(issues.len(), 3, "{issues:?}");

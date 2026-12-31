@@ -76,6 +76,9 @@ class Fake:
     def close(self, number):
         self.issues[number]["state"] = "closed"
 
+    def reopen(self, number):
+        self.issues[number].update(state="open", state_reason="reopened")
+
     def merged(self, issue, pr):
         self.timeline.setdefault(issue, []).append(
             {"event": "cross-referenced", "source": {"issue": {"number": pr, "pull_request": {"merged_at": "2026-01-02T00:00:00Z"}}}})
@@ -134,7 +137,7 @@ class Fake:
         kind = "/".join(rest[1:])
         if not kind:
             if method == "PATCH":
-                self.issues[number].update({key: value for key, value in body.items() if key in ("body", "state")})
+                self.issues[number].update({key: value for key, value in body.items() if key in ("body", "state", "state_reason")})
             return self.says(self.issues[number])
         if kind == "comments":
             return self.says(self.comment(number, body["body"])) if method == "POST" else self.page(self.comments.get(number, []), asked)
@@ -253,6 +256,15 @@ class Check(Case):
                 self.fake.issues[EPIC]["body"] = epic_text(plan)
                 self.refused(needle, "check", EPIC)
 
+    def test_no_line_of_acceptance_or_tests_is_dropped(self):
+        written = "- It does 1\nand wraps\n* starred\n+ plussed\n2) numbered\n3. dotted"
+        self.set_plan(section([milestone(1)]).replace("- It does 1", written))
+        self.sealed()
+        self.ran("issues", EPIC)
+        said = self.body(self.tasks()[0])
+        for line in ("It does 1 and wraps", "starred", "plussed", "numbered", "dotted"):
+            self.assertIn(f"\n- {line}\n", said)
+
     def test_every_fault_stands_in_one_answer(self):
         self.set_plan(section([milestone(1, goal="", tests=[])]))
         code, said = self.call("check", EPIC)
@@ -279,6 +291,12 @@ class Seal(Case):
         self.fake.issues[EPIC]["body"] = self.body().replace("\n", "  \r\n")
         self.assertEqual(self.digest(), before)
         self.fake.issues[EPIC]["body"] = self.body().replace("Part 2 is there", "Part 2 is here")
+        self.assertNotEqual(self.digest(), before)
+
+    def test_the_digest_keeps_a_task_column_of_another_table(self):
+        self.set_plan(section().replace("### Risks\n\nNone.", "### Risks\n\n| Risk | Task |\n|---|---|\n| slow | T1 |"))
+        before = self.digest()
+        self.fake.issues[EPIC]["body"] = self.body().replace("| T1 |", "| T2 |")
         self.assertNotEqual(self.digest(), before)
 
     def test_seal_writes_the_mark_behind_the_section_and_nothing_else(self):
@@ -369,6 +387,12 @@ class PlanFile(Case):
         write(self.root, {self.PATH: section([milestone(1, tests=[])])})
         self.merge()
         self.refused("M1: no tests", "issues", EPIC)
+
+
+    def test_two_merged_plans_are_named_and_neither_is_taken(self):
+        write(self.root, {f"specs/{EPIC}-other/plan.md": section([milestone(1)])})
+        self.merge()
+        self.refused("more than one plan", "issues", EPIC)
 
 
 class Issues(Case):
@@ -594,6 +618,7 @@ class Ended(Case):
         self.assertIn("another hand-off closes this epic", self.ran("progress", self.second))
         self.assertIn(f"epic close {EPIC} --issue {self.first}", self.ran("progress", self.first))
         self.refused("no open claim", *self.close_call())
+        self.assertIn(f"<!-- epic-closing:{EPIC}:2:{self.second}:ended -->", self.claims())
 
     def test_a_late_hand_off_finds_the_ended_claim_and_stops(self):
         self.finish()
@@ -613,7 +638,72 @@ class Ended(Case):
         writes = list(self.fake.writes)
         with mock.patch.object(github, "_gh", late):
             self.assertIn("another hand-off closes this epic", self.ran("progress", self.second))
+            # The one that closed it, run again with the same stale reading, is not told to close it once more.
+            self.assertIn("another hand-off closes this epic", self.ran("progress", self.first))
         self.assertEqual(self.fake.writes, writes)
+
+    def test_a_reopened_epic_is_ended_anew(self):
+        for again, outcome in (("second", self.close_call), ("first", self.left_call)):
+            with self.subTest(again=again):
+                self.use(Fake())
+                self.planned()
+                self.finish()
+                self.ran("progress", self.second)
+                self.ran(*self.close_call())
+                self.fake.reopen(EPIC)
+                issue = getattr(self, again)
+                self.assertIn(f"epic left {EPIC} --issue {issue}", self.ran("progress", issue))
+                self.assertIn(f"epic close {EPIC} --issue {issue}", self.ran("progress", issue))
+                self.ran(*outcome(issue))
+                self.assertEqual(sum("epic-result" in body for body in self.fake.said()), 2)
+                self.assertEqual(self.fake.issues[EPIC]["state"], "closed" if again == "second" else "open")
+
+    def test_a_reopened_epic_that_another_has_just_closed_is_not_claimed(self):
+        self.finish()
+        self.ran("progress", self.first)
+        self.ran(*self.close_call(self.first))
+        self.fake.issues[EPIC]["state_reason"] = "reopened"
+        real, stale = self.fake.gh, [True]
+
+        def late(arguments, given):
+            code, out, errors = real(arguments, given)
+            if arguments[2] == "GET" and arguments[3] == f"repos/{REPO}/issues/{EPIC}" and stale:
+                stale.clear()
+                out = out.replace('"state": "closed"', '"state": "open"')
+            return code, out, errors
+
+        writes = list(self.fake.writes)
+        with mock.patch.object(github, "_gh", late):
+            self.assertIn("closed", self.ran("progress", self.second))
+        self.assertEqual(self.fake.writes, writes)
+
+    def test_a_lost_claim_does_not_block_the_end_after_left(self):
+        self.finish()
+        # Both claimed, and the run of the second stopped before it ended its lost claim.
+        for issue in (self.first, self.second):
+            self.fake.comment(EPIC, f"<!-- epic-closing:{EPIC}:2:{issue} -->")
+        self.ran(*self.left_call(self.first))
+        rest = self.tasks()[-1]
+        self.fake.close(rest)
+        said = self.ran("progress", self.second)
+        self.assertIn(f"epic close {EPIC} --issue {self.second}", said)
+        self.assertIn("milestones: 3/3", said)
+
+    def test_the_count_is_of_the_list_as_it_is_written(self):
+        self.fake.close(self.first)
+        self.fake.add(70, "more", "x")
+        real, once = self.fake.gh, [True]
+
+        def grows(arguments, given):
+            answer = real(arguments, given)
+            if arguments[2] == "GET" and arguments[3] == f"repos/{REPO}/issues/{EPIC}" and once:
+                once.clear()
+                self.fake.issues[EPIC]["body"] = self.body().replace("<!-- plan:tasks:end", "- [ ] #70 more\n<!-- plan:tasks:end")
+            return answer
+
+        with mock.patch.object(github, "_gh", grows):
+            self.assertIn("milestones: 1/3", self.ran("progress", self.first))
+        self.assertIn("milestones: 1/3", self.body())
 
     def test_left_files_the_rest_as_a_further_issue_and_leaves_the_epic_open(self):
         self.finish()

@@ -19,6 +19,7 @@ EFFORTS = ("low", "medium", "high", "default")
 PARTS = ("Goal", "Scope", "Out of scope", "Dependency order", "Risks", "Decisions", "Milestones")
 # How often a text is written again that another changed at the same time.
 WRITES = 3
+_BULLET = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(.*)")
 _ITEM = re.compile(r"^\s*- \[[ xX]\] #(\d+)")
 _SEAL = re.compile(r"^<!-- plan:reviewed ([0-9a-f]{64}) -->\n?", re.M)
 _CLAIM = re.compile(r"^<!-- epic-closing:(\d+):(\d+):(\d+)(:ended)? -->")
@@ -52,10 +53,13 @@ def _cells(line):
 
 def digest(plan):
     """What a review is bound to: the plan without what a run writes into it after the review."""
-    lines, column = [], None
+    lines, column, milestones_table = [], None, False
     for line in _lf(plan).split("\n"):
         line = line.rstrip()
-        if line.startswith("|"):
+        heading = re.match(r"^#+\s+(.*)", line)
+        if heading:
+            milestones_table = heading[1].casefold() == "milestones"
+        if milestones_table and line.startswith("|"):
             cells = _cells(line)
             if column is None and "Task" in cells:
                 column = cells.index("Task")
@@ -85,17 +89,23 @@ def _under(lines, title, level):
 
 def _section(lines):
     """Goal, acceptance and tests of the lines under a milestone's heading."""
-    goal, lists, into = [], {"Acceptance": [], "Tests": []}, None
+    goal, lists, into, joins = [], {"Acceptance": [], "Tests": []}, None, False
     for line in lines:
         head = re.match(r"^\*\*(Acceptance|Tests)\*\*\s*$", line.strip())
         if head:
             into = lists[head[1]]
         elif into is None:
             goal.append(line)
-        elif line.strip().startswith("- "):
-            into.append(line.strip()[2:].strip())
-        elif line.strip() and into and line[:1].isspace():
+        elif item := _BULLET.match(line):
+            into.append(item[1].strip())
+            joins = True
+        elif line.strip() in ("", "None."):  # "None." is what the form writes for an empty list
+            joins = False
+        elif into and (joins or line[:1].isspace()):
             into[-1] += " " + line.strip()
+        else:
+            into.append(line.strip())
+            joins = True
     return "\n".join(goal).strip(), lists["Acceptance"], lists["Tests"]
 
 
@@ -164,11 +174,16 @@ def _issue(base, number):
 
 def _file_in_hand(root, epic):
     """The plan file of the checkout: its path and text, or None."""
-    found = [path for path in sorted(Path(root).glob(f"specs/{epic}-*/plan.md"))
-             if marked(path.read_text(encoding="utf-8")) is not None]
-    if len(found) > 1:
-        raise Not(f"more than one plan: {', '.join(path.relative_to(root).as_posix() for path in found)}")
-    return (found[0].relative_to(root).as_posix(), found[0].read_text(encoding="utf-8")) if found else None
+    texts = [(path.relative_to(root).as_posix(), path.read_text(encoding="utf-8"))
+             for path in sorted(Path(root).glob(f"specs/{epic}-*/plan.md"))]
+    return _only([(path, text) for path, text in texts if marked(text) is not None])
+
+
+def _only(plans):
+    """The one plan file, as path and text, or None."""
+    if len(plans) > 1:
+        raise Not(f"more than one plan: {', '.join(path for path, _ in plans)}")
+    return plans[0] if plans else None
 
 
 def _file_merged(root, epic):
@@ -176,12 +191,8 @@ def _file_merged(root, epic):
     tree = Worktree("the checkout", str(root), None)
     commit, _ = milestones._commit(tree, None)
     wanted = re.compile(rf"specs/{epic}-[^/]+/plan\.md")
-    for path in tree.names_at(commit, "specs"):
-        if wanted.fullmatch(path):
-            text = tree.show(commit, path)
-            if marked(text) is not None:
-                return path, text
-    return None
+    texts = [(path, tree.show(commit, path)) for path in tree.names_at(commit, "specs") if wanted.fullmatch(path)]
+    return _only([(path, text) for path, text in texts if marked(text) is not None])
 
 
 def _in_hand(root, base, epic):
@@ -372,9 +383,20 @@ def _claims(comments, epic):
     return found
 
 
-def _holder(claims, total):
-    """Who holds the end for this total: the first that claimed it."""
-    return min((one for one in claims if one["total"] == total), key=lambda one: one["comment"]["id"], default=None)
+def _holder(claims, total, reopened):
+    """Who holds the end for this total: the first that claimed it. An ended claim goes on to hold it, so that a late
+    hand-off finds it; on an epic that was reopened it holds nothing."""
+    return min((one for one in claims if one["total"] == total and not (one["ended"] and reopened)),
+               key=lambda one: one["comment"]["id"], default=None)
+
+
+def _reopened(data):
+    return data["state"] != "closed" and data.get("state_reason") == "reopened"
+
+
+def _since(comments, claim):
+    """The comments of the round that the claim began: an earlier end of a reopened epic counts nothing in it."""
+    return [one for one in comments if one["id"] > claim["comment"]["id"]]
 
 
 def _end(base, claim):
@@ -448,6 +470,7 @@ def progress(root, base, issue, prs):
         return f"epic #{epic} has no finished plan: nothing to do"
     comments = _comments(base, epic)
     claims = _claims(comments, epic)
+    reopened = _reopened(data)
     mine = [one for one in claims if one["issue"] == issue and not one["ended"]]
     if data["state"] == "closed":
         for claim in mine:
@@ -455,27 +478,42 @@ def progress(root, base, issue, prs):
         return f"epic #{epic} is closed: nothing to do"
     for claim in mine:
         total = claim["total"]
-        if _holder(claims, total) is not claim:
-            return f"another hand-off closes this epic: #{epic}"
-        begun = _begun(base, epic, total, comments)
+        if _holder(claims, total, reopened) is not claim:
+            _end(base, claim)
+            continue
+        begun = _begun(base, epic, total, _since(comments, claim))
         said = f"the end was begun with `epic {begun}`: go on with it" if begun else "the end of the epic is yours to make"
         return "\n".join([f"epic #{epic}: {said}. Acceptance lines:", "", _acceptance(body), "",
                           f"Merged pull requests: {_merged(base, _listed(body), _named(claim))}", "",
                           *_commands(epic, issue, begun)])
-    numbers = list(_listed(body))
-    if not numbers:
+    if not _listed(body):
         return f"epic #{epic} has no list of its issues: nothing to do"
-    closed, total = _closed(base, numbers), len(numbers)
-    _rewrite(base, epic, lambda now: _status(now, closed, total))
+    counted = []
+
+    def change(now):
+        numbers = list(_listed(now))
+        counted[:] = [_closed(base, numbers), numbers]
+        return _status(now, counted[0], len(numbers))
+
+    _rewrite(base, epic, change)
+    closed, numbers = counted
+    total = len(numbers)
     line = f"epic #{epic}: milestones: {closed}/{total}"
     if closed < total:
         return line
-    holder = _holder(claims, total)
+    holder = _holder(claims, total, reopened)
     if holder is None:
+        # On a reopened epic another may have ended it since the text was read: then its ended claim holds nothing.
+        if _issue(base, epic)["state"] == "closed":
+            return f"epic #{epic} is closed: nothing to do"
         named = "\nPull requests: " + ", ".join(f"#{pr}" for pr in prs) if prs else ""
         github.api("POST", f"{base}/issues/{epic}/comments", {"body": f"<!-- epic-closing:{epic}:{total}:{issue} -->{named}"})
-        holder = _holder(_claims(_comments(base, epic), epic), total)
-    if holder is None or holder["issue"] != issue:
+        claims = _claims(_comments(base, epic), epic)
+        holder = _holder(claims, total, reopened)
+        for lost in claims:
+            if lost["issue"] == issue and lost["total"] == total and not lost["ended"] and lost is not holder:
+                _end(base, lost)
+    if holder is None or holder["issue"] != issue or holder["ended"]:
         return f"another hand-off closes this epic: #{epic}"
     return "\n".join([f"{line}. All are closed, and the end of the epic is yours to make.",
                       "Check each of these lines against the default branch:", "", _acceptance(body), "",
@@ -484,12 +522,13 @@ def progress(root, base, issue, prs):
 
 
 def _claimed(base, epic, issue):
-    """The open claim that the issue holds, the comments, and the epic's text; Not without it."""
+    """The open claim that the issue holds, the comments since it, and the epic's text; Not without it."""
+    data = _issue(base, epic)
     comments = _comments(base, epic)
     claims = _claims(comments, epic)
     for claim in claims:
-        if claim["issue"] == issue and not claim["ended"] and _holder(claims, claim["total"]) is claim:
-            return claim, comments, _lf(_issue(base, epic)["body"])
+        if claim["issue"] == issue and not claim["ended"] and _holder(claims, claim["total"], _reopened(data)) is claim:
+            return claim, _since(comments, claim), _lf(data["body"])
     raise Not(f"there is no open claim of #{issue} on epic #{epic}: call `epic progress {issue}` first")
 
 
@@ -532,4 +571,5 @@ def left(root, base, epic, issue, result, title, rest):
     _result(base, epic, total, "left", comments, [text, f"Not every acceptance line holds: what is left is #{number}.",
                                                   f"Merged pull requests: {merged}"])
     _end(base, claim)
-    return "\n".join([f"#{number} is filed for what is left, and epic #{epic} stays open. Tell your coordinator."] + notes)
+    return "\n".join([f"#{number} is filed for what is left, and epic #{epic} stays open. Name it in `remaining` of your report."]
+                     + notes)

@@ -101,6 +101,8 @@ coordinator_events! {
     StillOnHold => "still_on_hold",
     /// The issue of a finished task is still open.
     IssueLeftOpen => "issue_left_open",
+    /// A finished task closed its issue and reported that work is left (#3062 FR-027).
+    WorkLeft => "work_left",
     /// A hand-off was given up.
     HandOffGivenUp => "hand_off_given_up",
     /// A task could not be started by itself.
@@ -186,6 +188,7 @@ impl CoordinatorEvent {
             | Self::BounceQuestionClosed
             | Self::StillOnHold
             | Self::IssueLeftOpen
+            | Self::WorkLeft
             | Self::HandOffGivenUp
             | Self::AutoStartFailed
             | Self::WorkerStartFailed
@@ -372,6 +375,7 @@ mod tests {
         "bounce_question_closed",
         "still_on_hold",
         "issue_left_open",
+        "work_left",
         "hand_off_given_up",
         "auto_start_failed",
         "worker_start_failed",

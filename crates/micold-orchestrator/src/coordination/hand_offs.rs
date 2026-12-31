@@ -699,8 +699,8 @@ fn issue_of(
     Ok(context.and_then(|context| context.issue))
 }
 
-/// What the coordinator is told of a hand-off that was reported: nothing when the issue is closed, or when
-/// there is none and nothing is left. `Err` says why GitHub did not say.
+/// What the coordinator is told of a hand-off that was reported: that the issue is open, or what the report
+/// names as left although it is closed. Nothing when neither holds. `Err` says why GitHub did not say.
 fn left(
     coordination: &CoordinationService,
     task: &StoredTask,
@@ -711,7 +711,34 @@ fn left(
         Some(issue) => is_open(coordination, &task.task.project, issue)?,
         None => hand_off.outcome == Some(HandOffOutcome::Left),
     };
-    Ok(is_left.then(|| left_open(task, issue, hand_off, None)))
+    if is_left {
+        return Ok(Some(left_open(task, issue, hand_off, None)));
+    }
+    let remaining = task.handoff.as_ref().map(|g| g.report.remaining.as_slice());
+    let remaining = remaining.filter(|left| !left.is_empty());
+    Ok(remaining.map(|left| work_left(task, issue, hand_off, left)))
+}
+
+fn work_left(
+    task: &StoredTask,
+    issue: Option<&ContextIssue>,
+    hand_off: &HandOff,
+    remaining: &[String],
+) -> NewMessage {
+    let next = "the task stays Done, its issue is closed and its worker is too: see to what is \
+                remaining, for more work with a new task";
+    let body = json!({
+        "task": task.task.id,
+        "title": task.task.title,
+        "project": task.task.project,
+        "issue": named(issue),
+        "remaining": remaining,
+        "report": hand_off.note,
+        "next": next,
+    });
+    let subject = format!("work left: {}", task.task.title);
+    let kind = CoordinatorEvent::WorkLeft;
+    said(task, kind, &subject, &body.to_string())
 }
 
 /// Whether `issue` is open on GitHub, read with the token of `project` for its repository.
