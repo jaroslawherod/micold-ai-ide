@@ -830,13 +830,10 @@ where
                     .charge_inbound(daemon, payload.len())
                     .min(micold_core::platform::protocol::keepalive::LIVENESS_DEADLINE / 2);
                 read_after = tokio::time::Instant::now() + held;
-                if std::mem::take(&mut expired) {
+                let returned = std::mem::take(&mut expired);
+                if returned {
                     // Silent, not gone: its routes never left this link (#1730).
                     hub.unpark(daemon);
-                    tokio::spawn(rehold_owed_upstreams(
-                        Arc::clone(shared),
-                        daemon.as_str().to_owned(),
-                    ));
                 }
                 let (answered, snapshot, health_changed) = shared.registry().answered_noting(
                     link,
@@ -851,6 +848,13 @@ where
                 }
                 if answered == LinkAction::Stale {
                     return Ok(());
+                }
+                // After the registry lists it online again: an order to an offline daemon is refused.
+                if returned {
+                    tokio::spawn(resend_upstreams(
+                        Arc::clone(shared),
+                        daemon.as_str().to_owned(),
+                    ));
                 }
                 if let Some(edge) = &edge {
                     edge.seen(shared.wall_secs());
@@ -1012,6 +1016,17 @@ where
             }
         }
     }
+}
+
+/// Send `daemon`, whose silent link answers again, the upstreams it could not be sent meanwhile:
+/// those kept ahead of starts with no location order (#3186), then the owed location orders.
+async fn resend_upstreams(shared: Arc<Shared>, daemon: String) {
+    let services = shared.services().cloned();
+    super::directory::InProcess::new(Arc::clone(&shared))
+        .with_services(services)
+        .push_upstreams(Some(&daemon), None)
+        .await;
+    rehold_owed_upstreams(shared, daemon).await;
 }
 
 /// Send `daemon`, whose link returned, the upstream holdings changed while it was away (#2680).
