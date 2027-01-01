@@ -10,7 +10,7 @@ import { useCallerRole, useChangingState } from "../../platform/api/useMayChange
 import { useRequest } from "../../platform/api/useRequest";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { SelectField } from "../../ui/SelectField";
-import { AppButton, AppText, AppTextField } from "../../ui";
+import { AppButton, AppText, AppTextField, SwitchRow } from "../../ui";
 import type { MessageId } from "../../i18n/catalog";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
@@ -26,20 +26,22 @@ const NUMBERS = [
   { table: "rules", name: "return_overflow", label: "settings.project.kanban.returnOverflow", min: 0, max: 10 },
   { table: "rules", name: "max_ci_bounces", label: "settings.project.kanban.maxCiBounces", min: 1, max: 20 },
   { table: "rules", name: "review_reminder_hours", label: "settings.project.kanban.reviewReminderHours", min: 1, max: 720 },
+  { table: "rules", name: "max_waiting_in_plan", label: "settings.project.kanban.maxWaitingInPlan", min: 1, max: 100 },
 ] as const satisfies readonly { table: "limits" | "rules"; name: string; label: MessageId; min: number; max: number }[];
 
 /** The narrowest a limit's field gets beside its button, in px. */
 const FIELD_MIN = 200;
 const LABEL = "fast_path_label";
 const NO_CHECKS = "no_checks_green";
+const AUTO_START = "auto_start";
 const LABEL_MAX = 50;
 type Values = Record<string, string>;
 
 /** What the fields show for a project's own values: empty where it uses the default. */
 const fieldsOf = (own: KanbanOverride): Values => {
   const values: Values = Object.fromEntries(NUMBERS.map((f) => [f.name, String((own[f.table] as Record<string, unknown> | undefined)?.[f.name] ?? "")]));
-  const green = own.rules?.no_checks_green;
-  return { ...values, [LABEL]: own.rules?.fast_path_label ?? "", [NO_CHECKS]: green == null ? "default" : green ? "yes" : "no" };
+  const choice = (on: boolean | null | undefined) => (on == null ? "default" : on ? "yes" : "no");
+  return { ...values, [LABEL]: own.rules?.fast_path_label ?? "", [NO_CHECKS]: choice(own.rules?.no_checks_green), [AUTO_START]: choice(own.rules?.auto_start) };
 };
 
 const withinRange = (text: string, min: number, max: number) => text.trim() === "" || (/^\d+$/.test(text.trim()) && Number(text) >= min && Number(text) <= max);
@@ -167,14 +169,19 @@ function Fields({ project, board, beginSave }: GroupProps) {
   const valid = labelOk && NUMBERS.every((f) => withinRange(values[f.name]!, f.min, f.max));
   const submit = () => {
     setDone(false);
-    // The save replaces the whole override: the rules without a field here go back as they are.
-    const { auto_start, max_waiting_in_plan } = board.own.rules ?? {};
-    const own = { limits: {} as Record<string, unknown>, rules: { auto_start, max_waiting_in_plan } as Record<string, unknown> };
+    const own = { limits: {} as Record<string, unknown>, rules: {} as Record<string, unknown> };
     for (const f of NUMBERS) if (values[f.name]!.trim() !== "") own[f.table][f.name] = Number(values[f.name]);
     if (label !== "") own.rules[LABEL] = label;
     if (values[NO_CHECKS] !== "default") own.rules[NO_CHECKS] = values[NO_CHECKS] === "yes";
+    if (values[AUTO_START] !== "default") own.rules[AUTO_START] = values[AUTO_START] === "yes";
     save({ kanban: own as KanbanOverride }, () => setDone(true));
   };
+  const autoCaption: MessageId =
+    values[AUTO_START] !== "default"
+      ? "settings.project.kanban.autoStart.own"
+      : board.own.rules?.auto_start == null
+        ? "settings.project.kanban.autoStart.default"
+        : "settings.project.kanban.autoStart.reset";
   const field = (name: string, title: string, hint: string, ok: boolean, problem: string, numeric: boolean) => (
     <View key={name}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm }}>
@@ -210,6 +217,21 @@ function Fields({ project, board, beginSave }: GroupProps) {
         ),
       )}
       {field(LABEL, t("settings.project.kanban.fastPathLabel"), t(board.own.rules?.fast_path_label ? "settings.project.kanban.now.own" : "settings.project.kanban.now", { value: board.rules.fast_path_label }), labelOk, t("settings.project.kanban.invalidLabel"), false)}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm }}>
+        {/* A whole line that shrinks: the caption's own width would push the switch off a phone. */}
+        <View style={{ flexBasis: "100%", flexShrink: 1, minWidth: 0 }}>
+          <SwitchRow
+            label={t("settings.project.kanban.autoStart")}
+            caption={t(autoCaption)}
+            // With the choice taken back and not saved yet, the global default is not known here.
+            value={values[AUTO_START] === "default" ? board.own.rules?.auto_start == null && board.rules.auto_start : values[AUTO_START] === "yes"}
+            onChange={(on) => set(AUTO_START, on ? "yes" : "no")}
+            disabled={busy}
+            testID={`kanban-${AUTO_START}-${project.identity}`}
+          />
+        </View>
+        <AppButton label={t("settings.project.kanban.useDefaultShort")} compact disabled={busy || values[AUTO_START] === "default"} onPress={() => set(AUTO_START, "default")} testID={`kanban-default-${AUTO_START}-${project.identity}`} accessibilityLabel={t("settings.project.kanban.useDefault", { field: t("settings.project.kanban.autoStart") })} />
+      </View>
       <SelectField
         label={t("settings.project.kanban.noChecksGreen")}
         value={values[NO_CHECKS] as "default" | "yes" | "no"}

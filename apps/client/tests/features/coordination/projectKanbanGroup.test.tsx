@@ -42,13 +42,41 @@ describe("project board limits (#2814 US6)", () => {
     expect(hint("plan")).toHaveTextContent("1 to 100. Global default: 3");
   });
 
-  it("keeps the settings it has no field for", async () => {
+  const autoStart = () => screen.getByTestId(`kanban-auto_start-${APP}`);
+  const flip = async (on: boolean) => await act(async () => void fireEvent(autoStart(), "valueChange", on));
+
+  it("shows auto-start off and one waiting item until the project says otherwise (#2942)", async () => {
+    await openSettings();
+    expect(autoStart().props.value).toBe(false);
+    expect(value("max_waiting_in_plan")).toBe("");
+    expect(hint("max_waiting_in_plan")).toHaveTextContent("1 to 100. Global default: 1");
+  });
+
+  it("saves auto-start and the waiting limit, shows them again and goes back to the default (#2942)", async () => {
     const mock = await openSettings();
-    await act(async () => void (await mock.api.orchestrator.updateProject(APP, { kanban: { rules: { auto_start: true, max_waiting_in_plan: 3 } } })));
-    const sent = jest.spyOn(mock.api.orchestrator, "updateProject");
+    await flip(true);
+    await type("max_waiting_in_plan", "3");
+    await press(save);
+    expect((await board(mock)).own).toEqual({ limits: {}, rules: { auto_start: true, max_waiting_in_plan: 3 } });
+    expect(autoStart().props.value).toBe(true);
+    expect(value("max_waiting_in_plan")).toBe("3");
+    // Another field's save keeps both.
     await type("plan", "5");
     await press(save);
-    expect(sent).toHaveBeenLastCalledWith(APP, { kanban: { limits: { plan: 5 }, rules: { auto_start: true, max_waiting_in_plan: 3 } } });
+    expect((await board(mock)).own.rules).toEqual({ auto_start: true, max_waiting_in_plan: 3 });
+    await press(`kanban-default-auto_start-${APP}`);
+    await press(save);
+    expect((await board(mock)).own.rules).toEqual({ max_waiting_in_plan: 3 });
+    expect(autoStart().props.value).toBe(false);
+  });
+
+  it("refuses a waiting limit out of range with the range (#2942)", async () => {
+    await openSettings();
+    for (const bad of ["0", "101"]) {
+      await type("max_waiting_in_plan", bad);
+      expect(hint("max_waiting_in_plan")).toHaveTextContent("Enter a whole number from 1 to 100, or leave it empty.");
+      expect(screen.getByTestId(save)).toBeDisabled();
+    }
   });
 
   it("says what is wrong with a value and sends nothing", async () => {
