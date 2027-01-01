@@ -77,8 +77,9 @@ case "${1:-}" in
     yes '.full or (.shell | length > 0)' ;;
   shell-suites)
     # A name that is not a plain suite file name is a doubt: every suite.
+    names="$(q '.shell[]' 2>/dev/null)"
     if valid && ! yes '.full' \
-      && ! q '.shell[]' | grep -qvE '^[A-Za-z0-9._-]+\.test\.sh$'; then
+      && { [ -z "$names" ] || ! grep -qvE '^[A-Za-z0-9._-]+\.test\.sh$' <<<"$names"; }; then
       q '.shell[] | "scripts/tests/" + .'
     else
       (cd "$(dirname "${BASH_SOURCE[0]}")/../.." && ls -1 scripts/tests/*.test.sh)

@@ -1259,6 +1259,47 @@ async fn a_compaction_variable_of_the_environment_include_script_reaches_a_coord
     }
 }
 
+/// #3252: `[session.env]` and `[session.secret_env]` reach a session at every launch, over the
+/// daemon's own variables, the environment-include script's and `[[ai.cli]].env`; a compaction
+/// variable there is the user's own, so the coordinator's setting stays out.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_variable_of_the_session_tables_reaches_a_session_over_the_weaker_sources() {
+    let _guard = ENV.lock().await;
+    for table in ["env", "secret_env"] {
+        let sandbox = Sandbox::new();
+        let _own = Env::set(&[("DISABLE_AUTO_COMPACT", Some("0".into()))]);
+        include_script(&sandbox, "export CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=70\n");
+        let value = |name: &str, value: &str| {
+            if table == "env" {
+                return format!("{name} = \"{value}\"\n");
+            }
+            let file = sandbox.store.path().join(name);
+            std::fs::write(&file, format!("{value}\n")).unwrap();
+            format!("{name} = '{}'\n", file.display())
+        };
+        let config = format!(
+            "[[ai.cli]]\nid = \"claude_code\"\nenv = {{ CLAUDE_AUTOCOMPACT_PCT_OVERRIDE = \"60\" }}\n\
+             [session]\nenv_allowlist = [\"DISABLE_AUTO_COMPACT\"]\n[session.{table}]\n{}{}",
+            value("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", "50"),
+            value("DISABLE_AUTO_COMPACT", "1"),
+        );
+        let id = sid(0x3252_0001);
+        let state = sandbox.state(vec![coordinator(0x3252_0001)]);
+        state.set_config(host_config(&config));
+        let had = compaction_at_every_launch(&sandbox, &state, AiCli::ClaudeCode, id, 0).await;
+        for (launch, had) in had.iter().enumerate() {
+            assert_eq!(
+                *had,
+                [
+                    "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=50",
+                    "DISABLE_AUTO_COMPACT=1"
+                ],
+                "{table}, launch {launch}"
+            );
+        }
+    }
+}
+
 /// US2.5 (FR-008): a changed setting leaves the running coordinator alone and is in force at its next
 /// launch.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1314,8 +1355,8 @@ fn begin_task(state: &DaemonState, cwd: &Path) {
 }
 
 /// US3.1, US3.2 (FR-001, FR-009, SC-003): no mode of the coordinator's setting reaches a worker, a
-/// session the user opened in a task's worktree, or an ordinary session. A respawn after a crash
-/// gives none of them the workers' setting, as before #3229.
+/// session the user opened in a task's worktree, or an ordinary session. The first two have the
+/// workers' setting, also at the respawn after a crash (#3251).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_coordinator_setting_reaches_no_other_session() {
     let _guard = ENV.lock().await;
@@ -1337,14 +1378,41 @@ async fn the_coordinator_setting_reaches_no_other_session() {
         begin_task(&state, &task);
 
         for (n, id) in [worker, users].into_iter().enumerate() {
-            let [fresh, respawn, resumed] =
-                compaction_at_every_launch(&sandbox, &state, cli, id, 3 * n).await;
-            assert_eq!(fresh, [WORKERS], "{table}, {id:?}");
-            assert!(respawn.is_empty(), "{table}, {id:?}: {respawn:?}");
-            assert_eq!(resumed, [WORKERS], "{table}, {id:?}");
+            let had = compaction_at_every_launch(&sandbox, &state, cli, id, 3 * n).await;
+            for (launch, had) in had.iter().enumerate() {
+                assert_eq!(*had, [WORKERS], "{table}, {id:?}, launch {launch}");
+            }
         }
         let had = compaction_at_every_launch(&sandbox, &state, cli, ordinary, 6).await;
         assert_eq!(had, [const { Vec::<String>::new() }; 3], "{table}");
+    }
+}
+
+/// #3251: each mode of `[session.worker_auto_compact]` holds at every start of a worker's CLI.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_worker_has_what_its_table_says_after_a_crash_too() {
+    let _guard = ENV.lock().await;
+    for (table, expected) in [
+        ("mode = \"on\"\nthreshold_pct = 70", vec![WORKERS]),
+        ("mode = \"off\"", vec!["DISABLE_AUTO_COMPACT=1"]),
+        ("mode = \"default\"", vec![]),
+    ] {
+        let sandbox = Sandbox::new();
+        let task = add_worktree(sandbox.repo(), "task");
+        let id = sid(0x3251_0001);
+        let state = sandbox.state(vec![with_standing(
+            claude(0x3251_0001, Some("task")),
+            worker_standing(),
+        )]);
+        state.set_config(host_config(&format!(
+            "[session.worker_auto_compact]\n{table}\n"
+        )));
+        begin_task(&state, &task);
+
+        let had = compaction_at_every_launch(&sandbox, &state, AiCli::ClaudeCode, id, 0).await;
+        for (launch, had) in had.iter().enumerate() {
+            assert_eq!(*had, expected, "{table}, launch {launch}");
+        }
     }
 }
 

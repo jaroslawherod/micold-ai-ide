@@ -1634,8 +1634,6 @@ impl DaemonState {
         available
     }
 
-    /// `which`'s own `[[ai.cli]]` entry in the live configuration (#1532), or `None` with no
-    /// configuration file at all, or none naming `which`.
     /// The auto-compact setting of a worker session in `cwd` (#2891): the daemon's
     /// `[session.worker_auto_compact]` when `cwd` is a work order's task, else the CLI's own.
     fn worker_auto_compact_for(
@@ -1672,6 +1670,24 @@ impl DaemonState {
         Some(table.setting().unwrap_or_default())
     }
 
+    /// Add the auto-compact setting of the session `id` to its CLI's `env`: the coordinator's for a
+    /// coordinator, else the workers'. Every start of a CLI goes through here, the respawn after a
+    /// crash too (#3251). Takes the state lock ([`Self::role_of_launch`]).
+    fn apply_auto_compact(
+        &self,
+        id: SessionId,
+        cwd: &Path,
+        provider: AiCli,
+        env: &mut Vec<(String, String)>,
+    ) {
+        match self.coordinator_auto_compact_for(id, cwd) {
+            Some(setting) => setting.apply_unless_set(provider, env),
+            None => self.worker_auto_compact_for(cwd).apply(provider, env),
+        }
+    }
+
+    /// `which`'s own `[[ai.cli]]` entry in the live configuration (#1532), or `None` with no
+    /// configuration file at all, or none naming `which`.
     fn configured_ai_cli(
         &self,
         which: AiCli,
@@ -3962,7 +3978,8 @@ impl DaemonState {
                 ClaudeProvider::Vertex => ClaudeMethod::Vertex,
                 ClaudeProvider::Foundry => ClaudeMethod::Foundry,
             });
-        let env = self.ai_cli_env_overlay(Vec::new(), AiCli::ClaudeCode);
+        let mut env = self.ai_cli_env_overlay(Vec::new(), AiCli::ClaudeCode);
+        env.extend(self.configured_env());
         crate::sessions::claude_state::Probe::claude(env, configured)
     }
 
@@ -4039,12 +4056,16 @@ impl DaemonState {
 
     /// What the daemon adds to the environment of a session or setup script in `cwd` beyond the
     /// basics and the environment-include script: the task's git environment, the allowlisted
-    /// variables and the confirmed ones of its project's workers (#2996), which stay behind what the
-    /// daemon sets itself. The one place both are chosen, so a shell, a structured session and a setup
+    /// variables, `configured_env` (#3252), which wins over those but not over the task's, and the
+    /// confirmed ones of its project's workers (#2996), which stay behind what the daemon sets
+    /// itself. The one place both are chosen, so a shell, a structured session and a setup
     /// script cannot differ (#2175, #2126 M5b).
     fn passed_env_for(&self, cwd: &Path) -> Vec<(String, String)> {
         let mut env = self.task_env_for(cwd);
+        let mut configured = self.configured_env();
+        configured.retain(|(name, _)| env.iter().all(|(own, _)| own != name));
         env.extend(self.allowlisted_env_for(cwd));
+        env.extend(configured);
         let mut confirmed = self.worker_start.env();
         confirmed.retain(|name, _| env.iter().all(|(own, _)| own != name));
         env.extend(confirmed);
@@ -9659,12 +9680,7 @@ impl DaemonState {
                 let effective_model = self.effective_model_for(plan.provider, plan.model.clone());
                 let mut ai_cli_env =
                     ai_cli_env.expect("the launch gate resolves every AI-CLI start's environment");
-                match self.coordinator_auto_compact_for(id, &plan.cwd) {
-                    Some(setting) => setting.apply_unless_set(plan.provider, &mut ai_cli_env),
-                    None => self
-                        .worker_auto_compact_for(&plan.cwd)
-                        .apply(plan.provider, &mut ai_cli_env),
-                }
+                self.apply_auto_compact(id, &plan.cwd, plan.provider, &mut ai_cli_env);
                 let mut spec = LaunchSpec {
                     cwd: plan.cwd.clone(),
                     session_id: id.0,
@@ -11573,9 +11589,7 @@ impl DaemonState {
                 let effective_model = self.effective_model_for(provider, model);
                 let effort = self.launch_effort(id, &effective_model, &effort);
                 let mut env = self.ai_cli_env_for(&cwd, provider);
-                if let Some(setting) = self.coordinator_auto_compact_for(id, &cwd) {
-                    setting.apply_unless_set(provider, &mut env);
-                }
+                self.apply_auto_compact(id, &cwd, provider, &mut env);
                 let mut spec = LaunchSpec {
                     env,
                     cwd,

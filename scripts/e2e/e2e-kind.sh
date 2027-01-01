@@ -476,7 +476,7 @@ if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
     else
       uid_before="$(provk get pod -l "$sel" -o jsonpath='{.items[0].metadata.uid}' 2>/dev/null)"
       say "provisioner: restarting the orchestrator; pod $uid_before must stay and re-link"
-      orch_deploy="$(kubectl --context "kind-$cluster" -n "$ns" get deploy -l app.kubernetes.io/instance=micold,app.kubernetes.io/component=orchestrator -o name | head -n1)"
+      orch_deploy="$(kubectl --context "kind-$cluster" -n "$ns" get deploy -l app.kubernetes.io/instance=micold,app.kubernetes.io/component=orchestrator -o name | sed -n 1p)"
       kubectl --context "kind-$cluster" -n "$ns" rollout restart "$orch_deploy" >/dev/null &&
         kubectl --context "kind-$cluster" -n "$ns" rollout status "$orch_deploy" --timeout=300s >/dev/null ||
         prov_fail "R2: the orchestrator did not roll out again"
@@ -511,7 +511,7 @@ if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
 
     # Scenario 7: the provisioner's own token is refused outside the sessions namespace.
     say "provisioner: a pod create in kube-system with the provisioner token must be refused"
-    prov_sa="$(kubectl --context "kind-$cluster" -n "$ns" get sa -l app.kubernetes.io/instance=micold -o name | grep provisioner | head -n1 | cut -d/ -f2)"
+    prov_sa="$(kubectl --context "kind-$cluster" -n "$ns" get sa -l app.kubernetes.io/instance=micold -o name | grep provisioner | sed -n 1p | cut -d/ -f2)"
     prov_token="$(kubectl --context "kind-$cluster" -n "$ns" create token "$prov_sa" 2>/dev/null || true)"
     if [ -z "$prov_token" ]; then
       prov_fail "R5: no token for the provisioner ServiceAccount"
