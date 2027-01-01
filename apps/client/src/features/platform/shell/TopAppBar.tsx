@@ -3,7 +3,7 @@
 // surface-container tone. A plain row, not Paper's Appbar.Header: that one sizes itself to MD3's
 // 64 px and rewrites its children's colours and spacing, which the 48 px bar and IconAction do not want.
 import React, { type ReactNode, type Ref } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, View, type ViewStyle } from "react-native";
 import { Badge, useTheme } from "react-native-paper";
 import type { AppTheme } from "../../../theme/buildTheme";
 import { shape, spacing } from "../../../theme/tokens.generated";
@@ -30,6 +30,10 @@ export interface TopAppBarProps {
 
 export const TOP_APP_BAR_HEIGHT = 48;
 const MARK_SIZE = 8;
+// What follows is fitted from measured widths, which arrive after a frame is drawn: until then a row wider than
+// the window is cut here and never scrolls the page (#3407). `clip`, not
+// `hidden`: nothing scrolls it, and a focus ring may still leave it upwards and downwards.
+const CLIP_ACROSS = { overflowX: "clip" } as unknown as ViewStyle;
 
 export function TopAppBar({ navigation, title, home, children, scrolled = false, showTitle = true, homeWidth, onTitleWidth }: TopAppBarProps) {
   const theme = useTheme() as AppTheme;
@@ -38,7 +42,7 @@ export function TopAppBar({ navigation, title, home, children, scrolled = false,
     <View
       testID="top-app-bar"
       accessibilityRole="toolbar"
-      style={{
+      style={[{
         height: TOP_APP_BAR_HEIGHT,
         flexDirection: "row",
         alignItems: "center",
@@ -46,7 +50,7 @@ export function TopAppBar({ navigation, title, home, children, scrolled = false,
         paddingHorizontal: spacing.xs,
         gap: spacing.xs,
         backgroundColor: scrolled ? theme.extraColors.surfaceContainer : theme.colors.surface,
-      }}
+      }, CLIP_ACROSS]}
     >
       <View>
         <IconAction ref={navigation.ref} icon="menu" label={navigation.label} onPress={navigation.onPress} expanded={navigation.expanded} testID="nav-toggle" />
