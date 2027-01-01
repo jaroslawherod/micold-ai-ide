@@ -31,14 +31,12 @@ jobs:
           sudo sysctl -w fs.inotify.max_user_watches=524288 fs.inotify.max_user_instances=512
           # Ubuntu refuses user namespaces to an unconfined unprivileged process otherwise.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          cd /usr/local/bin
-          for f in runsc containerd-shim-runsc-v1; do
-            url="https://storage.googleapis.com/gvisor/releases/release/latest/x86_64/$f"
-            sudo curl -fsSLO "$url"
-            sudo curl -fsSLO "$url.sha512"
-            sha512sum -c "$f.sha512"
-            sudo chmod 755 "$f"
-          done
+          # The release is one archive: runsc, the containerd shim and the gvisor-bin/ directory beside them.
+          url=https://storage.googleapis.com/gvisor/releases/release/latest/x86_64/gvisor.tar.zstd
+          mkdir /tmp/gvisor && cd /tmp/gvisor
+          curl -fsSLO "$url" && curl -fsSLO "$url.sha512"
+          sha512sum -c gvisor.tar.zstd.sha512
+          sudo tar --zstd -xf gvisor.tar.zstd -C /usr/local/bin
           echo "RUNSC_VERSION=$(runsc --version | head -n 1)" >>"$GITHUB_ENV"
       - name: Install k3s with the runtime handlers
         run: |
