@@ -26,6 +26,8 @@ export interface BoardPaneProps {
   /** The registry identities the coordinator has selected. */
   projects: readonly string[];
   onOpenChild(child: ChildRow): void;
+  /** Opens the coordinator's settings, where a task's overrides have their defaults. */
+  onCoordinatorSettings?(): void;
 }
 
 interface Deciding {
@@ -33,7 +35,7 @@ interface Deciding {
   ask: DecisionAsk;
 }
 
-export function BoardPane({ coordinator, projects, onOpenChild }: BoardPaneProps) {
+export function BoardPane({ coordinator, projects, onOpenChild, onCoordinatorSettings }: BoardPaneProps) {
   const t = useT();
   const snapshot = useSnapshot((s) => s.snapshot);
   // Held here, not by the item: an item that changes its column is drawn anew, the dialog stays.
@@ -56,7 +58,7 @@ export function BoardPane({ coordinator, projects, onOpenChild }: BoardPaneProps
       {deciding ? <DecisionDialog task={deciding.task} ask={deciding.ask} onDismiss={() => setDeciding(null)} /> : null}
       {first ? <RunFirstDialog task={first} onDismiss={() => setFirst(null)} /> : null}
       {stepsOf ? <StepsDialog task={stepsOf} onDismiss={() => setStepsOf(null)} /> : null}
-      {settingsOf ? <TaskSettings task={settingsOf} onClose={() => setSettingsOf(null)} /> : null}
+      {settingsOf ? <TaskSettings task={settingsOf} onClose={() => setSettingsOf(null)} {...(onCoordinatorSettings ? { onCoordinatorSettings } : {})} /> : null}
     </View>
   );
 }

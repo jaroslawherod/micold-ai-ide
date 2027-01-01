@@ -203,13 +203,13 @@ function Fields({ project, board, beginSave }: GroupProps) {
         field(
           f.name,
           t(f.label),
-          t("settings.project.kanban.range", { min: f.min, max: f.max, value: (board[f.table] as unknown as Record<string, number>)[f.name]! }),
+          t((board.own[f.table] as Record<string, unknown> | undefined)?.[f.name] == null ? "settings.project.kanban.range" : "settings.project.kanban.range.own", { min: f.min, max: f.max, value: (board[f.table] as unknown as Record<string, number>)[f.name]! }),
           withinRange(values[f.name]!, f.min, f.max),
           t("settings.project.kanban.invalid", { min: f.min, max: f.max }),
           true,
         ),
       )}
-      {field(LABEL, t("settings.project.kanban.fastPathLabel"), t("settings.project.kanban.now", { value: board.rules.fast_path_label }), labelOk, t("settings.project.kanban.invalidLabel"), false)}
+      {field(LABEL, t("settings.project.kanban.fastPathLabel"), t(board.own.rules?.fast_path_label ? "settings.project.kanban.now.own" : "settings.project.kanban.now", { value: board.rules.fast_path_label }), labelOk, t("settings.project.kanban.invalidLabel"), false)}
       <SelectField
         label={t("settings.project.kanban.noChecksGreen")}
         value={values[NO_CHECKS] as "default" | "yes" | "no"}
@@ -218,7 +218,7 @@ function Fields({ project, board, beginSave }: GroupProps) {
         disabled={busy}
         testID={`kanban-${NO_CHECKS}-${project.identity}`}
       />
-      <AppText role="caption" tone="muted">{t("settings.project.kanban.now", { value: t(`settings.project.kanban.noChecksGreen.${board.rules.no_checks_green ? "yes" : "no"}`) })}</AppText>
+      <AppText role="caption" tone="muted">{t(board.own.rules?.no_checks_green == null ? "settings.project.kanban.now" : "settings.project.kanban.now.own", { value: t(`settings.project.kanban.noChecksGreen.${board.rules.no_checks_green ? "yes" : "no"}`) })}</AppText>
       <AppText role="caption" tone="muted">{t("settings.project.kanban.cap", { limit: board.global_cap })}</AppText>
       <View style={{ flexDirection: "row" }}>
         <AppButton label={t("settings.project.kanban.save", { project: project.name })} emphasis="tonal" compact disabled={busy || !valid || JSON.stringify(values) === stored} onPress={submit} testID={`kanban-save-${project.identity}`} />

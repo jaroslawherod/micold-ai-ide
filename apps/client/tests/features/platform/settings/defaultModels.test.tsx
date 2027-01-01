@@ -117,7 +117,7 @@ describe("the default models in Settings", () => {
 
 // #3109 (FR-008): the pair comes with the snapshot.
 describe("before the first snapshot", () => {
-  const NAME = "Default models";
+  const NAME = "Global default models";
 
   it("asks for no second snapshot while one is being read", () => {
     const mock = createMockApi();
