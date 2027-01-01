@@ -650,12 +650,24 @@ fn stop_held(
         tracing::info!(task = id, cut_off, "board: worker of a task on hold parked");
     }
     if !runs {
+        queue
+            .queue
+            .clear_stop_due(&unit.record.id)
+            .map_err(internal)?;
         now.held.insert(session.to_owned());
         return Ok(true);
     }
     let stopped = env.directory.stop_session(&unit.daemon, session);
-    if let Err(error) = env.handle.block_on(stopped) {
-        tracing::warn!(task = id, error = %error.message, "board: the session of a task on hold was not stopped");
+    match env.handle.block_on(stopped) {
+        Ok(()) => {
+            queue
+                .queue
+                .clear_stop_due(&unit.record.id)
+                .map_err(internal)?;
+        }
+        Err(error) => {
+            tracing::warn!(task = id, error = %error.message, "board: the session of a task on hold was not stopped");
+        }
     }
     Ok(false)
 }
@@ -669,12 +681,21 @@ fn stop_unbriefed(
 ) -> Result<(), CoordinatorCallError> {
     let (queue, id) = (&env.queue, &h.unit.record.id);
     let parked = h.unit.is_parked() || queue.queue.park_unit(id, queue.now).map_err(internal)?;
-    if !parked || at == Seen::Down {
+    if !parked {
+        return Ok(());
+    }
+    if at == Seen::Down {
+        queue.queue.clear_stop_due(id).map_err(internal)?;
         return Ok(());
     }
     let stopped = env.directory.stop_session(&h.unit.daemon, h.session);
-    if let Err(error) = env.handle.block_on(stopped) {
-        tracing::warn!(unit = id.as_str(), error = %error.message, "board: the session of a task that waits for room was not stopped");
+    match env.handle.block_on(stopped) {
+        Ok(()) => {
+            queue.queue.clear_stop_due(id).map_err(internal)?;
+        }
+        Err(error) => {
+            tracing::warn!(unit = id.as_str(), error = %error.message, "board: the session of a task that waits for room was not stopped");
+        }
     }
     Ok(())
 }
@@ -799,6 +820,10 @@ fn leave(
         Seen::Down => false,
         Seen::Live { idle: false } | Seen::Starting | Seen::Unknown => return Ok(()),
     };
+    // The stop was made, and the process ended before it noted that: one started later is not it (#3011).
+    if at == Seen::Down && h.unit.parking.stop_due {
+        queue.queue.clear_stop_due(unit).map_err(internal)?;
+    }
     // One that gave its slot up gets it back only as one that is parked, also when its daemon came
     // back without the session (#2904).
     let known = session.is_some() || h.task.released();
@@ -808,17 +833,24 @@ fn leave(
             .queue
             .park(units, task, unit, queue.now)
             .map_err(internal)?
-        || !stop
     {
         return Ok(());
     }
+    if !stop {
+        // It ended by itself: there is nothing to stop.
+        queue.queue.clear_stop_due(unit).map_err(internal)?;
+        return Ok(());
+    }
     tracing::info!(task, unit = unit.as_str(), "board: worker parked");
-    if let Err(error) = env
-        .handle
-        .block_on(env.directory.stop_session(&h.unit.daemon, h.session))
-    {
+    let stopped = env.directory.stop_session(&h.unit.daemon, h.session);
+    match env.handle.block_on(stopped) {
+        Ok(()) => {
+            queue.queue.clear_stop_due(unit).map_err(internal)?;
+        }
         // It still shows as live, so a later look stops it.
-        tracing::warn!(task, error = %error.message, "board: a parked session was not stopped");
+        Err(error) => {
+            tracing::warn!(task, error = %error.message, "board: a parked session was not stopped");
+        }
     }
     Ok(())
 }

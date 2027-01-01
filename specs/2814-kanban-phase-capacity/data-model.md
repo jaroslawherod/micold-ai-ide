@@ -87,7 +87,7 @@ one transaction.
 
 ## Migration 0037 (BUG-2886)
 
-- `units.stop_due` (bigint 0/1): the unit of a finished item is parked and its session is still to be stopped.
+- `units.stop_due` (bigint 0/1): the unit is parked and its session is still to be stopped.
 
 ## Migration 0028 (M3)
 
