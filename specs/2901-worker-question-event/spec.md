@@ -97,7 +97,7 @@ The coordinator can tell by the event itself that the worker asks something and 
 - **The coordinator is in a turn**: the event waits in its inbox, and it is told of it as of other events.
 - **The storage or the task board cannot be read at the turn end**: the runtime tries again while the worker stands at that turn end.
 - **The orchestrator restarts**: a question event that was raised is not raised again and still replaces the idle notice; one that was not raised yet comes after the start.
-- **A background agent uses a tool before the runtime looked**: the session counts as working again and the question is dropped, so no event comes for that turn end. An accepted limit: it needs a first look that could not tell the question.
+- **A background agent uses a tool before the runtime looked**: the session counts as working again, but the worker began no turn, so the question stands and its event comes all the same (#3135).
 - **The worker's daemon restarts after the turn ended**: the closing question is not known any more. An accepted limit: when the question event had not come yet, it never comes, and only the idle notice can come, as today. When it had come, the idle notice can come beside it.
 - **A daemon of an older version, or a session that runs in terminal mode**: no closing text is known, so everything goes as today.
 - **Clients**: the feature has no screen, so browsers do not differ.
