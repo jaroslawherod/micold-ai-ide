@@ -132,5 +132,5 @@ more worker.
 The coordinator writes notes and decisions, and reads them again after a restart. Read or edit them under
 **⋮ → Memory and decisions**.
 
-**⋮ → Remove** stops the coordinator and deletes it. It first names any unsaved work that would be lost.
-**⋮ → Token use** shows what it cost.
+**⋮ → Remove coordinator** stops the coordinator and deletes it. It first names any unsaved work that would be lost.
+**⋮ → Coordinator token use** shows what it cost, over all its sessions. **Session token use** is the open session alone.

@@ -26,7 +26,6 @@ import { TranscriptView } from "./transcript/TranscriptView";
 import { EndSessionDialog } from "./EndSessionDialog";
 import { useKeptTerminals } from "./keptTerminals";
 import { sessionLabel } from "./label";
-import { RenameDialog } from "./RenameDialog";
 import { companionOf, sessionDaemon, useSideBySide, TerminalPanes, usePanePair } from "./TerminalPanes";
 
 export function SessionContent({
@@ -68,7 +67,7 @@ export function SessionContent({
   // The terminal sessions shown since sign-in stay kept, hidden, so switching back keeps
   // their screen, up to a cap (keptTerminals.ts); only the shown one's stream is open (US1 scenario 7).
   const [restartFailure, setRestartFailure] = useState<MessageId | null>(null);
-  const [asking, setAsking] = useState<"end" | "rename" | null>(null);
+  const [asking, setAsking] = useState<"end" | null>(null);
   // A dialog open when the caller is lowered to viewer is closed, not kept to reappear on a raise.
   useEffect(() => {
     if (!mayChange) setAsking(null);
@@ -124,10 +123,9 @@ export function SessionContent({
   const menu: OverflowMenuItem[] = [
     ...(terminal && mayChange && pasteReady ? [{ id: "terminal-paste", label: t("terminal.paste"), icon: "content-paste", onPress: () => pasteInto(sessionId) }] : []),
     ...split.items,
-    ...(session ? [{ id: "token-use-action", label: t("tokenUse.menu"), icon: "chart-box-outline", onPress: () => openTokenUse({ kind: "session", id: sessionId }) }] : []),
+    ...(session ? [{ id: "token-use-action", label: t("tokenUse.menu.session"), icon: "chart-box-outline", onPress: () => openTokenUse({ kind: "session", id: sessionId }) }] : []),
     ...(daemon && mayChange
       ? [
-          ...(location && !location.isDefault ? [{ id: "rename-session-action", label: t("session.rename.action"), icon: "pencil-outline", onPress: () => setAsking("rename") }] : []),
           { id: "restart-session-action", label: t("session.restart.action"), icon: "restart", onPress: () => restart() },
           { id: "end-session-action", label: t("session.end.action"), icon: "stop-circle-outline", destructive: true, onPress: () => setAsking("end") },
         ]
@@ -201,9 +199,6 @@ export function SessionContent({
             onEnded?.();
           }}
         />
-      ) : null}
-      {daemon && mayChange && asking === "rename" ? (
-        <RenameDialog visible daemon={daemon} session={sessionId} current={session?.displayName ?? ""} onDismiss={() => setAsking(null)} onRenamed={() => setAsking(null)} />
       ) : null}
       <TerminalPanes
         kept={kept}

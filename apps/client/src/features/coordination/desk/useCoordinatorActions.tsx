@@ -44,7 +44,7 @@ export function useCoordinatorActions(c: CoordinatorView): CoordinatorActions {
   };
   const openTokenUse = useOpenTokenUse();
   // Every role may read it (#3141), so it stands before what only changes.
-  const tokens: OverflowMenuItem = { id: "coordinator-token-use", label: t("tokenUse.menu"), icon: "chart-box-outline", onPress: () => openTokenUse({ kind: "coordinator", id: c.id }) };
+  const tokens: OverflowMenuItem = { id: "coordinator-token-use", label: t("tokenUse.menu.coordinator"), icon: "chart-box-outline", onPress: () => openTokenUse({ kind: "coordinator", id: c.id }) };
   const close = () => {
     clear();
     setDialog(null);
