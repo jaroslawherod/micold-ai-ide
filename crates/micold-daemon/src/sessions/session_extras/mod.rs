@@ -9,6 +9,7 @@ use micold_core::platform::daemon_config::{
     session_file_refusal, DaemonConfig, SessionFile, DEFAULT_FILE_MODE,
 };
 
+use crate::platform::state::DaemonState;
 use crate::sessions::supervisor::{shell_word, EnvEdit};
 
 /// The variables that point a session's tools at the extra CA bundle (FR-037).
@@ -66,7 +67,7 @@ pub(crate) fn extras(config: &DaemonConfig) -> Extras {
 /// by name; `env` wins for a name in both, as in [`Egress::of`]. A secret's file is read now,
 /// without its trailing newline. One that cannot be read, or that holds a NUL no environment
 /// takes, is left out and logged by name only.
-pub(crate) fn session_vars(config: &DaemonConfig) -> Vec<(String, String)> {
+fn session_vars(config: &DaemonConfig) -> Vec<(String, String)> {
     let session = &config.session;
     let mut vars = BTreeMap::new();
     for (name, secret) in &session.secret_env {
@@ -90,6 +91,15 @@ pub(crate) fn session_vars(config: &DaemonConfig) -> Vec<(String, String)> {
     }
     vars.extend(session.env.clone());
     vars.into_iter().collect()
+}
+
+impl DaemonState {
+    /// [`session_vars`] of the configuration in force.
+    pub(crate) fn configured_env(&self) -> Vec<(String, String)> {
+        self.config_current()
+            .map(|c| session_vars(&c))
+            .unwrap_or_default()
+    }
 }
 
 /// `edits` with `extras` added: the variables as `Set`s, the git entries appended to the

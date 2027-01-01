@@ -4029,16 +4029,9 @@ impl DaemonState {
             .collect()
     }
 
-    /// `[session.env]` and `[session.secret_env]` of the configuration in force (#3252).
-    fn configured_env(&self) -> Vec<(String, String)> {
-        self.config_current()
-            .map(|c| crate::sessions::session_extras::session_vars(&c))
-            .unwrap_or_default()
-    }
-
     /// What the daemon adds to the environment of a session or setup script in `cwd` beyond the
     /// basics and the environment-include script: the task's git environment, the allowlisted
-    /// variables, [`Self::configured_env`], which wins over those but not over the task's, and the
+    /// variables, `configured_env` (#3252), which wins over those but not over the task's, and the
     /// confirmed ones of its project's workers (#2996), which stay behind what the daemon sets
     /// itself. The one place both are chosen, so a shell, a structured session and a setup
     /// script cannot differ (#2175, #2126 M5b).
