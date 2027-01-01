@@ -2168,12 +2168,12 @@ export function createMockApi(): { api: Api; control: MockControl } {
         const view = coordinatorOf(coordinator);
         const losses = (snap.children ?? []).filter((c) => c.coordinator === view.id && c.pod?.unsaved).map(lossOf);
         if (losses.some((l) => !acceptLoss.includes(l.unit))) return { outcome: "loss", workers: losses };
-        // As the orchestrator: its children and questions leave with it (contracts/client-api.md, Feed).
+        // As the orchestrator: its children and questions leave with it (contracts/client-api.md, Feed);
+        // its tasks stay on their projects' boards (#3031).
         pushBatch([
           { kind: "remove", entity: { type: "coordinator", id: view.id } },
           ...(snap.children ?? []).filter((c) => c.coordinator === view.id).map((c) => ({ kind: "remove" as const, entity: { type: "child" as const, id: c.unit } })),
           ...(snap.questions ?? []).filter((q) => q.coordinator === view.id).map((q) => ({ kind: "remove" as const, entity: { type: "question" as const, id: q.request_id } })),
-          ...(snap.tasks ?? []).filter((t) => t.coordinator === view.id).map((t) => ({ kind: "remove" as const, entity: { type: "task" as const, id: t.id } })),
           ...(snap.prs ?? []).filter((p) => p.coordinator === view.id).map((p) => ({ kind: "remove" as const, entity: { type: "pr" as const, id: p.key } })),
         ]);
         return { outcome: "removed" };

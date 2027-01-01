@@ -39,6 +39,9 @@ import type { WorkerRestart } from "./useWorkerRestarts";
 import { WorkerPodState } from "./WorkerPod";
 import { podOnBoard } from "./worker";
 
+/** The id of the coordinator that the runtime itself is, which no list names. */
+const BUILT_IN_COORDINATOR = "implicit";
+
 export interface BoardItemProps {
   task: TaskRow;
   /** The coordinator whose page shows it. */
@@ -70,6 +73,8 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
   const phone = useWindowDimensions().width < BREAKPOINT;
   const own = task.coordinator === coordinator;
   const owner = own ? undefined : snapshot?.coordinators?.find((c) => c.id === task.coordinator)?.name;
+  // The list leaves out the removed ones and the built-in one, which only the id tells apart (#3031).
+  const removed = owner === undefined && task.coordinator !== BUILT_IN_COORDINATOR;
   const openTokenUse = useOpenTokenUse();
   const unit = task.unit ?? undefined;
   const child = unit === undefined ? undefined : snapshot?.children?.find((c) => c.unit === unit);
@@ -154,7 +159,7 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
       ) : null}
       {own ? null : (
         <AppText role="caption" tone="muted" testID={`task-coordinator-${id}`}>
-          {t("board.otherCoordinator", { name: owner ?? t("board.unknownCoordinator") })}
+          {removed ? t("board.removedCoordinator") : t("board.otherCoordinator", { name: owner ?? t("board.unknownCoordinator") })}
         </AppText>
       )}
       {issue ? (
