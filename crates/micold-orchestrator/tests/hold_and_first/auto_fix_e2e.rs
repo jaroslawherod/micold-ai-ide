@@ -29,6 +29,7 @@ impl Rig {
             daemon,
             home,
             pull,
+            ..
         } = self;
         daemon.end().await;
         let dir = api.stop().await;
@@ -40,6 +41,7 @@ impl Rig {
             daemon,
             home,
             pull,
+            db: OnceLock::new(),
         }
     }
 

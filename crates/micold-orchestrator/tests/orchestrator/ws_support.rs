@@ -507,8 +507,13 @@ impl Ws {
 
     /// The next message; panics on a binary frame (FR-006) or a close.
     pub async fn next(&mut self) -> Value {
+        self.next_for("a server message arrives").await
+    }
+
+    /// [`Self::next`], saying `what` was waited for when nothing comes.
+    async fn next_for(&mut self, what: &str) -> Value {
         loop {
-            match within("a server message arrives", self.0.next()).await {
+            match within(what, self.0.next()).await {
                 Some(Ok(Message::Text(text))) => {
                     return serde_json::from_str(text.as_str()).expect("a JSON message")
                 }
@@ -521,8 +526,13 @@ impl Ws {
 
     /// The reply to request `id`, skipping unsolicited messages.
     pub async fn reply(&mut self, id: u64) -> Value {
+        self.reply_for(id, &format!("the reply to request {id}"))
+            .await
+    }
+
+    async fn reply_for(&mut self, id: u64, what: &str) -> Value {
         loop {
-            let message = self.next().await;
+            let message = self.next_for(what).await;
             if message["id"] == id {
                 return message;
             }
@@ -532,8 +542,9 @@ impl Ws {
     /// Send `request` and read its reply.
     pub async fn ask(&mut self, request: Value) -> Value {
         let id = request["id"].as_u64().expect("the request has an id");
+        let what = format!("the reply to {} (request {id})", request["type"]);
         self.send(request).await;
-        self.reply(id).await
+        self.reply_for(id, &what).await
     }
 
     /// [`Self::ask`], also returning the first change `want` accepts. A push may beat the reply,
