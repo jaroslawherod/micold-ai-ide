@@ -181,6 +181,10 @@ diagnose() {
   k get events --sort-by=.lastTimestamp 2>&1 | tail -n 15
   note "engine log"
   k logs engine-proof -c engine --tail=40 2>&1
+  note "a plain and a privileged container in the sidecar"
+  engine podman --log-level=debug run --rm "$PROBE_IMAGE" 2>&1 </dev/null | grep -iE 'error|fail|denied|not permitted|crun|conmon|invoked' | tail -n 40
+  engine podman --log-level=debug run --rm --privileged --network kind --entrypoint /bin/true "$NODE_IMAGE" 2>&1 | grep -iE 'error|fail|denied|not permitted|crun|conmon|invoked' | tail -n 40
+  engine sh -c 'cat /proc/self/cgroup; cat /sys/fs/cgroup/cgroup.subtree_control; ls /sys/fs/cgroup; ls -ld /sys/fs/cgroup /dev/fuse /dev/net/tun' 2>&1
   note "node container"
   agent podman logs --tail=30 kind-control-plane 2>&1
   agent podman exec kind-control-plane journalctl -u kubelet -u containerd -p err --no-pager -n 25 2>&1
