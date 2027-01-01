@@ -1,3 +1,5 @@
+//! ci-reads: no test files
+//!
 //! The audit log is append-only in the database itself (#1948, FR-011): a raw `UPDATE` or
 //! `DELETE` fails, and no migration grants the orchestrator's role anything.
 

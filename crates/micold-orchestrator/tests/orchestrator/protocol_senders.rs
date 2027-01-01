@@ -1,3 +1,5 @@
+//! ci-reads: no test files
+//!
 //! #2999 (contracts/sender-check.md): every message of the daemon protocol has a sender in product
 //! code, or an entry with a reason in [`ALLOWED`].
 //!

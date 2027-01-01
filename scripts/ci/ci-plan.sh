@@ -45,6 +45,9 @@
 #                A comment line of a .rs file names nothing.
 #                A `micold-docs` path counts by its full path alone (documentation_is_not_read.rs holds crates to that).
 #                flow/** selects the two crates whose tests read it, micold-core and micold-orchestrator (#3060).
+#   tests        #3472, only when narrowed: {"<crate>": [{target, modules|null}]} for a crate selected for its test files
+#                alone (changed, reading a changed path, walking every crate); nextest runs those targets and modules
+#                (scripts/ci/ci-test-select.py, which says what it follows). Lint, build and doctests stay per crate.
 #   run_lint     crates is not empty.   run_mutants: a .rs file changed.
 #   client.jest  changed files under apps/client/{src,app,tests}, for `jest --findRelatedTests`; "*" for
 #                config, packages/** or the pnpm files. client.e2e: changed spec files only when nothing
@@ -190,7 +193,7 @@ unknown=()
 leaf_crates=()
 kind_checks=false
 rs_in_crate=false
-declare -A test_only=() followed=() refs_to=() refs_own=() refs_src=()
+declare -A test_only=() followed=() refs_to=() refs_own=() refs_src=() hits_of=()
 
 add_suite() { suite_list+=("$1"); }
 # dir_of <crate>: its directory.
@@ -232,6 +235,7 @@ test_file() {
   [ -z "${followed[$1]:-}" ] || return 0
   followed[$1]=1
   leaf_crates+=("$2")
+  hits_of[$2]+="$1"$'\n'
   local dir base rel own hits="" line file ref
   head_tree
   dir="$(dir_of "$2")"
@@ -311,7 +315,7 @@ for p in "${paths[@]}"; do
   case "$p" in .github/workflows/* | .github/actions/*) full_plan "CI configuration changed: $p" ;; esac
   # The scripts that decide what runs (#2578): a change to one is judged by nothing but a full run.
   case "$p" in
-    scripts/ci/ci-plan.sh | scripts/ci/ci-plan-select.sh | scripts/ci/ci-main-base.sh | scripts/ci/classify-change.sh | scripts/ci/ci-complete-verdict.sh | scripts/ci/ci-kube-shards.json | scripts/ci/ci-reuse.sh)
+    scripts/ci/ci-plan.sh | scripts/ci/ci-plan-select.sh | scripts/ci/ci-main-base.sh | scripts/ci/classify-change.sh | scripts/ci/ci-complete-verdict.sh | scripts/ci/ci-kube-shards.json | scripts/ci/ci-reuse.sh | scripts/ci/ci-test-select.py)
       full_plan "CI plan changed: $p" ;;
     scripts/ci/ci-kind-checks.txt) kind_checks=true ;;
   esac
@@ -398,11 +402,12 @@ if $rs_in_crate; then
   while IFS= read -r h; do
     [ -n "$h" ] || continue
     c="$(owner "${h#*:}")"
-    [ -z "$c" ] || leaf_crates+=("$c")
+    [ -z "$c" ] || { leaf_crates+=("$c"); hits_of[$c]+="${h#*:}"$'\n'; }
   done <<<"$hits"
 fi
 
 # Crates: the changed ones plus everything that depends on them, or the whole workspace.
+tests_json='{}'
 if $whole_rust; then
   sel_json="$crates_json"
   notes+=("whole workspace selected")
@@ -415,6 +420,31 @@ else
       . as $pk
       | def step: . as $s | ($s + [$pk[] | select(any(.deps[]; IN($s[]))) | .name]) | unique;
       ($changed | until(. == step; step)) + $leaf | unique')" || fail "cannot compute reverse dependencies"
+  # #3472: a crate selected for its test files alone (neither changed nor a dependent of a change) may run only
+  # the targets and modules that reach them (scripts/ci/ci-test-select.py). No answer is the whole crate.
+  built_json="$(jq -R 'split("\t") | {name: .[0], deps: ((.[2] // "") | split(",") | map(select(. != "")))}' \
+      <"$work/crates.tsv" | jq -s --argjson changed "$changed_json" '
+      . as $pk
+      | def step: . as $s | ($s + [$pk[] | select(any(.deps[]; IN($s[]))) | .name]) | unique;
+      $changed | until(. == step; step)')" || fail "cannot compute reverse dependencies"
+  # A test that walks directories is taken to read the crate's test files, unless it says otherwise.
+  quiet="$(git grep -lE '^//! ci-reads: no test files$' "$head" -- crates 2>/dev/null)"
+  [ "$?" -le 1 ] || full_plan "git grep failed"
+  quiet_json="$(jq -R 'sub("^[^:]*:"; "")' <<<"$quiet" | jq -sc 'map(select(. != ""))')" || fail "cannot list test readers"
+  ask='{}'
+  for c in "${!hits_of[@]}"; do
+    ! jq -e --arg n "$c" 'index($n) != null' <<<"$built_json" >/dev/null || continue
+    head_tree
+    ask="$(jq -c --arg n "$c" --argjson quiet "$quiet_json" --arg dir "$(dir_of "$c")" --arg hits "${hits_of[$c]}" --argjson ask "$ask" '
+      .workspace_root as $r | [.packages[] | select(.name == $n) | .targets[]? | select(.kind == ["test"])
+        | [.name, (.src_path | ltrimstr($r + "/"))]] as $targets
+      | $ask + {($n): {dir: $dir, targets: $targets, hits: ($hits | split("\n") | map(select(. != "")) | unique), quiet: $quiet}}' \
+      "$work/metadata.json")" || fail "cannot list the test targets"
+  done
+  if [ "$ask" != '{}' ]; then
+    tests_json="$(python3 -I "$here/ci-test-select.py" "$work/head" "$(git merge-base "$base" "$head")" <<<"$ask")" \
+      && jq -e 'type == "object"' <<<"$tests_json" >/dev/null 2>&1 || tests_json='{}'
+  fi
 fi
 n_crates="$(jq 'length' <<<"$sel_json")" || fail "cannot count crates"
 
@@ -533,8 +563,8 @@ reason="${reason%; }"
 plan_json="$(jq -n --argjson crates "$sel_json" --argjson n "$n_crates" --argjson jest "$jest_json" \
   --argjson e2e_specs "$e2e_json" --argjson shell "$shell_json" --arg reason "$reason" \
   --argjson rust_src "$rust_src" --argjson e2e "$e2e_plan" \
-  --argjson kube "$(cval kube_paths)" '{
-    rust: {crates: $crates, run_lint: ($n > 0), run_mutants: $rust_src},
+  --argjson kube "$(cval kube_paths)" --argjson tests "$tests_json" '{
+    rust: ({crates: $crates, run_lint: ($n > 0), run_mutants: $rust_src} + if $tests == {} then {} else {tests: $tests} end),
     client: {jest: $jest, e2e: $e2e_specs},
     shell: $shell, kube: $kube, e2e: $e2e, docs_only: false, reason: $reason, full: false}')" || fail "cannot assemble the plan"
 printf '%s\n' "$plan_json"

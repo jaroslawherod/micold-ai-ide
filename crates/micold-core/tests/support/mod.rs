@@ -1,3 +1,5 @@
+//! ci-reads: no test files
+//!
 //! T001 — shared test scaffolding for multi-project state (feature 008).
 //!
 //! Builds a `Workspace` with two-or-more projects, each holding sessions in caller-chosen

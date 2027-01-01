@@ -329,7 +329,7 @@ done
 ENVV="EVENT=push" plan "a push that leaves the web client runs no spec" '.client.e2e == []' crates/tool/src/lib.rs
 ENVV="EVENT=push" plan "push plans a script's suite" '(.full | not) and .shell == ["alpha.test.sh"]' scripts/alpha.sh
 ENVV="EVENT=push" plan "push of a workflow is full" '.full and (.reason | startswith("CI configuration"))' .github/workflows/ci.yml
-for f in scripts/ci/ci-plan.sh scripts/ci/ci-plan-select.sh scripts/ci/ci-main-base.sh scripts/ci/classify-change.sh scripts/ci/ci-complete-verdict.sh scripts/ci/ci-kube-shards.json; do
+for f in scripts/ci/ci-plan.sh scripts/ci/ci-plan-select.sh scripts/ci/ci-main-base.sh scripts/ci/classify-change.sh scripts/ci/ci-complete-verdict.sh scripts/ci/ci-kube-shards.json scripts/ci/ci-test-select.py; do
   ENVV="EVENT=push" plan "push of $f is full" '.full and (.reason | startswith("CI plan changed")) and .shell == ["alpha.test.sh","beta.test.sh","lib.test.sh"]' "$f"
 done
 # #3205: the list of kind checks decides what the kind jobs run and nothing else: every one of their shards, not the full plan.
