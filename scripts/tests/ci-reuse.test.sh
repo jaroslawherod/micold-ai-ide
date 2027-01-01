@@ -106,8 +106,23 @@ forget; reuse EVENT=push; record lint; reuse EVENT=push
 check "a push to main reuses" '[ "$(val reused)" = " lint " ]'
 forget; reuse EVENT=push; record kube-chart; reuse EVENT=push KUBE_PATHS=false
 check "a push reuses the chart job whatever paths it changed" '[ "$(val reused)" = " kube-chart " ]'
-forget; reuse; record test; reuse EVENT=push
-check "a push does not take a pull request's test result: its key has the diff" '[ "$(val reused)" = " " ]'
+# A push has no pull request diff: it also looks for the pass of one whose diff was the pushed commit's (#3476).
+for job in test shell client kube-chart; do
+  forget; reuse; record "$job"; reuse EVENT=push
+  check "a push takes a pull request's $job pass of the same tree and diff" \
+    '[ "$status" = 0 ] && [ "$(val reused)" = " '"$job"' " ] && [ "$(val reused_runs | jq -r ".[\"'"$job"'\"]")" = https://github.com/o/r/actions/runs/5 ]'
+done
+git checkout -q -B probe main && put crates/a/src/lib.rs second && git commit -qam second
+forget; reuse; record test; record shell; reuse EVENT=push
+check "a push does not take a pass of the same tree with another diff" '[ "$(val reused)" = " " ]'
+forget; reuse BASE=main; record test; reuse EVENT=push
+check "a push of one commit takes the pass of that commit's diff" '[ "$(val reused)" = " test " ]'
+forget; reuse BASE=main; record test; put crates/a/src/lib.rs third && git commit -qam third; reuse EVENT=push
+check "a push does not take a pass of another tree" '[ "$(val reused)" = " " ]'
+git checkout -q --orphan rootless && git commit -qm rootless
+forget; reuse EVENT=push BASE=HEAD; record lint; reuse EVENT=push BASE=HEAD
+check "a pushed commit without a parent still reuses" '[ "$status" = 0 ] && [ "$(val reused)" = " lint " ]'
+git checkout -q main
 forget; reuse EVENT=schedule
 check "the nightly still records its keys" '[ "$(val keys | jq length)" = 15 ] && [ -z "$(val reused)" ]'
 

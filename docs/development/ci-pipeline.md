@@ -75,7 +75,11 @@ summaries name each such job and the run it relies on.
 
 **Inputs.** Each job and matrix leg has a key: a hash of every tracked file, what the plan selects for
 it, and for `test`, `client`, `shell suites` and the chart job the pull request's diff. Workflows,
-scripts and lock files are tracked files. Left out, by class of job:
+scripts and lock files are tracked files. A push to `main` has no pull request diff, so for those
+four jobs it also looks for a pass whose tree and diff are the pushed commit's tree and its diff
+against its parent, which is what the squashed pull request ran on. Diff coverage and no-new-images
+run only on a pull request, and `chart-local.test.sh` compares with the same base there, so that run
+checked at least what the push would. Another tree or another diff runs the job. Left out, by class of job:
 
 | Jobs | Left out |
 |---|---|
