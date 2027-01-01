@@ -14,6 +14,7 @@ use micold_orchestrator::fleet::registry_store::SqlRegistryStore;
 use micold_orchestrator::platform::store::StoreHandle;
 
 use super::store_suite::new_user;
+use crate::ws_support::seed_database;
 
 fn scalar_text(handle: &StoreHandle, sql: &'static str) -> String {
     handle
@@ -88,6 +89,26 @@ fn a_second_open_changes_nothing() {
         1,
         "no row lost"
     );
+}
+
+/// #3430: a test's orchestrator starts on a database that has this build's schema already, so the
+/// orchestrators of tests that run side by side do not all apply the migrations at once.
+#[test]
+fn a_seeded_database_has_the_schema_and_an_earlier_one_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    seed_database(dir.path());
+    let file = dir.path().join("orchestrator").join("orchestrator.db");
+    assert!(file.is_file(), "the database is there before it is opened");
+    let handle = StoreHandle::open_sqlite(dir.path()).unwrap();
+    assert_eq!(
+        scalar_int(&handle, "SELECT count(*) FROM _sqlx_migrations"),
+        newest_shipped("sqlite")
+    );
+    drop(handle);
+
+    std::fs::write(&file, "an earlier orchestrator's").unwrap();
+    seed_database(dir.path());
+    assert_eq!(std::fs::read(&file).unwrap(), b"an earlier orchestrator's");
 }
 
 #[test]

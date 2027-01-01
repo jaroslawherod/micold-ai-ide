@@ -4,8 +4,10 @@
 //! changes at will.
 #![allow(dead_code)]
 
+use std::ffi::OsString;
 use std::net::SocketAddr;
-use std::sync::{Arc, Mutex};
+use std::path::Path;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use futures_util::future::{BoxFuture, FutureExt};
@@ -79,6 +81,41 @@ async fn api_listener(options: ApiOptions) -> (ApiListener, SocketAddr) {
         options,
     };
     (api, addr)
+}
+
+/// The files of an orchestrator's database at this build's schema, made once per process. An
+/// orchestrator starts on a copy: when each applies the migrations itself, those that start side by
+/// side hold each other up inside SQLite for longer than the harness waits for the socket (#3283,
+/// #3430).
+fn migrated() -> &'static [(OsString, Vec<u8>)] {
+    static FILES: OnceLock<Vec<(OsString, Vec<u8>)>> = OnceLock::new();
+    FILES.get_or_init(|| {
+        let dir = tempfile::tempdir().unwrap();
+        // Closed at once, which writes the write-ahead log into the database.
+        drop(StoreHandle::open_sqlite(dir.path()).unwrap());
+        std::fs::read_dir(dir.path().join("orchestrator"))
+            .unwrap()
+            .map(|file| {
+                let file = file.unwrap();
+                (file.file_name(), std::fs::read(file.path()).unwrap())
+            })
+            .collect()
+    })
+}
+
+/// Puts [`migrated`] into `data_dir`, unless it has a database: that of an earlier orchestrator or of
+/// a test's own seed stays as it is.
+pub fn seed_database(data_dir: &Path) {
+    let dir = data_dir.join("orchestrator");
+    if dir.join("orchestrator.db").exists() {
+        return;
+    }
+    micold_core::platform::owner_only::ensure_dir(&dir).unwrap();
+    // The store blocks: not on the runtime's thread.
+    let files = std::thread::scope(|s| s.spawn(migrated).join()).expect("migrated");
+    for (name, bytes) in files {
+        std::fs::write(dir.join(name), bytes).unwrap();
+    }
 }
 
 /// An orchestrator serving `/api/ws` too.
@@ -188,6 +225,7 @@ impl Api {
         // The store blocks: seed it off the runtime's thread.
         let wall = Arc::clone(&clock) as Arc<dyn Clock>;
         std::thread::scope(|s| s.spawn(|| seed(dir.path(), wall)).join().expect("seeded"));
+        seed_database(dir.path());
         let (api, addr) = api_listener(options).await;
         let task = tokio::spawn(
             micold_orchestrator::platform::runtime::run_configured_with_api(
@@ -225,6 +263,7 @@ impl Api {
     ) -> Self {
         let options = signed_in_by_default(options);
         let socket = dir.path().join("orchestrator.sock");
+        seed_database(dir.path());
         let (api, addr) = api_listener(options).await;
         let task = tokio::spawn(
             micold_orchestrator::platform::runtime::run_configured_with_provisioning(

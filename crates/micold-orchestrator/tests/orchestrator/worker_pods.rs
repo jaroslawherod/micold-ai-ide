@@ -4,6 +4,7 @@
 // unix-only: the fixtures run `git` and a fake CLI.
 #![cfg(unix)]
 
+use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -139,6 +140,34 @@ const LOOK: Duration = Duration::from_millis(20);
 /// than any test, so that it decides when that ends. Every other test has the bounds in use, as a read of a daemon
 /// that goes meanwhile ends by them alone.
 const UNSAVED_WAIT: Duration = Duration::from_secs(600);
+/// The CPUs that one test with a stand has for itself when tests run side by side. Others use the
+/// machine too, so it is not one.
+const CPUS_PER_STAND: usize = 4;
+
+/// Waits until the machine has room for this test's stands, and keeps the room until the test ends.
+///
+/// A stand is an orchestrator, daemons with their CLIs and the check of each flow, and it costs seconds
+/// of CPU. With more of them side by side than the CPUs carry, each one misses the deadlines it is there
+/// to test: the harness's [`WITHIN`] and the product's limit for that check (#3430). The wait is here,
+/// before any of those begins.
+async fn takes_a_share() {
+    use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+    static SHARES: OnceLock<Arc<Semaphore>> = OnceLock::new();
+    // Of the test's thread, not of a stand: a test with two stands would wait for itself.
+    thread_local!(static SHARE: OnceCell<OwnedSemaphorePermit> = const { OnceCell::new() });
+    if SHARE.with(|share| share.get().is_some()) {
+        return;
+    }
+    let shares = SHARES.get_or_init(|| {
+        let cpus = std::thread::available_parallelism().map_or(1, usize::from);
+        Arc::new(Semaphore::new((cpus / CPUS_PER_STAND).max(1)))
+    });
+    let share = Arc::clone(shares)
+        .acquire_owned()
+        .await
+        .expect("never closed");
+    SHARE.with(|held| held.set(share).expect("taken once by a test"));
+}
 
 /// What the played listener does with an instance.
 #[derive(Debug, Clone, Default)]
@@ -230,6 +259,7 @@ struct PlayedListener {
 impl PlayedListener {
     /// A listener that runs every instance of the orchestrator on `socket`.
     async fn start(socket: PathBuf, enrol: Duration, unsaved_wait: Option<Duration>) -> Arc<Self> {
+        takes_a_share().await;
         let lease = Arc::new(MemoryLease::default());
         lease
             .put(&LeaseRecord {
