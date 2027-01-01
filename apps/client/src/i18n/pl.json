@@ -1162,7 +1162,6 @@
   "approvalConfirm.noChecksGreen": "Pull requesty bez testów liczą się jako zielone w",
   "approvalConfirm.addedConfirm": "Dodaj projekty",
   "approvalConfirm.outdated": "Zakres zmiany się zmienił. Sprawdź listy jeszcze raz.",
-  "task.settings.openFor": "Ustawienia: {title}",
   "task.settings.title": "Ustawienia tego zadania: {title}",
   "task.settings.source.task": "Nadpisane dla tego zadania.",
   "task.settings.source.linkedTask": "Odziedziczone z powiązanego zadania „{name}”.",

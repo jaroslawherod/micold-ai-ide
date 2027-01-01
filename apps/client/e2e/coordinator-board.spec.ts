@@ -190,7 +190,7 @@ test("a viewer sees the board and no action", async ({ page }) => {
   // A viewer's menu has what only reads (#3141), and nothing that changes.
   await expect(await taskAction(page, "t1", "tokens")).toBeVisible();
   const offered = await page.getByRole("menuitem").evaluateAll((items) => items.map((i) => i.getAttribute("data-testid")));
-  const reads = ["task-plan-t1", "task-open-t1", "task-tokens-t1"];
+  const reads = ["task-plan-t1", "task-open-t1", "task-tokens-t1", "task-settings-t1"];
   expect(offered.filter((id) => !reads.includes(id!))).toEqual([]);
   expect(offered).toContain("task-tokens-t1");
 });

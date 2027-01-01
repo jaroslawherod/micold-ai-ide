@@ -116,10 +116,11 @@ test("a viewer reads the values and changes none", async ({ page }) => {
 });
 
 // A task past To do: on a phone its column takes a press too, the longest way to its settings.
-test("a task's settings open and its approval is set with the keyboard in three presses (SC-004)", async ({ page }) => {
+test("a task's settings open and its approval is set with the keyboard in four presses (SC-004, #3519)", async ({ page }) => {
   await desk(page);
   await pushChange(page, boardTask("a", "ci", 0));
   await press(page, page.getByTestId("coordinator-tab-kanban"));
+  await press(page, page.getByTestId("task-menu-a"));
   await press(page, page.getByTestId("task-settings-a"));
   await expect(taskDialog(page)).toContainText("This task's settings: task a");
   await expect(taskOption(page, "default")).toBeChecked();
@@ -182,12 +183,13 @@ test.describe("on a touch phone", () => {
     await expect(page.getByTestId("coordinator-settings")).toHaveCount(0);
   });
 
-  test("a task's approval is set after four taps, inside the window", async ({ page }) => {
+  test("a task's approval is set after five taps, inside the window", async ({ page }) => {
     await desk(page, PHONE);
     await pushChange(page, boardTask("a", "ci", 0));
     await page.getByTestId("desk-menu").tap();
     await page.getByTestId("desk-open-board").tap();
     await page.locator('[data-testid$="-show-ci"]').tap();
+    await page.getByTestId("task-menu-a").tap();
     await page.getByTestId("task-settings-a").tap();
     await insideWindow(taskDialog(page), PHONE.width);
     for (const value of ["default", "required", "not_required"] as const) await insideWindow(taskOption(page, value), PHONE.width);

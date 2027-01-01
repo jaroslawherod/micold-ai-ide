@@ -115,6 +115,8 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
   if (child?.session) items.push({ id: `task-open-${id}`, label: t("board.worker"), onPress: () => onOpenChild(child) });
   if (mayChange && mayRestart(task)) action("restart", "board.restart.short", restarting, () => onRestart(task));
   items.push({ id: `task-tokens-${id}`, label: t("tokenUse.menu"), onPress: () => openTokenUse({ kind: "task", id }) });
+  // Its own settings (#3247): an entry of the menu, no control on the card (#3519).
+  if (!isEnded(task)) items.push({ id: `task-settings-${id}`, label: t("settings.open"), onPress: () => onSettings(id) });
   if (mayChange && own) {
     if (task.phase === "todo") {
       action("up", "board.up", moves.up === undefined, () => move(moves.up));
@@ -150,6 +152,8 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
             </AppText>
           )}
         </View>
+        {/* The card's icons, in one small row (#3519). */}
+        <ReviewTaskButton task={id} compact={!phone} />
         {items.length > 0 ? <OverflowMenu label={t("board.actions", { title: task.title })} items={items} compact={!phone} testID={`task-menu-${id}`} /> : null}
       </View>
       {isEnded(task) ? (
@@ -240,25 +244,16 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
       {task.parked ? <Mark testID={`task-parked-${id}`} icon="sleep" text={t("board.parked")} /> : null}
       {task.fast_path ? <Mark testID={`task-fast-path-${id}`} icon="fast-forward" text={t("board.fastPath")} /> : null}
       {task.plan?.post_error ? <Mark testID={`task-plan-unposted-${id}`} icon="comment-alert-outline" text={t("board.planNotPosted")} /> : null}
-      {prs.map((p, at) => (
+      {prs.map((p) => (
         <View key={p.key} style={{ gap: spacing.xs, alignItems: "flex-start", maxWidth: "100%" }}>
           {manyRepositories ? (
             <CutText role="caption" tone="muted" testID={`task-pr-repo-${id}-${p.number}`}>
               {p.repository}
             </CutText>
           ) : null}
-          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.xs, maxWidth: "100%" }}>
-            <PrChip short="state" label={projectLabel(p.project, snapshot?.projects)} repository={p.repository} number={p.number} pr={p} testID={`task-pr-${id}-${p.number}`} />
-            {at === prs.length - 1 ? <ReviewTaskButton task={id} /> : null}
-          </View>
+          <PrChip short="state" label={projectLabel(p.project, snapshot?.projects)} repository={p.repository} number={p.number} pr={p} testID={`task-pr-${id}-${p.number}`} />
         </View>
       ))}
-      {prs.length === 0 ? <ReviewTaskButton task={id} /> : null}
-      {isEnded(task) ? null : (
-        <View style={{ alignItems: "flex-start" }}>
-          <AppButton label={t("settings.open")} accessibilityLabel={t("task.settings.openFor", { title: task.title })} onPress={() => onSettings(task.id)} testID={`task-settings-${id}`} />
-        </View>
-      )}
       {mayChange && own && approvable && noApproval ? (
         <AppText role="caption" tone="muted" testID={`task-approve-why-${id}`}>
           {t(noApproval)}
