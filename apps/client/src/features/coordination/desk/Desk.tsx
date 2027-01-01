@@ -210,7 +210,7 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
   const openBoard = () => (phone ? openView("board") : openTab("kanban"));
   const needs = <NeedsYou coordinator={c.id} focus={side ? pressed : view === "needs" ? addressed : undefined} onOpenBoard={openBoard} />;
   const queue = <QueueList coordinator={c.id} />;
-  const board = <BoardPane coordinator={c.id} projects={c.projects} onOpenChild={openWorker} />;
+  const board = <BoardPane coordinator={c.id} projects={c.projects} onOpenChild={openWorker} onCoordinatorSettings={() => openView("settings")} />;
   const workers = (
     <ChildrenPane
       coordinator={c.id}
@@ -258,6 +258,7 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
     onBack: worker ? address.closeWorker : address.closeView,
     ...(phone ? {} : { tab }),
     onTab: openTab,
+    onSettings: () => openView("settings"),
     ...(side ? {} : { onOpenNeeds: () => openView("needs") }),
     ...(full ? { side: { shown: side, toggle: toggleSide } } : {}),
     menu: [...views.map((v) => ({ id: `desk-open-${v}`, label: t(VIEW[v].label), icon: VIEW[v].icon, onPress: () => openView(v) })), ...actions.items],

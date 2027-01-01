@@ -10,11 +10,14 @@ import { useApi } from "../../../platform/api/ApiProvider";
 import { useCallerRole, useMayChange } from "../../../platform/api/useMayChange";
 import { useReturnFocus } from "../../../platform/returnFocus";
 import { spacing } from "../../../theme/tokens.generated";
-import { AppBanner, AppButton, AppText, SwitchRow } from "../../../ui";
+import { AppBanner, AppButton, AppText, SettingOrigin, SwitchRow, type OriginLink } from "../../../ui";
 import { AppDialog, AppDialogScroll } from "../../../ui/AppDialog";
 import { useSnapshot } from "../../platform/sidebar/SnapshotProvider";
 import { approvalSource, isEnded } from "../board";
 import { useSavedValue } from "../useSavedValue";
+import { projectLabel } from "../coordinatorCauseKey";
+import { openHref } from "../../../platform/openHref";
+import { projectSettingsHref } from "../../workspaces/openProjectSettings";
 import { SettingControl } from "./SettingControl";
 import { APPROVAL_NAMES, useApprovalSetting, type ApprovalChoice } from "./useApprovalSetting";
 
@@ -29,17 +32,24 @@ function Refocus({ busy, pending, target }: { busy: boolean; pending: RefObject<
 }
 
 /** The dialog of the task with this id; gone once it ended. */
-export function TaskSettings({ task: id, onClose }: { task: string; onClose(): void }) {
+interface Props {
+  task: string;
+  onClose(): void;
+  /** Opens the coordinator's settings. */
+  onCoordinatorSettings?(): void;
+}
+
+export function TaskSettings({ task: id, onClose, onCoordinatorSettings }: Props) {
   const task = useSnapshot((s) => s.snapshot?.tasks?.find((one) => one.id === id));
   const open = task !== undefined && !isEnded(task);
   // Closed for good, so that a retry of the task does not bring it back unasked.
   useEffect(() => {
     if (!open) onClose();
   }, [open, onClose]);
-  return open ? <OpenTaskSettings task={task} onClose={onClose} /> : null;
+  return open ? <OpenTaskSettings task={task} onClose={onClose} {...(onCoordinatorSettings ? { onCoordinatorSettings } : {})} /> : null;
 }
 
-function OpenTaskSettings({ task, onClose }: { task: TaskRow; onClose(): void }) {
+function OpenTaskSettings({ task, onClose, onCoordinatorSettings }: Omit<Props, "task"> & { task: TaskRow }) {
   const t = useT();
   const { orchestrator } = useApi();
   const isOwner = useCallerRole() === "owner";
@@ -47,6 +57,7 @@ function OpenTaskSettings({ task, onClose }: { task: TaskRow; onClose(): void })
   useReturnFocus();
 
   const held = task.settings?.approval;
+  const projects = useSnapshot((s) => s.snapshot?.projects);
   const approval = useApprovalSetting({
     key: { scope: "task-approval", id: task.id },
     stored: held?.choice ?? null,
@@ -62,6 +73,32 @@ function OpenTaskSettings({ task, onClose }: { task: TaskRow; onClose(): void })
   // The button leaves with its press, so the keyboard goes to the switch once that takes it again.
   const switchRef = useRef<{ focus(): void }>(null);
   const refocus = useRef(false);
+
+  /** To the coordinator's settings, where its workers' defaults are. */
+  const toCoordinator = (testID: string): OriginLink[] =>
+    onCoordinatorSettings
+      ? [
+          {
+            label: t("coordinatorSettings.seeCoordinator"),
+            href: `/coordinator?id=${encodeURIComponent(task.coordinator)}&view=settings`,
+            onPress: () => {
+              onClose();
+              onCoordinatorSettings();
+            },
+            testID,
+          },
+        ]
+      : [];
+  // An overridden approval's default is where it comes from: the coordinator, or the project's card, which a
+  // viewer's Settings page does not have. The installation's and a linked task's cannot be edited from here.
+  const toDefault = (): OriginLink[] => {
+    const source = held?.choice ? held.default.source : undefined;
+    const testID = "task-setting-approval-default-link";
+    if (source?.level === "coordinator") return toCoordinator(testID);
+    if (source?.level !== "project" || !mayChange) return [];
+    const href = projectSettingsHref(source.id);
+    return [{ label: t("coordinatorSettings.seeDefaultIn", { project: projectLabel(source.id, projects) }), href, onPress: () => openHref(href), testID }];
+  };
 
   return (
     <>
@@ -80,7 +117,7 @@ function OpenTaskSettings({ task, onClose }: { task: TaskRow; onClose(): void })
                 <AppText role="bodyStrong" accessibilityRole="header">
                   {t("settings.project.approval.title")}
                 </AppText>
-                <SettingControl<ApprovalChoice> testID="task-setting-approval" label={t("settings.project.approval.title")} source={[approvalSource(t, held)]} {...approval.control} />
+                <SettingControl<ApprovalChoice> testID="task-setting-approval" label={t("settings.project.approval.title")} source={[approvalSource(t, held)]} links={toDefault()} {...approval.control} />
               </View>
             ) : null}
             <View style={{ gap: spacing.xs }}>
@@ -96,6 +133,7 @@ function OpenTaskSettings({ task, onClose }: { task: TaskRow; onClose(): void })
                 testID={`task-auto-fix-${task.id}`}
               />
               <Refocus busy={autoFix.busy} pending={refocus} target={switchRef} />
+              {own ? <SettingOrigin lines={[]} links={toCoordinator(`task-auto-fix-${task.id}-default`)} /> : null}
               {own && mayChange ? (
                 <View style={{ alignItems: "flex-start" }}>
                   <AppButton

@@ -1,4 +1,4 @@
-// New coordinator, and a coordinator's project selection (#2778 US1, FR-002, FR-005): a name and the
+// New coordinator, with what it and its workers run on, and an existing one's project selection (#2778 US1, FR-002, FR-005): a name and the
 // registry's projects as checkboxes, each with its repository count. An empty name or no project
 // ticked is refused here; every server refusal shows in words and changes nothing. The registry is
 // read once when the dialog opens, never on a timer (FR-041). Adding a project to a coordinator that
@@ -55,11 +55,8 @@ export function NewCoordinatorDialog({
   const [ticked, setTicked] = useState<Set<string>>(
     () => new Set(editing?.projects ?? []),
   );
-  const [choices, setChoices] = useState<CoordinatorChoicesWire>(
-    () => editing?.choices ?? {},
-  );
-  // Whether the user toggled a project: an edit of the model alone leaves the selection be.
-  const [touched, setTouched] = useState(false);
+  // Of a new one only: an existing one's are set in its settings.
+  const [choices, setChoices] = useState<CoordinatorChoicesWire>({});
   const [local, setLocal] = useState<MessageId | null>(null);
   const [asked, setAsked] = useState<Asked | null>(null);
   const owner = useCallerRole() === "owner";
@@ -82,14 +79,12 @@ export function NewCoordinatorDialog({
       current = false;
     };
   }, [orchestrator]);
-  const toggle = (identity: string) => (
-    setTouched(true),
+  const toggle = (identity: string) =>
     setTicked((old) => {
       const next = new Set(old);
       if (!next.delete(identity)) next.add(identity);
       return next;
-    })
-  );
+    });
   const send = (confirm?: ApprovalConfirmation) => {
     const selection = [...ticked].sort();
     run(
@@ -101,7 +96,7 @@ export function NewCoordinatorDialog({
     if (busy) return;
     if (!editing && name.trim() === "")
       return setLocal("coordinator.form.emptyName");
-    if (ticked.size === 0 && (!editing || touched || !picksChanged(editing)))
+    if (ticked.size === 0)
       return setLocal("coordinator.form.noProject");
     setLocal(null);
     send();
@@ -110,21 +105,15 @@ export function NewCoordinatorDialog({
     CHOICES.some((k) => choices[k])
       ? orchestrator.createCoordinator(name.trim(), selection, choices)
       : orchestrator.createCoordinator(name.trim(), selection);
-  const picksChanged = (of: CoordinatorView) =>
-    CHOICES.some((k) => (choices[k] ?? null) !== (of.choices?.[k] ?? null));
-  // Only what changed is sent; a save that changed nothing sends the projects, as before (#2811).
   const save = async (of: CoordinatorView, selection: string[], confirm?: ApprovalConfirmation): Promise<Saved> => {
-    const picked = picksChanged(of);
-    const moved = touched && selection.join("\n") !== of.projects.join("\n");
     // An operator is not asked: the server refuses the save and says why.
     const loosens = owner && of.settings?.approval.value === "not_required" && selection.some((p) => !of.projects.includes(p));
     if (loosens && !confirm) {
       const preview = await orchestrator.previewApproval({ kind: "projects", coordinator: of.id, projects: selection });
       if (preview.needs_confirm) return { ask: { preview, outdated: false } };
     }
-    const projected = moved || !picked ? await orchestrator.setCoordinatorProjects(of.id, selection, confirm) : null;
-    if (projected?.outcome === "confirmation_outdated") return { ask: { preview: projected.preview, outdated: true } };
-    return { row: picked ? await orchestrator.setCoordinatorChoices(of.id, choices) : projected!.row };
+    const projected = await orchestrator.setCoordinatorProjects(of.id, selection, confirm);
+    return projected.outcome === "confirmation_outdated" ? { ask: { preview: projected.preview, outdated: true } } : { row: projected.row };
   };
   const pickers = (testID: string, model: "model" | "worker_model", effort: "effort" | "worker_effort") => (
     <SessionChoicePickers
@@ -211,10 +200,14 @@ export function NewCoordinatorDialog({
           </View>
         </>
       ) : null}
-      <AppText role="label">{t("coordinator.form.ownChoices")}</AppText>
-      {pickers("coordinator-own-choices", "model", "effort")}
-      <AppText role="label">{t("coordinator.form.workerChoices")}</AppText>
-      {pickers("coordinator-worker-choices", "worker_model", "worker_effort")}
+      {editing ? null : (
+        <>
+          <AppText role="label">{t("coordinator.form.ownChoices")}</AppText>
+          {pickers("coordinator-own-choices", "model", "effort")}
+          <AppText role="label">{t("coordinator.form.workerChoices")}</AppText>
+          {pickers("coordinator-worker-choices", "worker_model", "worker_effort")}
+        </>
+      )}
       {shown ? (
         <AppText role="caption" tone="danger" accessibilityRole="alert" testID="new-coordinator-failure">
           {t(shown)}
