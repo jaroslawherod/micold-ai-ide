@@ -31,3 +31,5 @@ true host # coreutils of the base image, or a test fixture
 uname host # coreutils of the base image
 mkfifo host # coreutils of the base image
 pgrep host # a test fixture
+/bin/ps host # macOS only: who holds a conversation file; Linux reads /proc (#3217)
+/usr/sbin/lsof host # same
