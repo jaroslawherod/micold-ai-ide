@@ -240,3 +240,27 @@ test("A6 the details panel does not outlive a resize", async ({ page }) => {
   await page.setViewportSize({ width: 700, height: 800 });
   await expect(page.getByTestId("bar-details-panel")).toHaveCount(0);
 });
+
+test("#3307 opening and closing the details panel never widens a phone's page", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signInToDesk(page, TWO);
+  // The width of the page at every frame from here on.
+  await page.evaluate(() => {
+    const w = globalThis as unknown as { __widest: number };
+    const frame = () => {
+      w.__widest = Math.max(w.__widest, document.documentElement.scrollWidth);
+      requestAnimationFrame(frame);
+    };
+    w.__widest = 0;
+    frame();
+  });
+  const panel = page.getByTestId("bar-details-panel");
+  await page.getByTestId("bar-details").click();
+  // Opened and faded in: what it holds has the keyboard.
+  await expect.poll(() => panel.evaluate((n) => n.contains(document.activeElement))).toBe(true);
+  await expect.poll(async () => (await panel.boundingBox())!.width).toBeGreaterThan(280);
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  expect(await page.evaluate(() => (globalThis as unknown as { __widest: number }).__widest)).toBe(390);
+});
