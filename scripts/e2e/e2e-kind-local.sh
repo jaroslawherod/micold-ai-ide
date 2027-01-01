@@ -418,8 +418,8 @@ operator_adopted() {
 row b L25 operator_adopted || note_rc 1
 stop_stack
 
-# L30 (#3304): a stack from before #3297 has the daemon link Service as a node port. The release is put back to that with Helm,
-# which then owns the field as it did there; the rerun makes it cluster-internal at the same address, and the daemon links again.
+# L30 (#3304): a stack from before #3297 has the daemon link Service as a node port. The release is put back to that through the
+# helmfile, so Helm owns the field as it did there; the rerun makes it cluster-internal at the same address, and the daemon links again.
 link_service() {
   k -n "$NS" get service micold-orchestrator-link -o jsonpath='{.spec.type} {.spec.clusterIP} {.spec.ports[0].nodePort}'
 }
@@ -439,7 +439,8 @@ link_upgraded() {
   user_daemon || return 1
   kill "$E2E_PF_PID" 2>/dev/null || true
   daemon_online || return 1
-  helm upgrade micold "$ROOT/deploy/helm/micold" -n "$NS" --kube-context "$CTX" --reuse-values --set link.service.type=NodePort >/dev/null || return 1
+  helmfile_sync local "$CTX" "$NS" -l tier=app --state-values-set wait=false --state-values-set fakes=true \
+    --set link.service.type=NodePort >/dev/null || return 1
   local before after type ip node_port
   before="$(link_service)"
   read -r type ip node_port <<<"$before"
