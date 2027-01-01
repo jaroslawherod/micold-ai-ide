@@ -55,6 +55,25 @@ can read (`0600`, or a Secret mounted `0440`).
 | `network.ca_file` | none | Corporate CA, exported to sessions |
 | `startup.script_file`, `shell`, `timeout_secs`, `on_failure`, `run`, `env_file` | none | A script run before the daemon serves |
 
+## Auto-compact of workers
+
+```toml
+[session.worker_auto_compact]
+mode = "on"           # "default", "on" or "off"
+threshold_pct = 70    # 1 to 95, with "on"
+```
+
+For a Claude Code worker, `threshold_pct` is a percentage of the model's context window, counted up
+to 400,000 tokens. On a model with a 1M window, 70 compacts at about 270K tokens; with no setting,
+Claude Code 2.1.358 compacts near 370K. A threshold never makes it compact later than that.
+
+On a model with a 200K window, 70 compacts at about 130K tokens. This includes models that have no
+larger window (such as Haiku 4.5), where earlier releases had no effect.
+
+The daemon sets `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` and `CLAUDE_CODE_AUTO_COMPACT_WINDOW`. The window
+replaces an `autoCompactWindow` in Claude Code's settings. If your own variables set the percentage,
+the daemon adds neither; if they set only the window, yours is kept.
+
 ## Publishing by workers
 
 A Claude Code worker in a worktree is allowed to run `git push -u origin HEAD`,
