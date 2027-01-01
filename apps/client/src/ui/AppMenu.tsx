@@ -9,7 +9,7 @@ import { sansFamily } from "../platform/fonts";
 import { shape, spacing, typeScale } from "../theme/tokens.generated";
 import { AppIcon } from "./AppIcon";
 import { AppText } from "./AppText";
-import { floatingShadow } from "./floating";
+import { FIXED, floatingShadow } from "./floating";
 
 export interface AppMenuItem {
   key: string;
@@ -54,6 +54,7 @@ export function AppMenu({ anchor, items, onDismiss, placement = "under" }: AppMe
       onDismiss={onDismiss}
       anchor={anchor}
       anchorPosition={placement === "under" ? "bottom" : undefined}
+      style={FIXED}
       contentStyle={[
         { backgroundColor: extraColors.surfaceContainerLow, borderColor: colors.outlineVariant, borderWidth: 1, borderRadius: shape.medium, paddingVertical: spacing.xs },
         floatingShadow(theme, 2),

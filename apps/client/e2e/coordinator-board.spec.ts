@@ -4,7 +4,7 @@
 // the moves of TODO by keyboard, the plan, a phone, a viewer, a second window, limits from Settings.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { BOARD_PROJECT, boardColumn, boardTask, createCoordinator, enterTaskAction, openAllSessions, openDeskPart, openSettings, provisionMock, pushChange, seedBoard, signInToDesk, taskAction } from "./helpers";
+import { BOARD_PROJECT, boardColumn, boardTask, createCoordinator, enterTaskAction, menuHasFocus, openAllSessions, openDeskPart, openSettings, provisionMock, pushChange, seedBoard, signInToDesk, taskAction } from "./helpers";
 
 /** Signs in and creates the coordinator; `kanban` opens its Kanban tab (the page opens on Chat, #2890). */
 async function open(page: Page, kanban = true): Promise<void> {
@@ -293,5 +293,32 @@ test("a long on-hold reason stays inside its card", async ({ page }) => {
     expect(line.x).toBeGreaterThanOrEqual(card.x);
     expect(line.x + line.width).toBeLessThanOrEqual(card.x + card.width);
     expect(await page.getByTestId("task-c").evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
+  }
+});
+
+test("opening and closing a menu never widens a phone's page (#3439)", async ({ page }) => {
+  await open(page);
+  await pushChange(page, boardTask("a", "todo", 0));
+  await page.setViewportSize({ width: 390, height: 844 });
+  // The widest the page is in any frame from here on.
+  await page.evaluate(() => {
+    const w = globalThis as unknown as { __widest: number };
+    const frame = () => {
+      w.__widest = Math.max(w.__widest, document.documentElement.scrollWidth);
+      requestAnimationFrame(frame);
+    };
+    w.__widest = 0;
+    frame();
+  });
+  const widest = () => page.evaluate(() => (globalThis as unknown as { __widest: number }).__widest);
+  for (const button of ["desk-menu", "task-menu-a"]) {
+    if (button === "task-menu-a") await openDeskPart(page, "kanban");
+    await page.getByTestId(button).click();
+    const item = page.getByRole("menuitem").first();
+    await expect(item).toBeVisible();
+    await menuHasFocus(item);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menuitem")).toHaveCount(0);
+    expect(await widest(), button).toBe(390);
   }
 });
