@@ -26,7 +26,7 @@ AGENT_IMAGE="curlimages/curl:8.17.0"
 NODE_IMAGE="kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5"
 PROBE_IMAGE="registry.k8s.io/pause:3.10"
 
-SETTINGS="run-as-root capabilities privilege-escalation proc-mount seccomp apparmor writable-rootfs writable-cgroups kind-config"
+SETTINGS="run-as-root capabilities privilege-escalation proc-mount seccomp apparmor writable-rootfs writable-cgroups sysfs-remount kind-config"
 # Every capability Linux names, for --minimize-caps to start from.
 ALL_CAPS="AUDIT_CONTROL AUDIT_READ AUDIT_WRITE BLOCK_SUSPEND BPF CHECKPOINT_RESTORE CHOWN DAC_OVERRIDE DAC_READ_SEARCH FOWNER FSETID IPC_LOCK IPC_OWNER KILL LEASE LINUX_IMMUTABLE MAC_ADMIN MAC_OVERRIDE MKNOD NET_ADMIN NET_BIND_SERVICE NET_BROADCAST NET_RAW PERFMON SETFCAP SETGID SETPCAP SETUID SYSLOG SYS_ADMIN SYS_BOOT SYS_CHROOT SYS_MODULE SYS_NICE SYS_PACCT SYS_PTRACE SYS_RAWIO SYS_RESOURCE SYS_TIME SYS_TTY_CONFIG WAKE_ALARM"
 
@@ -61,7 +61,7 @@ agent() { k exec engine-proof -c agent -- "$@"; }
 
 render() {
   local run_as=0 non_root=false cap_list esc=true proc=Unmasked seccomp=Unconfined apparmor=Unconfined
-  local ro_root=false rc_line="  runtimeClassName: $runtime_class" storage=/var/lib/containers engine_home=/root
+  local sysfs=remount ro_root=false rc_line="  runtimeClassName: $runtime_class" storage=/var/lib/containers engine_home=/root
   cap_list="[$(printf '%s' "$caps" | sed 's/,/, /g')]"
   case "$without" in
     # Rootless podman as the image's own user, which has sub-ID ranges within the pod's 65536.
@@ -73,6 +73,7 @@ render() {
     apparmor) apparmor=RuntimeDefault ;;
     writable-rootfs) ro_root=true ;;
     writable-cgroups) rc_line="" ;;
+    sysfs-remount) sysfs=keep ;;
   esac
   cat <<YAML
 apiVersion: v1
@@ -113,6 +114,7 @@ $rc_line
       command: [bash, /engine-conf/engine.sh]
       env:
         - {name: HOME, value: $engine_home}
+        - {name: ENGINE_SYSFS, value: $sysfs}
         - {name: XDG_RUNTIME_DIR, value: /run/user-engine}
         - {name: CONTAINERS_CONF, value: /engine-conf/containers.conf}
         - {name: CONTAINERS_STORAGE_CONF, value: /engine-conf/storage.conf}
@@ -180,7 +182,8 @@ diagnose() {
   k get pod engine-proof -o wide 2>&1
   k get events --sort-by=.lastTimestamp 2>&1 | tail -n 15
   note "engine log"
-  k logs engine-proof -c engine --tail=40 2>&1
+  k logs engine-proof -c engine 2>&1 | grep -m 6 '^engine:'
+  k logs engine-proof -c engine --tail=20 2>&1
   note "a plain and a privileged container in the sidecar"
   engine timeout 120 podman --log-level=debug run --rm --entrypoint /bin/true "$NODE_IMAGE" 2>&1 | grep -iE 'error|fail|denied|not permitted|crun|conmon|invoked' | tail -n 40
   engine timeout 120 podman --log-level=debug run --rm --privileged --network kind --entrypoint /bin/true "$NODE_IMAGE" 2>&1 | grep -iE 'error|fail|denied|not permitted|crun|conmon|invoked' | tail -n 40
