@@ -499,7 +499,11 @@ async fn handle_connection(
     match classify_hook(body_str) {
         HookClass::Event(kind, value) => {
             // Both are called, never short-circuited: each folds this event in.
-            let activity = state.note_activity(session, ActivityEvent::Hook(kind));
+            let activity = if is_sub_agent_tool(kind, &value) {
+                state.note_sub_agent_activity(session, kind)
+            } else {
+                state.note_activity(session, ActivityEvent::Hook(kind))
+            };
             let hook_activity = state.note_hook_activity(session, &value);
             if activity || hook_activity {
                 state.broadcast_catalog();
@@ -620,6 +624,16 @@ fn route_from_path(path: &str) -> Option<(Route, Uuid)> {
         return None;
     }
     Some((route, Uuid::parse_str(rest).ok()?))
+}
+
+/// Whether a sub-agent's tool raised the hook: Claude Code puts `agent_id` in the payload only
+/// inside a sub-agent.
+fn is_sub_agent_tool(kind: HookKind, payload: &serde_json::Value) -> bool {
+    matches!(kind, HookKind::PreToolUse | HookKind::PostToolUse)
+        && payload
+            .get("agent_id")
+            .and_then(|v| v.as_str())
+            .is_some_and(|id| !id.is_empty())
 }
 
 /// Classify a hook payload by its `hook_event_name` (contracts/hooks.md state table). Uses a tolerant

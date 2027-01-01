@@ -2779,7 +2779,8 @@ pub struct SessionSummary {
     #[serde(default)]
     pub flow_missing: Option<Box<TaskFlowRef>>,
     /// The question with which the session's last turn ended (#2901): live only; `None` when it
-    /// ended with none, and once the session works again. Absent on an older frame means `None`.
+    /// ended with none, and once the session begins another turn; a sub-agent's work does not end
+    /// it, so it can stand while the session counts as working (#3135). Absent on an older frame means `None`.
     #[serde(default)]
     pub closing_question: Option<ClosingQuestion>,
 }

@@ -722,9 +722,14 @@ impl UnitSupervisor {
         unit: &StoredUnit,
         summary: &SessionSummary,
     ) -> ControlFlow<Option<UnitEvent>> {
+        // The daemon keeps the question only while no later turn began: `Working` beside it is a
+        // background agent's work (#3135).
         let at_rest = !summary.paused_on_user
             && summary.interrupted_at.is_none()
-            && summary.activity == ActivitySignal::AwaitingInput;
+            && matches!(
+                summary.activity,
+                ActivitySignal::AwaitingInput | ActivitySignal::Working
+            );
         let Some(question) = summary.closing_question.as_ref().filter(|_| at_rest) else {
             return ControlFlow::Continue(());
         };
@@ -2168,12 +2173,11 @@ mod tests {
         }
 
         #[test]
-        fn a_session_at_a_prompt_cut_off_or_in_a_turn_has_no_question_to_tell() {
+        fn a_session_at_a_prompt_or_cut_off_has_no_question_to_tell() {
             type Of = fn(&mut SessionSummary);
-            let not_ended: [Of; 3] = [
+            let not_ended: [Of; 2] = [
                 |s| s.paused_on_user = true,
                 |s| s.interrupted_at = Some(100),
-                |s| s.activity = ActivitySignal::Working,
             ];
             for of in not_ended {
                 let r = at_work();
@@ -2337,6 +2341,25 @@ mod tests {
             assert!(r.told().is_empty());
             r.about = about;
             r.seen(155, asked(100));
+            assert_eq!(r.told(), [CoordinatorEvent::WorkerQuestion.as_str()]);
+        }
+
+        /// #3135: a background agent's tool made the session count as working before the question
+        /// could be told.
+        #[test]
+        fn a_question_is_told_once_while_a_background_agent_works() {
+            let mut r = at_work();
+            let about = r.about.take();
+            r.seen(100, asked(100));
+            assert!(r.told().is_empty());
+            r.about = about;
+            for now in [105, 110, 200] {
+                r.seen(now, |s| {
+                    asked(100)(s);
+                    s.activity = ActivitySignal::Working;
+                    s.agents = vec![run()];
+                });
+            }
             assert_eq!(r.told(), [CoordinatorEvent::WorkerQuestion.as_str()]);
         }
 
