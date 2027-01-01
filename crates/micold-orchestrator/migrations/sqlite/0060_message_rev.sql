@@ -3,18 +3,19 @@
 -- reader takes what changed since it last looked and not the whole history.
 ALTER TABLE message_state ADD COLUMN rev BIGINT NOT NULL DEFAULT 0;
 -- One writer at a time: a counter is in commit order.
-CREATE TABLE message_clock (rev BIGINT NOT NULL);
-INSERT INTO message_clock (rev) VALUES (0);
+CREATE TABLE message_clock (tenant_id TEXT PRIMARY KEY, rev BIGINT NOT NULL);
 CREATE INDEX message_state_by_rev ON message_state (tenant_id, rev);
 
 CREATE TRIGGER message_state_inserted AFTER INSERT ON message_state BEGIN
-  UPDATE message_clock SET rev = rev + 1;
-  UPDATE message_state SET rev = (SELECT rev FROM message_clock)
+  INSERT INTO message_clock (tenant_id, rev) VALUES (NEW.tenant_id, 1)
+    ON CONFLICT (tenant_id) DO UPDATE SET rev = rev + 1;
+  UPDATE message_state SET rev = (SELECT rev FROM message_clock WHERE tenant_id = NEW.tenant_id)
     WHERE tenant_id = NEW.tenant_id AND message_id = NEW.message_id;
 END;
 CREATE TRIGGER message_state_updated AFTER UPDATE ON message_state WHEN NEW.rev = OLD.rev BEGIN
-  UPDATE message_clock SET rev = rev + 1;
-  UPDATE message_state SET rev = (SELECT rev FROM message_clock)
+  INSERT INTO message_clock (tenant_id, rev) VALUES (NEW.tenant_id, 1)
+    ON CONFLICT (tenant_id) DO UPDATE SET rev = rev + 1;
+  UPDATE message_state SET rev = (SELECT rev FROM message_clock WHERE tenant_id = NEW.tenant_id)
     WHERE tenant_id = NEW.tenant_id AND message_id = NEW.message_id;
 END;
 CREATE TRIGGER message_updated AFTER UPDATE ON messages BEGIN

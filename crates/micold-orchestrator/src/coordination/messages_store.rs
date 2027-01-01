@@ -169,11 +169,16 @@ impl SqlMessageStore {
             "SELECT pg_snapshot_xmin(s)::text::bigint, pg_snapshot_xmax(s)::text::bigint \
              FROM (SELECT pg_current_snapshot() AS s) taken"
         } else {
-            "SELECT rev + 1, 9223372036854775807 FROM message_clock"
+            "SELECT COALESCE(MAX(rev), 0) + 1, 9223372036854775807 FROM message_clock \
+             WHERE tenant_id = $1"
         };
-        let (next, end): (i64, i64) = self
-            .db
-            .run(async { sqlx::query_as(clock).fetch_one(self.db.pool()).await })?;
+        let (next, end): (i64, i64) = self.db.run(async {
+            let mut query = sqlx::query_as(clock);
+            if !self.db.is_postgres() {
+                query = query.bind(self.tenant());
+            }
+            query.fetch_one(self.db.pool()).await
+        })?;
         let join = "s.tenant_id = m.tenant_id AND s.message_id = m.id";
         let sql = match held.from {
             None => format!(
