@@ -70,10 +70,10 @@ test("the value is changed with the keyboard in three presses, and says where it
   await keyboardToSettings(page);
   await expect(option(page, "default")).toBeChecked();
   await expect(option(page, "default")).toHaveText("Default (Required)");
-  await expect(source(page)).toHaveText("From the project's settings.");
+  await expect(source(page)).toHaveText(/^Inherited from /);
   await press(page, option(page, "required"), "Space");
   await expect(option(page, "required")).toBeChecked();
-  await expect(source(page)).toHaveText("Set for this coordinator.");
+  await expect(source(page)).toHaveText("Overridden for this coordinator.");
   await axe(page, "coordinator-settings");
 });
 
@@ -90,7 +90,7 @@ test("not required asks first with the keyboard; dismissed, the stored value sta
   await press(page, page.getByTestId("approval-confirm-confirm"));
   await expect(confirmDialog(page)).toHaveCount(0);
   await expect(option(page, "not_required")).toBeChecked();
-  await expect(source(page)).toHaveText("Set for this coordinator.");
+  await expect(source(page)).toHaveText("Overridden for this coordinator.");
 });
 
 test("an operator reads why the approval is off, and changes the rest", async ({ page }) => {
@@ -111,7 +111,7 @@ test("a viewer reads the values and changes none", async ({ page }) => {
     await expect(option(page, "default")).toBeChecked();
     for (const value of ["default", "required", "not_required"] as const) await expect(option(page, value)).toBeDisabled();
     await expect(autoFix(page)).toBeDisabled();
-    await expect(source(page)).toHaveText("From the project's settings.");
+    await expect(source(page)).toHaveText(/^Inherited from /);
   });
 });
 
@@ -121,13 +121,13 @@ test("a task's settings open and its approval is set with the keyboard in three 
   await pushChange(page, boardTask("a", "ci", 0));
   await press(page, page.getByTestId("coordinator-tab-kanban"));
   await press(page, page.getByTestId("task-settings-a"));
-  await expect(taskDialog(page)).toContainText("Task settings: task a");
+  await expect(taskDialog(page)).toContainText("This task's settings: task a");
   await expect(taskOption(page, "default")).toBeChecked();
   await expect(taskOption(page, "default")).toHaveText("Default (Required)");
   await axe(page, "task-settings-dialog");
   await press(page, taskOption(page, "required"), "Space");
   await expect(taskOption(page, "required")).toBeChecked();
-  await expect(page.getByTestId("task-setting-approval-source")).toHaveText("Set for this task.");
+  await expect(page.getByTestId("task-setting-approval-source")).toHaveText("Overridden for this task.");
   await press(page, page.getByTestId("task-settings-close"));
   await expect(taskDialog(page)).toHaveCount(0);
 });

@@ -112,7 +112,7 @@ export function approvalFor(snapshot: Pick<Snapshot, "coordinators" | "projectBo
 export const approvalSource = (t: ReturnType<typeof useT>, { source }: SettingInForce): string =>
   source.level === "linked_task"
     ? t("task.settings.source.linkedTask", { name: source.name })
-    : t(source.level === "task" ? "task.settings.source.task" : source.level === "coordinator" ? "coordinatorSettings.source.coordinator" : source.level === "installation" ? "coordinatorSettings.source.installation" : "coordinatorSettings.source.project");
+    : t(source.level === "task" ? "task.settings.source.task" : source.level === "coordinator" ? "coordinatorSettings.source.inheritedCoordinator" : source.level === "installation" ? "coordinatorSettings.source.installation" : "coordinatorSettings.source.project");
 
 /** Whether `task` merges without approval: the value in force for it, the project's where it has none. */
 export const mergesUnapproved = (board: ProjectBoard | undefined, task: TaskRow): boolean =>
