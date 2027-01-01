@@ -7,7 +7,8 @@ import { ApiError, daemonId } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { localeStore } from "../../../src/i18n/localeStore";
 import { SnapshotProvider } from "../../../src/features/platform/sidebar/SnapshotProvider";
-import { ViewerProjectRepositories } from "../../../src/features/workspaces/OrchestratorProjects";
+import * as page from "../../../src/platform/scrollTo";
+import { OrchestratorProjects, ViewerProjectRepositories } from "../../../src/features/workspaces/OrchestratorProjects";
 import { expectFailed, expectLoading, holdFirst } from "../../support/reads";
 import { routerCalls } from "../../support/mockRouter";
 import { renderWithApi } from "../../support/renderWithApi";
@@ -63,6 +64,23 @@ describe("orchestrator project registry (#2126 M4)", () => {
     expect(within(row).getByText("d1 · /srv/app")).toBeTruthy();
     await press(screen.getByRole("button", { name: "Remove placement d1 for app" }));
     expect(within(row).queryByText("d1 · /srv/app")).toBeNull();
+  });
+
+  it("brings the card of the project it was opened at into view, once it is listed", async () => {
+    const scroll = jest.spyOn(page, "scrollToTestID");
+    const focus = jest.spyOn(page, "focusTestID");
+    await renderWithApi(
+      <SnapshotProvider>
+        <OrchestratorProjects tokens={[]} onTokens={() => {}} focus={APP} />
+      </SnapshotProvider>,
+      createMockApi(),
+    ).view;
+    expect(await screen.findByTestId(`orchestrator-project-${APP}`)).toBeTruthy();
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll).toHaveBeenCalledWith(`orchestrator-project-${APP}`, "start");
+    expect(focus).toHaveBeenCalledWith(`orchestrator-project-${APP}-toggle`);
+    scroll.mockRestore();
+    focus.mockRestore();
   });
 
   it("speaks Polish", async () => {

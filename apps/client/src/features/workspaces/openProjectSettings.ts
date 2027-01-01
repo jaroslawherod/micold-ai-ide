@@ -1,9 +1,9 @@
-// Settings › Projects from another page (#2816 FR-018).
+// Settings › Projects from another page (#2816 FR-018), at one project's card where it is named.
+import { openHref } from "../../platform/openHref";
 
 /** Its address. */
 export const PROJECT_SETTINGS_HREF = "/settings?section=projects";
+export const projectSettingsHref = (project: string) => `${PROJECT_SETTINGS_HREF}&project=${encodeURIComponent(project)}`;
 
-/** Opens it. The router is loaded on use, so what links here renders without it (its component tests). */
-export function openProjectSettings(): void {
-  void import("expo-router").then(({ router }) => router.push(PROJECT_SETTINGS_HREF as never));
-}
+/** Opens it. */
+export const openProjectSettings = (): void => openHref(PROJECT_SETTINGS_HREF);

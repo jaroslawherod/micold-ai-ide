@@ -74,16 +74,15 @@ test("the defaults picked in Settings are what a new coordinator and its worker 
     await expect(newWorkers(page)).toHaveText("Model: Default (Opus)");
   });
   await withDetails(page, () => expect(own(page)).toHaveText("Coordinator: model Opus, effort Default"));
-  await fromMenu(page, "coordinator-edit");
-  await expect(page.getByTestId("coordinator-own-choices-model")).toHaveText("Model: Default (Sonnet)");
-  await expect(page.getByTestId("coordinator-worker-choices-model")).toHaveText("Model: Default (Opus)");
-  // A closer choice wins over the default.
-  await page.getByTestId("coordinator-worker-choices-model").click();
-  await expect(page.getByTestId("coordinator-worker-choices-model-default")).toHaveText("Default (Opus)");
-  await page.getByTestId("coordinator-worker-choices-model-sonnet").click();
-  await page.getByTestId("new-coordinator-submit").click();
-  await expect(page.getByTestId("new-coordinator-dialog")).toHaveCount(0);
-  await withCoordinatorSettings(page, () => expect(newWorkers(page)).toHaveText("Model: Sonnet"));
+  await withCoordinatorSettings(page, async () => {
+    await expect(page.getByTestId("coordinator-settings-own-model")).toHaveText("Model: Default (Sonnet)");
+    await expect(newWorkers(page)).toHaveText("Model: Default (Opus)");
+    // A closer choice wins over the default.
+    await newWorkers(page).click();
+    await expect(page.getByTestId("coordinator-settings-worker-model-default")).toHaveText("Default (Opus)");
+    await page.getByTestId("coordinator-settings-worker-model-sonnet").click();
+    await expect(newWorkers(page)).toHaveText("Model: Sonnet");
+  });
 });
 
 test("with both at Default everything reads as before, and stays so for a session started then", async ({ page }) => {
