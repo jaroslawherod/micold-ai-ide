@@ -1075,8 +1075,13 @@ mod ws {
 
     use micold_core::access::auth::Role;
     use micold_core::coordination::message::MessageStore;
+    use micold_core::coordination::queue::Enqueue;
+    use micold_core::coordination::unit::{CoordinatorId, NewUnit};
     use micold_core::fleet::record::TenantId;
+    use micold_core::fleet::store::UnitStore;
     use micold_orchestrator::coordination::messages_store::SqlMessageStore;
+    use micold_orchestrator::coordination::queue_store::SqlQueueStore;
+    use micold_orchestrator::coordination::units_store::SqlUnitStore;
     use micold_orchestrator::platform::store::StoreHandle;
     use micold_orchestrator::platform::ws::ApiOptions;
     use serde_json::{json, Value};
@@ -1141,6 +1146,82 @@ mod ws {
                 .await,
             "not_found",
         );
+    }
+
+    /// The snapshot a window that opens now gets, once `ready` holds of it: the feed follows a
+    /// change, it does not come with the answer.
+    async fn snapshot_when(api: &Api, ready: impl Fn(&Value) -> bool) -> Value {
+        let mut last = Value::Null;
+        for _ in 0..200 {
+            let mut ws = api.client().await;
+            last = ws.ask(json!({"id":90,"type":"subscribe"})).await["snapshot"].clone();
+            if ready(&last) {
+                return last;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("{last}");
+    }
+
+    /// #3032: a removed coordinator's workers and questions reach no client, its tasks stay on
+    /// the boards (#3031), and its name is free again.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_removed_coordinator_leaves_nothing_behind_and_frees_its_name() {
+        let api = start(Role::Owner).await;
+        let mut ws = api.client().await;
+        let coordinator = seeded(&api, &mut ws).await;
+        let data = api.orchestrator.dir.path().to_path_buf();
+        let owner = coordinator.clone();
+        tokio::task::spawn_blocking(move || {
+            let handle = StoreHandle::open_sqlite(&data).unwrap();
+            let worker = NewUnit::new(A, "feat", "d1")
+                .unwrap()
+                .for_coordinator(CoordinatorId::new(owner.as_str()))
+                .with_session("w1".to_owned());
+            SqlUnitStore::new(handle.clone(), TenantId::default())
+                .start_unit(worker)
+                .unwrap();
+            let task = Enqueue {
+                project: A,
+                title: "one",
+                brief: "do it",
+                after: None,
+            };
+            SqlQueueStore::new(handle, TenantId::default())
+                .enqueue(&owner, task, &[A.to_owned()], 10)
+                .unwrap()
+                .unwrap();
+        })
+        .await
+        .unwrap();
+        let rows = |snapshot: &Value, list: &str| snapshot[list].as_array().unwrap().len();
+        const GONE: [&str; 3] = ["coordinators", "children", "questions"];
+        snapshot_when(&api, |s| {
+            GONE.iter().all(|list| rows(s, list) == 1) && rows(s, "tasks") == 1
+        })
+        .await;
+
+        let removed = ws
+            .ask(json!({"id":3,"type":"remove_coordinator","coordinator":coordinator}))
+            .await;
+        assert_eq!(removed["runtime"]["state"], "removed", "{removed}");
+
+        let after = snapshot_when(&api, |s| GONE.iter().all(|list| rows(s, list) == 0)).await;
+        assert_eq!(rows(&after, "tasks"), 1, "{after}");
+        for (id, kind) in [(4, "list_children"), (5, "list_prs"), (6, "list_questions")] {
+            let ask = json!({"id":id,"type":kind,"coordinator":coordinator});
+            refused(&ws.ask(ask).await, "not_found");
+        }
+        refused(
+            &ws.ask(json!({"id":7,"type":"answer_question","request_id":"q1","text":"a"}))
+                .await,
+            "not_found",
+        );
+        let again = ws
+            .ask(json!({"id":8,"type":"create_coordinator","name":"api","projects":[A]}))
+            .await;
+        assert_eq!(again["coordinator"]["name"], "api", "{again}");
+        assert_ne!(again["coordinator"]["id"], json!(coordinator), "{again}");
     }
 
     #[tokio::test(flavor = "multi_thread")]

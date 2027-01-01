@@ -23,8 +23,10 @@ export const sansSemiBoldFamily = "Inter_600SemiBold";
 /** Text falls back to the system UI font while the bundle loads or when it fails (FR-005). */
 export const sansFallbackStack = 'system-ui, -apple-system, "Segoe UI", sans-serif';
 export const monoFamily = "FiraMono_400Regular";
-/** The terminal's family, as xterm takes it: a CSS font stack. */
-export const terminalFontStack = "'Fira Mono', monospace";
+/** The terminal's family, as xterm takes it: a CSS font stack led by the bundled face. */
+export const terminalFontStack = `${monoFamily}, monospace`;
+/** What the terminal measures with until the bundled face has loaded. */
+export const terminalLoadingFamily = "monospace";
 /** The icon font of Paper's `icon` props (`@expo/vector-icons` MaterialCommunityIcons). */
 export const iconFamily = "material-community";
 
@@ -59,4 +61,15 @@ function browserLoader(): FontLoader | undefined {
 
 export function loadBundledFonts(): Promise<boolean> {
   return loadFonts(browserLoader());
+}
+
+/**
+ * Resolves once the terminal's face can be measured. xterm sizes its cells from the font at hand, so
+ * it takes the bundled stack only after this. `document.fonts.load` still waits for the file where
+ * the loader gave up on a slow one. A failure resolves too: the stack then draws in `monospace`.
+ */
+export async function loadTerminalFont(): Promise<void> {
+  await loadBundledFonts();
+  if (typeof document === "undefined") return;
+  await (document as { fonts?: { load(font: string): Promise<unknown> } }).fonts?.load(`1em ${monoFamily}`).catch(() => undefined);
 }

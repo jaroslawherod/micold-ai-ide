@@ -10,6 +10,7 @@ import type { AppTheme } from "../theme/buildTheme";
 import { isWide } from "../theme/layout";
 import { shape, spacing } from "../theme/tokens.generated";
 import { AppIcon } from "./AppIcon";
+import { hoverFill } from "./AppListRow";
 import { IconAction } from "./IconAction";
 import { Tooltip } from "./Tooltip";
 
@@ -118,7 +119,8 @@ export const AppChip = forwardRef<React.ComponentRef<typeof View>, AppChipProps>
         aria-pressed={selected}
         rippleColor={ink}
         // 1 px off, not 2: a phone's 40 px chip and its ring then fit above the 48 px bar's line.
-        style={[box, { paddingHorizontal: spacing.sm }, ring.style, ring.style ? { outlineOffset: 1 } : null]}
+        // A function: Paper's own hover fill is under any fill given here, so the chip says its own.
+        style={({ hovered }) => [box, hovered && !disabled ? { backgroundColor: hoverFill(box.backgroundColor, ink) } : null, { paddingHorizontal: spacing.sm }, ring.style, ring.style ? { outlineOffset: 1 } : null]}
       >
         {content}
       </TouchableRipple>

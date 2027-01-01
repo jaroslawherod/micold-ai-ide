@@ -677,6 +677,44 @@ async fn a_late_answer_never_replaces_a_later_stored_choice() {
     assert_eq!(rig.effort(0), level("low"));
 }
 
+/// #3204: of two picks sent back to back the last one is held, also when its answer is taken
+/// while the earlier one's is being kept.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_earlier_pick_being_kept_does_not_replace_a_later_one() {
+    use micold_daemon::platform::state::EffortPick;
+    let rig = Rig::structured(1);
+    let id = rig.ids[0];
+    rig.start(0, "efforts high low\n").await;
+    let [first, second] = ["high", "low"].map(|name| {
+        let EffortPick::Asked(asked) = rig.state.pick_effort(id, level(name)) else {
+            panic!("the idle session's CLI is asked");
+        };
+        asked
+    });
+    eventually("the CLI's answers", || rig.noted(0, &level("low")));
+
+    let (spawned, later) = std::sync::mpsc::channel();
+    let state = Arc::clone(&rig.state);
+    let runtime = tokio::runtime::Handle::current();
+    rig.state.on_next_effort_keep(move || {
+        let (finished, done) = std::sync::mpsc::channel();
+        let later_pick = std::thread::spawn(move || {
+            let picked = runtime.block_on(state.finish_effort_pick(second));
+            let _ = finished.send(());
+            picked
+        });
+        // Bounded: the later pick cannot be kept before this one is, so the wait runs out.
+        let _ = done.recv_timeout(Duration::from_millis(200));
+        spawned.send(later_pick).expect("the test waits");
+    });
+    rig.state.finish_effort_pick(first).await.expect("accepted");
+    let later_pick = later.try_recv().expect("the earlier pick was kept");
+    later_pick.join().expect("no panic").expect("accepted");
+
+    assert_eq!(rig.effort(0), level("low"));
+    assert_eq!(rig.state.session_picks(id).expect("listed").2, level("low"));
+}
+
 /// contracts/wire.md: a terminal session's pick is stored and answered that it applies at the
 /// next launch.
 #[tokio::test(flavor = "multi_thread")]

@@ -34,7 +34,7 @@ reset() { rm -f "$work"/prs "$work"/tree-*; }
 expect() { # <name> <wanted pr_proven>
   local out
   out="$(run)"
-  if printf '%s\n' "$out" | grep -qx "pr_proven=$2"; then pass "$1"; else fail "$1" "$out"; fi
+  if grep -qx "pr_proven=$2" <<<"$out"; then pass "$1"; else fail "$1" "$out"; fi
 }
 
 reset
@@ -64,7 +64,7 @@ expect "the pushed tree cannot be read: not proven" false
 
 reset
 printf '42 head1\n' >"$work/prs"; echo T1 >"$work/tree-tip"; echo T1 >"$work/tree-head1"
-if out="$(GH_FAIL=1 run)" && printf '%s\n' "$out" | grep -qx 'pr_proven=false'; then
+if out="$(GH_FAIL=1 run)" && grep -qx 'pr_proven=false' <<<"$out"; then
   pass "the API fails: not proven"
 else fail "the API fails" "$out"; fi
 

@@ -12,10 +12,10 @@ for skill in ui-design ui-review; do
   [ -f "$f" ] || { bad "$f is missing"; continue; }
   h="$(fm "$f")"
   for want in 'context: fork' 'model: sonnet' 'user-invocable: true'; do
-    printf '%s\n' "$h" | grep -qx "$want" || bad "$f: frontmatter lacks '$want'"
+    grep -qx "$want" <<<"$h" || bad "$f: frontmatter lacks '$want'"
   done
   tools="$(printf '%s\n' "$h" | sed -n 's/^allowed-tools: //p')"
-  printf '%s' "$tools" | grep -Eq '(^|, )(Edit|Write|NotebookEdit)' && bad "$f: allowed-tools has a write tool"
+  grep -Eq '(^|, )(Edit|Write|NotebookEdit)' <<<"$tools" && bad "$f: allowed-tools has a write tool"
   base='Read, Bash(git diff:*), Bash(grep:*), Bash(scripts/autopilot/visual-change.sh:*)'
   if [ "$skill" = ui-design ]; then
     [ "$tools" = "$base" ] || bad "$f: allowed-tools is '$tools'"

@@ -21,7 +21,7 @@ import { openLink } from "../../../platform/openLink";
 import { spacing } from "../../../theme/tokens.generated";
 import { isSessionStepKey } from "../../../platform/shortcuts";
 import { refusalMessage } from "../../../platform/api/errors";
-import { terminalFontStack } from "../../../platform/fonts";
+import { loadTerminalFont, terminalFontStack, terminalLoadingFamily } from "../../../platform/fonts";
 import { AppText } from "../../../ui/AppText";
 import { registerPaste } from "./paste";
 import { noPending, onEvent, queueInput, reopen, settleInput, takeSerial, type PendingInput, type StreamAction, type StreamState } from "./stream";
@@ -58,7 +58,8 @@ function makeXterm(theme: { background: string; foreground: string; cursor: stri
   const term = new Terminal({
     scrollback: SCROLLBACK_LINES,
     allowProposedApi: true,
-    fontFamily: terminalFontStack,
+    // The bundled face comes once it has loaded (the view's effect): xterm measures on a change.
+    fontFamily: terminalLoadingFamily,
     theme,
   });
   const fit = new FitAddon();
@@ -149,6 +150,12 @@ export function TerminalView({ daemon, sessionId, active = true, daemonStatus = 
       fit.fit();
       if (state.connection === "live") handle?.resize(term.cols, term.rows);
     };
+    // Measured again with the bundled face, so the grid and the session's size follow its cells.
+    void loadTerminalFont().then(() => {
+      if (disposed || entry.disposed) return;
+      term.options.fontFamily = terminalFontStack;
+      sendSize();
+    });
     const run = (actions: StreamAction[]) => {
       for (const action of actions) {
         if (action.type === "write") {

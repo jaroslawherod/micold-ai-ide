@@ -52,7 +52,7 @@ else
   fi
   # A PR GitHub knows (the branch's open PR) may be missing from the ledger: list every PR not MERGED once.
   while IFS= read -r l; do
-    printf '%s\n' "${left[@]:-}" | grep -qxF -- "$l" || left+=("$l")
+    grep -qxF -- "$l" <<<"$(printf '%s\n' "${left[@]:-}")" || left+=("$l")
   done < <(jq -r '.prs[] | select(.state != "MERGED") | "PR #\(.number) is \(.state)"' <<<"$json")
   # Never VERIFIED unless run-status.sh itself reads done.
   if [ "$phase" = done ] && [ "$state" != done ] && [ "${#left[@]}" -eq 0 ]; then

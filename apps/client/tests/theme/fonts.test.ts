@@ -1,7 +1,22 @@
 import { buildTheme } from "../../src/theme/buildTheme";
-import { fontAssets, fontFamilies, iconFamily, monoFamily, sansFallbackStack, sansFamily, sansFamilyForWeight } from "../../src/platform/fonts";
+import { fontAssets, fontFamilies, iconFamily, monoFamily, sansFallbackStack, sansFamily, sansFamilyForWeight, loadTerminalFont, terminalFontStack } from "../../src/platform/fonts";
 
 describe("fonts", () => {
+  it("leads the terminal's font stack with the bundled monospace face (#3128)", () => {
+    const [first, ...rest] = terminalFontStack.split(",").map((f) => f.trim().replace(/^'|'$/g, ""));
+    expect(first).toBe(monoFamily);
+    expect(fontFamilies).toContain(first);
+    expect(rest).toEqual(["monospace"]);
+  });
+
+  it("waits for the terminal's face, and resolves when it fails to load (#3128)", async () => {
+    const load = jest.fn(() => Promise.reject(new Error("offline")));
+    Object.defineProperty(document, "fonts", { value: { load }, configurable: true });
+    await expect(loadTerminalFont()).resolves.toBeUndefined();
+    expect(load).toHaveBeenCalledWith(`1em ${monoFamily}`);
+    Reflect.deleteProperty(document, "fonts");
+  });
+
   it("registers Inter for text and Fira Mono for code", () => {
     expect(sansFamily).toMatch(/Inter/);
     expect(monoFamily).toMatch(/Fira ?Mono/i);

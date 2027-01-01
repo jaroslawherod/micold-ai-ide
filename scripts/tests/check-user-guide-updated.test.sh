@@ -93,7 +93,7 @@ run() {
     failures=$((failures + 1))
     return
   fi
-  if [ "$want_text" != "-" ] && ! printf '%s' "$out" | grep -qF -- "$want_text"; then
+  if [ "$want_text" != "-" ] && ! grep -qF -- "$want_text" <<<"$out"; then
     printf 'FAIL  %-52s want output ~ %s\n' "$name" "$want_text"
     printf '%s\n' "$out" | sed 's/^/        /'
     failures=$((failures + 1))
@@ -281,7 +281,7 @@ rm -rf "$d"
 cases=$((cases + 1))
 arity_out="$("$CHECK" 2>&1)"
 arity_exit=$?
-if [ "$arity_exit" = 2 ] && printf '%s' "$arity_out" | grep -qF usage; then
+if [ "$arity_exit" = 2 ] && grep -qF usage <<<"$arity_out"; then
   printf 'ok    %-52s exit=2\n' "no arguments"
 else
   printf 'FAIL  %-52s want exit=2 with usage, got exit=%s: %s\n' \

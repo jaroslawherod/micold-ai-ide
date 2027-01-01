@@ -40,7 +40,7 @@ output="$(cd "$d/repo" && env PATH="$d/bin" "$SCRIPT" bash -c 'echo built; exit 
 status=$?
 if [ "$status" -ne 3 ]; then
   fail "runs the command unlocked when flock is missing" "want exit 3 (the command's), got $status; output: $output"
-elif ! printf '%s' "$output" | grep -qx 'built'; then
+elif ! grep -qx 'built' <<<"$output"; then
   fail "runs the command unlocked when flock is missing" "want the command's output \`built\`, got: $output"
 else
   pass "runs the command unlocked when flock is missing"
