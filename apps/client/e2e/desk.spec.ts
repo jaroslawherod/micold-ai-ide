@@ -163,6 +163,36 @@ test.describe("wide", () => {
     expect(await page.evaluate(() => document.scrollingElement!.scrollTop)).toBe(0);
   });
 
+  test("the right column is resized by its edge, keeps the width, and a long question reflows", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await signInToDesk(page, TWO);
+    const column = page.getByTestId("desk-side-column");
+    const width = async () => Math.round((await column.boundingBox())!.width);
+    await expect.poll(width).toBe(340);
+    const handle = page.getByTestId("desk-side-resize");
+    const grab = async (by: number) => {
+      const box = (await handle.boundingBox())!;
+      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + by, y, { steps: 5 });
+      await page.mouse.up();
+    };
+    await grab(-200);
+    await expect.poll(width).toBe(540);
+    // The mock forgets the sign-in with the page; the browser keeps the width.
+    await signInToDesk(page, TWO);
+    await expect.poll(width).toBe(540);
+    await ask(page, "q1", { body: `${"a long question ".repeat(40)}${"unbroken".repeat(40)}` });
+    await handle.press("Home");
+    await expect.poll(width).toBe(280);
+    const side = page.getByTestId("desk-side");
+    await expect(side).toContainText("a long question");
+    expect(await side.evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
+    await handle.dblclick();
+    await expect.poll(width).toBe(340);
+  });
+
   test("All sessions opens a session from the tree, and returns to this window's coordinator", async ({ page, context }) => {
     await signInToDesk(page, TWO);
     await page.getByTestId("coordinator-row-beta").click();

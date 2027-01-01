@@ -1622,6 +1622,8 @@
   "desk.side": "Co czeka na ciebie, pracownicy i kolejka",
   "desk.side.show": "Pokaż boczną kolumnę",
   "desk.side.hide": "Ukryj boczną kolumnę",
+  "desk.side.resize": "Zmień szerokość bocznej kolumny (Enter lub dwuklik przywraca domyślną)",
+  "desk.side.reset": "Przywróć szerokość bocznej kolumny",
   "desk.asker.coordinator": "koordynator",
   "desk.question.own": "Odpowiedz własnymi słowami",
   "desk.question.seen": "Ukryj pytanie",

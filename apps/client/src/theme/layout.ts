@@ -28,10 +28,13 @@ export const PR_COLUMN_MIN_WIDTH = 180;
 export const WORKERS_TABLE_MIN_WIDTH = 800;
 
 /** The coordinator desk (#2989): the least width its pane keeps beside the drawer, the pane width from
- * which it has a right column, and that column's width. */
+ * which it has a right column, and that column's default width. */
 export const DESK_MIN_PANE = 360;
 export const DESK_SIDE_MIN_PANE = 800;
 export const DESK_SIDE_WIDTH = 340;
+/** The bounds of that column's width, which the user resizes from its default above. */
+export const DESK_SIDE_MIN_WIDTH = 280;
+export const DESK_SIDE_MAX_WIDTH = 720;
 /** The height the desk's chat needs for a line and the whole composer: under a waiting
  * item the item gives way first, down to its own least height. The notice of a turn that does not stop
  * and waiting messages add the heights below, their gap included (#3001). */

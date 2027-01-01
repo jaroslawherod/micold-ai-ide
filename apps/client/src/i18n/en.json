@@ -1622,6 +1622,8 @@
   "desk.side": "What needs you, workers and queue",
   "desk.side.show": "Show the side column",
   "desk.side.hide": "Hide the side column",
+  "desk.side.resize": "Resize the side column (Enter or double-click resets)",
+  "desk.side.reset": "Reset side column width",
   "desk.asker.coordinator": "coordinator",
   "desk.question.own": "Answer in your own words",
   "desk.question.seen": "Hide question",
