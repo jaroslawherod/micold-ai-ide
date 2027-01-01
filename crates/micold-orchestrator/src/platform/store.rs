@@ -399,9 +399,20 @@ impl Drop for StoreHandle {
         // Closing waits for the connections to finish, which blocks: only when no runtime is
         // current. Inside one, the connections drop with the pool, which is safe.
         if Handle::try_current().is_err() {
-            rt.block_on(self.pool.close());
+            rt.block_on(close_pool(&self.pool));
         }
         rt.shutdown_background();
+    }
+}
+
+/// `pool.close()`, and in a `test-env` build again until no connection is left: sqlx's close
+/// misses one that comes back to the pool while it waits for it. A test copies or compares the
+/// files right after the drop, and without syncs (#3417) that connection could still be writing.
+async fn close_pool(pool: &AnyPool) {
+    pool.close().await;
+    while cfg!(any(test, feature = "test-env")) && pool.size() > 0 {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        pool.close().await;
     }
 }
 

@@ -7,6 +7,7 @@
 #![cfg(target_os = "linux")]
 
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use micold_orchestrator::platform::store::StoreHandle;
 
@@ -46,4 +47,26 @@ fn a_temporary_store_asks_for_no_disk_sync() {
     drop(store);
 
     assert_eq!(SYNCS.load(Ordering::SeqCst), 0);
+}
+
+/// A drop that returns with a connection still open leaves the database in its WAL and removes the
+/// sidecar files later, under a test that is copying them. sqlx's close misses a connection that
+/// comes back to the pool while it waits for it.
+#[test]
+fn a_dropped_temporary_store_has_closed_every_connection() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = StoreHandle::open_sqlite(tmp.path()).unwrap();
+    let pool = store.pool().clone();
+    store
+        .block_on(async {
+            let conn = pool.acquire().await.unwrap();
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                drop(conn);
+            });
+        })
+        .unwrap();
+    drop(store);
+
+    assert_eq!(pool.size(), 0);
 }
