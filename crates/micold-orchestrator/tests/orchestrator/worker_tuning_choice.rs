@@ -142,6 +142,8 @@ async fn a_new_prompt_does_not_change_the_model_past_the_project() {
     let refused = prompt(json!({"model": "haiku"})).await.unwrap_err();
     assert_eq!(refused.code, "project_value", "{refused:?}");
     prompt(json!({})).await.unwrap();
+    // A model named while that turn runs waits for its end and answers Ok.
+    until("its turn ended", async || !stand.in_turn(&row)).await;
     let args = json!({ "unit": row.unit });
     let read = stand.call(&office, "get_worker_diagnostics", args).await;
     let read = read.unwrap();
