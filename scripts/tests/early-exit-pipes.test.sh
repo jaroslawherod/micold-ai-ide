@@ -48,10 +48,10 @@ check "the release gate finds a success listed before many other runs" gate_gree
 # The plan selector: a name that is no suite file, before many that are, selects every suite.
 plan="$(long 's%g.test.sh' | jq -Rnc '{full: false, rust: {crates: []}, client: {jest: [], e2e: []}, shell: (["../x"] + [inputs])}')"
 printf '%s' "$plan" >"$work/plan.json"
-# The plan is over the size of one environment variable, so the selector reads it through a shell that sets it.
+# The plan is over the size of one environment variable, so a shell that does not export it sets it (CI exports PLAN).
 all_suites() {
   local out
-  out="$(bash -c 'PLAN="$(cat "$1")"; set -- shell-suites; . "$0"' "$ROOT/scripts/ci/ci-plan-select.sh" "$work/plan.json")"
+  out="$(bash -c 'unset PLAN; PLAN="$(cat "$1")"; set -- shell-suites; . "$0"' "$ROOT/scripts/ci/ci-plan-select.sh" "$work/plan.json")"
   grep -qx 'scripts/tests/early-exit-pipes.test.sh' <<<"$out"
 }
 check "a doubtful suite name listed before many others selects every suite" all_suites
