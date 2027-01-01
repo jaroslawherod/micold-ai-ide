@@ -12,6 +12,9 @@ Mutants run on demand (label `run-mutants` or `full-ci`) and nightly on `main`, 
 `mutants-survivor` issue. The switches `GUARDRAIL_COVERAGE_BLOCK` and `GUARDRAIL_MUTANTS_BLOCK` are at the top
 of `.github/workflows/ci.yml`.
 
+The mutation run builds the dependencies at `opt-level = 2`: the orchestrator's tests are CPU-bound,
+mostly in them, and run once for the baseline and again for each mutant, inside CI's 40-minute budget.
+
 Locally (needs `cargo install cargo-llvm-cov cargo-mutants --locked`):
 
 ```sh

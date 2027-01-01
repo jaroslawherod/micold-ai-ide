@@ -4,6 +4,9 @@
 # The baseline: cargo-mutants' scratch copy must keep .git, or micold-core's tests that run
 # `git check-attr` fail the unmutated baseline (exit 4).
 #
+# The dependencies: cargo-mutants builds and tests with them optimised, or a shard with the
+# orchestrator's tests has no budget left for its mutants.
+#
 # The time budget: a run cut off by CI's job limit reports nothing, so MUTANTS_BUDGET ends it first
 # and the script reports what was tested. cargo is stubbed.
 set -uo pipefail
@@ -19,6 +22,8 @@ check() { # <what> <command...>
 }
 
 check "passes --copy-vcs true" grep -q -- '--copy-vcs true' "$SCRIPT"
+# Unoptimised dependencies made the orchestrator's tests use most of the budget (#3424).
+check "optimises dependencies" grep -qF -- "--cargo-arg='--config=profile.dev.package.\"*\".opt-level=2'" "$SCRIPT"
 
 mkdir "$tmp/bin"
 cat >"$tmp/bin/cargo" <<'STUB'
