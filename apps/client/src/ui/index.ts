@@ -17,6 +17,7 @@ export { AppTextField, type AppTextFieldProps } from "./AppTextField";
 export { CutText, type CutTextProps } from "./CutText";
 export { EmptyState, type EmptyStateProps } from "./EmptyState";
 export { ReadNote, type ReadNoteProps } from "./ReadNote";
+export { SettingOrigin, type OriginLink, type SettingOriginProps } from "./SettingOrigin";
 export { ShareBar, type ShareBarProps } from "./ShareBar";
 export { SwitchRow, type SwitchRowProps } from "./SwitchRow";
 export { StateIndicator } from "./StateIndicator";

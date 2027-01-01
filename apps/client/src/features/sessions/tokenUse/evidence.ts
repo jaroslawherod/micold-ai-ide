@@ -1,6 +1,7 @@
 // Where the largest case of a suggestion stands on the page (#3141, contracts/ui.md 4): the row of the
 // list that names it, or the list where the row is not among those kept.
 import type { SuggestionRow, TokenUseView } from "@micold/protocol";
+import { scrollToTestID } from "../../../platform/scrollTo";
 
 export const evidenceRow = (list: string, at: number) => `token-use-${list}-row-${at}`;
 
@@ -27,7 +28,4 @@ export function evidenceTarget(view: TokenUseView, { rule, evidence }: Suggestio
   }
 }
 
-type Page = { querySelector(selector: string): { scrollIntoView?(options: object): void } | null };
-
-/** The DOM's own, which React Native's types do not name. */
-export const showEvidence = (testID: string) => (globalThis as unknown as { document?: Page }).document?.querySelector(`[data-testid="${testID}"]`)?.scrollIntoView?.({ block: "center" });
+export const showEvidence = (testID: string) => scrollToTestID(testID);

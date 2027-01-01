@@ -412,7 +412,7 @@ for (const [width, height] of [[375, 667], [390, 844], [600, 844]] as const)
     await expect(area).toHaveCount(0);
   });
 
-// #2811 on the desk: FR-002, FR-005, FR-008. The edit dialog's pickers stay in reach on a phone.
+// #2811 on the desk: FR-002, FR-005, FR-008. The settings view's pickers stay in reach on a phone.
 for (const [width, height] of [[375, 667], [1440, 900]] as const)
   test(`the details panel and the settings view say what the coordinator and new workers run on, at ${width}x${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
@@ -428,17 +428,13 @@ for (const [width, height] of [[375, 667], [1440, 900]] as const)
     };
     await withDetails(page, () => expect(own).toBeInViewport({ ratio: 1 }));
     await withCoordinatorSettings(page, () => workers("Default", "Default"));
-    await page.getByTestId("desk-menu").click();
-    await page.getByTestId("coordinator-edit").click();
-    for (const [picker, value] of [["model", "opus"], ["effort", "high"]] as const) {
-      await page.getByTestId(`coordinator-worker-choices-${picker}`).click();
-      await page.getByTestId(`coordinator-worker-choices-${picker}-${value}`).click();
-    }
-    await expect(page.getByTestId("new-coordinator-submit")).toBeInViewport({ ratio: 1 });
-    expect(await fits(page)).toBe(true);
-    await page.getByTestId("new-coordinator-submit").click();
-    await expect(page.getByTestId("new-coordinator-dialog")).toHaveCount(0);
-    await withCoordinatorSettings(page, () => workers("Opus", "High"));
+    await withCoordinatorSettings(page, async () => {
+      for (const [picker, value] of [["model", "opus"], ["effort", "high"]] as const) {
+        await page.getByTestId(`coordinator-settings-worker-${picker}`).click();
+        await page.getByTestId(`coordinator-settings-worker-${picker}-${value}`).click();
+      }
+      await workers("Opus", "High");
+    });
     expect(await fits(page)).toBe(true);
     await page.screenshot({ path: `e2e/screenshots-out/desk-choices-${width}.png` });
   });
