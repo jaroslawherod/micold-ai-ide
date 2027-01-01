@@ -32,22 +32,28 @@ case "$1" in
     ;;
   kind)
     kind delete cluster >/dev/null 2>&1 || :
-    if ! kind create cluster --config "$here/kind.yaml" --image "$NODE_IMAGE" --wait 240s --retain >/tmp/kind.log 2>&1; then
+    cp "$here/kind.yaml" /tmp/kind.yaml
+    # Podman and kind share this filesystem, so the node gets the wrapper as it is created.
+    if [ "${INNER_SYS:-1}" = 1 ]; then
+      install -m 755 "$here/runc-sys.sh" /tmp/runc-sys
+      cat >>/tmp/kind.yaml <<YAML
+nodes:
+  - role: control-plane
+    extraMounts:
+      - hostPath: /tmp/runc-sys
+        containerPath: /usr/local/bin/runc-sys
+containerdConfigPatches:
+  - |-
+    [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runc.options]
+      BinaryName = "/usr/local/bin/runc-sys"
+YAML
+    fi
+    if ! kind create cluster --config /tmp/kind.yaml --image "$NODE_IMAGE" --wait 240s --retain >/tmp/kind.log 2>&1; then
       grep -vE 'round_trippers|^k8s.io|^github.com|^runtime\.|^main\.|^\s' /tmp/kind.log | tail -n 25
       kind_why
       exit 1
     fi
     cat /tmp/kind.log
-    # A privileged pod of the inner cluster (kube-proxy first) asks for a new writable sysfs, which
-    # the kernel refuses here: the inner containerd's runtime binds the node's /sys instead.
-    if [ "${INNER_SYS:-1}" = 1 ]; then
-      podman exec -i kind-control-plane sh -c 'cat >/usr/local/bin/runc-sys && chmod 755 /usr/local/bin/runc-sys' <"$here/runc-sys.sh"
-      podman exec kind-control-plane sh -ec '
-        f=/etc/containerd/config.toml
-        sed -i "s#^\( *\)SystemdCgroup *=.*#&\n\1BinaryName = \"/usr/local/bin/runc-sys\"#" "$f"
-        grep -q runc-sys "$f"
-        systemctl restart containerd'
-    fi
     kubectl wait --for=condition=Ready node --all --timeout=120s
     for _ in $(seq 1 30); do
       kubectl run probe --image=registry.k8s.io/pause:3.10 --restart=Never && break
