@@ -57,4 +57,22 @@ check "a superseded package leaves the cache" "$(ls "$dir/debs")" "new_2_amd64.d
 PLAYWRIGHT_APT_CONF_DIR="$dir/missing" PLAYWRIGHT_DEB_CACHE="$dir/debs" PLAYWRIGHT_INSTALL_CMD="$dir/apt" scripts/ci/playwright-install.sh webkit 2>/dev/null && rc=0 || rc=$?
 check "a broken cache does not fail the install" "$rc" 0
 
+# Every CI job that installs a browser takes its system packages from the cache, not from the mirror
+# (#3368: the desk's row; #3411: client e2e real). `client-e2e` saves that cache on main; the others restore it.
+jobs="$(awk '/^jobs:/ { on = 1; next } on && /^  [A-Za-z0-9_-]+:$/ { job = substr($1, 1, length($1) - 1); next }
+  on && !/^ *#/ && /playwright-install\.sh / { print job }' .github/workflows/ci.yml | sort -u)"
+job_text() { awk -v head="  $1:" '$0 == head { on = 1; next } on && /^  [A-Za-z0-9_-]+:$/ { exit } on' .github/workflows/ci.yml; }
+# The restore step's <field>, with the matrix browser read as chromium.
+restore_field() { sed -n '/actions\/cache\/restore@/,/run:/ s/^ *'"$1"': //p' <<<"$2" | sed 's/\${{ matrix\.browser }}/chromium/'; }
+web="$(job_text client-e2e)"
+check "the browser-installing jobs are found" "$(grep -cx -e client-e2e -e client-e2e-real -e kube-prod-e2e <<<"$jobs")" 3
+for job in $jobs; do
+  text="$(job_text "$job")"
+  for field in path key restore-keys; do
+    want="$(restore_field "$field" "$web")"
+    check "$job restores the package cache: $field" "$(restore_field "$field" "$text")" "${want:-a value in client-e2e}"
+  done
+  check "$job's install uses the package cache" "$(grep -c 'PLAYWRIGHT_DEB_CACHE: /home/runner/.cache/apt-debs$' <<<"$text")" 1
+done
+
 exit "$failures"

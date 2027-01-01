@@ -624,7 +624,19 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-chromium-${{ hashFiles('pnpm-lock.yaml') }}
+      # #3411: the browser's system packages from the cache `client-e2e (chromium)` saves on main (#3202),
+      # so a slow Ubuntu mirror has little or nothing to deliver. Restored only: that job keeps it.
+      - name: Runner image, for the package cache key
+        id: image
+        run: echo "id=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-debs
+          key: apt-debs-chromium-${{ steps.image.outputs.id }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: apt-debs-chromium-
       - name: Playwright browsers
+        env:
+          PLAYWRIGHT_DEB_CACHE: /home/runner/.cache/apt-debs
         run: scripts/ci/playwright-install.sh chromium
       - name: Web export for the browser
         run: pnpm --filter @micold/client web:export:e2e
