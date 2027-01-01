@@ -275,3 +275,23 @@ for (const [name, width] of [["wide", 1280], ["phone", 390]] as const) {
     await expect(link).toBeVisible();
   });
 }
+
+test("a long on-hold reason stays inside its card", async ({ page }) => {
+  await open(page);
+  const long = `Rename ${"every_caller_of_the_old_name_".repeat(4)} and then update the guide and the changelog`;
+  await pushChange(page, boardTask("b", "todo", 0, { title: long, holds_slot: false }));
+  await pushChange(page, boardTask("c", "plan", 0, { hold: { by: { kind: "coordinator" }, since: 1_700_000_000, for_task: "b", stopping: false }, holds_slot: false }));
+  // The narrowest columns the board draws.
+  for (const width of [1000, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    if (width < 600) {
+      await openDeskPart(page, "kanban");
+      await page.getByRole("radio", { name: /^Plan/ }).click();
+    }
+    const card = (await page.getByTestId("task-c").boundingBox())!;
+    const line = (await page.getByTestId("task-hold-mark-c").boundingBox())!;
+    expect(line.x).toBeGreaterThanOrEqual(card.x);
+    expect(line.x + line.width).toBeLessThanOrEqual(card.x + card.width);
+    expect(await page.getByTestId("task-c").evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
+  }
+});
