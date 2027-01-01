@@ -1,10 +1,12 @@
 # A container engine in worker pods (research)
 
 Goal: a worker can create and use a [kind](https://kind.sigs.k8s.io/) cluster, which the gateway trial
-(#3018) needs. Research of 2027-01-01; nothing here is implemented or was run.
+(#3018) needs. Research of 2027-01-01; nothing is in the product yet. The [proof](#proof-3479) of the
+same day ran it by hand-made pods and **does not trigger the stop rule**: kind works with a user
+namespace, no `privileged` container and no host mount.
 
 Marks: **[doc]** stated by the linked primary source, **[read]** read in the linked source code,
-**[unverified]** our inference, to be proven by #3479.
+**[unverified]** our inference, **[proven]** seen in the proof.
 
 ## Today
 
@@ -20,12 +22,67 @@ root inside that namespace. Never `privileged: true`. The agent container keeps 
 and drives podman over a Unix socket in a shared `emptyDir` (`CONTAINER_HOST`). Off unless the
 administrator allows it for a template **and** a person switches it on for the project.
 
-Start with #3479: no primary source shows kind working this way. If it needs `privileged: true`, no
-user namespace or a writable host mount, stop and ask the owner.
+No primary source shows kind working this way; the [proof](#proof-3479) does. If a later change needs
+`privileged: true`, no user namespace or a writable host mount, stop and ask the owner.
 
 The closest proven recipe is [Usernetes in Kubernetes][u7s] **[doc]**: Kubernetes nodes as pods with
 `hostUsers: false`, all capabilities, unmasked `/proc`, unconfined seccomp and AppArmor, writable
 cgroups, tested in CI on k3s. It is not kind and uses no podman.
+
+## Proof (#3479)
+
+`scripts/engine-proof/engine-proof.sh` creates the pod in the current kubectl context, runs
+`kind create cluster` from an agent container with today's worker security context, and fails unless the
+inner node, a probe pod and every system pod are Ready. `--without SETTING` removes one setting,
+`--ablate` all of them in turn, `--minimize-caps` searches the capability list. The manually started
+workflow `engine-proof.yml` runs it on a k3s node installed on a GitHub-hosted runner.
+
+### Node prerequisites
+
+- containerd 2.1 or later with a runtime handler that has `cgroup_writable = true` and
+  `SystemdCgroup = true`, and a RuntimeClass `engine` for it (see the workflow).
+- The proof's node also had the modules `overlay br_netfilter nf_tables ip_tables ip6_tables
+  iptable_nat ip6table_nat` loaded and `fs.inotify.max_user_watches=524288`,
+  `max_user_instances=512`.
+
+### Versions
+
+| Component | Version |
+|---|---|
+| Kubernetes (node) | v1.37.4+k3s1 |
+| containerd | 2.3.8-k3s1 |
+| runc | 1.6.0 |
+| Kernel | 7.0.0-1020-azure, Ubuntu 24.04.5 |
+| podman | 5.8.9 (service and remote client) |
+| kind | 0.33.0, node image v1.37.0 (containerd 2.3.4) |
+
+### Settings
+
+SETTINGS_TABLE
+
+### `/sys`, remote podman, cgroups
+
+- The node provides nothing for `/sys`, and no `hostPath` is used. The pod's `/sys` is read-only and
+  the sidecar cannot remount it, so the kernel refuses every new writable sysfs. Two workarounds are
+  needed **[proven]**: `containers.conf` binds the sidecar's `/sys` into its containers (`sys.conf`),
+  and an OCI runtime wrapper inside the kind node does the same for inner pods (`runc-sys.sh`).
+  Without the second, `kube-proxy` never starts: the API server and a probe pod run, Services do not.
+- Inner pods therefore see a read-only `/sys` of the sidecar's network namespace. An inner workload
+  that writes `/sys` or reads its own interfaces there would not work.
+- kind worked through a remote podman (`CONTAINER_HOST`) from the agent container. The wrapper is
+  installed with `podman exec` after `kind create cluster`, so the product needs the same step (or a
+  node image that ships it).
+- Rootful podman in the user namespace is the choice. Rootless needs `/dev/fuse` and `/dev/net/tun`.
+- **The agent container can create cgroups** once the pod has writable cgroups: its `/sys/fs/cgroup`
+  belongs to UID 65532. The pod's limits still hold.
+
+### Resources of one single-node cluster
+
+| | |
+|---|---|
+| Memory, sidecar cgroup | 2.7 GiB peak with page cache, about 0.6 GiB anonymous |
+| CPU | about 45 CPU-seconds to create, 60 to 90 millicores idle |
+| Disk, `/var/lib/containers` | 3.0 GB |
 
 ## Findings
 

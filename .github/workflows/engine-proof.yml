@@ -5,8 +5,6 @@ name: Engine proof
 
 on:
   workflow_dispatch: {}
-  push:
-    branches: [task-ec82eb70] # temporary, removed before the pull request
 
 permissions:
   contents: read
