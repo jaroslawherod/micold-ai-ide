@@ -452,9 +452,6 @@ pub(crate) fn mapping_changed(outcome: RowUpdate, new: Option<&str>) -> Result<b
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write;
-    use std::sync::Mutex;
-
     use super::*;
     use crate::access::audit_store::SqlAuditStore;
     use crate::workspaces::projects_store::{RowChange, SqlProjectStore};
@@ -473,57 +470,38 @@ mod tests {
         }
     }
 
-    /// Every log line, at every level.
-    #[derive(Clone, Default)]
-    struct Captured(Arc<Mutex<Vec<u8>>>);
-
-    impl Write for Captured {
-        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(buf);
-            Ok(buf.len())
-        }
-
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
     #[test]
     fn no_log_line_carries_a_value() {
-        let captured = Captured::default();
-        let sink = captured.clone();
-        let subscriber = tracing_subscriber::fmt()
-            .with_max_level(tracing::Level::TRACE)
-            .with_writer(move || sink.clone())
-            .finish();
+        // Every log line, at every level.
+        let captured = crate::fleet::test_log::Log::default();
         let tmp = tempfile::tempdir().unwrap();
         let values = ["github_pat_LOGA", "github_pat_LOGB", "github_pat_LOGC"];
-        tracing::subscriber::with_default(subscriber, || {
-            let db = StoreHandle::open_sqlite(tmp.path()).unwrap();
-            let service = TokenService::open(Arc::clone(&db), tmp.path(), Arc::new(Wall)).unwrap();
-            let rows = service
-                .add("t", "a", &SecretText::new(values[0]), Some("acme"))
-                .unwrap();
-            let id = rows[0].id.clone();
-            let failed = service.add("t", "a", &SecretText::new(values[1]), None);
-            assert_eq!(failed.unwrap_err(), TokenFailure::Duplicate);
-            let bad = service.add("t", "b", &SecretText::new("x y"), None);
-            assert_eq!(
-                bad.unwrap_err(),
-                TokenFailure::Refused(TokenRefusal::InvalidToken)
-            );
-            service
-                .replace("t", &id, &SecretText::new(values[2]), None)
-                .unwrap();
-            // Mapping is the project domain's step: it spans the two.
-            let log = Arc::new(AuditLog::open(Arc::clone(&db), Arc::new(Wall)));
-            let service = Arc::new(service);
-            ProjectService::open(db, tmp.path(), Arc::clone(&service), log)
-                .map("t", "remote:github.com/a/b", Some(&id))
-                .unwrap();
-            service.remove("t", &id, true).unwrap();
-        });
-        let text = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
+        let guard = captured.capture_at(tracing::Level::TRACE);
+        let db = StoreHandle::open_sqlite(tmp.path()).unwrap();
+        let service = TokenService::open(Arc::clone(&db), tmp.path(), Arc::new(Wall)).unwrap();
+        let rows = service
+            .add("t", "a", &SecretText::new(values[0]), Some("acme"))
+            .unwrap();
+        let id = rows[0].id.clone();
+        let failed = service.add("t", "a", &SecretText::new(values[1]), None);
+        assert_eq!(failed.unwrap_err(), TokenFailure::Duplicate);
+        let bad = service.add("t", "b", &SecretText::new("x y"), None);
+        assert_eq!(
+            bad.unwrap_err(),
+            TokenFailure::Refused(TokenRefusal::InvalidToken)
+        );
+        service
+            .replace("t", &id, &SecretText::new(values[2]), None)
+            .unwrap();
+        // Mapping is the project domain's step: it spans the two.
+        let log = Arc::new(AuditLog::open(Arc::clone(&db), Arc::new(Wall)));
+        let service = Arc::new(service);
+        ProjectService::open(db, tmp.path(), Arc::clone(&service), log)
+            .map("t", "remote:github.com/a/b", Some(&id))
+            .unwrap();
+        service.remove("t", &id, true).unwrap();
+        drop(guard);
+        let text = captured.text();
         for value in values {
             assert!(!text.contains(value), "a log line holds a value");
         }
