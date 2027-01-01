@@ -1526,7 +1526,7 @@ impl crate::coordination::service::CoordinationService {
         if coordinator.is_some_and(|only| !known.iter().any(|k| k == only)) {
             return Err(refusal("not_found", "no such coordinator"));
         }
-        // A removed coordinator's rows go with it (contracts/client-api.md, *Feed*).
+        // A removed coordinator's tasks stay: its projects' boards show them (#3031).
         let (loaded, sessions) = self.board_read()?;
         let pods = self.worker_pods.list().map_err(internal)?;
         let mut short = self.steps.short().map_err(internal)?;

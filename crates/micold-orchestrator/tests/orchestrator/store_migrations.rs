@@ -878,6 +878,50 @@ fn every_shipped_version_upgrades_to_the_newest_with_its_data_intact() {
     }
 }
 
+/// #3032: upgrading a version 57 database frees the name of every removed coordinator, and of no
+/// other.
+#[test]
+fn the_removed_name_migration_frees_the_names_of_removed_coordinators() {
+    for dialect in ["sqlite", "postgres"] {
+        let target = match dialect {
+            "sqlite" => Target::sqlite(),
+            _ => match Target::postgres() {
+                Some(target) => target,
+                None => continue,
+            },
+        };
+        let before = migration_names(dialect)
+            .iter()
+            .position(|n| n.starts_with("0059_"))
+            .unwrap();
+        target
+            .run_migrations(migration_dir(dialect, before, &[]).path())
+            .unwrap();
+        for (id, name, state) in [("c1", "gone", "removed"), ("c2", "kept", "running")] {
+            target.execute(&format!(
+                "INSERT INTO coordinators (tenant_id, id, name, created_at) \
+                 VALUES ('default','{id}','{name}',1); \
+                 INSERT INTO coordinator_runtime (tenant_id, coordinator_id, placement, state, \
+                 attempts, series_started_at, updated_at) VALUES \
+                 ('default','{id}','none','{state}',0,1,7);"
+            ));
+        }
+        drop(target.open().unwrap());
+
+        let removed = "SELECT count(*) FROM coordinators WHERE removed_at IS NOT NULL";
+        assert_eq!(target.int(removed), 1, "{dialect}");
+        target.execute(
+            "INSERT INTO coordinators (tenant_id, id, name, created_at) \
+             VALUES ('default','c3','gone',8);",
+        );
+        assert_eq!(
+            target.int("SELECT removed_at FROM coordinators WHERE id = 'c1'"),
+            7,
+            "{dialect}"
+        );
+    }
+}
+
 /// #1729 (research R10): upgrading a version 2 database gives every existing enrollment, pending
 /// ones included, its own non-null `token_id`, and leaves the rest of the row as it was.
 #[test]
