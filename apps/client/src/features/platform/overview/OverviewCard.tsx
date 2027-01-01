@@ -60,7 +60,7 @@ export function OverviewCard({ row, stale, width, place, onLayout, sessions = ro
       role="group"
       accessibilityLabel={t("overview.card", { project: project.name, name: locationTitle(location, t), sessions: row.sessions.length })}
       onLayout={onLayout}
-      style={[{ width, borderRadius: shape.medium, borderWidth: 1, borderColor: theme.colors.outlineVariant, backgroundColor: theme.extraColors.surfaceContainerLow, opacity: stale ? 0.6 : 1 }, place]}
+      style={[{ width, borderRadius: shape.medium, borderWidth: 1, borderColor: theme.colors.outlineVariant, backgroundColor: theme.extraColors.surfaceContainerLow }, place]}
     >
       <Pressable
         testID="overview-card-open"

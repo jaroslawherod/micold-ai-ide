@@ -45,7 +45,7 @@ out="$(env "${set_all[@]}" bash -c '. "$1"; env' _ "$runner")"
 ok "sourced, it only removes them" 'grep -qx CI=kept <<<"$out" && ! grep -q micold-marker <<<"$out"'
 
 ok "cargo runs test executables through it" \
-  'grep -A2 -F "[target.'"'"'cfg(unix)'"'"']" "$root/.cargo/config.toml" | grep -qx "runner = \[\"scripts/dev/test-env.sh\"\]"'
+  'grep -qx "runner = \[\"scripts/dev/test-env.sh\"\]" < <(grep -A2 -F "[target.'"'"'cfg(unix)'"'"']" "$root/.cargo/config.toml")'
 ok "the root-container runner removes them too" 'grep -q "test-env.sh" "$root/scripts/dev/run-unprivileged.sh"'
 step="$(awk '/- name: Test \(selected crates, with coverage\)/{f=1;next} f&&/- name:/{exit} f' "$root/.github/workflows/ci.yml")"
 for v in GH_TOKEN GITHUB_TOKEN GH_HOST GIT_ASKPASS GIT_SSH_COMMAND GIT_AUTHOR_NAME MICOLD_GIT_IDENTITY_MISSING GIT_CONFIG_COUNT MICOLD_DAEMON_CONFIG MICOLD_TASK_SOCK; do

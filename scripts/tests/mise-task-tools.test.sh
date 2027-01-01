@@ -14,7 +14,7 @@ while IFS=$'\t' read -r task script; do
   tline="$(awk -v t="[tasks.$task]" '$0==t{f=1;next} /^\[/{f=0} f && /^tools *=/' "$MISE")"
   for tool in $tools_list; do
     # an invocation: the tool at the start of a command, after ; & | ( { ! ` or $(, not in a comment
-    if grep -v '^[[:space:]]*#' "$ROOT/$script" | grep -qE "(^|[;&|({!\`]|\\\$\()[[:space:]]*(! +)?$tool( |\$)"; then
+    if grep -qE "(^|[;&|({!\`]|\\\$\()[[:space:]]*(! +)?$tool( |\$)" < <(grep -v '^[[:space:]]*#' "$ROOT/$script"); then
       if grep -qE "[{ ,/\"]$tool\"? *=" <<<"$tline"; then echo "ok: $task declares $tool"
       else echo "FAIL: task $task runs $tool (in $script) but its tools line does not fetch it"; fail=1; fi
     fi

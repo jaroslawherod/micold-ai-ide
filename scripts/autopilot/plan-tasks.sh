@@ -124,7 +124,7 @@ if [ "$apply" -eq 1 ]; then
     echo "<!-- plan:tasks:start -->"
     while read -r id n; do
       [ "$n" != 0 ] || continue
-      line=$(grep -E "#$n( |$)" <<<"$old" | head -n1)
+      line=$(grep -E "#$n( |$)" <<<"$old" | sed -n 1p)
       [ -n "$line" ] || line="- [ ] #$n $id $(jq -r --arg id "$id" '.milestones[] | select(.id == $id) | .title' <<<"$j")"
       echo "$line"
     done <"$tmp/nums"

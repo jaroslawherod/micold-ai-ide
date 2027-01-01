@@ -35,7 +35,7 @@ if render s "${S[@]}"; then
   # The subtable ordering: the keys of [auth] precede the providers' subtables.
   cfg="$(awk '/daemon.toml: \|/{p=1} p' "$f")"
   order="$(printf '%s\n' "$cfg" | grep -nE '^ *(signing_key_file|bootstrap_code_file|\[auth\.providers\.github\]|\[link_listener\])' | sed 's/^\([0-9]*\): */\1 /')"
-  line() { printf '%s\n' "$order" | grep -F -- "$1" | head -1 | cut -d' ' -f1; }
+  line() { printf '%s\n' "$order" | grep -F -- "$1" | sed -n 1p | cut -d' ' -f1; }
   sk="$(line signing_key_file)"; bc="$(line bootstrap_code_file)"; pr="$(line '[auth.providers.github]')"; ll="$(line '[link_listener]')"
   if [ -n "$sk" ] && [ -n "$bc" ] && [ -n "$pr" ] && [ "$sk" -lt "$pr" ] && [ "$bc" -lt "$pr" ]; then
     ok "signing_key_file and bootstrap_code_file render before the provider subtables"

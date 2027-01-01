@@ -132,7 +132,7 @@ else
       for n in $open_prs; do
         line="$("$pr_state_helper" "$n" 2>/dev/null)"; rc=$?
         if [ "$rc" -eq 1 ] || grep -qE '(^| )STUCK( |$)' <<<"$line"; then state=stuck; underlying=waiting-ci; fi
-        d="$(sed -n 's/.* DWELL \([0-9][0-9]*\).*/\1/p' <<<"$line" | head -1)"
+        d="$(sed -n 's/.* DWELL \([0-9][0-9]*\).*/\1/p' <<<"$line" | sed -n 1p)"
         [ -n "$d" ] && { [ -z "$maxdwell" ] || [ "$d" -gt "$maxdwell" ]; } && maxdwell="$d"
       done
     fi

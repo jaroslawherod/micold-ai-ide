@@ -73,14 +73,36 @@ found="$(scan)"
 [ -z "$found" ] || printf '%s\n' "$found" >&2
 check "no end-to-end or CI script pipes into a reader that leaves early" [ -z "$found" ]
 
-# bash writes a builtin's output a line at a time, so a reader that left at an early line breaks the pipe even for a
-# few lines: the test suites and autopilot scripts feed `grep -q` a here-string.
-printed() {
-  git -C "$ROOT" grep -nE '(^|[^[:alnum:]_])(printf|echo) [^|]*\|[[:space:]]*grep[[:space:]]+(-[A-Za-z]+[[:space:]]+)*(-[A-Za-z]*q|--quiet)' \
-    -- scripts/tests scripts/autopilot ':!scripts/tests/early-exit-pipes.test.sh'
+# The test suites and autopilot scripts (#3452) are held to more: no pipe at all into `grep -q`/`-m`/`-l`, `head` or
+# an `awk` that exits, so that no line has to be judged. Give grep the output as `< <(cmd)`; for the first lines use
+# `sed -n 1p` or `sed -n 1,5p`, which read all of their input.
+leaves='(^|[^|])\|&?[[:space:]]*(grep[[:space:]]+(-[A-Za-z0-9]+[[:space:]]+([0-9]+[[:space:]]+)?)*(-[A-Za-z0-9]*[qml][A-Za-z0-9]*|--quiet|--max-count|--files-with)|head([^A-Za-z0-9_-]|$)|awk[^|]*[^A-Za-z_]exit([^A-Za-z_]|$))'
+piped() { # <file>...
+  local f
+  for f in "$@"; do
+    LEAVES="$leaves" awk -v f="${f#"$ROOT/"}" '
+      /^[[:space:]]*#/ { next }
+      { line = line $0 }
+      /(^|[^|])\|&?[[:space:]]*\\?$/ { sub(/\\$/, "", line); next }
+      { if (line ~ ENVIRON["LEAVES"]) print f ":" FNR ": " line
+        line = "" }' "$f"
+  done
 }
-found="$(printed)"
+# The samples are assembled so that this file holds none of the forms.
+p='|'
+for reader in 'grep -q x' 'grep -Fxq x' 'grep -A3 -i -q x' 'grep -m1 x' 'grep -m 1 x' 'grep --quiet x' 'grep -l x' \
+  'head' 'head -1' 'head -n 5' 'head -c 300' "awk '{ exit }'"; do
+  printf 'cmd %s %s\n' "$p" "$reader" >"$work/sample.sh"
+  check "the scan refuses a pipe into $reader" [ -n "$(piped "$work/sample.sh")" ]
+done
+printf 'cmd %s\n  grep -q x\n' "$p" >"$work/sample.sh"
+check "the scan refuses a pipe continued on the next line" [ -n "$(piped "$work/sample.sh")" ]
+printf 'grep -q x < <(cmd)\ncmd %s grep x\ncmd %s sed -n 1p\ntrue %s%s grep -q x f\n' "$p" "$p" "$p" "$p" >"$work/sample.sh"
+check "the scan accepts readers that take all of their input" [ -z "$(piped "$work/sample.sh")" ]
+
+mapfile -t suites < <(git -C "$ROOT" ls-files -- 'scripts/tests/*.sh' 'scripts/autopilot/*.sh' ':!scripts/tests/early-exit-pipes.test.sh')
+found="$(piped "${suites[@]/#/$ROOT/}")"
 [ -z "$found" ] || printf '%s\n' "$found" >&2
-check "no test or autopilot script prints into a grep that leaves early" [ -z "$found" ]
+check "no test or autopilot script pipes into a reader that leaves early" [ -z "$found" ]
 
 [ "$failures" -eq 0 ] || { echo "$failures failed" >&2; exit 1; }

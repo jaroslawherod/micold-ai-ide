@@ -33,14 +33,14 @@ done
 
 # nested faults carry their path
 ok "nested enum path" "$(sed 's/^\( *\)status: run$/\1status: bogus/' "$tmp/ledger.yml" | "$S" validate ledger - | cut -d: -f1)" "invalid tasks[0].gates[0].status"
-ok "gate run needs a result" "$("$S" validate gates "$FX/gates-no-result.yml" | head -1)" "invalid gates[0].result: missing"
+ok "gate run needs a result" "$("$S" validate gates "$FX/gates-no-result.yml" | sed -n 1p)" "invalid gates[0].result: missing"
 ok "gate excluded needs a reason" "$("$S" validate gates "$FX/gates-excluded-ok.yml")" "valid gates"
-ok "done: a bad sha" "$("$S" validate done "$FX/done-bad-sha.yml" | head -1)" "invalid prs[0].sha: expected a hex commit SHA (7 to 40)"
-ok "done: an unknown field" "$(sed 's/^unit:/typo: 1\nunit:/' "$tmp/done.yml" | "$S" validate done - | head -1)" "invalid typo: unknown field"
+ok "done: a bad sha" "$("$S" validate done "$FX/done-bad-sha.yml" | sed -n 1p)" "invalid prs[0].sha: expected a hex commit SHA (7 to 40)"
+ok "done: an unknown field" "$(sed 's/^unit:/typo: 1\nunit:/' "$tmp/done.yml" | "$S" validate done - | sed -n 1p)" "invalid typo: unknown field"
 ok "done: a real message" "$("$S" validate done "$FX/done-valid.yml")" "valid done"
 ok "unknown kind" "$("$S" validate nokind "$tmp/done.yml" 2>&1; echo "exit $?")" "no schema kind nokind (kinds: $("$S" kinds | tr '\n' ' ' | sed 's/ $//'))
 exit 2"
-ok "unparsable document" "$(printf 'a: [1, 2\n' | "$S" validate done - | head -1 | cut -c1-24)" "invalid document: line 1"
+ok "unparsable document" "$(printf 'a: [1, 2\n' | "$S" validate done - | sed -n 1p | cut -c1-24)" "invalid document: line 1"
 
 # the receiver: a good message, and a fault answered as the parent answers it
 ok "receive ok" "$("$S" receive "$FX/done-valid.yml")" "ok done u2484"
@@ -74,7 +74,7 @@ ok "render issue" "$("$S" new issue | "$S" render issue - | grep -c '^## \(Goal\
 ok "doc has an example that validates" "$("$S" doc q | sed -n '/^```yaml/,/^```/p' | sed '1d;$d' | "$S" validate q -)" "valid q"
 for k in status blocked; do
   ok "new $k validates" "$("$S" new $k | "$S" validate $k -)" "valid $k"
-  ok "$k rejects a missing unit" "$("$S" new $k | grep -v '^unit:' | "$S" validate $k - | head -1 | cut -d: -f1)" "invalid unit"
+  ok "$k rejects a missing unit" "$("$S" new $k | grep -v '^unit:' | "$S" validate $k - | sed -n 1p | cut -d: -f1)" "invalid unit"
 done
 ok "receive status" "$("$S" new status | "$S" receive -)" "ok status u2484"
 ok "receive bad blocked" "$("$S" new blocked | sed 's/^blocker:.*//' | "$S" receive - 2>/dev/null)" "A u2484: invalid blocker"

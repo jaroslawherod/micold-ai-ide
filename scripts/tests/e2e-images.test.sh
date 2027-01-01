@@ -129,11 +129,11 @@ run "$SCRIPT" build
 check "build: five images, tagged micold-prebuilt/<key>:ci, from the prebuilt binaries" \
   '[ "$rc" -eq 0 ] && [ "$(grep -c "^docker build" "$calls")" -eq 5 ] && [ "$(grep -c -- "--build-arg BIN_SOURCE=prebuilt" "$calls")" -eq 5 ] && for k in orchestrator orchestrator-auth-test-control daemon fake-github fake-idp; do grep -q -- "-t micold-prebuilt/$k:ci " "$calls" || exit 1; done'
 check "build: the e2e orchestrator takes the auth-test-control binary, the others the plain one" \
-  'grep -- "-t micold-prebuilt/orchestrator-auth-test-control:ci " "$calls" | grep -q "PREBUILT_DIR=e2e-bin/auth-test-control" && grep -- "-t micold-prebuilt/orchestrator:ci " "$calls" | grep -q "PREBUILT_DIR=e2e-bin/plain" && grep -- "-t micold-prebuilt/daemon:ci " "$calls" | grep -q -- "--target daemon"'
+  'grep -q "PREBUILT_DIR=e2e-bin/auth-test-control" < <(grep -- "-t micold-prebuilt/orchestrator-auth-test-control:ci " "$calls") && grep -q "PREBUILT_DIR=e2e-bin/plain" < <(grep -- "-t micold-prebuilt/orchestrator:ci " "$calls") && grep -q -- "--target daemon" < <(grep -- "-t micold-prebuilt/daemon:ci " "$calls")'
 
 run "$SCRIPT" save "$work/images.tar.zst"
 check "save: every image into one zstd archive" \
-  '[ "$rc" -eq 0 ] && [ -s "$work/images.tar.zst" ] && grep -q "^docker save " "$calls" && for k in orchestrator orchestrator-auth-test-control daemon fake-github fake-idp; do grep "^docker save " "$calls" | grep -q "micold-prebuilt/$k:ci" || exit 1; done && grep -q "^zstd " "$calls"'
+  '[ "$rc" -eq 0 ] && [ -s "$work/images.tar.zst" ] && grep -q "^docker save " "$calls" && for k in orchestrator orchestrator-auth-test-control daemon fake-github fake-idp; do grep -q "micold-prebuilt/$k:ci" < <(grep "^docker save " "$calls") || exit 1; done && grep -q "^zstd " "$calls"'
 
 printf 'image-bytes\n' >"$work/in.tar.zst"
 run "$SCRIPT" load "$work/in.tar.zst"

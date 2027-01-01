@@ -58,6 +58,18 @@ describe("All sessions' look (#2381 M5.8)", () => {
     expect(within(screen.getAllByTestId("overview-card")[0]!).queryByRole("header")).toBeNull();
   });
 
+  it("draws a stale card unfaded, marked in words (#3090)", async () => {
+    const mock = await show(overview);
+    const snap = await mock.api.orchestrator.getSnapshot();
+    await act(async () => {
+      mock.control.pushChange({ kind: "daemon-status", daemonId: snap.daemons[0]!.id, status: "offline" });
+    });
+    const card = screen.getAllByTestId("overview-card").find((el) => within(el).queryByTestId("card-stale"))!;
+    // A faded card drops its muted text below 4.5:1 (R-COLOR-3).
+    expect(styles(card as unknown as Node).filter((s) => s.opacity !== undefined && s.opacity !== 1)).toEqual([]);
+    expect(within(card).getByTestId("card-stale")).toHaveTextContent("Last known");
+  });
+
   it("says that there is nothing to show as the kit's empty state", async () => {
     const mock = createMockApi();
     mock.api.orchestrator.getSnapshot = async () => ({ seq: 0, daemons: [{ id: daemonId("d1"), name: "one", status: "online" }], projects: [], locations: [], sessions: [] });
@@ -80,14 +92,14 @@ describe("All sessions' look (#2381 M5.8)", () => {
 const task = (coordinator: string, id: string): TaskRow =>
   ({ id, coordinator, project: PROJECT, title: id, phase: "todo", position: 0, phase_since: 0, holds_slot: false }) as TaskRow;
 
-async function desk(tab: "kanban" | "children") {
+async function desk(tab: "kanban" | "children", fields: Partial<TaskRow> = {}) {
   const mock = createMockApi();
   const { id } = await mock.api.orchestrator.createCoordinator("payments", [PROJECT]);
   window.localStorage.setItem(coordinatorTabKey(id), tab);
   loadPage({ id }, "/coordinator");
   await show(<Desk />, mock);
   await act(async () => {
-    mock.control.pushBatch([{ kind: "upsert", entity: { type: "task", value: task(id, "a") } }]);
+    mock.control.pushBatch([{ kind: "upsert", entity: { type: "task", value: { ...task(id, "a"), ...fields } } }]);
   });
 }
 
@@ -96,5 +108,12 @@ describe("The board's look (#2381 M5.8)", () => {
     await desk("kanban");
     expect(styleOf(byId("task-a"))).toEqual(expect.objectContaining(CARD));
     expect(byId("task-menu-a")).toBeTruthy();
+  });
+
+  it("draws an item's times as muted as their labels (#3090)", async () => {
+    await desk("kanban", { hold: { since: 0, by: { kind: "user", name: "Ann" } } as TaskRow["hold"] });
+    for (const id of ["task-since-a", "task-hold-since-a"]) {
+      expect(styles(byId(id))).toContainEqual(expect.objectContaining({ color: c.onSurfaceVariant }));
+    }
   });
 });
