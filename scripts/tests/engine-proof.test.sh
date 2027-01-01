@@ -48,6 +48,14 @@ check "--caps replaces the capabilities" has "$("$SCRIPT" --caps SYS_ADMIN,NET_A
 "$SCRIPT" --without nonsense --render >/dev/null 2>&1
 check "an unknown setting is a usage error" test $? = 2
 
+# The inner runtime wrapper rewrites the sysfs mount of the bundle it is given, and only that one.
+mkdir "$work/bundle"
+echo '{"mounts":[{"destination":"/proc","type":"proc","source":"proc"},{"destination":"/sys","type":"sysfs","source":"sysfs","options":["nosuid","noexec","nodev"]}]}' >"$work/bundle/config.json"
+sed 's#^exec /usr/local/sbin/runc#exec echo#' scripts/engine-proof/runc-sys.sh >"$work/runc-sys"
+check "the wrapper passes the arguments on" test "$(sh "$work/runc-sys" create --bundle "$work/bundle" id)" = "create --bundle $work/bundle id"
+check "the wrapper binds /sys in place of a new sysfs" grep -qF '"type":"bind","source":"/sys","options":["rbind","nosuid"' "$work/bundle/config.json"
+check "the wrapper leaves other mounts" grep -qF '"type":"proc","source":"proc"' "$work/bundle/config.json"
+
 mkdir "$work/bin"
 cat >"$work/bin/kubectl" <<'STANDIN'
 #!/usr/bin/env bash
@@ -78,7 +86,7 @@ expect() { # <name> <status> <env...>
 expect "a cluster that runs exits 0" 0 FAIL=
 expect "a pod that never gets Ready fails" 1 "FAIL=wait --for=condition=Ready pod/engine-proof"
 expect "a failed kind create fails" 1 "FAIL=kind create cluster"
-expect "a node whose containerd cannot be told to bind /sys fails" 1 "FAIL=cri-base.json"
+expect "a node whose containerd cannot be told to bind /sys fails" 1 "FAIL=config.toml"
 expect "a node that is not Ready fails" 1 "FAIL=wait --for=condition=Ready node"
 expect "no running pod in the inner cluster fails" 1 "FAIL=wait --for=condition=Ready pod/probe"
 expect "an inner system pod that is not Ready fails" 1 "FAIL=wait --for=condition=Ready pod --all"

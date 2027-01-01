@@ -189,22 +189,20 @@ diagnose() {
   note "node container"
   agent podman logs --tail=30 kind-control-plane 2>&1
   agent podman exec kind-control-plane journalctl -u kubelet -u containerd -p err --no-pager -n 25 2>&1
+  agent podman exec kind-control-plane sh -c 'journalctl -u containerd --no-pager | grep -m 3 "runc create failed"' 2>&1
   note "inner pods"
   agent kubectl get pods -A 2>&1
   agent kubectl get events -A --field-selector type=Warning 2>&1 | tail -n 10
 }
 
-# A privileged pod of the inner cluster (kube-proxy first) asks for a writable sysfs, which the kernel
-# refuses here as it refused the node's: the node's containerd binds the node's /sys for its pods.
+# The node's /sys for the inner pods too (runc-sys.sh says why): as the inner containerd's runtime.
 inner_sys() {
+  agent sh -c 'podman exec -i kind-control-plane sh -c "cat >/usr/local/bin/runc-sys && chmod 755 /usr/local/bin/runc-sys" </engine-conf/runc-sys.sh' || return 1
   agent podman exec kind-control-plane sh -ec '
-    f=/etc/containerd/cri-base.json
-    sed -i -E "\#\"destination\": *\"/sys\",?\$#,/}/ {
-      s#\"type\": *\"sysfs\"#\"type\": \"bind\"#
-      s#\"source\": *\"sysfs\"#\"source\": \"/sys\"#
-      s#\"nosuid\"#\"rbind\", \"nosuid\"#
-    }" "$f"
-    grep -q "\"rbind\", \"nosuid\"" "$f" || { echo "engine-proof: no sysfs mount to replace in $f" >&2; cat "$f" >&2; exit 1; }
+    test -x /usr/local/sbin/runc
+    f=/etc/containerd/config.toml
+    sed -i "s#^\( *\)SystemdCgroup *=.*#&\n\1BinaryName = \"/usr/local/bin/runc-sys\"#" "$f"
+    grep -q runc-sys "$f" || { echo "engine-proof: no runtime options to extend in $f" >&2; cat "$f" >&2; exit 1; }
     systemctl restart containerd'
 }
 
@@ -214,7 +212,7 @@ attempt() {
   cleanup
   kubectl create namespace "$namespace" >/dev/null || return 2
   k create configmap engine-proof --from-file="$here/engine.sh" --from-file="$here/containers.conf" \
-    --from-file="$here/storage.conf" --from-file="$here/sys.conf" --from-file="$here/kind.yaml" >/dev/null || return 2
+    --from-file="$here/storage.conf" --from-file="$here/sys.conf" --from-file="$here/kind.yaml" --from-file="$here/runc-sys.sh" >/dev/null || return 2
   local i
   for i in $(seq 1 60); do
     k get serviceaccount default >/dev/null 2>&1 && break
