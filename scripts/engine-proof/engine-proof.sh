@@ -58,6 +58,8 @@ case "$without" in
   fuse) RUNTIME_CLASS=engine-nofuse ;;
   sys-bind) ENGINE_CONF=/dev/null ;;
   inner-sys) INNER_SYS=0 ;;
+  dac-override) CAPS="SETUID, SETGID" ;;
+  setuid-helpers) HELPERS_PATH="" ;;
 esac
 image="${ENGINE_IMAGE:-docker.io/library/engine-proof:$ENGINE}"
 
@@ -214,7 +216,7 @@ summary=""
 status=0
 for goal in $goals; do
   note "goal $goal"
-  if agent timeout 900 bash /opt/proof/goals.sh "$goal" 2>&1; then
+  if agent timeout 1800 bash /opt/proof/goals.sh "$goal" 2>&1; then
     summary+=" $goal=ok"
   else
     summary+=" $goal=FAILED"

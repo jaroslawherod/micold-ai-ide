@@ -1,7 +1,9 @@
 """Testcontainers, unmodified unless TC_HOST_NETWORK=1, against the engine's API socket (#3479)."""
 
 import os
+import signal
 import socket
+import sys
 import time
 
 from testcontainers.core.container import DockerContainer
@@ -88,5 +90,19 @@ def image():
     print("tc ok: an image built by Testcontainers runs")
 
 
+def expired(*_):
+    raise TimeoutError("the check did not end in 180 s")
+
+
+# Every check runs and says its own verdict: one that hangs must not hide the others.
+signal.signal(signal.SIGALRM, expired)
+failed = False
 for check in (redis, postgres, network, image):
-    check()
+    signal.alarm(180)
+    try:
+        check()
+    except Exception as e:
+        failed = True
+        print(f"tc FAILED: {check.__name__}: {type(e).__name__}: {str(e)[:500]}")
+    signal.alarm(0)
+sys.exit(1 if failed else 0)

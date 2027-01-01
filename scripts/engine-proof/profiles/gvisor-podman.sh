@@ -13,4 +13,5 @@ STORAGE=vfs                # gvisor#13944: overlay on overlay does not work
 ENGINE_CONF=/opt/proof/gvisor.conf
 BUILD_ARGS="--isolation=chroot"
 INNER_SYS=0
-SETTINGS="privilege-escalation capabilities seccomp"
+CAPS="SETUID, SETGID, DAC_OVERRIDE"  # a setuid helper opens another user's uid_map
+SETTINGS="privilege-escalation capabilities seccomp dac-override setuid-helpers"

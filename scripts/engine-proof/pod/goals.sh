@@ -22,9 +22,9 @@ kube_why() {
 
 case "$1" in
   testcontainers)
-    if /opt/tc/bin/python "$here/tc.py"; then exit 0; fi
+    if /opt/tc/bin/python -u "$here/tc.py"; then exit 0; fi
     echo "testcontainers: retrying without the reaper container (Ryuk)"
-    TESTCONTAINERS_RYUK_DISABLED=true /opt/tc/bin/python "$here/tc.py"
+    TESTCONTAINERS_RYUK_DISABLED=true /opt/tc/bin/python -u "$here/tc.py"
     echo "testcontainers: works only with TESTCONTAINERS_RYUK_DISABLED=true"
     ;;
   build)
