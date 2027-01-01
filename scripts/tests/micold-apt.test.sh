@@ -71,7 +71,7 @@ check "a package the system has is not unpacked" '[ ! -e "$prefix/usr/bin/libc6"
 check "and the helper says so" 'grep -q "libc6" "$work/out"'
 check "the index is fetched first" 'grep -q " update" "$work/log"'
 check "packages are only downloaded, without recommends" 'grep -q -- "--no-install-recommends --download-only install -- tree" "$work/log"'
-check "apt is never asked to install on the system" '! grep " install " "$work/log" | grep -qv -- "--download-only"'
+check "apt is never asked to install on the system" '! grep -qv -- "--download-only" < <(grep " install " "$work/log")'
 check "apt state and cache are in the prefix" 'grep -qF "Dir::State \"$own/state\";" "$own/apt.conf" && grep -qF "Dir::Cache \"$own/cache\";" "$own/apt.conf"'
 check "debian mirrors are read over https" 'grep -qF "URIs: https://deb.debian.org/debian" "$own/etc/sources.list.d/debian.sources"'
 check "signatures are still checked against the system keyring" 'grep -q "^Signed-By: /usr/share/keyrings/" "$own/etc/sources.list.d/debian.sources"'

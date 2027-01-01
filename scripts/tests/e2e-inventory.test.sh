@@ -286,7 +286,7 @@ mk; sed -i 's/^full|auth|\(refresh::refresh_needs[^|]*\)|.*/full|auth|\1/' "$dec
 undeclared "a full-set test with no twin fails" "malformed row"
 mk; sed -i 's/^\(full|auth|refresh::refresh_needs[^|]*|[^|]*\)|/\1_renamed|/' "$decl"
 undeclared "a twin that does not exist fails" "its twin .*_renamed does not exist"
-mk; grep '^pr|link|' "$ROOT/scripts/ci/ci-kind-checks.txt" | head -n1 >>"$decl"
+mk; grep '^pr|link|' "$ROOT/scripts/ci/ci-kind-checks.txt" | sed -n 1p >>"$decl"
 undeclared "a test declared twice fails" "is declared more than once"
 mk; sed -i 's/^pr|e2e-kind-listener.sh|A5$/full|e2e-kind-listener.sh|A5|scripts\/x.rs::y|f|g/' "$decl"
 undeclared "a full-set step its script does not ask about fails" "e2e-kind-listener.sh|A5 is declared for the full set, but the script runs it without kind_step"

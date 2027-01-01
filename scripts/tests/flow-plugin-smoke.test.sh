@@ -108,7 +108,7 @@ run env PATH="$work/foreign:$stubs:$PATH" TMPDIR="$work/tmp" "$SCRIPT" good
 check "files of another user do not fail a good run, and the work directory goes" \
   '[ "$rc" -eq 0 ] && grep -q "every check passed" <<<"$out" && [ -z "$(ls -A "$work/tmp")" ]'
 check "the sessions run without a network, as a worker's user, on a read-only root" \
-  'grep "run /opt/micold-flow/seed $VERSION 180 /out" "$work/calls" | grep -- "--network none" | grep -- "--user 65532:65532" | grep -q -- "--read-only"'
+  'grep -q -- "--read-only" < <(grep "run /opt/micold-flow/seed $VERSION 180 /out" "$work/calls" | grep -- "--network none" | grep -- "--user 65532:65532")'
 run env STUB_DIGEST=other "$SCRIPT" good
 check "an image with another framework than flow/ fails" '[ "$rc" -eq 1 ] && grep -q "is not the flow/ of this checkout" <<<"$out"'
 

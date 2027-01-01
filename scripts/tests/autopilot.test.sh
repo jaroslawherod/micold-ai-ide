@@ -129,7 +129,7 @@ mkdir -p crates/micold-client/src crates/micold-daemon/src; echo x > crates/mico
 echo y > crates/micold-daemon/src/b.rs  # untracked counts too
 check "scoped gate names the changed crates" 0 '^SCOPE micold-client micold-daemon$' "$G" --dry-run
 check "scoped gate tests only the changed crates" 0 'cargo test -p micold-client -p micold-daemon' "$G" --dry-run
-check "scoped gate leaves the shell suites out" 0 '^ok$' bash -c "! '$G' --dry-run | grep -q test-scripts && echo ok"
+check "scoped gate leaves the shell suites out" 0 '^ok$' bash -c "! grep -q test-scripts < <('$G' --dry-run) && echo ok"
 mkdir -p scripts; echo z > scripts/c.sh
 check "scoped gate runs the shell suites for scripts/" 0 '^RUN mise run test-scripts$' "$G" --dry-run
 mkdir -p crates/micold-core/src; echo w > crates/micold-core/src/c.rs
@@ -546,14 +546,14 @@ check "brief: milestone tasks with sub-bullets" 0 'sub-bullet of T001' "$B" mile
 check "brief: milestone counts its tasks" 0 '^## Tasks of M1 \(2 of 2\)' "$B" milestone "$d/f" M1
 check "brief: requirement with its wrapped line" 0 'across wrapped rows' "$B" milestone "$d/f" M1
 check "brief: the story the tasks tag" 0 'click opens it' "$B" milestone "$d/f" M1
-check "brief: leaves out other milestones' tasks" 0 '^ok$' bash -c "! '$B' milestone '$d/f' M1 | grep -qE '[]] T003|[*]FR-002|menu copies' && echo ok"
-check "brief: the leave-out check can see a task line" 0 '^ok$' bash -c "'$B' milestone '$d/f' M2 | grep -qE '[]] T003' && echo ok"
+check "brief: leaves out other milestones' tasks" 0 '^ok$' bash -c "! grep -qE '[]] T003|[*]FR-002|menu copies' < <('$B' milestone '$d/f' M1) && echo ok"
+check "brief: the leave-out check can see a task line" 0 '^ok$' bash -c "grep -qE '[]] T003' < <('$B' milestone '$d/f' M2) && echo ok"
 check "brief: wrapped Tasks field" 0 '^## Tasks of M3 \(2 of 2\)' "$B" milestone "$d/f" M3
 check "brief: requirement range and suffixed ID" 0 '^ok$' bash -c "out=\$('$B' milestone '$d/f' M3); grep -q '^- [*][*]FR-002[*][*]' <<<\"\$out\" && grep -q '^- [*][*]FR-003a[*][*]' <<<\"\$out\" && ! grep -q 'Not found' <<<\"\$out\" && echo ok"
 check "brief: hyphen range, colon heading, suffixed range start" 0 '^ok$' bash -c "out=\$('$B' milestone '$d/f' M4); grep -q '^## Tasks of M4 (2 of 2)' <<<\"\$out\" && grep -q '^- [*][*]FR-004[*][*]' <<<\"\$out\" && grep -q '^- [*][*]FR-005[*][*]' <<<\"\$out\" && echo ok"
 check "brief: flags a task ID found twice" 0 'more than once.*T007' "$B" milestone "$d/f" M4
 check "brief: story named only in Satisfies" 0 'hover underlines it' "$B" milestone "$d/f" M3
-check "brief: non-checkbox bullets are not tasks" 0 '^ok$' bash -c "! '$B' milestone '$d/f' M3 | grep -q 'together' && echo ok"
+check "brief: non-checkbox bullets are not tasks" 0 '^ok$' bash -c "! grep -q 'together' < <('$B' milestone '$d/f' M3) && echo ok"
 check "brief: lists other milestones' task ranges" 0 '^- M1 — Open links: T001–T002' "$B" milestone "$d/f" M3
 check "brief: unknown milestone fails" 1 'no milestone M9' "$B" milestone "$d/f" M9
 # The milestones are read as the board reads them (flow/micold_flow/milestones.py, #3062).
@@ -640,7 +640,7 @@ check "facts: callers output stays within the line budget however many symbols c
   cd '$d/wt'; cp src/a.rs '$d/a.bak'; cp src/c.rs '$d/c.bak'; for i in \$(seq 1 60); do echo \"pub fn many\$i() {}\" >> src/a.rs; done; echo \"fn callers() {\" >> src/c.rs; for i in \$(seq 1 60); do for j in \$(seq 1 9); do echo \"    many\$i();\" >> src/c.rs; done; done; echo \"}\" >> src/c.rs
   n=\$(wc -l < \$('$F' --out-dir '$d/o9')); cp '$d/a.bak' src/a.rs; cp '$d/c.bak' src/c.rs; [ \$n -le 400 ] && echo ok"
 check "facts: coverage is unknown without data, never covered" 0 'src/a\.rs: unknown \(no coverage data\)' cat "$facts"
-check "facts: without data the word covered does not appear" 0 '^ok$' bash -c "! grep -i 'covered' '$facts' | grep -qv 'uncovered\|coverage' && echo ok"
+check "facts: without data the word covered does not appear" 0 '^ok$' bash -c "! grep -qv 'uncovered\|coverage' < <(grep -i 'covered' '$facts') && echo ok"
 cat > "$d/rel.lcov" <<'L'
 SF:src/a.rs
 DA:4,5
@@ -668,7 +668,7 @@ check "facts: an empty diff succeeds with no files" 0 '^none$' bash -c "'$F' --o
 # failures: one-line reason on stderr, exit 1
 check "facts: a stale --base-snapshot exits 1 with a reason" 1 'STALE-SNAPSHOT' bash -c "
   cd '$d/wt'; echo k > k.txt; git add -A; git commit -qm k; s=\$('$S/review-snapshot.sh'); git reset -q --hard HEAD~1; echo r > r.txt; git add -A; git commit -qm r
-  '$F' --out-dir '$d/o8' --base-snapshot \"\$s\" 2>&1 >/dev/null | wc -l | grep -q '^1\$' && '$F' --out-dir '$d/o8' --base-snapshot \"\$s\" 2>&1"
+  grep -q '^1\$' < <('$F' --out-dir '$d/o8' --base-snapshot \"\$s\" 2>&1 >/dev/null | wc -l) && '$F' --out-dir '$d/o8' --base-snapshot \"\$s\" 2>&1"
 check "facts: a missing origin/main exits 1 with a reason" 1 'no nope/main ref' "$F" --out-dir "$d/o9" --base nope/main
 check "facts: a detached HEAD exits 1 with a reason" 1 'detached HEAD' bash -c "git checkout -q --detach; '$F' --out-dir '$d/o9' 2>&1; r=\$?; git switch -q wt; exit \$r"
 # a brace in a char literal, and a pure deletion, still find the enclosing fn
@@ -768,7 +768,7 @@ import importlib.util, sys
 spec = importlib.util.spec_from_file_location("t", sys.argv[1]); t = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(t)
 cases = {"cd /a/b && git status -sb": True, "git -C d log --oneline": True, "env X=1 grep -n a b": True,
-         "grep x f 2>/dev/null | head": True, "cat > f <<EOF": False, "find . -delete": False,
+         "grep x f 2>/dev/null | sed -n 1,10p": True, "cat > f <<EOF": False, "find . -delete": False,
          "git branch -D x": False, "ls; cargo build": False, "sed -i s/a/b/ f": False, "mise run gate": False,
          "grep -n 'a|b -> c' f": True, 'grep -rn "a\\|b; c" .': True, 'echo "x" > f': False}
 bad = [c for c, want in cases.items() if t.read_only_bash(c) != want]
@@ -922,17 +922,17 @@ AK="$ROOT/.claude/skills/speckit-autopilot/tasks/ask.md"; RM="$ROOT/.claude/skil
 check "speckit-autopilot documents the supervised argument" 0 'supervised' grep -n -i 'trailing `supervised`' "$ROOT/.claude/skills/speckit-autopilot/SKILL.md"
 check "supervised.md: the ledger line is the one supervised.sh matches" 0 '^ok$' bash -c "grep -qF 'supervised: true' '$ROOT/.claude/skills/speckit-autopilot/rules/supervised.md' && grep -qF 'supervised: true' '$S/supervised.sh' && echo ok"
 check "ask.md: a supervised run asks through supervised.sh" 0 '^ok$' bash -c "grep -q 'supervised.sh <ledger>' '$AK' && grep -q 'exits 0' '$AK' && echo ok"
-check "ask.md: supervised sends the banner, no AskUserQuestion, ends the turn" 0 '^ok$' bash -c "grep -A3 'Supervised?' '$AK' | tr -s ' \n' '  ' | grep -qi 'no .AskUserQuestion' && grep -A3 'Supervised?' '$AK' | tr -s ' \n' '  ' | grep -qi 'end the turn' && echo ok"
-check "ask.md: no ledger or not supervised keeps asking as before" 0 '^ok$' bash -c "tr -s ' \n' '  ' < '$AK' | grep -qi 'No ledger yet or not supervised: ask as below' && echo ok"
+check "ask.md: supervised sends the banner, no AskUserQuestion, ends the turn" 0 '^ok$' bash -c "grep -qi 'no .AskUserQuestion' < <(grep -A3 'Supervised?' '$AK' | tr -s ' \n' '  ') && grep -qi 'end the turn' < <(grep -A3 'Supervised?' '$AK' | tr -s ' \n' '  ') && echo ok"
+check "ask.md: no ledger or not supervised keeps asking as before" 0 '^ok$' bash -c "grep -qi 'No ledger yet or not supervised: ask as below' < <(tr -s ' \n' '  ' < '$AK') && echo ok"
 check "ask.md: the answer returns as resume <answer>" 0 '^ok$' bash -c "grep -q 'resume <answer>' '$AK' && echo ok"
-check "ask.md: a supervised run sends no notification, its parent does" 0 '^ok$' bash -c "grep -A5 'Supervised?' '$AK' | tr -s ' \n' '  ' | grep -qi 'no notification (the parent session sends the only one)' && echo ok"
-check "ask.md: an unsupervised run still notifies" 0 '^ok$' bash -c "tr -s ' \n' '  ' < '$AK' | grep -qi 'ask as below, notification included' && echo ok"
+check "ask.md: a supervised run sends no notification, its parent does" 0 '^ok$' bash -c "grep -qi 'no notification (the parent session sends the only one)' < <(grep -A5 'Supervised?' '$AK' | tr -s ' \n' '  ') && echo ok"
+check "ask.md: an unsupervised run still notifies" 0 '^ok$' bash -c "grep -qi 'ask as below, notification included' < <(tr -s ' \n' '  ' < '$AK') && echo ok"
 check "supervised.md: says who notifies" 0 'Who notifies' grep -n 'Who notifies' "$ROOT/.claude/skills/speckit-autopilot/rules/supervised.md"
 check "ask.md: supervised, answer.sh records the answer" 0 '^ok$' bash -c "grep -q 'answer.sh. records the answer' '$AK' && echo ok"
 check "resume.md: resume <answer> calls answer.sh then continues" 0 '^ok$' bash -c "grep -q 'resume <answer>' '$RM' && grep -q 'answer.sh <ledger>' '$RM' && grep -qi 'apply the answer' '$RM' && echo ok"
 check "resume.md: a refused batch is relayed and a repeat is ignored" 0 '^ok$' bash -c "grep -q 'Exit 2' '$RM' && grep -q 'ignored: no open escalation' '$RM' && echo ok"
-check "resume.md: resume alone re-sends the banner and ends the turn" 0 '^ok$' bash -c "tr -s ' \n' '  ' < '$RM' | grep -qi 'resume. alone.*banner again and end the turn' && echo ok"
-check "resume.md: run-status.sh reports the run as asking" 0 '^ok$' bash -c "tr -s ' \n' '  ' < '$RM' | grep -q 'run-status.sh --json. reports a run as .asking. with the question' && echo ok"
+check "resume.md: resume alone re-sends the banner and ends the turn" 0 '^ok$' bash -c "grep -qi 'resume. alone.*banner again and end the turn' < <(tr -s ' \n' '  ' < '$RM') && echo ok"
+check "resume.md: run-status.sh reports the run as asking" 0 '^ok$' bash -c "grep -q 'run-status.sh --json. reports a run as .asking. with the question' < <(tr -s ' \n' '  ' < '$RM') && echo ok"
 
 # The same hook: after three requests in a row that each made one read-only call, it says to batch.
 tuse() {  # tuse <id> <context> <tool json>...
@@ -1226,7 +1226,7 @@ check "answer: a missing question number exits 2" 2 'missing answer to question 
 check "answer: a repeated number exits 2" 2 'question 1 answered twice' "$A" "$l" $'1. a\n1. b\n2. c'
 check "answer: a refused batch leaves the ledger alone" 0 '^same$' bash -c "[ \"\$(cat '$l')\" = '$(sed "s/'/'\\\\''/g" <<<"$before")' ] && echo same"
 check "answer: a refused batch keeps the escalation open" 0 'Which port' bash -c "'$SC' json '$l' | jq -r .escalation"
-check "answer: a wrapped batch answer joins its lines" 0 'SQLite and more' bash -c "'$A' '$l' \$'1. SQLite\nand more\n2. 80' | head -1"
+check "answer: a wrapped batch answer joins its lines" 0 'SQLite and more' bash -c "'$A' '$l' \$'1. SQLite\nand more\n2. 80' | sed -n 1p"
 # --by <who> (#1815 FR-005a)
 l="$d/by.yml"; esc_ledger "$l" "$ONE"
 check "answer --by supervisor: the By cell holds supervisor" 0 '^\| D3 \| milestones \| Which store\? \| Postgres \| supervisor \|' "$A" --by supervisor "$l" "Postgres"
@@ -1253,9 +1253,9 @@ SK="$ROOT/.claude/skills/speckit-autopilot"
 # Prints "<flow> <phase>|<model cell>" for every phase-table row a unit executes.
 unit_models() { local f; for f in feature bug bugfix chore plan; do awk -F'|' -v f="$f" '$3 ~ /^ unit $/ { gsub(/^ +| +$/, "", $2); print f " " $2 "|" $4 }' "$FL/$f.md"; done; }
 export FL; export -f unit_models
-check "flow tables: no unit's model is omitted or the session's" 0 '^ok$' bash -c '[ "$(unit_models | wc -l)" -ge 13 ] && ! unit_models | cut -d"|" -f2 | grep -qiE "omit|session" && echo ok'
-check "flow tables: implementation units run on sonnet only" 0 '^ok$' bash -c 'rows="$(unit_models | grep -E "^(feature (Tasks|Milestone|Close)|bug Bug|bugfix Milestone|chore Chore|plan Tasks)")"; [ "$(wc -l <<<"$rows")" -eq 7 ] && ! cut -d"|" -f2 <<<"$rows" | grep -q opus && ! cut -d"|" -f2 <<<"$rows" | grep -qv "\"sonnet\"" && echo ok'
-check "flow tables: planning units run on opus" 0 '^ok$' bash -c 'rows="$(unit_models | grep -E "^(feature (Spec|Clarify|Plan)|bugfix Bugfix|plan Plan)\|")"; [ "$(wc -l <<<"$rows")" -eq 5 ] && ! cut -d"|" -f2 <<<"$rows" | grep -qv "\"opus\"" && echo ok'
+check "flow tables: no unit's model is omitted or the session's" 0 '^ok$' bash -c '[ "$(unit_models | wc -l)" -ge 13 ] && ! grep -qiE "omit|session" < <(unit_models | cut -d"|" -f2) && echo ok'
+check "flow tables: implementation units run on sonnet only" 0 '^ok$' bash -c 'rows="$(unit_models | grep -E "^(feature (Tasks|Milestone|Close)|bug Bug|bugfix Milestone|chore Chore|plan Tasks)")"; [ "$(wc -l <<<"$rows")" -eq 7 ] && ! grep -q opus < <(cut -d"|" -f2 <<<"$rows") && ! grep -qv "\"sonnet\"" < <(cut -d"|" -f2 <<<"$rows") && echo ok'
+check "flow tables: planning units run on opus" 0 '^ok$' bash -c 'rows="$(unit_models | grep -E "^(feature (Spec|Clarify|Plan)|bugfix Bugfix|plan Plan)\|")"; [ "$(wc -l <<<"$rows")" -eq 5 ] && ! grep -qv "\"opus\"" < <(cut -d"|" -f2 <<<"$rows") && echo ok'
 check "autopilot guidance: nothing dispatches by omitting the model" 1 '^$' grep -rnwE 'omit|omit:' "$SK/flows" "$SK/rules/phases.md" "$SK/tasks/dispatch.md"
 
 # --- the YAML ledger readers (#2484) --------------------------------------------------------------

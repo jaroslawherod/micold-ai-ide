@@ -15,7 +15,7 @@ desc="${1:?usage: checkpoint.sh \"<unit description>\" [<ledger>]}"
 ledger="${2:-}"
 here="$(cd "$(dirname "$0")" && pwd)"
 
-git status -sb | head -1 | sed 's/^## /BRANCH /'
+git status -sb | sed -n 1p | sed 's/^## /BRANCH /'
 changed="$(git status --porcelain)"
 if [ -n "$changed" ]; then
   echo "CHANGED $(wc -l <<<"$changed" | tr -d ' ') file(s)"
@@ -32,8 +32,8 @@ if [ -n "$ledger" ] && [ -f "$ledger" ]; then
   . "$here/ledger-of.sh"
   echo "PHASE $(phase_of "$ledger")"
   echo "NEXT $(next_step_of "$ledger")"
-  ledger_note "$ledger" handover | head -5 | sed "s/^/HANDOVER /"
-  ledger_note "$ledger" escalation | head -5 | sed "s/^/OPEN_ESCALATION /"
+  ledger_note "$ledger" handover | sed -n 1,5p | sed "s/^/HANDOVER /"
+  ledger_note "$ledger" escalation | sed -n 1,5p | sed "s/^/OPEN_ESCALATION /"
   "$here/unit-state.sh" write "$ledger" 2>/dev/null || true
   python3 -B "$here/record_phase.py" "$ledger" 2>&1 || true
 elif [ -n "$ledger" ]; then

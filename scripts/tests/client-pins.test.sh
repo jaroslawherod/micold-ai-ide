@@ -15,11 +15,11 @@ pass() { printf 'ok    %s\n' "$1"; }
 # problems <mise.toml> <ci.yml> <package.json>: one line per drift, nothing when the pins agree.
 problems() {
   local mise_node mise_pnpm ci_node pm_pnpm
-  mise_node="$(sed -n 's/^node[[:space:]]*=[[:space:]]*"\([0-9]*\).*/\1/p' "$1" | head -1)"
-  mise_pnpm="$(sed -n 's/^pnpm[[:space:]]*=[[:space:]]*"\([0-9]*\).*/\1/p' "$1" | head -1)"
+  mise_node="$(sed -n 's/^node[[:space:]]*=[[:space:]]*"\([0-9]*\).*/\1/p' "$1" | sed -n 1p)"
+  mise_pnpm="$(sed -n 's/^pnpm[[:space:]]*=[[:space:]]*"\([0-9]*\).*/\1/p' "$1" | sed -n 1p)"
   ci_node="$(awk '/^  client:/ { in_job = 1; next } in_job && /^  [a-z-]+:/ { in_job = 0 } in_job' "$2" \
-    | sed -n 's/.*node-version:[[:space:]]*"\{0,1\}\([0-9]*\).*/\1/p' | head -1)"
-  pm_pnpm="$(sed -n 's/.*"packageManager":[[:space:]]*"pnpm@\([0-9]*\)\..*/\1/p' "$3" | head -1)"
+    | sed -n 's/.*node-version:[[:space:]]*"\{0,1\}\([0-9]*\).*/\1/p' | sed -n 1p)"
+  pm_pnpm="$(sed -n 's/.*"packageManager":[[:space:]]*"pnpm@\([0-9]*\)\..*/\1/p' "$3" | sed -n 1p)"
   [ -n "$mise_node" ] || echo "mise.toml pins no node"
   [ -n "$mise_pnpm" ] || echo "mise.toml pins no pnpm"
   [ -n "$ci_node" ] || echo "the client job of ci.yml sets no node-version"

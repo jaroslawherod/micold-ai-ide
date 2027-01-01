@@ -35,7 +35,7 @@ for dir in ${dirs[@]+"${dirs[@]}"}; do
   vout="$("${AUTOPILOT_VERIFY_RUN:-$here/verify-run.sh}" "$dir" 2>/dev/null)"; rc=$?
   case "$rc" in
     0) ;;
-    1) echo "KEEP $dir not verified: $(sed -n 's/^- //p' <<<"$vout" | head -1)"; continue ;;
+    1) echo "KEEP $dir not verified: $(sed -n 's/^- //p' <<<"$vout" | sed -n 1p)"; continue ;;
     2) echo "KEEP $dir not a git worktree"; continue ;;
     3) echo "KEEP $dir several ledgers"; continue ;;
     *) echo "KEEP $dir not verified: verify-run.sh failed (exit $rc)"; continue ;;

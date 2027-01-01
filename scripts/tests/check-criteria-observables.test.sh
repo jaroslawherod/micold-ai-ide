@@ -60,13 +60,13 @@ run() {
 
   if [ "$got_exit" != "$want_exit" ]; then
     printf 'FAIL  %-56s want exit=%s got=%s\n' "$name" "$want_exit" "$got_exit"
-    printf '%s\n' "$out" | sed 's/^/        | /' | head -8
+    printf '%s\n' "$out" | sed 's/^/        | /' | sed -n 1,8p
     failures=$((failures + 1))
     return
   fi
   if [ "$want_out" != "-" ] && ! grep -qF -- "$want_out" <<<"$out"; then
     printf 'FAIL  %-56s want output ~ %s\n' "$name" "$want_out"
-    printf '%s\n' "$out" | sed 's/^/        | /' | head -8
+    printf '%s\n' "$out" | sed 's/^/        | /' | sed -n 1,8p
     failures=$((failures + 1))
     return
   fi

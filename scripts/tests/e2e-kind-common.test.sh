@@ -243,7 +243,7 @@ for broken in daemon instance offline login record talk; do
   got="$(looks "$broken" 2>&1)"
   grep -q '^rc=1' <<<"$got" && grep -q '^test: ' <<<"$got" && ok "a lost $broken fails the row" || fail "a lost $broken: $got"
 done
-sed -n '/^c_unlinked() {/,/^}/p' <<<"$kept" | grep -E '^  (e2e_owner_signin|k -n )' | head -1 | grep -q e2e_owner_signin \
+grep -q e2e_owner_signin < <(sed -n '/^c_unlinked() {/,/^}/p' <<<"$kept" | grep -E '^  (e2e_owner_signin|k -n )' | sed -n 1p) \
   && ok "the unlinked row signs in before it waits" || fail "c_unlinked runs on the token of an earlier row"
 echo "$cases cases, $failures failures"
 [ "$failures" -eq 0 ]

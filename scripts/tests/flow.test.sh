@@ -68,8 +68,8 @@ action="flow/action.yml"
 mapfile -t steps < <(sed -n 's/^ *\(- \)\{0,1\}run: //p' "$action" 2>/dev/null)
 out="$(cat "$action" 2>&1)"; rc=0
 check "the action is composite, with a run of one line in bash, and takes root as a variable" \
-  'grep -q "^  using: composite$" "$action" && [ "${#steps[@]}" -ge 1 ] && [ "$(grep -c "shell: bash$" "$action")" -eq "${#steps[@]}" ] && ! grep -v "^#" "$action" | grep -q "uses:" &&
-   grep -qF "ROOT: \${{ inputs.root }}" "$action" && ! grep "run:" "$action" | grep -qF "\${{" && grep -qE "^    default: \"?\.\"?$" "$action"'
+  'grep -q "^  using: composite$" "$action" && [ "${#steps[@]}" -ge 1 ] && [ "$(grep -c "shell: bash$" "$action")" -eq "${#steps[@]}" ] && ! grep -q "uses:" < <(grep -v "^#" "$action") &&
+   grep -qF "ROOT: \${{ inputs.root }}" "$action" && ! grep -qF "\${{" < <(grep "run:" "$action") && grep -qE "^    default: \"?\.\"?$" "$action"'
 act() { # <folder of the job> <root> [folder with another python3]
   local step
   out="" rc=0

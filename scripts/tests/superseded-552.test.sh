@@ -28,7 +28,7 @@ dirs="$(grep -rlE 'Show agent worktrees|show_agent_worktrees' specs \
 dirs="$(printf '%s\nspecs/014-hide-agent-worktrees\nspecs/029-worktree-provenance\nspecs/582-attach-provider-worktrees-sessions\n' "$dirs" | sort -u | sed '/^$/d')"
 
 for d in $dirs; do
-  if head -8 "$d/spec.md" | grep -q '552-native-agent-session-signals'; then
+  if grep -q '552-native-agent-session-signals' < <(head -8 "$d/spec.md"); then
     pass "$d/spec.md names 552"
   else
     fail "$d/spec.md has no superseded note naming 552-native-agent-session-signals"
