@@ -72,8 +72,8 @@ else fail "three missing tools give three lines, each once with an install hint"
 if [ "$(printf '%s\n' "$out" | grep -c '^  - ')" = 3 ]; then pass "no follow-on problem beside the three lines"
 else fail "no follow-on problem beside the three lines" "$out"; fi
 # the uptime line names the session probe, not the deleted supervisor.sh load check (#2449)
-if printf '%s\n' "$out" | grep -F 'missing tool uptime:' | grep -qF 'local-stack-session-probe.sh' \
-  && ! printf '%s\n' "$out" | grep -F 'missing tool uptime:' | grep -qF 'supervisor.sh'; then
+if grep -qF 'local-stack-session-probe.sh' < <(printf '%s\n' "$out" | grep -F 'missing tool uptime:') \
+  && ! grep -qF 'supervisor.sh' < <(printf '%s\n' "$out" | grep -F 'missing tool uptime:'); then
   pass "the uptime line names the session probe, not supervisor.sh"
 else fail "the uptime line names the session probe, not supervisor.sh" "$out"; fi
 code=0; env -i PATH="$work/bin:$work/sys" HOME="$work" EMAIL=me@x.y "$BASH_BIN" "$SCRIPT" >/dev/null 2>&1 || code=$?

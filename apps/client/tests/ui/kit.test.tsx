@@ -3,14 +3,15 @@
 import React, { type ReactElement } from "react";
 import { AccessibilityInfo, StyleSheet, View } from "react-native";
 import { PaperProvider } from "react-native-paper";
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import { IntlProvider } from "../../src/i18n/IntlProvider";
 import { buildTheme, type Scheme } from "../../src/theme/buildTheme";
 import { colors, shape, spacing, typeScale } from "../../src/theme/tokens.generated";
 import { ChoiceGroup } from "../../src/ui/ChoiceGroup";
 import { depth } from "../../src/platform/dialogStack";
 import { OverflowMenu } from "../../src/ui/OverflowMenu";
-import { AppBanner, AppButton, AppCard, AppChip, AppDialog, AppListRow, AppLoading, AppPill, AppPopover, AppSpan, SwitchRow, AppTabPanel, AppTable, AppTabs, AppText, AppTextField, ReadNote, ShareBar } from "../../src/ui";
+import { AppBanner, AppButton, AppCard, AppChip, AppDialog, AppListRow, AppLoading, AppPill, AppPopover, AppSpan, SwitchRow, AppTabPanel, AppTable, AppTabs, AppText, AppTextField, ReadNote, SettingOrigin, ShareBar } from "../../src/ui";
+import { PopoverLink } from "../../src/ui/PopoverLink";
 
 const flat = (el: { props: { style?: unknown } }) => StyleSheet.flatten(el.props.style as object) as Record<string, unknown>;
 
@@ -119,6 +120,34 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
   it("AppTextField takes the focus when asked", async () => {
     await show(<AppTextField label="Name" value="" onChangeText={jest.fn()} autoFocus testID="f" />, scheme);
     expect(screen.getByTestId("f").props.autoFocus).toBe(true);
+  });
+
+  it("SettingOrigin says each line muted, with a link where an override has a default to go to", async () => {
+    const go = jest.fn();
+    await show(
+      <>
+        <SettingOrigin testID="plain" lines={["Global default."]} />
+        <SettingOrigin testID="own" lines={["Overridden."]} links={[{ label: "See the default", href: "/settings", onPress: go, testID: "default" }]} />
+      </>,
+      scheme,
+    );
+    expect(flat(within(screen.getByTestId("plain")).getByText("Global default.")).color).toBe(c.onSurfaceVariant);
+    await act(async () => void fireEvent.press(screen.getByTestId("default")));
+    expect(go).toHaveBeenCalled();
+  });
+
+  it("a PopoverLink follows its address and closes the popover", async () => {
+    const go = jest.fn();
+    await show(
+      <AppPopover label="Details" testID="pop" anchor={({ open }) => <AppButton testID="anchor" label="Open" onPress={open} />}>
+        <PopoverLink label="Settings" href="/settings" testID="link" onPress={go} />
+      </AppPopover>,
+      scheme,
+    );
+    await act(async () => void fireEvent.press(screen.getByTestId("anchor")));
+    await act(async () => void fireEvent.press(screen.getByTestId("link")));
+    expect(go).toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByTestId("pop")).toBeNull());
   });
 
   describe("AppSpan", () => {
@@ -412,10 +441,19 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
   describe("AppBanner", () => {
     it("is an alert for an error and a polite live region for the others", async () => {
       await show(<><AppBanner tone="error" text="Failed" testID="e" /><AppBanner tone="info" text="FYI" testID="i" /></>, scheme);
-      expect(screen.getByTestId("e").props.accessibilityRole).toBe("alert");
-      expect(screen.getByTestId("e").props.accessibilityLiveRegion).toBe("polite");
-      expect(screen.getByTestId("i").props.accessibilityRole).toBeUndefined();
-      expect(screen.getByTestId("i").props.accessibilityLiveRegion).toBe("polite");
+      expect(screen.getByRole("alert")).toHaveTextContent("Failed");
+      expect(within(screen.getByTestId("e")).getByRole("alert").props.accessibilityLiveRegion).toBe("polite");
+      expect(within(screen.getByTestId("i")).queryByRole("alert")).toBeNull();
+      expect(screen.getByText("FYI").parent!.props).toMatchObject({ accessible: true, accessibilityLiveRegion: "polite" });
+    });
+
+    // #3071: a screen reader reaches the action only when no element around it groups its content.
+    it("leaves its action outside the announced message, with a 40 px target", async () => {
+      await show(<AppBanner tone="error" text="Failed" action={{ label: "Retry", onPress: jest.fn() }} testID="b" />, scheme);
+      const button = screen.getByRole("button", { name: "Retry" });
+      for (let n = button.parent; n; n = n.parent) expect(n.props.accessible).not.toBe(true);
+      expect(within(screen.getByRole("alert")).queryByRole("button")).toBeNull();
+      expect(flat(button).minHeight).toBe(40);
     });
 
     it("fills with the status container and rounds with shape.medium", async () => {
@@ -481,10 +519,8 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
 
     it("shows the reason in an error banner, also over a value that could not be read again", async () => {
       await show(<>{read(undefined, "error.timeout", false)}{read([], "error.timeout", true)}</>, scheme);
-      for (const alert of screen.getAllByRole("alert")) {
-        expect(alert).toHaveTextContent(/Users unavailable: .+/);
-        expect(flat(alert).backgroundColor).toBe(c.errorContainer);
-      }
+      for (const alert of screen.getAllByRole("alert")) expect(alert).toHaveTextContent(/^Users unavailable: .+/);
+      for (const banner of screen.getAllByTestId("r-failed")) expect(flat(banner).backgroundColor).toBe(c.errorContainer);
       expect(screen.getAllByTestId("r-failed")).toHaveLength(2);
       expect(screen.queryByRole("progressbar")).toBeNull();
     });

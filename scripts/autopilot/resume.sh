@@ -18,8 +18,8 @@ report() {
   echo "LEDGER $f"
   echo "PHASE $(phase_of "$f")"
   echo "NEXT $(next_step_of "$f")"
-  ledger_note "$f" escalation | sed 's/^/ESCALATION /' | head -5
-  ledger_note "$f" handover | sed 's/^/HANDOVER /' | head -5
+  ledger_note "$f" escalation | sed 's/^/ESCALATION /' | sed -n 1,5p
+  ledger_note "$f" handover | sed 's/^/HANDOVER /' | sed -n 1,5p
   local pr state sha last="" last_state=""
   for pr in $(ledger_prs "$f"); do
     state="$(pr_state_of "$pr")"
@@ -46,7 +46,7 @@ git fetch -q origin
 . "$(dirname "$0")/unmerged-of.sh"
 # A failed check counts as unmerged (the message is on stderr): never hide a pending final PR.
 if n="$(unmerged_count)"; [ "${n:-1}" -gt 0 ]; then
-  done_ledger="$(ledgers | grep -v '^specs/quick/' | head -1)"  # a quick run commits no ledger
+  done_ledger="$(ledgers | grep -v '^specs/quick/' | sed -n 1p)"  # a quick run commits no ledger
   if [ -n "$done_ledger" ]; then
     pr="$(final_pr_open "$b")"
     echo "FINAL-PR-PENDING $done_ledger ${pr:-none}"

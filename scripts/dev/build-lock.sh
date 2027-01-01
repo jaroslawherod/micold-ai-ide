@@ -93,9 +93,9 @@ use_own_cgroup() {
 }
 
 # Refuse a build that cannot fit (#3361): micold-core is one crate, and compiling it for a test
-# peaks at about 5.3 GiB (one rustc alone at 4.1 GiB), so under a smaller cgroup limit the OOM killer ends the build and
-# can take the session's turn with it. Only a cgroup limit counts: a host without one has swap.
-MICOLD_BUILD_FLOOR_MIB=6144
+# peaks at about 4.1 GiB (one rustc; 3 jobs at this floor), so under a smaller cgroup limit the OOM killer ends the
+# build and can take the session's turn with it. Only a cgroup limit counts: a host without one has swap.
+MICOLD_BUILD_FLOOR_MIB=5120
 cargo_builds='(^|[[:space:]/;])cargo([[:space:]]+[-+][^[:space:]]*)*[[:space:]]+(build|test|nextest|run|bench)($|[[:space:]])'
 if [ -z "${MICOLD_BUILD_ANY_MEMORY:-}" ] && [[ "$*" =~ $cargo_builds ]]; then
 	if limit=$(

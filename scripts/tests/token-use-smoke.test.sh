@@ -77,7 +77,7 @@ record
 run "$SCRIPT" good
 check "correct recordings pass" '[ "$rc" -eq 0 ] && grep -q "every check passed" <<<"$out" && ! grep -q "^FAIL" <<<"$out"'
 check "the session runs without a network, as a worker's user, on a read-only root" \
-  'grep "run /out" "$work/calls" | grep -- "--network none" | grep -- "--user 65532:65532" | grep -q -- "--read-only"'
+  'grep -q -- "--read-only" < <(grep "run /out" "$work/calls" | grep -- "--network none" | grep -- "--user 65532:65532")'
 run env MICOLD_FAKE_MODEL="$work/nosuch" "$SCRIPT" good
 check "without the model server at hand it is built" '[ "$rc" -eq 0 ] && grep -q "^docker build .*--target fake-model" "$work/calls"'
 

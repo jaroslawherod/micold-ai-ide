@@ -60,7 +60,7 @@ STUB_OPERATOR="cnpg-controller-manager "
 hook cloudnative-pg-adopt.sh ctx
 check "an operator of the plain manifest: its Deployment goes and its pod is waited for" \
   '[ "$rc" = 0 ] && grep -q "delete deployment cnpg-controller-manager" "$calls" && grep -q "wait --for=delete pod" "$calls"'
-check "no CustomResourceDefinition, database, namespace or webhook is deleted" '! grep " delete " "$calls" | grep -vqE "delete (deployment cnpg-controller-manager|serviceaccount cnpg-manager|clusterrolebinding cnpg-manager-rolebinding|clusterrole cnpg-manager)( |$)"'
+check "no CustomResourceDefinition, database, namespace or webhook is deleted" '! grep -vqE "delete (deployment cnpg-controller-manager|serviceaccount cnpg-manager|clusterrolebinding cnpg-manager-rolebinding|clusterrole cnpg-manager)( |$)" < <(grep " delete " "$calls")'
 for STUB_OPERATOR in "" "cnpg-controller-manager cloudnative-pg"; do
   hook cloudnative-pg-adopt.sh ctx
   check "nothing is deleted with no operator or Helm's own ('$STUB_OPERATOR')" '[ "$rc" = 0 ] && ! grep -q " delete " "$calls"'

@@ -40,13 +40,13 @@ function useOrchestratorTokens(): Read<GithubTokenEntry[]> {
  * Settings › Projects: the registry's projects, each its own card, once the token list is read. When
  * it cannot be read the projects still show, with no token to map them to, under the reason.
  */
-export function OrchestratorProjectsSection() {
+export function OrchestratorProjectsSection({ focus }: { focus?: string | undefined }) {
   const t = useT();
   const read = useOrchestratorTokens();
   return (
     <>
       <ReadNote read={read} name={t("settings.orchestratorTokens.title")} testID="settings-projects-tokens" />
-      {read.value || read.failure ? <OrchestratorProjects tokens={read.value ?? NO_TOKENS} onTokens={read.set} /> : null}
+      {read.value || read.failure ? <OrchestratorProjects tokens={read.value ?? NO_TOKENS} onTokens={read.set} focus={focus} /> : null}
     </>
   );
 }

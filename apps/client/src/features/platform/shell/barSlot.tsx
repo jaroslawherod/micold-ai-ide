@@ -94,6 +94,11 @@ export interface Bar extends Omit<BarPart, "details" | "menu" | "overridesRun"> 
   menu: readonly OverflowMenuItem[];
 }
 
+/** The menu's groups one after another, a line above each that has items before it (R-MENU-1). */
+export function menuGroups(...groups: (readonly OverflowMenuItem[] | undefined)[]): OverflowMenuItem[] {
+  return groups.reduce<OverflowMenuItem[]>((all, group = []) => all.concat(group.map((item, i) => (i === 0 && all.length ? { ...item, divider: true } : item))), []);
+}
+
 export function mergeBar({ screen, session, run }: BarParts): Bar {
   const details = [screen, session, run].flatMap((part, i) => (part?.details ? [<React.Fragment key={i}>{part.details}</React.Fragment>] : []));
   return {
@@ -108,7 +113,7 @@ export function mergeBar({ screen, session, run }: BarParts): Bar {
     side: screen?.side,
     figures: run?.figures,
     details,
-    menu: [...(session?.menu ?? []), ...(screen?.menu ?? [])],
+    menu: menuGroups(session?.menu, screen?.menu),
     menuLabel: screen?.menuLabel ?? session?.menuLabel,
     menuTestID: screen?.menuTestID ?? session?.menuTestID,
   };

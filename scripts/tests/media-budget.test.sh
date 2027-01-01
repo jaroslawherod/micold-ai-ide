@@ -188,7 +188,7 @@ if [ "$before" = "$after" ]; then
   pass "a failing run leaves every asset byte-for-byte as it found it"
 else
   fail "a failing run leaves every asset byte-for-byte as it found it" \
-    "$(diff <(printf '%s\n' "$before") <(printf '%s\n' "$after") | head -6)"
+    "$(diff <(printf '%s\n' "$before") <(printf '%s\n' "$after") | sed -n 1,6p)"
 fi
 
 printf '== usage ==\n'

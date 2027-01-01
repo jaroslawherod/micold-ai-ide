@@ -329,7 +329,7 @@ async fn a_worker_brought_back_gets_no_choice() {
     let (stand, office) = Stand::with_clean_office(Turns::End).await;
     let row = stand.worker(&office, "feat/one").await;
     std::fs::write(stand.worktree(&row).join("draft"), "").unwrap();
-    assert_eq!(stand.close(&office, &row).await["pod"], "kept");
+    stand.close_kept(&office, &row).await;
     stand.is_away(&row).await;
     stand.project_has("8Gi", None);
     assert_eq!(start_session(&stand, &row.unit).await["type"], "ok");
@@ -375,7 +375,7 @@ async fn a_refused_drop_is_asked_again_for_a_kept_worker() {
     // The listener reports its pod again from here on, so it sees the pod end.
     let daemon = back.instance.as_ref().unwrap();
     stand.listener.play_for(daemon, Play::Run);
-    assert_eq!(stand.close(&office, &back).await["pod"], "kept");
+    stand.close_kept(&office, &back).await;
     let away = stand.is_away(&back).await;
     assert_eq!(away.state, WorkerState::Kept);
     stand.some_looks().await;

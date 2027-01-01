@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen } from "@testing-library/react-native";
+import { render, screen, within } from "@testing-library/react-native";
 import { Text } from "react-native";
 import { PaperProvider } from "react-native-paper";
 import { buildTheme } from "../../../src/theme/buildTheme";
@@ -45,7 +45,7 @@ describe("ApiProvider when the client cannot be created", () => {
 
   it("says so in the kit's error banner (#2381 M5.7)", async () => {
     await mountReal("en");
-    expect(screen.getByTestId("api-unavailable").props.accessibilityRole).toBe("alert");
+    expect(within(screen.getByTestId("api-unavailable")).getByRole("alert")).toBeTruthy();
   });
 
   it("says so in Polish", async () => {

@@ -90,6 +90,17 @@ it("edits the projects, then removes after its confirmation and goes to another 
   expect(screen.getByTestId("coordinator-chat").props.accessibilityLabel).toBe("beta");
 });
 
+it("names each token use after its scope and sets the coordinator's actions apart", async () => {
+  const { mock, id } = await desk();
+  await run(mock, id);
+  await press("desk-menu");
+  expect(screen.getByTestId("token-use-action")).toHaveTextContent(/Session token use/);
+  expect(screen.getByTestId("coordinator-token-use")).toHaveTextContent(/Coordinator token use/);
+  expect(screen.getByTestId("coordinator-remove")).toHaveTextContent(/Remove coordinator/);
+  expect(screen.queryByText("Rename worktree")).toBeNull();
+  expect(screen.getByTestId("desk-open-state-divider")).toBeTruthy();
+});
+
 it("a viewer's menu only reads", async () => {
   const { mock } = await desk();
   await act(async () => mock.control.setRole("viewer"));

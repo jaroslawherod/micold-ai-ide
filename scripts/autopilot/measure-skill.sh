@@ -30,7 +30,7 @@ files() { # <ref|""> <dir>: markdown files under <dir>
 report() { # <ref|"">: "role tokens" lines
   local r=$1 f unit od=0 choose
   local d; d=$(if [ -z "$r" ]; then cat "$skill/SKILL.md"; else git show "$r:$skill/SKILL.md"; fi 2>/dev/null |
-    awk '/^description:/{sub(/^description: */,""); print; exit}' | wc -c)
+    awk '/^description:/ && !seen++ {sub(/^description: */,""); print}' | wc -c)
   echo "description $((d / 4))"
   echo "orchestrator $(( $(size "$r" "$skill/SKILL.md") / 4 ))"
   if [ "$(size "$r" "$skill/rules/unit.md")" -eq 0 ]; then # before the split

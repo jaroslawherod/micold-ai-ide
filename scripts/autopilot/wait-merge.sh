@@ -109,7 +109,7 @@ expected=0  # the ready times the timeline must hold: one more than before when 
 if [ "$(view isDraft .isDraft 2>/dev/null)" = true ]; then
   read_marks; expected=$(($(grep -c . <<<"$marks") + 1))
   if ! err="$(gh pr ready "$pr" 2>&1)"; then
-    echo "DRAFT $pr $(echo "$err" | grep -v '^\s*$' | head -1)"; exit 8
+    echo "DRAFT $pr $(echo "$err" | grep -v '^\s*$' | sed -n 1p)"; exit 8
   fi
   echo "READY $pr"
 fi
@@ -161,12 +161,13 @@ done
 # recorded. Never silent: the skipped checks are printed, written to a file and commented on the PR.
 admin=""; skipped=""
 tooling_bypass() {
-  local self head tree stamps names
+  local self head tree stamps names class
   self="$(dirname "${BASH_SOURCE[0]}")"
   head="$(view headRefOid .headRefOid 2>/dev/null)"; [ -n "$head" ] || return 1
   git fetch -q origin "$(view headRefName .headRefName)" 2>/dev/null || return 1
   [ "$(git rev-parse FETCH_HEAD 2>/dev/null)" = "$head" ] || return 1
-  "$self/diff-class.sh" "$pr" "$head" 2>&1 | tail -n 1 | grep -q '^TOOLING ' || return 1
+  class="$("$self/diff-class.sh" "$pr" "$head" 2>&1)" || return 1
+  grep -q '^TOOLING ' <<<"${class##*$'\n'}" || return 1
   tree="$(git rev-parse "$head^{tree}" 2>/dev/null)" || return 1
   stamps="$(git rev-parse --git-path autopilot-gate-ok)"
   grep -qxF "$tree" "$stamps" 2>/dev/null || return 1
@@ -195,7 +196,7 @@ if [ "$conclusion" != SUCCESS ]; then
     | "- \(.context) \(.state) \(.targetUrl // "")"'
   run="$( { view statusCheckRollup "$checks | $bad | .detailsUrl"
             view statusCheckRollup "$checks | select(.name==\"ci complete\") | .detailsUrl"; } \
-    | grep -oE 'runs/[0-9]+' | head -1 | cut -d/ -f2)"
+    | grep -oE 'runs/[0-9]+' | sed -n 1p | cut -d/ -f2)"
   out="$logdir/pr-$pr-failed.log"
   if [ -n "$run" ]; then gh run view "$run" --log-failed 2>&1 | tail -200 >"$out"; else : >"$out"; fi
   if [ "$merge" -eq 1 ] && tooling_bypass; then
@@ -223,7 +224,7 @@ if [ -z "${head:-}" ]; then
 fi
 if ! err="$(gh pr merge "$pr" "$method" ${admin:+"$admin"} --match-head-commit "$head" 2>&1)"; then
   [ "$(view state .state)" = MERGED ] && { announce_skip; merged_line; exit 0; }
-  echo "MERGE-FAILED $pr $(echo "$err" | grep -v '^\s*$' | head -1)"
+  echo "MERGE-FAILED $pr $(echo "$err" | grep -v '^\s*$' | sed -n 1p)"
   exit 4
 fi
 [ "$(view state .state)" = MERGED ] && { announce_skip; merged_line; exit 0; }

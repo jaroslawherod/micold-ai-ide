@@ -39,7 +39,7 @@ state_case() {
   jc "json: $want is one of the seven" ".state | IN($(printf '"%s",' $STATES | sed 's/,$//'))" '^true$'
   [ "$failures" = "$f0" ] && : > "$tmp/cov-json-$want"
   f0=$failures
-  check "text: $want" 0 "^STATE $want\$" bash -c '"$0" "$1" | head -1' "$RS" "$PWD"
+  check "text: $want" 0 "^STATE $want\$" bash -c '"$0" "$1" | sed -n 1p' "$RS" "$PWD"
   [ "$failures" = "$f0" ] && : > "$tmp/cov-text-$want"
 }
 SINGLE='- **Category**: 1 Product or scope decision

@@ -1,3 +1,5 @@
+//! ci-reads: no test files
+//!
 //! #2451 M12a (SC-005): over `/api/ws` an owner or operator creates a coordinator with a project
 //! selection and replaces it, on the default SQLite store. Both survive a restart, are checked
 //! against the project registry, audited once per change and refused for a viewer, and no daemon

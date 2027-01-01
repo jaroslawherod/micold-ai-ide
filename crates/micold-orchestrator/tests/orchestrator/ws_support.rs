@@ -1,3 +1,5 @@
+//! ci-reads: no test files
+//!
 //! The client API harness (#1732): an orchestrator serving `/api/ws` on a loopback port, real
 //! daemons linked to it, and a `tokio-tungstenite` client that connects with a chosen `Origin` and
 //! speaks JSON frames. A feed over a scripted directory stands in where a test needs to make

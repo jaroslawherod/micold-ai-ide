@@ -36,7 +36,7 @@ echo 42 >"$work/issue"
 [ "$(run)" = "comment 42" ] && pass "an open issue is commented on, not duplicated" || fail "an open issue is commented on, not duplicated"
 
 echo 'src/b.rs:2: timed out' >"$work/art/mutants-diff-0/timeout.txt"
-"$S" "$work/art" 2>/dev/null | grep -q 'src/b.rs' && pass "a timeout in another shard is listed" || fail "a timeout in another shard is listed"
+grep -q 'src/b.rs' < <("$S" "$work/art" 2>/dev/null) && pass "a timeout in another shard is listed" || fail "a timeout in another shard is listed"
 
 [ "$failures" -eq 0 ] || { echo "$failures failure(s)"; exit 1; }
 echo "mutants-report: all passed"

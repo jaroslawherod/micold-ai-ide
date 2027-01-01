@@ -9,6 +9,7 @@ import { useT } from "../../../i18n/IntlProvider";
 import { useMayChange } from "../../../platform/api/useMayChange";
 import { spacing } from "../../../theme/tokens.generated";
 import { AppText } from "../../../ui/AppText";
+import { PopoverLink } from "../../../ui/PopoverLink";
 import type { OverflowMenuItem } from "../../../ui/OverflowMenu";
 import { useBarPart, type BarPart } from "../../platform/shell/barSlot";
 import { useSnapshot } from "../../platform/sidebar/SnapshotProvider";
@@ -33,6 +34,8 @@ export interface DeskBarInput {
   /** The shown tab; none on a phone, which has no tabs. */
   tab?: CoordinatorTab;
   onTab(tab: CoordinatorTab): void;
+  /** Opens the view `settings`, from the details panel. */
+  onSettings(): void;
   /** Opens the "Needs you" view, where no right column shows it. */
   onOpenNeeds?(): void;
   /** Where there is room for the right column: whether it shows, and the press that changes that. */
@@ -41,7 +44,7 @@ export interface DeskBarInput {
 }
 
 /** Publishes the desk's part; the desk alone does, whatever it shows. */
-export function useDeskBar({ coordinator: c, worker, view, onNeeds = false, phone = false, onBack, tab, onTab, onOpenNeeds, side, menu }: DeskBarInput): void {
+export function useDeskBar({ coordinator: c, worker, view, onNeeds = false, phone = false, onBack, tab, onTab, onSettings, onOpenNeeds, side, menu }: DeskBarInput): void {
   const t = useT();
   const projects = useSnapshot((s) => s.snapshot?.projects);
   const tasks = useSnapshot((s) => s.snapshot?.tasks);
@@ -79,6 +82,7 @@ export function useDeskBar({ coordinator: c, worker, view, onNeeds = false, phon
               <AppText role="caption" tone="muted" testID="coordinator-choices">
                 {own}
               </AppText>
+              <PopoverLink label={t("coordinatorSettings.openThis")} href={`/coordinator?id=${encodeURIComponent(c.id)}&view=settings`} onPress={onSettings} testID="coordinator-details-settings" />
             </View>
           ),
         }),

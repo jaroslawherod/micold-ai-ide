@@ -274,7 +274,7 @@ describe("TranscriptView", () => {
     expect(screen.queryByTestId("transcript-banner")).toBeNull();
     await send({ type: "disconnected" });
     const banner = screen.getByTestId("transcript-banner");
-    expect(banner.props.accessibilityRole).toBe("alert");
+    expect(within(banner).getByRole("alert")).toBeTruthy();
     expect(banner).toHaveTextContent(/Connection lost\. The transcript continues when it is back\./);
     expect(within(screen.getByTestId("transcript-scroll")).queryByTestId("transcript-banner")).toBeNull();
     const order = screen.getAllByTestId(/^transcript-(banner|scroll)$/).map((n) => n.props.testID);

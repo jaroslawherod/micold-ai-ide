@@ -163,7 +163,7 @@ expect "rust-analyzer is on the allow-list" ok "$work/l" "$work/s"
 # A match early in a script far larger than a pipe buffer: the writer must not fail the match (#3106).
 mkdir "$work/big"
 printf 'git daemon session\n' >"$work/l"
-{ echo 'git status'; yes 'true # filler' | head -n 20000; } >"$work/big/a.sh" 2>/dev/null
+{ echo 'git status'; seq -f 'true # filler %g' 1 20000; } >"$work/big/a.sh" 2>/dev/null
 expect "a match early in a large script still counts" ok "$work/l" "$work/big"
 
 echo "$cases cases, $failures failed"

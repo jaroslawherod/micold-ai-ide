@@ -4,7 +4,7 @@
 // take plain props: the portal it renders into has no translator, API or snapshot. Paper measures it once,
 // so it is kept in the window here: from the lower half it stands on its anchor and grows upwards, from
 // the upper half it scrolls in the room under its anchor. A resize of the window closes it.
-import React, { useCallback, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { ScrollView, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { Menu, useTheme } from "react-native-paper";
 import type { AppTheme } from "../theme/buildTheme";
@@ -28,6 +28,10 @@ export interface AppPopoverProps {
   children: ReactNode;
   testID?: string;
 }
+
+/** Closes the popover around the caller; nothing outside one. Provided inside the portal, which keeps no outer context. */
+const Close = createContext<() => void>(() => {});
+export const usePopoverClose = () => useContext(Close);
 
 // React Native's types have no `fixed`; react-native-web does.
 const FIXED = { position: "fixed" } as unknown as ViewStyle;
@@ -82,7 +86,7 @@ export function AppPopover({ label, subject, anchor, children, testID }: AppPopo
     >
       <View ref={body} testID={testID} role="dialog" accessibilityLabel={label} tabIndex={-1} style={{ width: panel }}>
         <ScrollView style={{ maxHeight: room }} contentContainerStyle={{ padding: spacing.md, gap: spacing.sm }}>
-          {children}
+          <Close.Provider value={close}>{children}</Close.Provider>
         </ScrollView>
       </View>
     </Menu>

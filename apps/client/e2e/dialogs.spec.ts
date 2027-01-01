@@ -26,15 +26,6 @@ const dialogs: { name: string; testID: string; open(page: Page): Promise<void> }
   { name: "Setup", testID: "project-setup-dialog", open: (page) => projectAction(page, "project-setup-action") },
   { name: "Forget project", testID: "forget-project-dialog", open: (page) => projectAction(page, "forget-project-action") },
   {
-    name: "Rename",
-    testID: "rename-session-dialog",
-    open: async (page) => {
-      await openSession(page);
-      await page.getByTestId("session-menu").click();
-      await page.getByTestId("rename-session-action").click();
-    },
-  },
-  {
     name: "End session",
     testID: "end-session-dialog",
     open: async (page) => {

@@ -106,6 +106,6 @@ refused "an input with no numbers is named" 'empty\.json' "$tmp/empty.json"
 # The baseline: every stored input gives its row of the table that comparison.md holds.
 out="$("$C" "$FIX"/*.json 2>&1)"
 if [ "$out" = "$(cat "$FIX/table.md" 2>/dev/null)" ]; then echo "ok   the baseline comes out of its stored input again"
-else failures=$((failures + 1)); echo "FAIL the baseline does not come out of its stored input:"; diff <(printf '%s\n' "$out") "$FIX/table.md" | head -20; fi
+else failures=$((failures + 1)); echo "FAIL the baseline does not come out of its stored input:"; diff <(printf '%s\n' "$out") "$FIX/table.md" | sed -n 1,20p; fi
 
 [ "$failures" -eq 0 ] || exit 1

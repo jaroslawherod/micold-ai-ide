@@ -112,3 +112,16 @@ it("on a phone keeps the path it drops in the details panel and its links in the
   await press("breadcrumb-project");
   expect(up).toHaveBeenCalled();
 });
+
+it("on a phone sets the path's links, the screen's actions and the bar's own apart", async () => {
+  mockWindow.width = 390;
+  await bar({
+    identity: { title: "session", titleTestID: "name", path: [{ label: "app", testID: "breadcrumb-project", onPress: () => {} }] },
+    menu: [{ id: "end", label: "End session", onPress: () => {} }],
+  });
+  await press("session-menu");
+  expect(screen.queryByTestId("breadcrumb-project-divider")).toBeNull();
+  expect(screen.getByTestId("end-divider")).toBeTruthy();
+  expect(screen.getByTestId("settings-open-divider")).toBeTruthy();
+  expect(screen.queryByTestId("sign-out-divider")).toBeNull();
+});

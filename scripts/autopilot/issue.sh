@@ -76,7 +76,7 @@ board_fail() { # <gh output>: no project scope is an escalation, anything else a
   echo "issue.sh: board update failed: $1" >&2
 }
 status_comment() { # <n> <text>: post the one status comment, or edit it
-  local id; id=$(gh api "repos/{owner}/{repo}/issues/$1/comments" -q ".[] | select(.body | contains(\"$STATUS_MARKER\")) | .id" | head -n1)
+  local id; id=$(gh api "repos/{owner}/{repo}/issues/$1/comments" -q ".[] | select(.body | contains(\"$STATUS_MARKER\")) | .id" | sed -n 1p)
   local body="$STATUS_MARKER"$'\n'"$2"
   if [ -n "$id" ]; then gh api -X PATCH "repos/{owner}/{repo}/issues/comments/$id" -f body="$body" >/dev/null
   else gh issue comment "$1" --body "$body" >/dev/null; fi
@@ -101,7 +101,7 @@ report() { # <n> <state> [<pr>]: board when configured, else the status comment
 # and, between `<!-- plan:tasks:start -->` and `<!-- plan:tasks:end -->`, one `- [ ] #<task>` item per milestone (only those task-list lines count).
 body_of() { local b; b=$(gh issue view "$1" --json body -q .body 2>/dev/null) || return 1; [ "$b" = null ] || printf '%s\n' "$b"; }
 epic_of() { # <n>: the epic a milestone task belongs to (its plan-task marker, else the sub-issue parent), or nothing
-  local e; e=$(body_of "$1" | sed -n 's/.*<!-- plan-task:\([0-9]*\):.*/\1/p' | head -n1)
+  local e; e=$(body_of "$1" | sed -n 's/.*<!-- plan-task:\([0-9]*\):.*/\1/p' | sed -n 1p)
   [ -n "$e" ] || e=$(gh api "repos/{owner}/{repo}/issues/$1/parent" -q .number 2>/dev/null)
   [[ ${e:-} =~ ^[0-9]+$ ]] && echo "$e"; return 0
 }
