@@ -99,7 +99,7 @@ $(optional '  hostUsers: ' "$HOST_USERS")
         runAsUser: $RUN_AS
         runAsGroup: $RUN_AS
         runAsNonRoot: $([ "$RUN_AS" = 0 ] && echo false || echo true)
-        capabilities: {drop: [ALL], add: [$CAPS]}
+        capabilities: {drop: [$DROP], add: [$CAPS]}
         allowPrivilegeEscalation: $ESCALATION
         readOnlyRootFilesystem: $ROOTFS_READONLY
 $(optional '        procMount: ' "$PROC_MOUNT")
@@ -146,7 +146,8 @@ diagnose() {
   k get pod engine-proof -o wide 2>&1
   k get events --sort-by=.lastTimestamp 2>&1 | tail -n 6
   note "engine log"
-  k logs engine-proof -c agent --tail=25 2>&1
+  k logs engine-proof -c agent 2>&1 | grep "^start:"
+  k logs engine-proof -c agent --tail=15 2>&1
 }
 
 start_pod() {

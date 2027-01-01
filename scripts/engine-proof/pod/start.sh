@@ -3,6 +3,10 @@
 # Testcontainers. With podman the service is a process of the agent's user, not a daemon of the pod.
 set -u
 
+# What the sandbox or the node allows this process, for a run that gets no further.
+echo "start: $(id) $(grep -E '^(CapEff|CapBnd|NoNewPrivs|Seccomp):' /proc/self/status | tr -s '[:space:]' ' ')"
+echo "start: user namespace of its own: $(unshare -U true 2>&1 && echo yes)"
+
 # cgroup v2 allows child cgroups with controllers only when the parent holds no process.
 if mkdir -p /sys/fs/cgroup/init 2>/dev/null; then
   while read -r pid; do echo "$pid" >/sys/fs/cgroup/init/cgroup.procs 2>/dev/null || :; done </sys/fs/cgroup/cgroup.procs

@@ -7,10 +7,10 @@ HELPERS_PATH="/opt/suid:"  # gvisor#13944: setuid helpers, with runsc --allow-su
 RUNTIME_CLASS=gvisor
 HOST_USERS=""
 PROC_MOUNT=""
-SECCOMP=RuntimeDefault
+SECCOMP=Unconfined
 APPARMOR=""
 STORAGE=vfs                # gvisor#13944: overlay on overlay does not work
 ENGINE_CONF=/opt/proof/gvisor.conf
 BUILD_ARGS="--isolation=chroot"
 INNER_SYS=0
-SETTINGS="privilege-escalation capabilities"
+SETTINGS="privilege-escalation capabilities seccomp"

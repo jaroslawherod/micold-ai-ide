@@ -10,6 +10,7 @@ SECCOMP=Unconfined
 APPARMOR=Unconfined
 RUN_AS=65532
 CAPS="SETUID, SETGID"      # for newuidmap and newgidmap
+DROP=ALL
 ESCALATION=true
 ROOTFS_READONLY=true
 STORAGE=overlay

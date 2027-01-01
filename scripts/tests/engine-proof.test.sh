@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Drives scripts/engine-proof/engine-proof.sh (#3479) offline: the rendered pod, and the exit status
-# against a stand-in kubectl that fails one chosen step.
+# Drives scripts/engine-proof/engine-proof.sh (#3479) offline: the rendered pods, the inner runtime
+# wrapper, and the exit status against a stand-in kubectl that fails one chosen step.
 
 set -uo pipefail
 
 cd "$(git rev-parse --show-toplevel)" || exit 1
-SCRIPT="$PWD/scripts/engine-proof/engine-proof.sh"
+dir="$PWD/scripts/engine-proof"
+SCRIPT="$dir/engine-proof.sh"
 failures=0
 pass() { printf 'ok    %s\n' "$1"; }
 fail() {
@@ -18,42 +19,48 @@ check() { # <name> <command...>
   shift
   if "$@"; then pass "$name"; else fail "$name"; fi
 }
+has() { grep -qF -- "$2" <<<"$1"; }
+lacks() { ! grep -qF -- "$2" <<<"$1"; }
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 full="$("$SCRIPT" --render)"
-has() { grep -qF -- "$2" <<<"$1"; }
-lacks() { ! grep -qF -- "$2" <<<"$1"; }
 check "the pod has its own user namespace" has "$full" "hostUsers: false"
-check "no container is privileged" lacks "$full" "privileged:"
-check "no volume comes from the node" lacks "$full" "hostPath"
-check "the agent container keeps the worker's security context" has "$full" "securityContext: *restricted"
+check "the engine runs in the agent's container, which is the only one" test "$(grep -c '^    - name:' <<<"$full")" = 1
+check "the agent keeps its user and a read-only root" has "$full" "runAsUser: 65532"
+check "the root filesystem is read-only" has "$full" "readOnlyRootFilesystem: true"
+check "the only capabilities are those of newuidmap" has "$full" "add: [SETUID, SETGID]"
 
-# Every removal the script offers changes the pod, and stays unprivileged. kind-config and inner-sys
-# change only what happens inside it.
-settings="$(sed -n 's/^SETTINGS="\(.*\)"$/\1/p' "$SCRIPT")"
-check "the script lists its settings" test -n "$settings"
-for s in $settings; do
-  out="$("$SCRIPT" --without "$s" --render)"
-  case "$s" in kind-config | inner-sys) continue ;; esac
-  if [ "$out" != "$full" ] && lacks "$out" "privileged:" && has "$out" "hostUsers: false"; then
-    pass "--without $s changes the pod"
-  else
-    fail "--without $s changes the pod"
-  fi
+for p in "$dir"/profiles/*.sh; do
+  p="$(basename "$p" .sh)"
+  out="$("$SCRIPT" --profile "$p" --render)"
+  check "$p: no privileged container" lacks "$out" "privileged:"
+  check "$p: no volume comes from the node" lacks "$out" "hostPath"
 done
-check "--without writable-cgroups drops the RuntimeClass" lacks "$("$SCRIPT" --without writable-cgroups --render)" "runtimeClassName"
-check "--caps replaces the capabilities" has "$("$SCRIPT" --caps SYS_ADMIN,NET_ADMIN --render)" "add: [SYS_ADMIN, NET_ADMIN]"
+gvisor="$("$SCRIPT" --profile gvisor-podman --render)"
+check "gVisor gets no user namespace of the pod" lacks "$gvisor" "hostUsers"
+check "gVisor gets no procMount" lacks "$gvisor" "procMount"
+
+# Every removal the script offers changes the pod. sys-bind and inner-sys change only what the
+# container is told.
+settings="$(sed -n 's/^SETTINGS="\(.*\)"$/\1/p' "$dir/profiles/runc.sh")"
+check "the runc profile lists its settings" test -n "$settings"
+for s in $settings; do
+  if [ "$("$SCRIPT" --without "$s" --render)" != "$full" ]; then pass "--without $s changes the pod"; else fail "--without $s changes the pod"; fi
+done
 "$SCRIPT" --without nonsense --render >/dev/null 2>&1
 check "an unknown setting is a usage error" test $? = 2
+"$SCRIPT" --profile nonsense --render >/dev/null 2>&1
+check "an unknown profile is a usage error" test $? = 2
 
-# The inner runtime wrapper rewrites the sysfs mount of the bundle it is given, and only that one.
+# The inner runtime wrapper rewrites the bundle it is given, as containerd writes it.
 mkdir "$work/bundle"
-echo '{"mounts":[{"destination":"/proc","type":"proc","source":"proc"},{"destination":"/sys","type":"sysfs","source":"sysfs","options":["nosuid","noexec","nodev"]}]}' >"$work/bundle/config.json"
-sed 's#^exec /usr/local/sbin/runc#exec echo#' scripts/engine-proof/runc-sys.sh >"$work/runc-sys"
+echo '{"process":{"user":{"uid":65535,"gid":65535,"additionalGids":[65535]}},"mounts":[{"destination":"/proc","type":"proc","source":"proc"},{"destination":"/sys","type":"sysfs","source":"sysfs","options":["nosuid","noexec","nodev"]}]}' >"$work/bundle/config.json"
+sed 's#^exec /usr/local/sbin/runc#exec echo#' "$dir/pod/runc-sys.sh" >"$work/runc-sys"
 check "the wrapper passes the arguments on" test "$(sh "$work/runc-sys" create --bundle "$work/bundle" id)" = "create --bundle $work/bundle id"
-check "the wrapper binds /sys in place of a new sysfs" grep -qF '"type":"bind","source":"/sys","options":["rbind","nosuid"' "$work/bundle/config.json"
+check "the wrapper binds the read-only /sys in place of a new sysfs" grep -qF '"type":"bind","source":"/sys","options":["rbind","nosuid","noexec","nodev","ro"]' "$work/bundle/config.json"
+check "the wrapper gives the pause user an ID that exists" grep -qF '"user":{"uid":65534,"gid":65534}' "$work/bundle/config.json"
 check "the wrapper leaves other mounts" grep -qF '"type":"proc","source":"proc"' "$work/bundle/config.json"
 
 mkdir "$work/bin"
@@ -65,31 +72,24 @@ args="$*"
 case "$args" in
   *"apply -f -"*) cat >/dev/null ;;
   *uid_map*) echo "${UID_MAP:-0 131072 65536}" ;;
-  *"awk "*) echo 60000000 ;;
-  *"cat /sys/fs/cgroup/memory"*) echo 1048576 ;;
 esac
 exit 0
 STANDIN
 printf '#!/usr/bin/env bash\nexit 0\n' >"$work/bin/sleep"
 chmod +x "$work/bin/"*
 
-status() { # runs the script against the stand-in, prints its exit status
-  env PATH="$work/bin:$PATH" "$@" "$SCRIPT" >"$work/out" 2>&1
-  echo $?
-}
 expect() { # <name> <status> <env...>
-  local name="$1" want="$2" got
+  local name="$1" want="$2" got=0
   shift 2
-  got="$(status "$@")"
+  env PATH="$work/bin:$PATH" "$@" "$SCRIPT" >"$work/out" 2>&1 || got=$?
   if [ "$got" = "$want" ]; then pass "$name"; else fail "$name" "exit $got, not $want: $(tail -n 5 "$work/out")"; fi
 }
-expect "a cluster that runs exits 0" 0 FAIL=
+expect "every goal working exits 0" 0 FAIL=
 expect "a pod that never gets Ready fails" 1 "FAIL=wait --for=condition=Ready pod/engine-proof"
-expect "a failed kind create fails" 1 "FAIL=kind create cluster"
-expect "a node whose containerd cannot be told to bind /sys fails" 1 "FAIL=config.toml"
-expect "a node that is not Ready fails" 1 "FAIL=wait --for=condition=Ready node"
-expect "no running pod in the inner cluster fails" 1 "FAIL=wait --for=condition=Ready pod/probe"
-expect "an inner system pod that is not Ready fails" 1 "FAIL=wait --for=condition=Ready pod --all"
+expect "an engine that does not answer fails" 1 "FAIL=podman info"
+expect "a failed Testcontainers goal fails" 1 "FAIL=goals.sh testcontainers"
+expect "a failed build goal fails" 1 "FAIL=goals.sh build"
+expect "a cluster that does not come up fails" 1 "FAIL=goals.sh kind"
 expect "a pod in the node's user namespace fails" 2 "UID_MAP=0 0 4294967295"
 
 [ "$failures" = 0 ] || exit 1
