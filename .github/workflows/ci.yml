@@ -588,9 +588,9 @@ jobs:
         with:
           key: ${{ fromJSON(needs.classify.outputs.keys || '{}')[format('client-e2e-{0}', matrix.browser)] }}
 
-  # #3062: the browser tests against a real orchestrator and daemon (`mise run client-e2e-real`), those of a task's steps,
-  # a project's flow and the preset's flows, in Chromium. They ran by hand only, so they caught nothing on a pull
-  # request. `crates/**` and `flow/**` select the Rust jobs, `apps/client/**` the client's: either plan runs this one.
+  # #3062, #3316: every browser test against a real orchestrator and daemon (`mise run client-e2e-real`), in Chromium:
+  # the `*_in_the_browser` tests of the two targets named below (every_test_file_is_wired.rs keeps them there).
+  # `crates/**` and `flow/**` select the Rust jobs, `apps/client/**` the client's: either plan runs this one.
   client-e2e-real:
     name: client e2e real
     needs: classify
@@ -641,14 +641,14 @@ jobs:
       - name: Web export for the browser
         run: pnpm --filter @micold/client web:export:e2e
       # One at a time: each starts an orchestrator, daemons and a browser. A filter that no test has would run nothing,
-      # so the number of tests is checked.
+      # so each of the two targets must report tests that passed.
       - name: Browser tests against a real orchestrator
         shell: bash
         run: |
           set -o pipefail
-          cargo test -p micold-orchestrator --test orchestrator -- --ignored --test-threads=1 \
-            flow_steps_e2e:: flow_named_e2e:: project_flow_e2e:: | tee real.log
-          grep -qE '^test result: ok\. [1-9][0-9]* passed' real.log
+          cargo test -p micold-orchestrator --test orchestrator --test hold_and_first -- --ignored --test-threads=1 \
+            in_the_browser | tee real.log
+          test "$(grep -cE '^test result: ok\. [1-9][0-9]* passed' real.log)" = 2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         continue-on-error: true
