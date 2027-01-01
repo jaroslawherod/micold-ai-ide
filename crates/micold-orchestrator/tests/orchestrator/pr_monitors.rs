@@ -219,6 +219,7 @@ fn queue(w: &World) -> QueueEnv<'_> {
         units: &w.units,
         outbox: &w.outbox,
         now: 100,
+        yields_to: None,
     }
 }
 

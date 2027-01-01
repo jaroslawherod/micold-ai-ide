@@ -246,6 +246,7 @@ mod service {
                 units: &self.units,
                 outbox: &self.outbox,
                 now: 10,
+                yields_to: None,
             }
         }
 

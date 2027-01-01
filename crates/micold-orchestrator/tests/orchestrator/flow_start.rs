@@ -792,6 +792,42 @@ async fn a_start_runs_nothing_of_the_project_and_adds_little_time() {
     assert!(!mark.exists());
 }
 
+/// #3273: auto-start, turned on while the project of a coordinator's start is still checked, is the
+/// faster of the two and leaves the task to the coordinator.
+#[tokio::test(flavor = "multi_thread")]
+async fn auto_start_does_not_overtake_a_coordinators_start() {
+    let (stand, office) = Stand::with_office().await;
+    stand.has_flow(&[(FLOW, LIGHT)]);
+    let github = &stand.listener.github;
+    let task = stand.for_issue(&office, "one", 44).await;
+    let asked = || {
+        let requests = github.requests();
+        let of_issue = requests.iter().filter(|r| r.path.ends_with("/issues/44"));
+        of_issue.count()
+    };
+    let before = asked();
+    // The coordinator's first read waits; every later one, auto-start's among them, does not.
+    github.slow(Duration::from_secs(3));
+    let overtake = async {
+        until("the start reads its issue", async || asked() > before).await;
+        github.slow(Duration::ZERO);
+        let mut ws = stand.api.client().await;
+        let rules = json!({"rules": {"auto_start": true}});
+        let saved = ws
+            .ask(json!({"id":1,"type":"update_project","project":A,"patch":{"kanban":rules}}))
+            .await;
+        assert_eq!(saved["type"], "project_registry", "{saved}");
+        until("auto-start tries the task", async || {
+            stand.passes(3).await;
+            asked() > before + 1
+        })
+        .await;
+    };
+    let (started, ()) = tokio::join!(stand.begins(&office, &task), overtake);
+    started.unwrap();
+    assert_eq!(stored(stand.dir(), &task).await.attempt, 1);
+}
+
 /// T039a, FR-013's rule: a start that Micold itself makes and that the flow refuses is told once for each
 /// reason and not made again by itself; other tasks start.
 #[tokio::test(flavor = "multi_thread")]

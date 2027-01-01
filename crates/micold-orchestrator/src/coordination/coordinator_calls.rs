@@ -737,7 +737,8 @@ async fn serve_queue(
         if let Ok(Err(error)) = dropped.await {
             tracing::warn!(%error, "start_task: offers of room not removed");
         }
-        let started = start_task::run(shared, coordination, directory, id, rows, task).await?;
+        let by = start_task::StartedBy::Coordinator;
+        let started = start_task::run(shared, coordination, directory, id, rows, task, by).await?;
         return Ok(started.to_string());
     }
     let now = coordination.now();

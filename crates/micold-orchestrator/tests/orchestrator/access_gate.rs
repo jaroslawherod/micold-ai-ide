@@ -119,6 +119,7 @@ fn the_board_keeps_the_reason_of_the_last_refused_start_only() {
             units: &units,
             outbox: &outbox,
             now: 10,
+            yields_to: None,
         };
         let selection = [P.to_owned()];
         let enqueue = |title, after| {
