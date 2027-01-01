@@ -163,10 +163,10 @@ pub struct HookReceiver {
     /// A workspace session's deny rules (#2778 FR-093), appended to its settings file by
     /// [`with_workspace_deny`]; set before the session launches and kept across its restarts.
     workspace_deny: Mutex<HashMap<Uuid, Vec<String>>>,
-    /// A coordinator session's `allow` / `ask` rules (#2888), merged into its settings file by
+    /// The `allow` / `ask` rules of a session's role (a coordinator's #2888, a worker's #3360), merged
+    /// into its settings file by
     /// [`with_permission_rules`]; set before the session launches and kept across its restarts.
-    coordinator_rules:
-        Mutex<HashMap<Uuid, micold_core::coordination::coordinator_permissions::Rules>>,
+    role_rules: Mutex<HashMap<Uuid, micold_core::coordination::coordinator_permissions::Rules>>,
     /// The variables of a session's settings file (#3060), set before each launch.
     session_env: Mutex<HashMap<Uuid, BTreeMap<String, String>>>,
 }
@@ -184,7 +184,7 @@ impl HookReceiver {
             settings_dir,
             relay_exe: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("micold-daemon")),
             workspace_deny: Mutex::new(HashMap::new()),
-            coordinator_rules: Mutex::new(HashMap::new()),
+            role_rules: Mutex::new(HashMap::new()),
             session_env: Mutex::new(HashMap::new()),
         };
         Ok((receiver, listener))
@@ -204,22 +204,22 @@ impl HookReceiver {
             .insert(session.0, deny);
     }
 
-    /// Give a coordinator `session` its permission rules: its settings file, written at launch,
-    /// carries them (#2888).
-    pub fn set_coordinator_rules(
+    /// Give `session` the permission rules of its role: its settings file, written at launch,
+    /// carries them (#2888, #3360).
+    pub fn set_role_rules(
         &self,
         session: SessionId,
         rules: micold_core::coordination::coordinator_permissions::Rules,
     ) {
-        self.coordinator_rules
+        self.role_rules
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(session.0, rules);
     }
 
-    /// Whether `session` has permission rules here ([`Self::set_coordinator_rules`]).
-    pub fn holds_coordinator_rules(&self, session: SessionId) -> bool {
-        self.coordinator_rules
+    /// Whether `session` has permission rules here ([`Self::set_role_rules`]).
+    pub fn holds_role_rules(&self, session: SessionId) -> bool {
+        self.role_rules
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .contains_key(&session.0)
@@ -228,7 +228,7 @@ impl HookReceiver {
     /// Whether the rules held for `session` always ask about Micold's `tool` (#3180); `None` when none
     /// are held.
     pub fn always_asks(&self, session: SessionId, tool: &str) -> Option<bool> {
-        self.coordinator_rules
+        self.role_rules
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(&session.0)
@@ -352,7 +352,7 @@ impl HookReceiver {
             .unwrap_or_default();
         let json = with_workspace_deny(&json, &deny);
         let json = match self
-            .coordinator_rules
+            .role_rules
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(&session.0)
@@ -844,7 +844,7 @@ fn with_env(json: &str, env: &BTreeMap<String, String>) -> String {
     serde_json::to_string_pretty(&doc).expect("settings json is always serialisable")
 }
 
-/// The per-session settings `json` with a coordinator's `allow` and `ask` rules added (#2888).
+/// The per-session settings `json` with a role's `allow` and `ask` rules added (#2888, #3360).
 /// Existing entries (the guard's `deny`) stay; a rule already listed is not repeated.
 pub fn with_permission_rules(
     json: &str,
@@ -1072,7 +1072,7 @@ mod tests {
             SessionId::from_uuid(Uuid::from_u128(9)),
         );
         let area = std::path::Path::new("/data/coordinator-areas/c1/.claude/worktrees/state");
-        receiver.set_coordinator_rules(
+        receiver.set_role_rules(
             coordinator,
             micold_core::coordination::coordinator_permissions::defaults(area),
         );

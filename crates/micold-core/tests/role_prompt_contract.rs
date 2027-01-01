@@ -474,6 +474,30 @@ fn the_worker_prompt_without_a_flow_has_a_handoff_section() {
     }
 }
 
+/// #3360: a worker knows the commands the runtime allows, and what lifts a refusal of one.
+#[test]
+fn the_worker_prompt_says_how_to_publish_and_what_to_do_when_refused() {
+    let rules = micold_core::coordination::coordinator_permissions::worker();
+    for text in [template(Role::Worker), WORKER_TEMPLATE, OWN] {
+        let (_, section) = text
+            .split_once("## Publishing your branch\n")
+            .expect("the worker prompt has the section");
+        let section = section.split("\n## ").next().unwrap();
+        for command in ["git push -u origin HEAD", "gh pr create"] {
+            assert!(section.contains(&format!("`{command}`")), "{command}");
+            let allowed = |r: &String| r.starts_with(&format!("Bash({command}"));
+            assert!(rules.allow.iter().any(allowed), "{command}");
+        }
+        for part in [
+            "`ask_coordinator`",
+            "does not lift a refusal",
+            "permission mode",
+        ] {
+            assert!(section.contains(part), "`{part}` is missing: {section}");
+        }
+    }
+}
+
 /// The worker prompt of a task with `auto_fix`: its section on failed checks and conflicts.
 fn failed_checks_section(flow: bool, auto_fix: Option<bool>) -> String {
     let facts = RoleFacts {

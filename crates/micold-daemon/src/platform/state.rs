@@ -1887,7 +1887,7 @@ impl DaemonState {
             )
             .map_err(StartRefusal::Create)?;
         if let Some(hooks) = self.hooks.get() {
-            hooks.set_coordinator_rules(session, self.coordinator_config().rules(&area.worktree()));
+            hooks.set_role_rules(session, self.coordinator_config().rules(&area.worktree()));
         }
         Ok(crate::coordination::state_area::Started {
             session,
@@ -1897,7 +1897,7 @@ impl DaemonState {
 
     /// `[coordinator]` of the configuration in force, which gives a coordinator's session its
     /// permission rules (#2888).
-    fn coordinator_config(&self) -> micold_core::platform::daemon_config::Coordinator {
+    pub(crate) fn coordinator_config(&self) -> micold_core::platform::daemon_config::Coordinator {
         let config = self.config_current();
         config.map(|c| c.coordinator.clone()).unwrap_or_default()
     }
@@ -3096,7 +3096,7 @@ impl DaemonState {
     /// The role a session acts in (#2894): a coordinator by the standing stored at creation, a
     /// worker only when the runtime started it for a task. Any other session, a user's own, has no
     /// role prompt.
-    fn role_of_launch(
+    pub(crate) fn role_of_launch(
         &self,
         id: SessionId,
         cwd: &Path,
@@ -3641,16 +3641,25 @@ impl DaemonState {
         (plan, None)
     }
 
+    /// Whether `id` works in worktrees of its own: one, or those of a workspace.
+    pub(crate) fn on_own_branch(&self, id: SessionId) -> bool {
+        let workspace = self
+            .workspace_sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .contains_key(&id);
+        workspace
+            || self
+                .lock()
+                .catalog
+                .workspace()
+                .find_session(id)
+                .is_some_and(|(_, s)| matches!(s.location, SessionLocation::Worktree(_)))
+    }
+
     fn hook_settings_file(&self, id: SessionId, spec: &LaunchSpec) -> Option<PathBuf> {
         let receiver = self.hooks.get()?;
-        // A coordinator's rules are held in memory only, so one resumed by a new daemon has none
-        // (#3180): without them its settings file would let every tool run unasked.
-        if self.role_of_launch(id, &spec.cwd)
-            == Some(micold_core::workspaces::depth::Role::Coordinator)
-            && !receiver.holds_coordinator_rules(id)
-        {
-            receiver.set_coordinator_rules(id, self.coordinator_config().rules(&spec.cwd));
-        }
+        self.give_role_rules(receiver, id, &spec.cwd);
         // Decided here, once per launch: the deny rules go into the file below and the hook guard
         // is frozen with the same answer (feature 1210, FR-008, R7).
         let guard = if self
@@ -3969,7 +3978,8 @@ impl DaemonState {
                 ClaudeProvider::Vertex => ClaudeMethod::Vertex,
                 ClaudeProvider::Foundry => ClaudeMethod::Foundry,
             });
-        let env = self.ai_cli_env_overlay(Vec::new(), AiCli::ClaudeCode);
+        let mut env = self.ai_cli_env_overlay(Vec::new(), AiCli::ClaudeCode);
+        env.extend(self.configured_env());
         crate::sessions::claude_state::Probe::claude(env, configured)
     }
 
@@ -4046,12 +4056,16 @@ impl DaemonState {
 
     /// What the daemon adds to the environment of a session or setup script in `cwd` beyond the
     /// basics and the environment-include script: the task's git environment, the allowlisted
-    /// variables and the confirmed ones of its project's workers (#2996), which stay behind what the
-    /// daemon sets itself. The one place both are chosen, so a shell, a structured session and a setup
+    /// variables, `configured_env` (#3252), which wins over those but not over the task's, and the
+    /// confirmed ones of its project's workers (#2996), which stay behind what the daemon sets
+    /// itself. The one place both are chosen, so a shell, a structured session and a setup
     /// script cannot differ (#2175, #2126 M5b).
     fn passed_env_for(&self, cwd: &Path) -> Vec<(String, String)> {
         let mut env = self.task_env_for(cwd);
+        let mut configured = self.configured_env();
+        configured.retain(|(name, _)| env.iter().all(|(own, _)| own != name));
         env.extend(self.allowlisted_env_for(cwd));
+        env.extend(configured);
         let mut confirmed = self.worker_start.env();
         confirmed.retain(|name, _| env.iter().all(|(own, _)| own != name));
         env.extend(confirmed);

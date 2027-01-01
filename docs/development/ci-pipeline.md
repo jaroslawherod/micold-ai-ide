@@ -25,6 +25,13 @@ the client jobs, the shell suites and the e2e jobs for the changed paths. Pushes
 and merge groups are planned the same way; a push to `main` that only repeats a tested pull request run
 skips the covered jobs.
 
+A test may read another crate's sources, so the plan also selects that reader (#3370):
+
+- a file under a crate's `src/` selects the crates that name it, or a directory above it, as
+  `<crate dir>/src/…`. Write such a path whole: one built from parts is not seen;
+- a test that walks every crate declares it with a `//! ci-reads: every crate` line, and its crate runs
+  with every changed `.rs` file of a crate.
+
 ### What narrows the selection
 
 Every doubt still selects everything. A comment line in Rust names nothing. Each narrowing gives up something (#3205):

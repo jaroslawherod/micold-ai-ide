@@ -33,6 +33,10 @@
 #   crates       changed workspace crates plus their reverse dependencies (path dependencies, dev included).
 #                Whole workspace: any micold-rust path outside a crate (Cargo.lock, Cargo.toml, toolchain,
 #                clippy.toml, .cargo/**, deploy/**, ...) or a build.rs in a crate.
+#                A file under a crate's src/ also selects each crate that names it by `<crate dir>/src/...`, the file or a
+#                directory above it (#3370): a test that reads another crate's sources by path, dependency or not.
+#                A test that walks every crate says so with a `//! ci-reads: every crate` line: its crate runs with any
+#                changed .rs file of a crate (#3370).
 #                A file under a crate's tests/ or benches/ (#3205) selects that crate and the crates that name its
 #                path, not the dependents: they do not compile it. A source that names it does bring its dependents.
 #                A path the shell suites or some crate read (scripts/**, site/**, evals/**, .claude/**, docs/user-guide/**,
@@ -185,7 +189,8 @@ notes=()
 unknown=()
 leaf_crates=()
 kind_checks=false
-declare -A test_only=() followed=() refs_to=() refs_own=()
+rs_in_crate=false
+declare -A test_only=() followed=() refs_to=() refs_own=() refs_src=()
 
 add_suite() { suite_list+=("$1"); }
 # dir_of <crate>: its directory.
@@ -257,6 +262,29 @@ test_file() {
     [[ "$own" != "$ref"* ]] || { changed_crates+=("$2"); built=true; }
   done <<<"$hits"
 }
+# src_readers <path> <crate>: #3370. The files of other crates that name the source, or a directory above it, by
+# `<crate dir>/src/...` take part in the change too.
+src_readers() {
+  local dir base rel line file ref
+  dir="$(dir_of "$2")"
+  base="${dir##*/}"
+  rel="$base/${1#"$dir"/}"
+  case "$rel" in "$base"/src/*) ;; *) return 0 ;; esac
+  head_tree
+  if [ -z "${refs_src[$2]+set}" ]; then
+    refs_src[$2]="$(grep_head -oE -e "$base/src[A-Za-z0-9_./-]*" crates)" || full_plan "grep failed"
+  fi
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    file="${line%%:*}"; ref="${line##*:}"
+    [[ "$file" != "$dir"/* ]] || continue
+    while [[ "$ref" == *[./] ]]; do ref="${ref%?}"; done
+    if [ "$rel" = "$ref" ] || [[ "$rel" == "$ref"/* ]]; then
+      [ -n "${followed[$file]:-}" ] || notes+=("$file reads $1")
+      reads "$file"
+    fi
+  done <<<"${refs_src[$2]}"
+}
 # crate_reads <path>: take in the files under crates/ that name the path or its file name (a doubt is a yes).
 crate_reads() {
   # The full path counts anywhere under crates/. The bare file name (a join of segments) counts only in
@@ -293,6 +321,7 @@ for p in "${paths[@]}"; do
   c="$(owner "$p")"
   if [ -n "$c" ]; then
     placed=true
+    case "$p" in *.rs) rs_in_crate=true ;; esac
     case "$(basename -- "$p")" in
       build.rs) whole_rust=true; notes+=("build script $p selects the whole workspace") ;;
       *)
@@ -301,7 +330,7 @@ for p in "${paths[@]}"; do
           test_file "$p" "$c"
           # The tests of micold-e2e are the kind suites: only a daemon-runtime crate's test floors nothing.
           if ! $built && is "$p" micold-daemon-runtime; then test_only[$p]=1; fi
-        else changed_crates+=("$c"); fi ;;
+        else changed_crates+=("$c"); src_readers "$p" "$c"; fi ;;
     esac
   elif is "$p" micold-rust; then
     placed=true
@@ -360,6 +389,17 @@ done
 if [ "${#unknown[@]}" -gt 0 ]; then
   { echo "paths the plan cannot place:"; printf '  %s\n' "${unknown[@]}"; } >&2
   full_plan "unknown path: ${unknown[0]}"
+fi
+
+# #3370: the tests that walk every crate. The line is a comment, so it is read from the head, not from head_tree's copy.
+if $rs_in_crate; then
+  hits="$(git grep -lE '^//! ci-reads: every crate' "$head" -- crates 2>/dev/null)"
+  [ "$?" -le 1 ] || full_plan "git grep failed"
+  while IFS= read -r h; do
+    [ -n "$h" ] || continue
+    c="$(owner "${h#*:}")"
+    [ -z "$c" ] || leaf_crates+=("$c")
+  done <<<"$hits"
 fi
 
 # Crates: the changed ones plus everything that depends on them, or the whole workspace.

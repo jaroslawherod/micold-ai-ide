@@ -1259,6 +1259,47 @@ async fn a_compaction_variable_of_the_environment_include_script_reaches_a_coord
     }
 }
 
+/// #3252: `[session.env]` and `[session.secret_env]` reach a session at every launch, over the
+/// daemon's own variables, the environment-include script's and `[[ai.cli]].env`; a compaction
+/// variable there is the user's own, so the coordinator's setting stays out.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_variable_of_the_session_tables_reaches_a_session_over_the_weaker_sources() {
+    let _guard = ENV.lock().await;
+    for table in ["env", "secret_env"] {
+        let sandbox = Sandbox::new();
+        let _own = Env::set(&[("DISABLE_AUTO_COMPACT", Some("0".into()))]);
+        include_script(&sandbox, "export CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=70\n");
+        let value = |name: &str, value: &str| {
+            if table == "env" {
+                return format!("{name} = \"{value}\"\n");
+            }
+            let file = sandbox.store.path().join(name);
+            std::fs::write(&file, format!("{value}\n")).unwrap();
+            format!("{name} = '{}'\n", file.display())
+        };
+        let config = format!(
+            "[[ai.cli]]\nid = \"claude_code\"\nenv = {{ CLAUDE_AUTOCOMPACT_PCT_OVERRIDE = \"60\" }}\n\
+             [session]\nenv_allowlist = [\"DISABLE_AUTO_COMPACT\"]\n[session.{table}]\n{}{}",
+            value("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", "50"),
+            value("DISABLE_AUTO_COMPACT", "1"),
+        );
+        let id = sid(0x3252_0001);
+        let state = sandbox.state(vec![coordinator(0x3252_0001)]);
+        state.set_config(host_config(&config));
+        let had = compaction_at_every_launch(&sandbox, &state, AiCli::ClaudeCode, id, 0).await;
+        for (launch, had) in had.iter().enumerate() {
+            assert_eq!(
+                *had,
+                [
+                    "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=50",
+                    "DISABLE_AUTO_COMPACT=1"
+                ],
+                "{table}, launch {launch}"
+            );
+        }
+    }
+}
+
 /// US2.5 (FR-008): a changed setting leaves the running coordinator alone and is in force at its next
 /// launch.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1501,6 +1542,90 @@ async fn each_launch_of_a_worker_has_the_rule_of_the_latest_order() {
     state.start_session(id, LaunchMode::Resume).unwrap();
     says(3, FIXES, WAITS).await;
     kill(&state, id);
+}
+
+/// The `permissions.allow` of the settings file a launch with `args` was given.
+fn allowed_by_settings(args: &[String]) -> Value {
+    let at = args.iter().position(|a| a == "--settings").unwrap();
+    let file: Value = serde_json::from_slice(&std::fs::read(&args[at + 1]).unwrap()).unwrap();
+    file["permissions"]["allow"].clone()
+}
+
+/// A work order for a new worktree with a Claude Code session in it.
+async fn order_a_worker(client: &mut conn::Client, repo: &Path) {
+    use futures_util::{SinkExt, StreamExt};
+    use micold_core::coordination::work_order::{build_work_order, OrderRequest, TaskId};
+    use micold_core::platform::protocol::codec::Frame;
+    use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg, SessionDefinition};
+    use micold_core::workspaces::project_identity::ProjectIdentity;
+    use micold_core::workspaces::project_registry::{ProjectEntry, ProjectTokenChoice};
+
+    let entry = ProjectEntry::new(ProjectIdentity::new("remote:github.com/acme/app").unwrap());
+    let request = OrderRequest {
+        task_id: TaskId::new("t-3360"),
+        branch: "task-3360".to_owned(),
+        mode: micold_core::workspaces::worktree::CreateMode::NewBranch,
+        issue: None,
+        session: Some(SessionDefinition::new(AiCli::ClaudeCode, None)),
+    };
+    let order = build_work_order(&entry, &ProjectTokenChoice::None, request).unwrap();
+    let order = ClientMsg::WorkOrder {
+        req: 1,
+        project: repo.to_path_buf(),
+        order: Box::new(order.order),
+    };
+    client.send(Frame::Control(order)).await.unwrap();
+    let answered = async {
+        loop {
+            match client.next().await.expect("stream open").unwrap() {
+                Frame::Control(DaemonMsg::OperationOk { req: 1, .. }) => return,
+                Frame::Control(DaemonMsg::OperationError {
+                    req: 1, message, ..
+                }) => panic!("refused: {message}"),
+                _ => {}
+            }
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), answered)
+        .await
+        .expect("the order is answered");
+}
+
+/// #3360: the settings file of a worker in its worktree allows its publish commands, so auto mode's
+/// classifier does not judge them; one in the project's checkout gets no such rule.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_workers_settings_file_allows_it_to_publish_its_own_branch_only() {
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    let checkout = sid(0x0033_6001);
+    let origin = "https://github.com/acme/app.git";
+    git(sandbox.repo(), &["remote", "add", "origin", origin]);
+    let state = sandbox.state(vec![with_standing(
+        claude(0x0033_6001, None),
+        worker_standing(),
+    )]);
+    let (hooks, _listener) =
+        micold_daemon::sessions::hooks::HookReceiver::bind(sandbox.store.path().join("hooks"))
+            .await
+            .unwrap();
+    state.set_hooks(hooks);
+    serve_tool_server(&state, sandbox.binding_dir()).await;
+    let mut client = conn::connect(&state).await;
+
+    order_a_worker(&mut client, sandbox.repo()).await;
+    let args = sandbox.launch(AiCli::ClaudeCode, 0).await;
+    let publish = json!([
+        "Bash(git push -u origin HEAD)",
+        "Bash(git push origin HEAD)",
+        "Bash(gh pr create:*)",
+    ]);
+    assert_eq!(allowed_by_settings(&args), publish);
+
+    order_with_rule(&mut client, sandbox.repo(), None).await;
+    state.start_session(checkout, LaunchMode::Fresh).unwrap();
+    let args = sandbox.launch(AiCli::ClaudeCode, 1).await;
+    kill(&state, checkout);
+    assert_eq!(allowed_by_settings(&args), Value::Null);
 }
 
 // --- #2996: the harness additions of a project's workers ---
