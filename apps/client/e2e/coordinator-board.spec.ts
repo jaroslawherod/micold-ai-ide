@@ -61,6 +61,29 @@ test("an item moves from column to column by the feed, in every window", async (
   }
 });
 
+test("a finished item of a removed coordinator says so; a live or the built-in one reads as before (#3031)", async ({ page }) => {
+  await open(page, false);
+  await createCoordinator(page, "gone");
+  await pushChange(page, boardTask("old", "done", 0, { coordinator: "coord-2" }));
+  await pushChange(page, boardTask("builtin", "plan", 0, { coordinator: "implicit" }));
+  await page.getByTestId("coordinator-row-board-c").click();
+  await page.getByTestId("coordinator-tab-kanban").click();
+  await page.getByRole("button", { name: "Show Done" }).click();
+  await expect(page.getByTestId("task-coordinator-old")).toHaveText("Coordinator: gone");
+  await expect(page.getByTestId("task-coordinator-builtin")).toHaveText("Coordinator: another one");
+  await page.getByTestId("coordinator-row-gone").click();
+  await page.getByTestId("desk-menu").click();
+  await page.getByTestId("coordinator-remove").click();
+  await page.getByTestId("coordinator-remove-dialog-confirm").click();
+  await expect(page.getByTestId("coordinator-row-gone")).toHaveCount(0);
+  await expect(page.getByTestId("coordinator-name")).toContainText("board-c");
+  await page.getByTestId("coordinator-tab-kanban").click();
+  const showDone = page.getByRole("button", { name: "Show Done" });
+  if (await showDone.isVisible()) await showDone.click();
+  await expect(page.getByTestId("task-coordinator-old")).toHaveText("Coordinator: removed");
+  await expect(page.getByTestId("task-coordinator-builtin")).toHaveText("Coordinator: another one");
+});
+
 test("the user reorders and cancels in TODO with the keyboard alone; nothing starts", async ({ page }) => {
   await open(page);
   for (const [at, id] of ["a", "b", "c"].entries()) await pushChange(page, boardTask(id, "todo", at));

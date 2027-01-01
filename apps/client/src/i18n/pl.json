@@ -1375,6 +1375,7 @@
   "board.issue": "Zgłoszenie {repository} #{number}",
   "board.otherCoordinator": "Koordynator: {name}",
   "board.unknownCoordinator": "inny",
+  "board.removedCoordinator": "Koordynator: usunięty",
   "board.blocked": "Zablokowane: {cause}",
   "board.block.question": "wykonawca czeka na odpowiedź",
   "board.block.dependency": "zadanie, na które czeka, się nie powiodło",
