@@ -7,6 +7,7 @@ import { ActivityIndicator, Text, TouchableRipple, useTheme } from "react-native
 import { sansFamilyForWeight } from "../platform/fonts";
 import { shape, spacing, typeScale } from "../theme/tokens.generated";
 import { AppIcon } from "./AppIcon";
+import { hoverFill } from "./AppListRow";
 
 export type Emphasis = "primary" | "tonal" | "text" | "destructive";
 
@@ -39,15 +40,17 @@ const ICON_SIZE = 20;
 export function AppButton({ label, onPress, emphasis = "text", icon, iconTestID, disabled = false, loading = false, compact = false, selected, expanded, testID, accessibilityLabel, oneLine = false }: AppButtonProps) {
   const { colors } = useTheme();
   const inert = disabled || loading;
-  const [fill, own] = {
+  const inks: Record<Emphasis, [string, string]> = {
     primary: [colors.primary, colors.onPrimary],
     tonal: [colors.secondaryContainer, colors.onSecondaryContainer],
     destructive: [colors.error, colors.onError],
     text: ["transparent", colors.primary],
-  }[emphasis];
+  };
+  const [fill, own] = inks[emphasis];
   const filled = emphasis !== "text";
   const chosen = selected && filled; // R-CHIP-1
   const ink = chosen ? colors.onPrimaryContainer : own;
+  const rest = chosen ? colors.primaryContainer : fill;
   const height = compact ? BUTTON_HEIGHT_COMPACT : BUTTON_HEIGHT;
   return (
     <TouchableRipple
@@ -60,14 +63,15 @@ export function AppButton({ label, onPress, emphasis = "text", icon, iconTestID,
       // react-native-web does not read `expanded` from the state.
       aria-expanded={expanded}
       rippleColor={ink}
-      style={{
+      // A function: Paper's own hover fill is under any fill given here, so the button says its own.
+      style={({ hovered }) => ({
         minHeight: height,
         borderRadius: shape.medium,
         justifyContent: "center",
-        backgroundColor: disabled ? (filled ? colors.surfaceDisabled : "transparent") : chosen ? colors.primaryContainer : fill,
+        backgroundColor: disabled ? (filled ? colors.surfaceDisabled : "transparent") : hovered && filled && !inert ? hoverFill(rest, ink) : rest,
         borderWidth: selected && !filled ? 1 : 0,
         borderColor: colors.primary,
-      }}
+      })}
     >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: spacing.xs, paddingHorizontal: compact ? spacing.xs : spacing.sm }}>
         {loading ? <ActivityIndicator size={16} color={ink} /> : icon ? <AppIcon testID={iconTestID} name={icon} size={ICON_SIZE} color={disabled ? colors.onSurfaceDisabled : ink} /> : null}
