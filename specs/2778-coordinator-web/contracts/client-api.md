@@ -46,8 +46,9 @@ existing `seq`). The rows are five new `Entity` variants (`Coordinator(Coordinat
 matching `EntityRef` tuple variants holding a `String`, as the built `Daemon(String)` does:
 `Coordinator(String)` (the id), `Child(String)` (the unit), `Question(String)` (the request id),
 `Task(String)` (the task id), `Pr(String)` (`<project>/<repository>#<number>`); removing a coordinator removes its
-child, question, task and PR rows too. The list requests answer `not_found` for a removed coordinator,
-and its name is free for a new one (#3032). The feed never moves an existing row (`order.ts`): `after_key` fixes only the first
+child, question and PR rows too. Its task rows stay, as its projects' boards show them (#3031). The list requests
+for its children, questions and PRs answer `not_found`, and its name is free for a new one (#3032).
+The feed never moves an existing row (`order.ts`): `after_key` fixes only the first
 position; children (by last activity, FR-021) and the inbox ("needs you" first, FR-032) are sorted
 on the client. See data-model.md, *Feed shape*.
 A `Child` upsert fires when `child_state` output, last activity, PR number or ready-to-close changes; a `Task` upsert

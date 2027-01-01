@@ -1163,8 +1163,8 @@ mod ws {
         panic!("{last}");
     }
 
-    /// #3032: a removed coordinator's workers, tasks and questions reach no client, and its name
-    /// is free again.
+    /// #3032: a removed coordinator's workers and questions reach no client, its tasks stay on
+    /// the boards (#3031), and its name is free again.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_removed_coordinator_leaves_nothing_behind_and_frees_its_name() {
         let api = start(Role::Owner).await;
@@ -1195,20 +1195,20 @@ mod ws {
         .await
         .unwrap();
         let rows = |snapshot: &Value, list: &str| snapshot[list].as_array().unwrap().len();
-        const LISTS: [&str; 4] = ["coordinators", "children", "tasks", "questions"];
-        snapshot_when(&api, |s| LISTS.iter().all(|list| rows(s, list) == 1)).await;
+        const GONE: [&str; 3] = ["coordinators", "children", "questions"];
+        snapshot_when(&api, |s| {
+            GONE.iter().all(|list| rows(s, list) == 1) && rows(s, "tasks") == 1
+        })
+        .await;
 
         let removed = ws
             .ask(json!({"id":3,"type":"remove_coordinator","coordinator":coordinator}))
             .await;
         assert_eq!(removed["runtime"]["state"], "removed", "{removed}");
 
-        snapshot_when(&api, |s| LISTS.iter().all(|list| rows(s, list) == 0)).await;
-        for (id, kind) in [
-            (4, "list_children"),
-            (5, "list_queue"),
-            (6, "list_questions"),
-        ] {
+        let after = snapshot_when(&api, |s| GONE.iter().all(|list| rows(s, list) == 0)).await;
+        assert_eq!(rows(&after, "tasks"), 1, "{after}");
+        for (id, kind) in [(4, "list_children"), (5, "list_prs"), (6, "list_questions")] {
             let ask = json!({"id":id,"type":kind,"coordinator":coordinator});
             refused(&ws.ask(ask).await, "not_found");
         }

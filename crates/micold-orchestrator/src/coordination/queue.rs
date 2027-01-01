@@ -1515,11 +1515,18 @@ impl crate::coordination::service::CoordinationService {
         coordinator: Option<&str>,
     ) -> Result<Vec<micold_core::platform::client_api::messages::TaskRow>, CoordinatorCallError>
     {
-        let known = self.coordinator_ids()?;
+        use micold_core::fleet::store::CoordinatorStore;
+        let known: Vec<String> = self
+            .coordinators
+            .list()
+            .map_err(internal)?
+            .iter()
+            .map(|c| c.id.as_str().to_owned())
+            .collect();
         if coordinator.is_some_and(|only| !known.iter().any(|k| k == only)) {
             return Err(refusal("not_found", "no such coordinator"));
         }
-        // A removed coordinator's rows go with it (contracts/client-api.md, *Feed*).
+        // A removed coordinator's tasks stay: its projects' boards show them (#3031).
         let (loaded, sessions) = self.board_read()?;
         let pods = self.worker_pods.list().map_err(internal)?;
         let mut short = self.steps.short().map_err(internal)?;
