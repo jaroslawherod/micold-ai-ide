@@ -1,6 +1,8 @@
 //! The daemon's `mcp` integration tests, linked as one test binary (#1175): one module per former test file.
 #[path = "../support/conn.rs"]
 mod conn;
+#[path = "../../../micold-core/tests/support/log_capture.rs"]
+mod log_capture;
 #[path = "../support/mcp.rs"]
 mod mcp_support;
 

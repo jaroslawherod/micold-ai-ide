@@ -2,6 +2,8 @@
 //! (#2689, T013, FR-006, FR-012, contracts/listener-enrollment.md): bearer guard, token
 //! unavailable then available, `409 already_enrolled`, the token never in an error or a log line.
 
+#[path = "../../micold-core/tests/support/log_capture.rs"]
+mod log_capture;
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 
@@ -181,7 +183,7 @@ async fn the_client_sees_unavailable_then_a_grant_then_already_enrolled_and_logs
         .with_writer(logs.clone())
         .with_max_level(tracing::Level::TRACE)
         .finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
+    let _guard = crate::log_capture::set_default(subscriber);
 
     let dir = tempfile::tempdir().unwrap();
     let credential = dir.path().join("token");

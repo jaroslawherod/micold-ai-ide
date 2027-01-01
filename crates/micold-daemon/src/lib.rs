@@ -10,6 +10,9 @@
 pub mod access;
 pub mod coordination;
 pub mod fleet;
+#[cfg(test)]
+#[path = "../../micold-core/tests/support/log_capture.rs"]
+mod log_capture;
 pub mod platform;
 pub mod review;
 pub mod sessions;

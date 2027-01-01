@@ -27,7 +27,7 @@ fn capture() -> (Arc<Mutex<Vec<u8>>>, tracing::subscriber::DefaultGuard) {
         .with_ansi(false)
         .with_writer(move || sink.clone())
         .finish();
-    (logged, tracing::subscriber::set_default(subscriber))
+    (logged, crate::history::log_capture::set_default(subscriber))
 }
 
 #[tokio::test]
