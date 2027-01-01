@@ -60,6 +60,7 @@ mod project_repositories;
 mod protocol_senders;
 mod queue;
 mod read_structured_events;
+mod registry_writes;
 mod restart;
 mod secrecy;
 mod send_now_e2e;
