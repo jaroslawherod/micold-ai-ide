@@ -1515,14 +1515,7 @@ impl crate::coordination::service::CoordinationService {
         coordinator: Option<&str>,
     ) -> Result<Vec<micold_core::platform::client_api::messages::TaskRow>, CoordinatorCallError>
     {
-        use micold_core::fleet::store::CoordinatorStore;
-        let known: Vec<String> = self
-            .coordinators
-            .list()
-            .map_err(internal)?
-            .iter()
-            .map(|c| c.id.as_str().to_owned())
-            .collect();
+        let known = self.coordinator_ids()?;
         if coordinator.is_some_and(|only| !known.iter().any(|k| k == only)) {
             return Err(refusal("not_found", "no such coordinator"));
         }

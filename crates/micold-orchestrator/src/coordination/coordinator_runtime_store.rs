@@ -100,20 +100,36 @@ impl SqlCoordinatorRuntimeStore {
     /// `false`, and nothing written, when it is in another state or absent.
     pub fn put_if(&self, row: &RuntimeRow, expected: PodState) -> Result<bool, StoreError> {
         self.woke(self.db.run(async {
-            self.bound(
+            let mut tx = self.db.begin_write().await?;
+            let done = self
+                .bound(
+                    sqlx::query(
+                        "UPDATE coordinator_runtime SET placement = $3, state = $4, cause = $5, \
+                         cause_detail = $6, instance = $7, attempts = $8, series_started_at = $9, \
+                         running_since = $10, session_id = $11, last_briefing = $12, \
+                         unlinked_since = $13, updated_at = $14 \
+                         WHERE tenant_id = $1 AND coordinator_id = $2 AND state = $15",
+                    ),
+                    row,
+                )
+                .bind(expected.as_str())
+                .execute(&mut *tx)
+                .await?
+                .rows_affected()
+                > 0;
+            // In the same step, so that its name is free as soon as it is gone (#3032).
+            if done && row.state == PodState::Removed {
                 sqlx::query(
-                    "UPDATE coordinator_runtime SET placement = $3, state = $4, cause = $5, \
-                     cause_detail = $6, instance = $7, attempts = $8, series_started_at = $9, \
-                     running_since = $10, session_id = $11, last_briefing = $12, \
-                     unlinked_since = $13, updated_at = $14 \
-                     WHERE tenant_id = $1 AND coordinator_id = $2 AND state = $15",
-                ),
-                row,
-            )
-            .bind(expected.as_str())
-            .execute(self.db.pool())
-            .await
-            .map(|done| done.rows_affected() > 0)
+                    "UPDATE coordinators SET removed_at = $3 WHERE tenant_id = $1 AND id = $2",
+                )
+                .bind(self.tenant())
+                .bind(row.coordinator.clone())
+                .bind(row.updated_at)
+                .execute(&mut *tx)
+                .await?;
+            }
+            tx.commit().await?;
+            Ok(done)
         }))
     }
 

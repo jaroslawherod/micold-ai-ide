@@ -7,6 +7,7 @@
 use micold_core::coordination::child_state::{
     child_state, on_session_end, ChildFacts, ChildState, LatestDone,
 };
+use micold_core::coordination::coordinator_pod::PodState;
 use micold_core::coordination::message::{clipped, question_status};
 use micold_core::coordination::message::{
     inbox, needs_pointer, pointer_text, validate, AnswerRefusal, AnsweredBy, Inbox, Insert,
@@ -1738,15 +1739,19 @@ pub(super) fn current_row(
 
 impl crate::coordination::service::CoordinationService {
     /// Every coordinator's id, `implicit` included, in the store's order.
+    /// The ids of the coordinators that were not removed: what a removed one had does not reach
+    /// a client (contracts/client-api.md, *Feed*).
     pub(crate) fn coordinator_ids(&self) -> Result<Vec<String>, CoordinatorCallError> {
         use micold_core::fleet::store::CoordinatorStore;
-        Ok(self
-            .coordinators
-            .list()
-            .map_err(internal)?
-            .into_iter()
-            .map(|c| c.id.to_string())
-            .collect())
+        let mut ids = Vec::new();
+        for record in self.coordinators.list().map_err(internal)? {
+            let id = record.id.to_string();
+            let row = self.coordinator_runtime.get(&id).map_err(internal)?;
+            if row.is_none_or(|r| r.state != PodState::Removed) {
+                ids.push(id);
+            }
+        }
+        Ok(ids)
     }
 
     fn message_env(&self, now: i64) -> MessageEnv<'_> {
