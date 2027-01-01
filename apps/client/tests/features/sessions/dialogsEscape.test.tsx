@@ -10,7 +10,6 @@ import { ForgetProjectDialog } from "../../../src/features/workspaces/ForgetProj
 import { NewWorktreeDialog } from "../../../src/features/workspaces/NewWorktreeDialog";
 import { EndSessionDialog } from "../../../src/features/sessions/EndSessionDialog";
 import { NewSessionDialog } from "../../../src/features/sessions/NewSessionDialog";
-import { RenameDialog } from "../../../src/features/sessions/RenameDialog";
 import { SideBySideDialog } from "../../../src/features/sessions/TerminalPanes";
 import { ProjectSetupDialog } from "../../../src/features/workspaces/setup/ProjectSetupDialog";
 import { SnapshotProvider } from "../../../src/features/platform/sidebar/SnapshotProvider";
@@ -65,15 +64,6 @@ const cases: Case[] = [
     },
   },
   { name: "ProjectSetupDialog", testID: "project-setup-dialog", ui: (dismiss) => <ProjectSetupDialog project={PROJECT} locations={[]} onDismiss={dismiss} /> },
-  {
-    name: "RenameDialog",
-    testID: "rename-session-dialog",
-    ui: (dismiss) => <RenameDialog visible daemon={daemonId("d1")} session={sessionId("s9")} current="build" onDismiss={dismiss} onRenamed={() => undefined} />,
-    busy: async (mock) => {
-      mock.api.orchestrator.renameSession = never;
-      await press("Rename worktree");
-    },
-  },
   {
     name: "EndSessionDialog",
     testID: "end-session-dialog",

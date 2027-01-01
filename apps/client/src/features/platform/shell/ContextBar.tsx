@@ -17,7 +17,7 @@ import { BACK_ICON, ICON_TARGET, IconAction, TOUCH_TARGET } from "../../../ui/Ic
 import { OverflowMenu, type OverflowMenuItem } from "../../../ui/OverflowMenu";
 import { useMenuOverlay } from "../../../ui/useMenuOverlay";
 import { barFit, type BarFit } from "./barFit";
-import { useBar, type BarCrumb, type BarViews } from "./barSlot";
+import { menuGroups, useBar, type BarCrumb, type BarViews } from "./barSlot";
 import { TopAppBar, type TopAppBarProps } from "./TopAppBar";
 
 export interface ContextBarProps extends Pick<TopAppBarProps, "navigation" | "title" | "home" | "scrolled"> {
@@ -99,7 +99,7 @@ export function ContextBar({ leadWidth, onSettings, onSignOut, ...app }: Context
   // A dropped path is still said, in the details, and its links are in the menu.
   const dropped = fit.lead ? [] : path;
   const pathItems: OverflowMenuItem[] = dropped.flatMap((c) => (c.onPress ? [{ id: c.testID, label: c.menuLabel ?? c.label, icon: c.icon ?? "arrow-up-left", onPress: c.onPress }] : []));
-  const items = [...pathItems, ...bar.menu, ...globals];
+  const items = menuGroups(pathItems, bar.menu, globals);
   const details = dropped.length
     ? [
         <AppText key="path" role="caption" tone="muted" testID="bar-path">
