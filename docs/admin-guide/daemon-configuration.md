@@ -55,6 +55,14 @@ can read (`0600`, or a Secret mounted `0440`).
 | `network.ca_file` | none | Corporate CA, exported to sessions |
 | `startup.script_file`, `shell`, `timeout_secs`, `on_failure`, `run`, `env_file` | none | A script run before the daemon serves |
 
+## Publishing by workers
+
+A Claude Code worker in a worktree is allowed to run `git push -u origin HEAD`,
+`git push origin HEAD` and `gh pr create` without asking. Other commands, force pushes and merges
+included, are judged as before. If auto mode refuses another form of a publish command, switch the
+session's permission mode to Default in the app: the command then asks you, and you can approve it.
+A `deny` or `ask` rule of the project still applies.
+
 ## Claude Code routes
 
 Pick one way for the daemon to reach Claude, on the `claude_code` entry:

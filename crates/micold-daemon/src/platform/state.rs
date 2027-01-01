@@ -1871,7 +1871,7 @@ impl DaemonState {
             )
             .map_err(StartRefusal::Create)?;
         if let Some(hooks) = self.hooks.get() {
-            hooks.set_coordinator_rules(session, self.coordinator_config().rules(&area.worktree()));
+            hooks.set_role_rules(session, self.coordinator_config().rules(&area.worktree()));
         }
         Ok(crate::coordination::state_area::Started {
             session,
@@ -3625,15 +3625,41 @@ impl DaemonState {
         (plan, None)
     }
 
+    /// Whether `id` works in worktrees of its own: one, or those of a workspace.
+    fn on_own_branch(&self, id: SessionId) -> bool {
+        let workspace = self
+            .workspace_sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .contains_key(&id);
+        workspace
+            || self
+                .lock()
+                .catalog
+                .workspace()
+                .find_session(id)
+                .is_some_and(|(_, s)| matches!(s.location, SessionLocation::Worktree(_)))
+    }
+
     fn hook_settings_file(&self, id: SessionId, spec: &LaunchSpec) -> Option<PathBuf> {
         let receiver = self.hooks.get()?;
-        // A coordinator's rules are held in memory only, so one resumed by a new daemon has none
-        // (#3180): without them its settings file would let every tool run unasked.
-        if self.role_of_launch(id, &spec.cwd)
-            == Some(micold_core::workspaces::depth::Role::Coordinator)
-            && !receiver.holds_coordinator_rules(id)
-        {
-            receiver.set_coordinator_rules(id, self.coordinator_config().rules(&spec.cwd));
+        match self.role_of_launch(id, &spec.cwd) {
+            // A coordinator's rules are held in memory only, so one resumed by a new daemon has
+            // none (#3180): without them its settings file would let every tool run unasked.
+            Some(micold_core::workspaces::depth::Role::Coordinator)
+                if !receiver.holds_role_rules(id) =>
+            {
+                receiver.set_role_rules(id, self.coordinator_config().rules(&spec.cwd));
+            }
+            // Only where the branch is the worker's own: in the project's checkout `HEAD` may be
+            // the default branch (#3360).
+            Some(micold_core::workspaces::depth::Role::Worker) if self.on_own_branch(id) => {
+                receiver.set_role_rules(
+                    id,
+                    micold_core::coordination::coordinator_permissions::worker(),
+                );
+            }
+            _ => {}
         }
         // Decided here, once per launch: the deny rules go into the file below and the hook guard
         // is frozen with the same answer (feature 1210, FR-008, R7).
