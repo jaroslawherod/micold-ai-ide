@@ -1,19 +1,39 @@
 // The Overview grid and the stacking breakpoint (FR-012, SC-003, US3 scenarios 1-3; Edge Cases, Viewport).
 import React from "react";
-import { AccessibilityInfo, StyleSheet } from "react-native";
+import { AccessibilityInfo, Animated, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import Index from "../../../../app/(app)/sessions";
 import { localeStore } from "../../../../src/i18n/localeStore";
 import { CARD_GAP, CARD_MIN_WIDTH, gridColumns } from "../../../../src/theme/layout";
 import { renderWithApi } from "../../../support/renderWithApi";
+import { daemonId } from "@micold/protocol";
+import { createMockApi } from "@micold/protocol/mock";
 
 jest.mock("expo-router", () => require("../../../support/mockRouter").expoRouter);
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({ __esModule: true, default: jest.fn() }));
 const dims = require("react-native/Libraries/Utilities/useWindowDimensions").default as jest.Mock;
 
+// React Native loads these on first use, which is the first render: on a cold transform cache that
+// took over a second of the first test's 5 s (#3467). Reading them here loads them outside it.
+void [Animated.View, ScrollView, Text, TextInput, View];
+
+/** The mock cut to its first project: enough cards for several columns. Rendering all 30 worktrees
+ * took most of Jest's 5 s on a busy machine (#3467); Overview.test covers that many. */
+function oneProject() {
+  const mock = createMockApi();
+  const all = mock.api.orchestrator.getSnapshot;
+  mock.api.orchestrator.getSnapshot = async () => {
+    const snap = await all();
+    const locations = snap.locations.filter((l) => l.projectId === snap.projects[0]!.id);
+    const ids = new Set(locations.map((l) => l.id));
+    return { ...snap, projects: snap.projects.slice(0, 1), locations, sessions: snap.sessions.filter((s) => ids.has(s.locationId)) };
+  };
+  return mock;
+}
+
 async function at(width: number) {
   dims.mockReturnValue({ width, height: 900, scale: 1, fontScale: 1 });
-  const { mock, view, rerender } = renderWithApi(<Index />);
+  const { mock, view, rerender } = renderWithApi(<Index />, oneProject());
   await view;
   await act(async () => {});
   return { mock, rerender };
@@ -41,7 +61,7 @@ describe("home layout", () => {
   it("puts the drawer beside a multi-column grid at 1280 px", async () => {
     await at(1280);
     expect(screen.getByTestId("drawer")).toBeTruthy();
-    expect(screen.getAllByTestId("overview-card")).toHaveLength(30);
+    expect(screen.getAllByTestId("overview-card")).toHaveLength(5);
     const widths = cardWidths();
     expect(new Set(widths).size).toBe(1);
     expect(widths[0]).toBeGreaterThanOrEqual(CARD_MIN_WIDTH);
@@ -118,9 +138,8 @@ describe("home layout", () => {
 
   it("shows an empty Overview with a message", async () => {
     dims.mockReturnValue({ width: 1280, height: 900, scale: 1, fontScale: 1 });
-    const { createMockApi } = require("@micold/protocol/mock");
     const mock = createMockApi();
-    mock.api.orchestrator.getSnapshot = async () => ({ seq: 0, daemons: [{ id: "d1", name: "d1", status: "online" }], projects: [], locations: [], sessions: [] });
+    mock.api.orchestrator.getSnapshot = async () => ({ seq: 0, daemons: [{ id: daemonId("d1"), name: "d1", status: "online" }], projects: [], locations: [], sessions: [] });
     const { view } = renderWithApi(<Index />, mock);
     await view;
     await act(async () => {});
