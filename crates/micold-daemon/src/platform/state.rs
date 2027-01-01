@@ -3953,7 +3953,8 @@ impl DaemonState {
                 ClaudeProvider::Vertex => ClaudeMethod::Vertex,
                 ClaudeProvider::Foundry => ClaudeMethod::Foundry,
             });
-        let env = self.ai_cli_env_overlay(Vec::new(), AiCli::ClaudeCode);
+        let mut env = self.ai_cli_env_overlay(Vec::new(), AiCli::ClaudeCode);
+        env.extend(self.configured_env());
         crate::sessions::claude_state::Probe::claude(env, configured)
     }
 
@@ -4028,14 +4029,25 @@ impl DaemonState {
             .collect()
     }
 
+    /// `[session.env]` and `[session.secret_env]` of the configuration in force (#3252).
+    fn configured_env(&self) -> Vec<(String, String)> {
+        self.config_current()
+            .map(|c| crate::sessions::session_extras::session_vars(&c))
+            .unwrap_or_default()
+    }
+
     /// What the daemon adds to the environment of a session or setup script in `cwd` beyond the
     /// basics and the environment-include script: the task's git environment, the allowlisted
-    /// variables and the confirmed ones of its project's workers (#2996), which stay behind what the
-    /// daemon sets itself. The one place both are chosen, so a shell, a structured session and a setup
+    /// variables, [`Self::configured_env`], which wins over those but not over the task's, and the
+    /// confirmed ones of its project's workers (#2996), which stay behind what the daemon sets
+    /// itself. The one place both are chosen, so a shell, a structured session and a setup
     /// script cannot differ (#2175, #2126 M5b).
     fn passed_env_for(&self, cwd: &Path) -> Vec<(String, String)> {
         let mut env = self.task_env_for(cwd);
+        let mut configured = self.configured_env();
+        configured.retain(|(name, _)| env.iter().all(|(own, _)| own != name));
         env.extend(self.allowlisted_env_for(cwd));
+        env.extend(configured);
         let mut confirmed = self.worker_start.env();
         confirmed.retain(|name, _| env.iter().all(|(own, _)| own != name));
         env.extend(confirmed);
