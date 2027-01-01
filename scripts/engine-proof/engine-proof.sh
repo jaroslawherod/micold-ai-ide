@@ -184,13 +184,14 @@ diagnose() {
   note "engine log"
   k logs engine-proof -c engine 2>&1 | grep -m 6 '^engine:'
   k logs engine-proof -c engine --tail=20 2>&1
-  note "a plain and a privileged container in the sidecar"
-  engine timeout 120 podman --log-level=debug run --rm --entrypoint /bin/true "$NODE_IMAGE" 2>&1 | grep -iE 'error|fail|denied|not permitted|crun|conmon|invoked' | tail -n 40
-  engine timeout 120 podman --log-level=debug run --rm --privileged --network kind --entrypoint /bin/true "$NODE_IMAGE" 2>&1 | grep -iE 'error|fail|denied|not permitted|crun|conmon|invoked' | tail -n 40
-  engine sh -c 'cat /proc/self/cgroup; cat /sys/fs/cgroup/cgroup.subtree_control; ls /sys/fs/cgroup; ls -ld /sys/fs/cgroup /dev/fuse /dev/net/tun' 2>&1
+  note "a privileged container in the sidecar"
+  engine timeout 120 podman run --rm --privileged --network kind --entrypoint /bin/true "$NODE_IMAGE" 2>&1 | tail -n 5
   note "node container"
   agent podman logs --tail=30 kind-control-plane 2>&1
   agent podman exec kind-control-plane journalctl -u kubelet -u containerd -p err --no-pager -n 25 2>&1
+  note "inner pods"
+  agent kubectl get pods -A 2>&1
+  agent kubectl get events -A --field-selector type=Warning 2>&1 | tail -n 10
 }
 
 # One cluster attempt with the current $without and $caps.
@@ -234,7 +235,11 @@ attempt() {
     sleep 2
   done
   agent kubectl wait --for=condition=Ready pod/probe --timeout=180s || return 1
+  # kube-proxy and the CNI are privileged pods of the inner cluster: a cluster without them is not one.
+  local ready=0
+  agent kubectl wait --for=condition=Ready pod --all -A --timeout=240s || ready=1
   agent kubectl get nodes,pods -A -o wide
+  return "$ready"
 }
 
 report() {
@@ -257,10 +262,11 @@ report() {
   agent podman exec kind-control-plane grep -E ' /sys( |/fs/cgroup )' /proc/self/mountinfo
 
   note "agent container"
-  if agent sh -c 'test -w /sys/fs/cgroup || test -w /sys/fs/cgroup/cgroup.procs'; then
-    echo "agent can write the cgroup: yes"
+  agent ls -ldn /sys/fs/cgroup
+  if agent sh -c 'mkdir /sys/fs/cgroup/agent-probe && rmdir /sys/fs/cgroup/agent-probe'; then
+    echo "agent can create cgroups: yes"
   else
-    echo "agent can write the cgroup: no"
+    echo "agent can create cgroups: no"
   fi
 
   note "resources of one single-node cluster (sidecar cgroup)"
@@ -272,6 +278,7 @@ report() {
   echo "cpu used to create: $((before / 1000000)) CPU-seconds"
   echo "memory current: $(($(engine cat /sys/fs/cgroup/memory.current) / 1048576)) MiB"
   echo "memory peak: $(($(engine cat /sys/fs/cgroup/memory.peak) / 1048576)) MiB"
+  echo "memory anonymous (not reclaimable): $(($(engine awk '$1 == "anon" {print $2}' /sys/fs/cgroup/memory.stat) / 1048576)) MiB"
   # shellcheck disable=SC2016  # expanded in the sidecar
   echo "disk: $(engine sh -c 'podman unshare true 2>/dev/null && d=podman\ unshare; $d du -sh "$(podman info --format "{{.Store.GraphRoot}}")"' 2>/dev/null | tail -n 1)"
 

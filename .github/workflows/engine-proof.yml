@@ -18,11 +18,23 @@ jobs:
   proof:
     name: proof (${{ matrix.run }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: ${{ matrix.run == 'minimize-caps' && 340 || 45 }}
     strategy:
       fail-fast: false
       matrix:
-        run: [full]
+        run:
+          - full
+          - run-as-root
+          - capabilities
+          - privilege-escalation
+          - proc-mount
+          - seccomp
+          - apparmor
+          - writable-rootfs
+          - writable-cgroups
+          - sys-bind
+          - kind-config
+          - minimize-caps
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the node
