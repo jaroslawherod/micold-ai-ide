@@ -11352,6 +11352,10 @@
           "description": "Whether a merge needs the owner's approval (FR-049). The project's own value: a\ncoordinator or a task may say otherwise.",
           "type": "boolean"
         },
+        "require_approval_set": {
+          "description": "Whether an owner set `require_approval` for this project; else it is the global default (#3499).",
+          "type": "boolean"
+        },
         "rules": {
           "allOf": [
             {

@@ -270,6 +270,9 @@ async fn an_operator_may_decide_but_not_approve_or_switch_the_approval() {
     }
     assert_eq!(ask(retry).await["reason"], "not_found");
     auth.set_role(Role::Owner);
+    // #3499: a project that is registered, and whose approval nobody set, reads as the global default.
+    ask(json!({"type":"update_project","project":project,"patch":{"default_branch":"main"}})).await;
+    board_reads(&mut ask, project, true, false).await;
     assert_eq!(ask(decide("approve")).await["reason"], "not_found");
     assert_eq!(ask(withdraw).await["reason"], "not_found");
     let saved = ask(switch).await;
@@ -280,8 +283,39 @@ async fn an_operator_may_decide_but_not_approve_or_switch_the_approval() {
         .iter()
         .find(|r| r.detail.contains("require_approval=off"));
     assert_eq!(row.expect("the switch is audited").actor, "test-user");
-    let snapshot = ask(json!({"type":"subscribe"})).await;
-    let boards = snapshot["snapshot"]["project_boards"].as_array().unwrap();
-    let board = boards.iter().find(|b| b["project"] == project).unwrap();
-    assert_eq!(board["require_approval"], false);
+    board_reads(&mut ask, project, false, true).await;
+    // A chosen "required" is set for the project, unlike the same value that nobody chose.
+    ask(json!({"type":"update_project","project":project,"patch":{"require_approval":true}})).await;
+    board_reads(&mut ask, project, true, true).await;
+}
+
+/// Waits for the project's board to read so: the snapshot follows a change, it does not answer it.
+async fn board_reads(
+    ask: &mut impl AsyncFnMut(Value) -> Value,
+    project: &str,
+    required: bool,
+    set: bool,
+) {
+    let expected = (json!(required), json!(set));
+    let mut seen = None;
+    for _ in 0..200 {
+        let snapshot = ask(json!({"type":"subscribe"})).await;
+        let boards = snapshot["snapshot"]["project_boards"].as_array().cloned();
+        seen = boards
+            .into_iter()
+            .flatten()
+            .find(|b| b["project"] == project)
+            .map(|b| {
+                (
+                    b["require_approval"].clone(),
+                    // Left off the wire when false.
+                    json!(b["require_approval_set"] == true),
+                )
+            });
+        if seen.as_ref() == Some(&expected) {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!("the board of {project} reads {seen:?}, not {expected:?}");
 }

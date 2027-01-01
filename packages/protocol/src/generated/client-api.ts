@@ -6204,6 +6204,10 @@ export interface ProjectBoard {
    */
   require_approval: boolean;
   /**
+   * Whether an owner set `require_approval` for this project; else it is the global default (#3499).
+   */
+  require_approval_set?: boolean;
+  /**
    * The rules.
    */
   rules: BoardRules;

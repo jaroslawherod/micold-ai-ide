@@ -160,7 +160,11 @@ describe("approval before a merge (#2814 US6 s6, FR-049)", () => {
 
   it("says it is the fallback, and names the coordinators that have their own", async () => {
     const mock = await openSettings();
-    expect(screen.getByTestId(`approval-fallback-${APP}`)).toHaveTextContent("Set for this project. A coordinator or a task may override it.");
+    // #3499: nobody set it, so it says so; an owner's own choice, "required" too, says it is the project's.
+    const source = () => screen.getByTestId(`approval-fallback-${APP}`);
+    expect(source()).toHaveTextContent("Global default. A coordinator or a task may override it.");
+    await act(async () => void (await mock.api.orchestrator.updateProject(APP, { requireApproval: true })));
+    expect(source()).toHaveTextContent("Set for this project. A coordinator or a task may override it.");
     expect(screen.queryByTestId(`approval-overridden-${APP}`)).toBeNull();
     await act(async () => {
       for (const name of ["alpha", "beta"]) {

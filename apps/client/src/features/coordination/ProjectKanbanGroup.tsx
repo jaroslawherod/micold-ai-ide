@@ -87,7 +87,7 @@ function ApprovalSetting({ project, board, beginSave }: GroupProps) {
         {t(required ? "settings.project.approval.on" : "settings.project.approval.off")}
       </AppText>
       <AppText role="caption" tone="muted" testID={`approval-fallback-${id}`}>
-        {t("settings.project.approval.fallback")}
+        {t(board.require_approval_set ? "settings.project.approval.fallback.own" : "settings.project.approval.fallback.default")}
       </AppText>
       {own.length > 0 ? (
         <AppText role="caption" tone="muted" testID={`approval-overridden-${id}`}>
