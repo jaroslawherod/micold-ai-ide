@@ -4,6 +4,18 @@ set -eu
 here=/opt/proof
 NODE_IMAGE="kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5"
 
+# What the node said, when kind does not get a cluster up.
+kind_why() {
+  echo "--- node: kubelet"
+  podman exec kind-control-plane sh -c 'journalctl -u kubelet --no-pager | grep -iE " E[0-9]{4} |fail|denied|not permitted" | grep -vE "not found|dial tcp|reflector" | head -n 20 | cut -c1-600'
+  echo "--- node: containers"
+  podman exec kind-control-plane crictl ps -a
+  echo "--- node: logs of the exited containers"
+  podman exec kind-control-plane sh -c 'for c in $(crictl ps -a --state exited -q | head -n 4); do crictl inspect -o go-template --template "{{.status.metadata.name}}" $c; crictl logs --tail 6 $c 2>&1 | cut -c1-500; done'
+  echo "--- node: containerd"
+  podman exec kind-control-plane sh -c 'journalctl -u containerd --no-pager | grep -m 5 -E "runc create failed|level=error" | cut -c1-700'
+}
+
 case "$1" in
   testcontainers)
     if /opt/tc/bin/python "$here/tc.py"; then exit 0; fi
@@ -20,7 +32,12 @@ case "$1" in
     ;;
   kind)
     kind delete cluster >/dev/null 2>&1 || :
-    kind create cluster --config "$here/kind.yaml" --image "$NODE_IMAGE" --wait 240s --retain
+    if ! kind create cluster --config "$here/kind.yaml" --image "$NODE_IMAGE" --wait 240s --retain >/tmp/kind.log 2>&1; then
+      grep -vE 'round_trippers|^k8s.io|^github.com|^runtime\.|^main\.|^\s' /tmp/kind.log | tail -n 25
+      kind_why
+      exit 1
+    fi
+    cat /tmp/kind.log
     # A privileged pod of the inner cluster (kube-proxy first) asks for a new writable sysfs, which
     # the kernel refuses here: the inner containerd's runtime binds the node's /sys instead.
     if [ "${INNER_SYS:-1}" = 1 ]; then
