@@ -7,10 +7,12 @@
 #
 # `true` only when ALL hold: exactly one merged pull request carries SHA and it was merged into
 # `main`, and that PR's head commit has the same git tree as SHA. A rebase-merge of a branch that
-# was up to date with `main` (what the "require branches to be up to date" branch protection
-# guarantees) yields the PR head's tree; a stale branch yields a new tree no run has tested. Every
-# other outcome -- a direct push, several PRs, a tree mismatch, an API error -- is `false`, which
-# keeps the full pipeline: there is no input for which "something went wrong" skips a job.
+# was up to date with `main` yields the PR head's tree; a stale branch yields a new tree no run has
+# tested. The ruleset does not require up-to-date branches, so the tree comparison is what tells the
+# two apart. Every other outcome -- a direct push, several PRs, a tree mismatch, an API error -- is
+# `false`, which keeps the full pipeline: there is no input for which "something went wrong" skips a
+# job. That the PR run was green is the ruleset's required `ci complete`, not checked here
+# (docs/development/ci-pipeline.md, "Pushes to main a pull request already proved").
 #
 # Needs `gh` with GH_TOKEN. Tested by scripts/tests/pr-proven.test.sh.
 

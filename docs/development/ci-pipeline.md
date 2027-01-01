@@ -103,6 +103,20 @@ the caches it would have saved.
 
 `assertion freeze`, `docs check`, `client e2e real` and `mutants` are never skipped this way.
 
+## Pushes to main a pull request already proved
+
+On a push to `main`, `scripts/ci/pr-proven.sh` calls the push proven when exactly one pull request merged into
+`main` carries the commit and its head has the same git tree. A proven push skips `fmt + clippy`,
+`shell suites` and `assertion freeze`, and the chart job when the chart paths changed. Any doubt runs them.
+
+The branch ruleset does **not** require a branch to be up to date before merging
+(`strict_required_status_checks_policy` is `false`). The skip rests on:
+
+- the tree comparison: when merging a branch that is behind `main` gives a tree other than its head's, the
+  push is not proven and those jobs are not skipped as proven;
+- the ruleset requiring `ci complete` on the pull request, with no bypass actors. The script does not
+  check either: if the ruleset stops requiring it, or someone may bypass it, a red pull request counts as proof.
+
 ## Draft pull requests
 
 A draft runs only the cheap checks and reports `draft checks`, never `ci complete`, so it cannot merge.
