@@ -2010,8 +2010,7 @@ async fn unsaved_work_keeps_the_worker_until_it_is_pushed() {
     git(&at, &["add", "mine"]);
     git(&at, &["commit", "-qm", "not pushed"]);
     std::fs::write(at.join("draft"), "").unwrap();
-    let closed = stand.close(&office, &row).await;
-    assert_eq!(closed["pod"], "kept", "{closed}");
+    let closed = stand.close_kept(&office, &row).await;
     let left = &closed["unsaved"]["repositories"][0];
     assert!(left["files"].to_string().contains("draft"), "{left}");
     assert_eq!(left["commits"][0]["subject"], "not pushed");
@@ -2137,8 +2136,9 @@ async fn a_deleted_worktree_goes_with_its_pod_and_stays_with_unsaved_work() {
     assert_ne!(second.unit, row.unit);
     let at = stand.worktree(&second);
     std::fs::write(at.join("draft"), "").unwrap();
-    let kept = stand.call(&office, "delete_worktree", args).await.unwrap();
-    assert_eq!(kept["state"], "kept", "{kept}");
+    let kept = stand
+        .delete_kept(&office, "a / feat/one", &second.unit)
+        .await;
     assert!(kept["unsaved"].to_string().contains("draft"), "{kept}");
     assert!(at.join("draft").exists());
     let stopped = stand.units().await;
@@ -2294,13 +2294,7 @@ async fn the_worker_of_a_deleted_worktree_is_not_revived_by_its_session() {
     let row = stand.worker_when("it runs", |w| w.briefed).await;
     let at = stand.worktree(&row);
     std::fs::write(at.join("draft"), "").unwrap();
-    let args = json!({"session": row.unit});
-    let kept = stand.call(&office, "delete_worktree", args).await.unwrap();
-    // What is unsaved may take longer to read than the call waits for it (FR-033).
-    let state = kept["state"].as_str().unwrap();
-    assert!(["kept", "checking"].contains(&state), "{kept}");
-    let is_kept = |w: &WorkerRecord| w.state == WorkerState::Kept && w.unsaved.is_some();
-    stand.worker_when("its work is kept", is_kept).await;
+    stand.delete_kept(&office, &row.unit, &row.unit).await;
     stand.sql(COUNT_REVIVED).await;
     // At such a second every tick of the capacity watch looks at the sessions of ended workers.
     // The daemon is silent until it is asked after the leap.
@@ -2456,7 +2450,7 @@ async fn a_kept_pod_is_discarded_as_it_was_seen_or_its_session_saves_the_work() 
     let discard = |id: u32, seen: &Value| json!({"id":id,"type":"discard_worker_pod","unit":row.unit,"seen":seen});
     let early = ws.ask(discard(1, &json!(""))).await;
     assert_eq!(early["reason"], "not_kept", "{early}");
-    assert_eq!(stand.close(&office, &row).await["pod"], "kept");
+    stand.close_kept(&office, &row).await;
     let shown = ws.ask(discard(2, &json!(""))).await;
     assert_eq!(shown["type"], "loss_confirmation", "{shown}");
     let digest = shown["workers"][0]["digest"].clone();
@@ -2520,7 +2514,7 @@ async fn a_discard_whose_pod_is_given_back_under_it_shows_what_was_read_last() {
     let row = stand.worker(&office, "feat/one").await;
     let at = stand.worktree(&row);
     std::fs::write(at.join("draft"), "").unwrap();
-    assert_eq!(stand.close(&office, &row).await["pod"], "kept");
+    stand.close_kept(&office, &row).await;
     stand.is_away(&row).await;
     let mut ws = stand.api.client().await;
     let started = ws
@@ -2644,7 +2638,7 @@ async fn a_client_sees_how_far_a_workers_pod_is() {
     assert!(!child.to_string().contains("prov-"), "{child}");
     std::fs::write(stand.worktree(&row).join("draft"), "").unwrap();
     until("its turn ended", async || !stand.in_turn(&row)).await;
-    stand.close(&office, &row).await;
+    stand.close_kept(&office, &row).await;
     let (_, child) = show(&mut other).await;
     assert_eq!(child["pod"]["state"], "kept", "{child}");
     assert_eq!(child["pod"]["can_discard"], true);

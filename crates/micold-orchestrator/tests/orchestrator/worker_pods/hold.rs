@@ -408,13 +408,13 @@ async fn closed_on_hold_keeps_and_reports_the_work() {
         stand.order("hold_task", &task).await;
         let away = stand.is_away(&row).await;
         assert_eq!(away.unsaved.is_some(), draft);
-        let closed = stand.close(&office, &row).await;
         if draft {
-            assert_eq!(closed["pod"], "kept", "{closed}");
+            stand.close_kept(&office, &row).await;
             assert_eq!(stand.kept_told(&office).await.len(), 1);
             assert_eq!(stand.workers().await[0].pod, PodAt::Away);
             assert!(at.join("draft").exists());
         } else {
+            stand.close(&office, &row).await;
             stand.nothing_left(&office).await;
             assert!(!at.exists());
             assert!(stand.kept_told(&office).await.is_empty());
@@ -782,9 +782,7 @@ async fn a_held_worker_of_a_deleted_worktree_stays_stopped_after_the_resume() {
     until("it is parked", async || stand.unit(&row).await.is_parked()).await;
     let draft = stand.worktree(&row).join("draft");
     std::fs::write(&draft, "").unwrap();
-    let args = json!({"session": row.unit});
-    let kept = stand.call(&office, "delete_worktree", args).await.unwrap();
-    assert_eq!(kept["state"], "kept", "{kept}");
+    stand.delete_kept(&office, &row.unit, &row.unit).await;
 
     stand
         .stays_stopped_after_the_resume(&office, &row, &task)

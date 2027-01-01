@@ -202,15 +202,30 @@ impl Stand {
     }
 
     /// Close the unit of `row`, whose work is unsaved, and wait until its pod is kept: what `close_unit`
-    /// said of the pod. That is `checking` when the check outlasts its answer, as on a loaded machine
-    /// (#3331).
-    pub(super) async fn close_kept(&self, office: &Office, row: &WorkerRecord) -> String {
-        let said = self.close(office, row).await["pod"].clone();
-        let said = said.as_str().unwrap().to_owned();
-        assert!(["kept", "checking"].contains(&said.as_str()), "{said}");
+    /// answered. Its `pod` is `checking` when the check outlasts the answer, as on a loaded machine
+    /// (#3331, #3393); its `unsaved` is then the row's.
+    pub(crate) async fn close_kept(&self, office: &Office, row: &WorkerRecord) -> Value {
+        let answer = self.close(office, row).await;
+        self.kept_after(&row.unit, answer, "pod").await
+    }
+
+    /// [`Self::close_kept`] for `delete_worktree` of `session`, the worktree of `unit`; its `state` says
+    /// what the `pod` of a close does.
+    pub(super) async fn delete_kept(&self, office: &Office, session: &str, unit: &str) -> Value {
+        let args = json!({"session": session});
+        let answer = self.call(office, "delete_worktree", args).await.unwrap();
+        self.kept_after(unit, answer, "state").await
+    }
+
+    async fn kept_after(&self, unit: &str, mut answer: Value, said: &str) -> Value {
+        let state = answer[said].as_str().unwrap_or_default();
+        assert!(["kept", "checking"].contains(&state), "{answer}");
         let kept = |w: &WorkerRecord| w.state == WorkerState::Kept && w.unsaved.is_some();
-        self.row_that(&row.unit, "its pod is kept", kept).await;
-        said
+        let row = self.row_that(unit, "its pod is kept", kept).await;
+        if answer[said] == "checking" {
+            answer["unsaved"] = serde_json::from_str(&row.unsaved.unwrap()).unwrap();
+        }
+        answer
     }
 
     pub(super) async fn is_away(&self, row: &WorkerRecord) -> WorkerRecord {
@@ -255,7 +270,7 @@ impl Stand {
         let row = self.workers().await.into_iter().find(briefed).unwrap();
         let at = self.worktree(&row);
         std::fs::write(at.join("draft"), "").unwrap();
-        assert_eq!(self.close(office, &row).await["pod"], "kept");
+        self.close_kept(office, &row).await;
         (self.is_away(&row).await, at)
     }
 }
@@ -270,7 +285,7 @@ async fn kept_worker_gives_its_place_and_lists_its_work() {
     std::fs::write(stand.worktree(&row).join("draft"), "").unwrap();
     let next = stand.enqueue(&office, "next").await;
     stand.listener.lingers(true);
-    assert_eq!(stand.close(&office, &row).await["pod"], "kept");
+    stand.close_kept(&office, &row).await;
     let leaves = |w: &WorkerRecord| w.pod == PodAt::Suspending;
     stand.row_that(&row.unit, "its pod ends", leaves).await;
     // Also over a restart: a pod that has not ended has its place.
@@ -342,7 +357,7 @@ async fn a_pod_given_back_ends_the_quiet_time() {
     })
     .await;
     assert!(stand.quiet_until().await.is_some());
-    assert_eq!(stand.close(&office, &row).await["pod"], "kept");
+    stand.close_kept(&office, &row).await;
     stand.is_away(&row).await;
     assert_eq!(stand.quiet_until().await, None);
 }
@@ -857,7 +872,7 @@ async fn a_task_that_ended_on_hold_has_its_session_started_again() {
     stand.order("hold_task", &task).await;
     let refused = start_session(&stand, &row.unit).await;
     assert_eq!(refused["reason"], "on_hold", "{refused}");
-    assert_eq!(stand.close(&office, &row).await["pod"], "kept");
+    stand.close_kept(&office, &row).await;
     stand.is_away(&row).await;
     let started = start_session(&stand, &row.unit).await;
     assert_eq!(started["type"], "ok", "{started}");
