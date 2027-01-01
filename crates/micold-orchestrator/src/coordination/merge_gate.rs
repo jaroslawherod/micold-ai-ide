@@ -70,6 +70,7 @@ impl GateEnv<'_> {
             units: self.queue.units,
             outbox: self.queue.outbox,
             now: (self.clock)(),
+            yields_to: None,
         }
     }
 

@@ -176,6 +176,42 @@ seeded "a crate change runs the suites naming it" '.shell == ["beta.test.sh"] an
   scripts/tests/beta.test.sh 'cargo build -p tool # crates/tool' crates/tool/src/lib.rs
 seeded "a crate change runs the suites naming a dependent" '.shell == ["beta.test.sh"]' \
   scripts/tests/beta.test.sh 'reads crates/e2e' crates/core/src/lib.rs
+# #3370: a source another crate reads by path selects the reader, dependency or not, and not the reader's dependents.
+seeded "a source another crate's test reads selects that crate too" '.rust.crates == ["core","tool"]' \
+  crates/core/tests/t.rs 'read("crates/tool/src/a.rs")' crates/tool/src/a.rs
+seeded "a source under a directory another crate's test reads selects that crate too" '.rust.crates == ["core","tool"]' \
+  crates/core/tests/t.rs 'join("crates/tool/src")' crates/tool/src/deep/b.rs
+seeded "a source beside the one another crate's test reads selects no reader" '.rust.crates == ["tool"]' \
+  crates/core/tests/t.rs 'read("crates/tool/src/a.rs")' crates/tool/src/b.rs
+seeded "a test that walks every crate runs with a changed crate source" '.rust.crates == ["core","tool"]' \
+  crates/core/tests/walk.rs '//! ci-reads: every crate' crates/tool/src/a.rs
+seeded "a test that walks every crate runs with a changed crate test" '.rust.crates == ["core","tool"]' \
+  crates/core/tests/walk.rs '//! ci-reads: every crate' crates/tool/tests/x.rs
+seeded "and not with a crate file that is not Rust" '.rust.crates == ["tool"]' \
+  crates/core/tests/walk.rs '//! ci-reads: every crate' crates/tool/README.txt
+# #3370, over the sources of this checkout. The metadata leaves out micold-daemon's dev-dependency on micold-e2e, which
+# selects the daemon with every orchestrator change today: the reads by path have to hold without it.
+cat >"$work/real.json" <<'JSON'
+{"workspace_root":"/ws","packages":[
+ {"name":"micold-core","manifest_path":"/ws/crates/micold-core/Cargo.toml","dependencies":[]},
+ {"name":"micold-daemon","manifest_path":"/ws/crates/micold-daemon/Cargo.toml","dependencies":[{"name":"micold-core","path":"x"}]},
+ {"name":"micold-orchestrator","manifest_path":"/ws/crates/micold-orchestrator/Cargo.toml","dependencies":[{"name":"micold-daemon","path":"x"}]},
+ {"name":"micold-e2e","manifest_path":"/ws/crates/micold-e2e/Cargo.toml","dependencies":[{"name":"micold-orchestrator","path":"x"}]}]}
+JSON
+real="$(new_repo)"; cp -R "$ROOT/crates" "$real/"; cp "$ATTRS" "$real/.gitattributes"
+git -C "$real" add -A; git -C "$real" commit -qm crates
+# real_plan <name> <expr> <changed-path>: change one real source and plan it.
+real_plan() {
+  local out
+  [ -f "$real/$3" ] || { cases=$((cases + 1)); failures=$((failures + 1)); printf 'FAIL %s: no %s\n' "$1" "$3"; return; }
+  echo >>"$real/$3"; git -C "$real" commit -qam change
+  out="$(cd "$real" && CI_PLAN_METADATA="$work/real.json" "$PLAN" HEAD~1 HEAD 2>/dev/null)"
+  check "$1" "$2" "$out"
+}
+real_plan "an orchestrator source runs the daemon tests that read it" '.full == false and (.rust.crates | index("micold-daemon") != null)' \
+  crates/micold-orchestrator/src/lib.rs
+real_plan "a daemon source runs the core tests that read it" '.full == false and (.rust.crates | index("micold-core") != null)' \
+  crates/micold-daemon/src/platform/catalog.rs
 # A rename selects the crate it left. A mixed known and unknown diff is full.
 d="$(new_repo)"; mkdir -p "$d/crates/tool/src" "$d/crates/core/src"; echo "fn a() {}" >"$d/crates/tool/src/lib.rs"
 git -C "$d" add -A; git -C "$d" commit -qm tool

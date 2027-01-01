@@ -126,7 +126,7 @@ impl Fixture {
             micold_daemon::sessions::hooks::HookReceiver::bind(self._store.path().join("hooks"))
                 .await
                 .unwrap();
-        hooks.set_coordinator_rules(
+        hooks.set_role_rules(
             sid(COORDINATOR),
             coordinator_permissions::resolve(self.project.path(), None, Some(ask)),
         );

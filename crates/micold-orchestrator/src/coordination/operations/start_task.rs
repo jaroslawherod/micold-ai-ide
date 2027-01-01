@@ -4,7 +4,7 @@
 //! start that is refused puts the task back into TODO.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use micold_core::coordination::board::{start_check, MoveCause, Phase};
@@ -46,6 +46,57 @@ const FLOW_LIMIT: Duration = Duration::from_secs(10);
 /// the flow: a slow GitHub refuses a start for itself, and never reads as a cluster without room.
 const FOR_THE_PLACE: Duration = Duration::from_secs(2);
 const FOR_THE_CHECK: Duration = Duration::from_secs(1);
+/// Who asks for a start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StartedBy {
+    /// The task's coordinator, by `start_task`.
+    Coordinator,
+    /// The runtime: auto-start, or a task marked to run first.
+    Runtime,
+}
+
+/// The coordinators' own starts that are not answered yet. A start the runtime makes yields to them at
+/// its claim, or a coordinator would read `task_running` for a task that was TODO when it called (#3273).
+#[derive(Debug, Default)]
+pub struct CoordinatorStarts(Mutex<Vec<(String, String)>>);
+
+impl CoordinatorStarts {
+    /// `coordinator` asks for a start of `task`, until the returned guard is dropped.
+    pub fn asked(self: &Arc<Self>, coordinator: &str, task: &str) -> Asked {
+        let of = (coordinator.to_owned(), task.to_owned());
+        self.in_flight().push(of.clone());
+        Asked {
+            starts: Arc::clone(self),
+            of,
+        }
+    }
+
+    fn has(&self, coordinator: &str, task: &str) -> bool {
+        let in_flight = self.in_flight();
+        in_flight.iter().any(|(c, t)| c == coordinator && t == task)
+    }
+
+    fn in_flight(&self) -> std::sync::MutexGuard<'_, Vec<(String, String)>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// One coordinator's start in flight.
+pub struct Asked {
+    starts: Arc<CoordinatorStarts>,
+    of: (String, String),
+}
+
+impl Drop for Asked {
+    fn drop(&mut self) {
+        let mut in_flight = self.starts.in_flight();
+        // One of them: the same call may be under way twice.
+        if let Some(at) = in_flight.iter().position(|of| *of == self.of) {
+            in_flight.swap_remove(at);
+        }
+    }
+}
+
 /// Start `task` of the queue of coordinator `id` over `rows`, the registry's projects: the task, and
 /// its unit by the ref a coordinator reads. A worker with a pod of its own is answered while it
 /// starts, with `state`.
@@ -56,7 +107,11 @@ pub(crate) async fn run(
     id: CoordinatorId,
     rows: Vec<ProjectRow>,
     task: String,
+    by: StartedBy,
 ) -> Result<Value, CoordinatorCallError> {
+    // Before anything slow: what auto-start would overtake.
+    let asked = (by == StartedBy::Coordinator)
+        .then(|| coordination.coordinator_starts.asked(id.as_str(), &task));
     let mut spent = Spent::new();
     let now = coordination.now();
     let pods = coordination.worker_service().cloned();
@@ -99,8 +154,11 @@ pub(crate) async fn run(
     spent.done("cluster");
     let (task, branch, checked, workers) = tokio::task::spawn_blocking(move || {
         let (record, selection) = selection_of(&store, &id, &named)?;
+        // Held until the claim is over, also when this call is given up meanwhile.
+        let _asked = asked;
         let env = QueueEnv {
             now,
+            yields_to: (by == StartedBy::Runtime).then_some(&*store.coordinator_starts),
             ..store.queue_env()
         };
         let coordinator = id.as_str();
@@ -406,6 +464,10 @@ fn take(
         let Some(flow) = flow else {
             return Ok(());
         };
+        let asked = |starts: &CoordinatorStarts| starts.has(coordinator, task);
+        if env.yields_to.is_some_and(asked) {
+            return Err(StartRefusal::TaskRunning);
+        }
         let cause = if fast_path {
             MoveCause::FastPath
         } else {
@@ -676,6 +738,33 @@ mod tests {
         assert_eq!(kept(), (Some(unread), false));
         start(&mut |_| Ok(FixedFlow::of_a_test())).unwrap();
         assert_eq!(kept(), (None, false));
+    }
+
+    /// #3273: a start of the runtime leaves a task whose coordinator's start is still judged.
+    #[test]
+    fn a_runtime_start_yields_to_a_coordinators_start_in_flight() {
+        let board = Board::new();
+        let task = board.task("c1", "one");
+        let env = board.coordination.queue_env();
+        let starts = Arc::new(CoordinatorStarts::default());
+        let runtime = QueueEnv {
+            yields_to: Some(&starts),
+            ..board.coordination.queue_env()
+        };
+        let mut judge = |_: &str| Ok(FixedFlow::of_a_test());
+        let mut start = |env| {
+            let started = admit(env, "c1", &selected(), &task, false, &mut judge);
+            started.map(drop).map_err(|refused| refused.code)
+        };
+        let (first, second) = (starts.asked("c1", &task), starts.asked("c1", &task));
+        drop(first);
+        assert_eq!(start(&runtime), Err("task_running".to_owned()));
+        assert_eq!(board.shown(&task)["phase"], "todo");
+        drop(second);
+        // Another coordinator's call for the task holds nothing back.
+        let _other = starts.asked("c2", &task);
+        assert_eq!(start(&runtime), Ok(()));
+        assert_eq!(start(&env), Err("task_running".to_owned()));
     }
 
     #[test]

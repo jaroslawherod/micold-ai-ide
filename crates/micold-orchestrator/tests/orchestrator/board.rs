@@ -131,6 +131,7 @@ impl World {
             units: &*self.units,
             outbox: &self.outbox,
             now: self.now,
+            yields_to: None,
         }
     }
 

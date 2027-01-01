@@ -72,6 +72,8 @@ pub struct QueueEnv<'a> {
     pub units: &'a dyn UnitStore,
     pub outbox: &'a super::outbox::Outbox,
     pub now: i64,
+    /// Set for a start the runtime makes: it leaves a task whose coordinator's start is in flight.
+    pub yields_to: Option<&'a super::operations::start_task::CoordinatorStarts>,
 }
 
 impl QueueEnv<'_> {
@@ -1502,6 +1504,7 @@ impl crate::coordination::service::CoordinationService {
             units: &*self.units,
             outbox: &self.outbox,
             now: self.now(),
+            yields_to: None,
         }
     }
 

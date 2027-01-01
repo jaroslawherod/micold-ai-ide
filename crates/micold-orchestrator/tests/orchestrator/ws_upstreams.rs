@@ -684,6 +684,81 @@ async fn a_mapping_while_the_link_is_cut_reaches_the_daemon_when_it_returns() {
     assert_eq!(crate::ws_session_token::served(&d, &one), org);
 }
 
+/// #3186: the same, with an orchestrator restart during the outage: the one that starts still
+/// sends the daemon, back as the same process, the upstream mapped meanwhile.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mapping_before_an_orchestrator_restart_reaches_the_daemon_when_it_returns() {
+    let s = crate::ws_clone_token::stand();
+    let (api, d, _bindings, mut ws, one) = rig(&s).await;
+    crate::ws_clone_token::add_org_token(&mut ws, "org", crate::ws_clone_token::ORG_TOKEN).await;
+    let _session = crate::ws_session_token::session(&mut ws, 5, &one).await;
+
+    let state = d.state.clone();
+    d.end().await;
+    let (port, _seen) =
+        crate::ws_session_token::fake_upstream(crate::ws_session_token::UPSTREAM_KEY);
+    crate::ws_session_token::map_fake_upstream(&mut ws, "metrics", port).await;
+    let api = Api::start_tokens_in(api.stop().await, fast(), |_, _| {}).await;
+
+    let d = crate::linked_daemon::Daemon::link_state(&api.orchestrator, "d1", state);
+    crate::ws_session_token::eventually("the location's task holds the new upstream", || {
+        location_names(&d, &one) == ["metrics"]
+    })
+    .await;
+    assert_eq!(
+        crate::ws_session_token::served(&d, &one).as_deref(),
+        Some(crate::ws_clone_token::ORG_TOKEN)
+    );
+}
+
+/// #3186: an upstream mapped while the daemon's link is silent reaches the sessions it starts with
+/// no location order once the link answers again.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mapping_while_the_link_is_silent_reaches_order_less_starts_when_it_answers() {
+    use micold_core::platform::protocol::keepalive::{LIVENESS_DEADLINE, PING_INTERVAL};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let s = crate::ws_clone_token::stand();
+    crate::structured::fake_stream_cli();
+    crate::ws_session_token::with_origin(
+        s.home.path(),
+        "https://github.com/max-speed/max-speed.git",
+    );
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    // A relay in front of the orchestrator that can swallow all the daemon says.
+    let silent = std::sync::Arc::new(AtomicBool::new(false));
+    let socket = api.orchestrator.dir.path().join("silent.sock");
+    let muted = silent.clone();
+    crate::linked_daemon::relay(&socket, &api.orchestrator.socket, move |_| {
+        !muted.load(Ordering::SeqCst)
+    });
+    let mut listed = catalog(s.home.path(), vec![]);
+    listed.set_daemon_id("d1".parse().unwrap());
+    let state = std::sync::Arc::new(micold_daemon::platform::state::DaemonState::new(listed));
+    let d = crate::linked_daemon::Daemon::link_at(&socket, "d1", state, |_| {});
+    d.listed_online(&api.orchestrator).await;
+    let _bindings = crate::ws_session_token::serve_tools_and_relay(&d).await;
+    let mut ws = api.client().await;
+    crate::ws_session_token::project_of(&mut ws, "max-speed/max-speed").await;
+
+    silent.store(true, Ordering::SeqCst);
+    api.orchestrator.clock.advance(LIVENESS_DEADLINE);
+    crate::support::record_when(&api.orchestrator, "d1", |r| r["health"] == "offline").await;
+    let (port, _seen) =
+        crate::ws_session_token::fake_upstream(crate::ws_session_token::UPSTREAM_KEY);
+    crate::ws_session_token::map_fake_upstream(&mut ws, "metrics", port).await;
+
+    silent.store(false, Ordering::SeqCst);
+    // The next ping's answer is what brings the link back.
+    api.orchestrator.clock.advance(PING_INTERVAL);
+    let path = crate::ws_session_token::catalog_path(&d, s.home.path());
+    crate::ws_session_token::eventually("the daemon is handed the project's upstreams", || {
+        d.state.task_tokens().upstreams().names_ahead(&path) == ["metrics"]
+    })
+    .await;
+}
+
 /// #2680: a change of the project's token keeps revoking on refusal, upstreams mapped or not: here
 /// a daemon without `mcp-relay/1` cannot take the order, so it stops serving the old token.
 #[tokio::test(flavor = "multi_thread")]

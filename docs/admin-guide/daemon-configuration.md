@@ -47,13 +47,34 @@ can read (`0600`, or a Secret mounted `0440`).
 | `coordinator.allow`, `coordinator.ask` | built in | Claude Code permission rules for a coordinator session; a list replaces the default |
 | `orchestrator.url`, `ca_file`, `cert_file`, `key_file`, `enrollment_token_file` | none | Link to an orchestrator over TLS |
 | `orchestrator_link.enabled`, `socket` | false | Link over a local socket |
-| `session.env`, `session.secret_env`, `session.env_allowlist` | empty | Variables for sessions |
+| `session.env`, `session.secret_env`, `session.env_allowlist` | empty | [Variables for sessions](#variables-for-sessions) |
 | `session.files[]` `file`, `as`, `mode` | empty | Files copied into the session home (`.npmrc`, `.pypirc`) |
 | `session.max_depth` | `3` | How deep assistants may nest worktrees (1 to 4) |
 | `session.start_gate.mode` | `warn` | `block` refuses a start when the daemon lacks room |
 | `session.worker_auto_compact`, `session.coordinator_auto_compact` | CLI default, on | When the CLI compacts its context |
 | `network.ca_file` | none | Corporate CA, exported to sessions |
 | `startup.script_file`, `shell`, `timeout_secs`, `on_failure`, `run`, `env_file` | none | A script run before the daemon serves |
+
+## Publishing by workers
+
+A Claude Code worker in a worktree is allowed to run `git push -u origin HEAD`,
+`git push origin HEAD` and `gh pr create` without asking. Other commands, force pushes and merges
+included, are judged as before. If auto mode refuses another form of a publish command, switch the
+session's permission mode to Default in the app: the command then asks you, and you can approve it.
+A `deny` or `ask` rule of the project still applies.
+
+## Variables for sessions
+
+Every session and worktree setup script gets `[session.env]`, and `[session.secret_env]`, which names
+a file for each variable. The file is read at each start, without its trailing newline; one that
+cannot be read leaves the variable unset, with a warning in the log.
+
+When several sources set one name, the later wins: the daemon's own environment (the start script's
+exports, `session.env_allowlist`), the environment-include script, `ai.cli[].env`,
+`session.secret_env`, `session.env`, and last what the daemon sets for the session.
+
+A compaction variable here (such as `DISABLE_AUTO_COMPACT`) counts as your own: a coordinator then
+gets nothing from `session.coordinator_auto_compact`.
 
 ## Claude Code routes
 

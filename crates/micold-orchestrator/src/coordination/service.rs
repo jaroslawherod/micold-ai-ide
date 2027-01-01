@@ -53,6 +53,9 @@ pub struct CoordinationService {
     pub(crate) flow_readings: Arc<tokio::sync::Semaphore>,
     /// The coordinators' task queues (#2778 M5, migration 0024).
     pub(crate) queue: Arc<crate::coordination::queue_store::SqlQueueStore>,
+    /// The coordinators' starts in flight, which auto-start does not overtake (#3273).
+    pub(crate) coordinator_starts:
+        Arc<crate::coordination::operations::start_task::CoordinatorStarts>,
     /// The flow each task got at its start (#3060, migration 0047).
     pub(crate) flows: crate::coordination::task_flows_store::SqlTaskFlowsStore,
     /// Which steps of those flows ran (#3061, migration 0053).
@@ -169,6 +172,7 @@ impl CoordinationService {
                 Arc::clone(&db),
                 tenant.clone(),
             )),
+            coordinator_starts: Default::default(),
             flows: crate::coordination::task_flows_store::SqlTaskFlowsStore::new(
                 Arc::clone(&db),
                 tenant.clone(),
