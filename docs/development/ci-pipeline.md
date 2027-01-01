@@ -152,7 +152,8 @@ cancel, because a skipped required check counts as passed.
 ## When a run is red
 
 `scripts/ci/ci-triage.sh` sorts a red pull request into code, flaky or infrastructure. A flaky test is
-hunted with `scripts/flake-hunt.sh`. A red push to `main` files an issue. The nightly reports plan misses
+filed once per test with `scripts/ci/flake-report.sh` by whoever meets it, and hunted later with
+`scripts/flake-hunt.sh`. A red push to `main` files an issue. The nightly reports plan misses
 and surviving mutants.
 
 ## Rules for changing the pipeline
