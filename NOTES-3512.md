@@ -23,3 +23,9 @@ Task af6ddad8, branch task-af6ddad8, phase IMPLEMENT. No PR yet. Plan recorded w
   per session observation, wake watch (`withdraw_silences`, `judge`), `judge_offers`, parked pointers.
 - Before: each read = whole history (~1700 rows, ~46/s in the issue). After: 0 rows when nothing changed (test).
 - Queries outside the store (token_facts waiting_messages, unit-lost checks) were not changed.
+
+## Last run
+The `--test orchestrator` run was stopped at the 1 h background limit before it finished. Several
+`worker_pods::flow_steps` tests ran for over 60 s (some then passed): check whether one hangs, or is
+slower because of the listing lock, by running that module alone on this branch. Log: /tmp/claude-65532/t3512b.log.
+Run single failing tests, not the whole target.
