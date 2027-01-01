@@ -4,7 +4,7 @@ FROM docker.io/library/debian:trixie-slim AS common
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl iproute2 iptables nftables python3 python3-venv \
   && python3 -m venv /opt/tc && /opt/tc/bin/pip install --no-cache-dir testcontainers==4.16.0 \
-  && useradd -u 65532 -m -s /bin/bash agent \
+  && groupadd -g 65532 agent && useradd -u 65532 -g 65532 -m -s /bin/bash agent \
   && mkdir -p /lib/modules
 
 # The layout under proof: rootless podman, no daemon. 65532 gets the other IDs of the pod's 65536.

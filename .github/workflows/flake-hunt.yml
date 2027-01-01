@@ -118,6 +118,7 @@ jobs:
             for s in $(sed -n 's/^SETTINGS="\(.*\)"$/\1/p' scripts/engine-proof/profiles/runc.sh); do LEGS="$LEGS runc:$s"; done
             LEGS="$LEGS runc:node-userns gvisor-podman gvisor-podman:privilege-escalation gvisor-podman:capabilities gvisor-podman-hostnet gvisor-docker"
           fi
+          set -o pipefail
           : >/tmp/results
           baseline=0
           for leg in $LEGS; do
