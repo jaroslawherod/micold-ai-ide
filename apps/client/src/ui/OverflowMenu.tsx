@@ -44,8 +44,6 @@ export interface OverflowMenuProps {
   icon?: string;
   /** False: the button is out of the tab order (see IconAction). */
   tabbable?: boolean;
-  /** The button has no fill of its own (see IconAction). */
-  plain?: boolean;
   /** The 32 px button (see IconAction), for a tree row. */
   compact?: boolean;
   /** Nothing in it can be done now: the button does not open it. */
@@ -54,10 +52,10 @@ export interface OverflowMenuProps {
   menu?: React.Ref<MenuHandle>;
 }
 
-export function OverflowMenu({ label, items, icon = "dots-vertical", tabbable = true, plain = false, compact, disabled = false, testID, menu }: OverflowMenuProps) {
+export function OverflowMenu({ label, items, icon = "dots-vertical", tabbable = true, compact, disabled = false, testID, menu }: OverflowMenuProps) {
   // The ref is Paper's button container; on the web the focusable pressable is inside it.
   const { open, setOpen, anchorRef: button } = useMenuOverlay<React.ComponentRef<typeof View>>(disabled);
-  const anchor = <IconAction ref={button} icon={icon} label={label} onPress={() => setOpen(true)} expanded={open} tabbable={tabbable} plain={plain} compact={compact} disabled={disabled} testID={testID} />;
+  const anchor = <IconAction ref={button} icon={icon} label={label} onPress={() => setOpen(true)} expanded={open} tabbable={tabbable} compact={compact} disabled={disabled} testID={testID} />;
   const [choosing, setChoosing] = useState<string | null>(null);
   useImperativeHandle(
     menu,

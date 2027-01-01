@@ -65,7 +65,7 @@ export function AppTextField({ label, accessibilityLabel = label, value, onChang
         {...(fieldRef ? { ref: fieldRef as never } : {})}
         {...(bare ? { mode: "flat" as const, dense: true, underlineStyle: { height: 0 } } : { mode: "outlined" as const, label: placeholder ? undefined : label, dense })}
         placeholder={placeholder}
-        right={trailing ? <TextInput.Icon icon={trailing.icon} accessibilityLabel={trailing.label} onPress={trailing.onPress} /> : undefined}
+        right={trailing ? <TextInput.Icon containerColor="transparent" icon={trailing.icon} accessibilityLabel={trailing.label} onPress={trailing.onPress} /> : undefined}
         value={value}
         onChangeText={onChangeText}
         error={!!error}

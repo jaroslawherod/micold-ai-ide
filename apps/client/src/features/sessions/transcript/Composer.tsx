@@ -481,7 +481,6 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
                   testID="composer-menu"
                   menu={moreMenu}
                   icon="plus"
-                  plain
                   compact={compact}
                   label={t("composer.menu")}
                   items={[
@@ -514,7 +513,7 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
               ) : turn ? (
                 <TurnControl turn={turn} short compact={compact} />
               ) : null}
-              {wide ? <IconAction plain compact testID="composer-expand" icon="arrow-expand" label={t("editor.open")} onPress={expand} disabled={idle || taking} /> : null}
+              {wide ? <IconAction compact testID="composer-expand" icon="arrow-expand" label={t("editor.open")} onPress={expand} disabled={idle || taking} /> : null}
               <SplitSendButton options={[{ id: "send", label: t("composer.send") }]} onSend={send} label={t("composer.send")} optionsLabel={t("composer.sendOptions")} busy={busy || taking} disabled={!canSend} />
             </View>
           </View>

@@ -3,8 +3,10 @@
 import React from "react";
 import { StyleSheet, View } from "react-native";
 import { act, fireEvent, screen } from "@testing-library/react-native";
+import { PaperProvider } from "react-native-paper";
 import { isEmpty } from "../../src/platform/dialogStack";
 import { buildTheme } from "../../src/theme/buildTheme";
+import { AppTextField } from "../../src/ui/AppTextField";
 import { IconAction } from "../../src/ui/IconAction";
 import { tipPlace } from "../../src/ui/Tooltip";
 import { pressEscape } from "../support/escape";
@@ -15,6 +17,18 @@ async function show(props: Partial<React.ComponentProps<typeof IconAction>> = {}
   const { view } = renderWithApi(<IconAction icon="cog" label="Settings" onPress={onPress} testID="action" {...props} />);
   await view;
   return onPress;
+}
+
+/** The backgrounds drawn from `button` up to its own container. */
+function fills(button: unknown) {
+  type Node = { props: { style?: unknown; testID?: string }; parent: Node | null };
+  const found: unknown[] = [];
+  for (let node = button as Node | null; node; node = node.parent) {
+    const fill = (StyleSheet.flatten(node.props.style as never) as { backgroundColor?: unknown } | undefined)?.backgroundColor;
+    if (fill !== undefined) found.push(fill);
+    if (node.props.testID?.endsWith("-container")) return found;
+  }
+  return found;
 }
 
 describe("IconAction", () => {
@@ -35,6 +49,22 @@ describe("IconAction", () => {
       if (style?.width !== undefined) sizes.push([style.width, style.height]);
     }
     expect(sizes[0]).toEqual([48, 48]);
+  });
+
+  // With no fill given, Paper's button takes the theme's `surface`, a tinted box on a card (#3047).
+  it("has no fill of its own at rest, in light and dark", async () => {
+    for (const scheme of ["light", "dark"] as const) {
+      const { view } = renderWithApi(
+        <PaperProvider theme={buildTheme(scheme)}>
+          <IconAction icon="cog" label="Settings" onPress={jest.fn()} testID={scheme} />
+          <AppTextField label="Key" value="" onChangeText={jest.fn()} trailing={{ icon: "eye", label: `Show ${scheme}`, onPress: jest.fn() }} />
+        </PaperProvider>,
+      );
+      await view;
+      for (const button of [screen.getByTestId(scheme), screen.getByRole("button", { name: `Show ${scheme}` })]) {
+        expect(new Set(fills(button))).toEqual(new Set(["transparent"]));
+      }
+    }
   });
 
   it.each([

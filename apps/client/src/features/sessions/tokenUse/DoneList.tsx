@@ -16,7 +16,7 @@ type Open = (rule: TokenRule, key: string) => void;
 
 function OpenAgain({ what, id, onPress }: { what: string; id: string; onPress(): void }) {
   const { t } = useTranslator();
-  return <OverflowMenu compact plain label={t("tokenUse.suggest.actions", { what })} testID={`token-use-mark-menu-${id}`} items={[{ id: "suggestion-open", label: t("tokenUse.suggest.open"), onPress }]} />;
+  return <OverflowMenu compact label={t("tokenUse.suggest.actions", { what })} testID={`token-use-mark-menu-${id}`} items={[{ id: "suggestion-open", label: t("tokenUse.suggest.open"), onPress }]} />;
 }
 
 /** A project compares its tasks, a coordinator its days, per turn. */
