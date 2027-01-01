@@ -33,6 +33,7 @@ L28|local-d|the stack off for longer than the daemon's certificate lasts: the sa
 L23|local-d|down, then up on a new cluster: the same coordinator and daemon, all of L20 kept
 L24|local-d|down copies a claim of an older stack (kind's own class) into the data directory
 L25|local-b|a cluster with the operator from its plain manifest (a stack from before the helmfile) is started again: the chart takes the operator over, the database stays (#2913)
+L30|local-b|a stack whose daemon link Service is a node port (a stack from before #3297) is started again: the Service becomes ClusterIP at the same address and the daemon links again (#3304)
 B3|local-a|negative control: cluster without the data mount, up refuses naming local-stack-down
 P1|prod|chart installs with deploy/environments/prod/micold.yaml and capabilityChecks on Gateway API, Envoy Gateway, CloudNativePG
 P2|prod|the HTTPRoute reaches the API through the Gateway NodePort
