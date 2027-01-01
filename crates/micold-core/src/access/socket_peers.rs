@@ -9,6 +9,7 @@
 //! A process of the same user can still read another's memory or environment: this keeps the
 //! socket from answering it, no more.
 
+use crate::platform::process::stat;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
@@ -28,14 +29,6 @@ struct Peer {
 /// at once finds itself registered.
 static SPAWNING: RwLock<()> = RwLock::new(());
 static PEERS: RwLock<Vec<Peer>> = RwLock::new(Vec::new());
-
-/// A process's parent and start time, from `/proc/<pid>/stat`. `None` when it is gone.
-fn stat(pid: u32) -> Option<(u32, u64)> {
-    let text = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    // The command's name is in parentheses and may hold anything, a parenthesis too.
-    let fields: Vec<&str> = text.rsplit_once(')')?.1.split_whitespace().collect();
-    Some((fields.get(1)?.parse().ok()?, fields.get(19)?.parse().ok()?))
-}
 
 /// The process `pid`, and what descends from it, may ask `sock`.
 pub fn register(pid: u32, sock: &Path) {

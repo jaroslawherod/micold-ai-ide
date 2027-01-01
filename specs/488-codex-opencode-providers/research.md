@@ -51,11 +51,15 @@ Codex and OpenCode cannot be given one (V5), and OpenCode's id is not a UUID.
   `sandbox_auth_file` (R5). The daemon, after spawning a Minted session, polls
   `new_conversations` (bounded: every 2 s for ≤60 s, then gives up unbound) and binds.
   No `provider_conversation` field in the session store; no wire change beyond the variants.
-- **Concurrency (Principle II)**: with two pending sessions of one provider in one cwd, two new
-  conversations may appear at once. Rule: bind only when exactly one candidate is unclaimed;
-  otherwise leave unbound. Never guess ⇒ never resume another session's conversation (FR-006).
-  A session that ever ran beside another unbound one stays unbound for that run, also after the
-  other is closed: the conversation left behind may be the other's (#2768).
+- **Ownership (Principle II)**: bind only a conversation the session's own CLI process is proven to
+  have created. Directory and time do not say who created one: a neighbouring session (also a bound
+  one, after `/new`) or a CLI run outside the app writes to the same store (#2768, #3217). No proof
+  ⇒ unbound ⇒ a restart starts fresh; never resume another's conversation (FR-006).
+  - **Codex**: the owning process keeps its rollout open, so a candidate counts only when the
+    session's process tree holds it (`/proc`; `lsof` on macOS). A TUI normally runs its threads in a
+    server shared by every `codex`; `--no-daemon` keeps them in its own process.
+  - **OpenCode**: one database for all. A plugin added through `OPENCODE_CONFIG_CONTENT` records the
+    first root `session.created`, which reaches a plugin only from its own process.
 - Rejected: `--continue`/`--last` (resumes the most recent, may be another session's — violates
   FR-006); matching by timestamp heuristics alone; wrapper script that pre-creates a conversation;
   persisting nothing and always starting fresh (loses US3 for no reason).

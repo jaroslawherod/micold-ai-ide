@@ -15,7 +15,10 @@
 //! - [`StreamingChild`]: run a child with no time limit, hand over its output as it prints, and end
 //!   its whole process tree from another thread (feature 1289, the setup command). Same tree kill.
 
+#[cfg(unix)]
+use std::collections::HashMap;
 use std::io::Read;
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -524,6 +527,91 @@ fn exit_kind(status: std::process::ExitStatus) -> ExitKind {
     ExitKind::WaitFailed(format!("no exit status: {status}"))
 }
 
+/// How long listing processes or a file's holders may take.
+#[cfg(all(unix, not(target_os = "linux")))]
+const LIST_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// A process's parent and start time, from `/proc/<pid>/stat`. `None` when it is gone.
+pub(crate) fn stat(pid: u32) -> Option<(u32, u64)> {
+    let text = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // The command's name is in parentheses and may hold anything, a parenthesis too.
+    let fields: Vec<&str> = text.rsplit_once(')')?.1.split_whitespace().collect();
+    Some((fields.get(1)?.parse().ok()?, fields.get(19)?.parse().ok()?))
+}
+
+/// Whether the process `root`, or one descended from it, has `file` open. `false` when it cannot
+/// be told.
+#[cfg(target_os = "linux")]
+#[must_use]
+pub fn tree_holds_open(root: u32, file: &Path) -> bool {
+    let (Ok(file), Ok(processes)) = (file.canonicalize(), std::fs::read_dir("/proc")) else {
+        return false;
+    };
+    let parents: HashMap<u32, u32> = processes
+        .filter_map(Result::ok)
+        .filter_map(|entry| entry.file_name().to_str()?.parse().ok())
+        .filter_map(|pid| {
+            let (parent, _) = stat(pid)?;
+            Some((pid, parent))
+        })
+        .collect();
+    parents.keys().any(|pid| {
+        descends(&parents, *pid, root)
+            && std::fs::read_dir(format!("/proc/{pid}/fd")).is_ok_and(|fds| {
+                fds.filter_map(Result::ok)
+                    .any(|fd| std::fs::read_link(fd.path()).is_ok_and(|open| open == file))
+            })
+    })
+}
+
+/// As on Linux, asking `lsof` for the holders where there is no `/proc`.
+#[cfg(all(unix, not(target_os = "linux")))]
+#[must_use]
+pub fn tree_holds_open(root: u32, file: &Path) -> bool {
+    let text = |mut cmd: Command| match run_bounded(cmd.stdin(Stdio::null()), LIST_TIMEOUT) {
+        RunOutcome::Exited { stdout, .. } => String::from_utf8_lossy(&stdout).into_owned(),
+        _ => String::new(),
+    };
+    let mut lsof = Command::new("/usr/sbin/lsof");
+    lsof.args(["-w", "-t", "--"]).arg(file);
+    let mut ps = Command::new("/bin/ps");
+    ps.args(["-A", "-o", "pid=", "-o", "ppid="]);
+    let parents: HashMap<u32, u32> = text(ps)
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            Some((fields.next()?.parse().ok()?, fields.next()?.parse().ok()?))
+        })
+        .collect();
+    text(lsof)
+        .lines()
+        .filter_map(|line| line.trim().parse().ok())
+        .any(|pid| descends(&parents, pid, root))
+}
+
+/// Without a way to ask, nothing is proven.
+#[cfg(not(unix))]
+#[must_use]
+pub fn tree_holds_open(_root: u32, _file: &Path) -> bool {
+    false
+}
+
+/// Whether `pid` is `root` or has it among its ancestors, by a map of each process's parent.
+#[cfg(unix)]
+fn descends(parents: &HashMap<u32, u32>, mut pid: u32, root: u32) -> bool {
+    // Bounded: a map read while processes come and go can hold a loop.
+    for _ in 0..parents.len() {
+        if pid == root {
+            return true;
+        }
+        match parents.get(&pid) {
+            Some(parent) => pid = *parent,
+            None => return false,
+        }
+    }
+    false
+}
+
 /// Whether `pid` names a process that is still running. A zombie counts as gone: it has ended and
 /// only waits to be reaped. Where PID 1 does not reap (the daemon host's container runs the daemon
 /// as init), an orphan stays a zombie forever, and `kill(pid, 0)` keeps answering for it (#2418).
@@ -564,6 +652,33 @@ mod tests {
             buf[..chunk.len()].copy_from_slice(chunk);
             Ok(chunk.len())
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_a_process_tree_that_has_the_file_open_holds_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("held");
+        std::fs::write(&file, "").unwrap();
+        let sleeper = |stdin: Stdio| {
+            Command::new("sleep")
+                .arg("60")
+                .stdin(stdin)
+                .spawn()
+                .unwrap()
+        };
+        let mut holder = sleeper(std::fs::File::open(&file).unwrap().into());
+        let mut other = sleeper(Stdio::null());
+
+        let held =
+            [holder.id(), std::process::id(), other.id()].map(|root| tree_holds_open(root, &file));
+        for child in [&mut holder, &mut other] {
+            child.kill().unwrap();
+            child.wait().unwrap();
+        }
+
+        // The holder, its parent, and a process beside it.
+        assert_eq!(held, [true, true, false]);
     }
 
     #[test]

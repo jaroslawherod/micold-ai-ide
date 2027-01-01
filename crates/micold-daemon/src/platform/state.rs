@@ -119,9 +119,6 @@ const AGENT_WAIT: std::time::Duration = std::time::Duration::from_secs(24 * 60 *
 
 /// The daemon's shared, mutable runtime state.
 pub struct DaemonState {
-    /// The newest bind step of each session with a minting provider, and whether that run ever
-    /// shared its directory with another unbound session: then it never binds (#2768).
-    binders: Mutex<HashMap<SessionId, Arc<std::sync::atomic::AtomicBool>>>,
     /// The running sessions, with their own lock (#3006).
     live: Arc<LiveSessions<LiveSession>>,
     inner: RankedMutex<Inner>,
@@ -1560,7 +1557,6 @@ impl DaemonState {
                     plan_usage_reported: HashMap::new(),
                 },
             ),
-            binders: Mutex::default(),
             next_id: AtomicU64::new(1),
             deferred_respawns: Mutex::new(HashMap::new()),
             respawn_backoff: std::sync::atomic::AtomicBool::new(false),
@@ -9701,6 +9697,7 @@ impl DaemonState {
                 let mut ai_cli_env =
                     ai_cli_env.expect("the launch gate resolves every AI-CLI start's environment");
                 self.apply_auto_compact(id, &plan.cwd, plan.provider, &mut ai_cli_env);
+                let cli_args = self.launch_cli_args(id, plan.provider, &mut ai_cli_env);
                 let mut spec = LaunchSpec {
                     cwd: plan.cwd.clone(),
                     session_id: id.0,
@@ -9710,7 +9707,7 @@ impl DaemonState {
                     env: ai_cli_env,
                     effort: self.launch_effort(id, &effective_model, &plan.effort),
                     model: effective_model,
-                    cli_args: self.ai_cli_args_for(plan.provider),
+                    cli_args,
                     flow: self.flow_of(id).map(|flow| flow.digest),
                 };
                 // The hook settings file follows the provider's `activity_source`, not the terminal
@@ -10327,16 +10324,31 @@ impl DaemonState {
         }
     }
 
+    /// The arguments an AI CLI starts with, and what [`Self::bind_minted_conversation`] needs to
+    /// tell which conversation this CLI process creates (#3217), added to `env` and them.
+    fn launch_cli_args(
+        &self,
+        id: SessionId,
+        which: AiCli,
+        env: &mut Vec<(String, String)>,
+    ) -> Vec<String> {
+        let mut args = self.ai_cli_args_for(which);
+        let provider = which.provider();
+        if let Some(config_dir) = provider.config_dir() {
+            provider.prepare_ownership(&config_dir, id.0, env, &mut args);
+        }
+        args
+    }
+
     /// After a start, learn which conversation a provider that mints its own ids (Codex, OpenCode)
     /// created for the session and bind it, so a restart resumes it (feature 488, research R1).
     ///
-    /// The CLI records the conversation when it likes, so this polls its store every
-    /// [`BIND_POLL`] for [`BIND_WINDOW`] on a thread of its own, then gives up: the session stays
-    /// unbound and a restart starts fresh. **It never guesses** (FR-006): it binds only when
-    /// exactly one unclaimed conversation matches the directory and no other running session of
-    /// the same provider in that directory is still unbound, since either could own it. A run
-    /// that ever had such a neighbour stays unbound, also after the neighbour is gone: the
-    /// conversation left behind may be the neighbour's (#2768).
+    /// The CLI records the conversation when it likes, so this polls every [`BIND_POLL`] for
+    /// [`BIND_WINDOW`] on a thread of its own, then gives up: the session stays unbound and a
+    /// restart starts fresh. **It never guesses** (FR-006): it binds only a conversation the
+    /// session's own CLI process is proven to have created
+    /// ([`AiCliProvider::own_conversation`]), not merely the only new one in the folder, which a
+    /// neighbouring session or a CLI run outside the app may have created (#2768, #3217).
     /// A no-op for a provider that assigns its ids.
     pub fn bind_minted_conversation(self: &Arc<Self>, id: SessionId) {
         let Some((provider, cwd)) = ({
@@ -10366,18 +10378,16 @@ impl DaemonState {
             return; // already bound: a resume
         }
         let since = std::time::SystemTime::now();
-        let contested = self.register_binder(id, provider, &config_dir, &cwd);
         let state = Arc::clone(self);
         let spawned = std::thread::Builder::new()
             .name("conversation-bind".into())
             .spawn(move || {
                 let deadline = std::time::Instant::now() + BIND_WINDOW;
                 loop {
-                    // A later start of the session has its own bind step.
-                    if state.primary_pty(id).is_none() || !state.is_newest_binder(id, &contested) {
+                    if state.primary_pty(id).is_none() {
                         return;
                     }
-                    if state.try_bind(id, provider, &config_dir, &cwd, since, &contested) {
+                    if state.try_bind(id, provider, &config_dir, &cwd, since) {
                         return;
                     }
                     if std::time::Instant::now() >= deadline {
@@ -10392,69 +10402,8 @@ impl DaemonState {
         }
     }
 
-    /// Record a new bind step for `id`, and mark it and every running unbound neighbour as
-    /// having shared the directory. Each session registers after it is live, so of two that
-    /// overlap, the one registering second sees the first. Returns the step's mark.
-    fn register_binder(
-        &self,
-        id: SessionId,
-        which: AiCli,
-        config_dir: &Path,
-        cwd: &Path,
-    ) -> Arc<std::sync::atomic::AtomicBool> {
-        use std::sync::atomic::Ordering::SeqCst;
-        let mut binders = self.binders.lock().unwrap_or_else(|p| p.into_inner());
-        let peers = self.unbound_peers(id, which, config_dir, cwd);
-        for peer in &peers {
-            if let Some(contested) = binders.get(peer) {
-                contested.store(true, SeqCst);
-            }
-        }
-        let contested = Arc::new(std::sync::atomic::AtomicBool::new(!peers.is_empty()));
-        binders.insert(id, Arc::clone(&contested));
-        contested
-    }
-
-    fn is_newest_binder(&self, id: SessionId, step: &Arc<std::sync::atomic::AtomicBool>) -> bool {
-        let binders = self.binders.lock().unwrap_or_else(|p| p.into_inner());
-        binders
-            .get(&id)
-            .is_some_and(|newest| Arc::ptr_eq(newest, step))
-    }
-
-    /// The other running sessions of `which` in `cwd` that are not bound to a conversation.
-    fn unbound_peers(
-        &self,
-        id: SessionId,
-        which: AiCli,
-        config_dir: &Path,
-        cwd: &Path,
-    ) -> Vec<SessionId> {
-        let mut peers: Vec<SessionId> = {
-            let inner = self.lock();
-            inner
-                .catalog
-                .workspace()
-                .sessions
-                .iter()
-                .flat_map(|(project, sessions)| {
-                    sessions
-                        .iter()
-                        .filter(|s| s.mode == TerminalMode::AiCli)
-                        .filter(|s| s.provider == which && s.id != id)
-                        .filter(|s| s.location.cwd(project) == cwd)
-                        .filter(|s| inner.live.lock().contains_key(&s.id))
-                        .map(|s| s.id)
-                })
-                .collect()
-        };
-        let provider = which.provider();
-        peers.retain(|peer| !provider.has_recorded_conversation(config_dir, cwd, peer.0));
-        peers
-    }
-
-    /// One poll of [`Self::bind_minted_conversation`]. `true` when it is over (bound, or refused
-    /// for good), `false` to try again.
+    /// One poll of [`Self::bind_minted_conversation`]. `true` when it is over, `false` to try
+    /// again.
     fn try_bind(
         &self,
         id: SessionId,
@@ -10462,27 +10411,17 @@ impl DaemonState {
         config_dir: &Path,
         cwd: &Path,
         since: std::time::SystemTime,
-        contested: &std::sync::atomic::AtomicBool,
     ) -> bool {
-        // One binder at a time in the process: "exactly one candidate" and the write must not
-        // interleave with another session's.
-        static BINDING: Mutex<()> = Mutex::new(());
         BIND_POLLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let _one_at_a_time = BINDING
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        // Another running session here could own the conversation, or one that has since gone.
-        if !self.unbound_peers(id, which, config_dir, cwd).is_empty()
-            || contested.load(std::sync::atomic::Ordering::SeqCst)
-        {
-            return false;
-        }
-        let provider = which.provider();
-        let candidates = provider.new_conversations(config_dir, cwd, since);
-        let Some(found) = micold_core::sessions::provider::sole_candidate(&candidates) else {
+        let Some(root) = self.primary_pty(id).and_then(|pty| pty.pid()) else {
             return false;
         };
-        match provider.bind(config_dir, id.0, found) {
+        let holds = |file: &Path| micold_core::platform::process::tree_holds_open(root, file);
+        let provider = which.provider();
+        let Some(found) = provider.own_conversation(config_dir, cwd, id.0, since, &holds) else {
+            return false;
+        };
+        match provider.bind(config_dir, id.0, &found) {
             Ok(()) => tracing::info!(session = %id.0, "bound the session to its conversation"),
             Err(err) => tracing::warn!(session = %id.0, %err, "could not bind the conversation"),
         }
@@ -11634,6 +11573,7 @@ impl DaemonState {
                 let effort = self.launch_effort(id, &effective_model, &effort);
                 let mut env = self.ai_cli_env_for(&cwd, provider);
                 self.apply_auto_compact(id, &cwd, provider, &mut env);
+                let cli_args = self.launch_cli_args(id, provider, &mut env);
                 let mut spec = LaunchSpec {
                     env,
                     cwd,
@@ -11643,7 +11583,7 @@ impl DaemonState {
                     mode: LaunchMode::Resume,
                     model: effective_model,
                     effort,
-                    cli_args: self.ai_cli_args_for(provider),
+                    cli_args,
                     flow: self.flow_of(id).map(|flow| flow.digest),
                 };
                 let kind = match dead {

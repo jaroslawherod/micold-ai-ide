@@ -285,6 +285,32 @@ pub trait AiCliProvider {
         since: std::time::SystemTime,
     ) -> Vec<ConversationRef>;
 
+    /// Set a start up so that [`Self::own_conversation`] can later tell which conversation the
+    /// CLI process of `session_id` created. May add to the launch's `args` and `env`.
+    fn prepare_ownership(
+        &self,
+        _config_dir: &Path,
+        _session_id: Uuid,
+        _env: &mut Vec<(String, String)>,
+        _args: &mut Vec<String>,
+    ) {
+    }
+
+    /// The one of [`Self::new_conversations`] that the CLI process of `session_id` is **proven** to
+    /// have created, or `None` without proof. Directory and time are not proof: a neighbouring
+    /// session or a CLI run outside the app writes to the same store (#3217). `holds` answers
+    /// whether the session's process tree has a file open.
+    fn own_conversation(
+        &self,
+        _config_dir: &Path,
+        _cwd: &Path,
+        _session_id: Uuid,
+        _since: std::time::SystemTime,
+        _holds: &dyn Fn(&Path) -> bool,
+    ) -> Option<ConversationRef> {
+        None
+    }
+
     /// Bind `conversation` to `session_id` so a restart resumes it. Written once, in the
     /// application's own storage, never in the CLI's. [`ConversationIdentity::AppAssigned`]
     /// providers write nothing.
@@ -2002,6 +2028,10 @@ impl CodexProvider {
     const CLOCK_ALLOWANCE: std::time::Duration = std::time::Duration::from_secs(2);
     /// Day directories walked for candidates: today's, yesterday's and the one before.
     const RECENT_DAYS: usize = 3;
+    /// Keeps a TUI's threads in its own process, not in the server every `codex` shares.
+    const NO_DAEMON: &'static str = "--no-daemon";
+    /// How long `codex --help` may take before the start goes on without the flag.
+    const HELP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
     fn sub_dirs_newest_first(dir: &Path) -> Vec<PathBuf> {
         let Ok(entries) = std::fs::read_dir(dir) else {
@@ -2044,6 +2074,42 @@ impl CodexProvider {
                 Self::rollout_id(&path).map(|id| (id, path))
             })
             .collect()
+    }
+
+    /// Whether a rollout's thread was spawned by another one (a sub-agent, a review): it is not
+    /// the conversation the user has.
+    fn is_subagent(prefix: &[u8]) -> bool {
+        if Self::rollout_parent(prefix).is_some() {
+            return true;
+        }
+        let first = prefix
+            .split(|byte| *byte == b'\n')
+            .next()
+            .unwrap_or_default();
+        serde_json::from_slice::<serde_json::Value>(first)
+            .is_ok_and(|record| record.pointer("/payload/source/subagent").is_some())
+    }
+
+    /// Whether the `codex` this environment runs has a shared background server to stay out of.
+    /// A release without one keeps its threads in its own process and rejects the flag.
+    fn has_daemon(env: &[(String, String)]) -> bool {
+        let path = env
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case("PATH"))
+            .map_or_else(process_path, |(_, value)| value.into());
+        let Some(program) = resolve_on_path("codex", &path) else {
+            return false;
+        };
+        let mut cmd = std::process::Command::new(program);
+        crate::platform::process::no_window(&mut cmd)
+            .arg("--help")
+            .env("PATH", path)
+            .stdin(std::process::Stdio::null());
+        matches!(
+            crate::platform::process::run_bounded(cmd, Self::HELP_TIMEOUT),
+            crate::platform::process::RunOutcome::Exited { code: 0, stdout, .. }
+                if String::from_utf8_lossy(&stdout).contains(Self::NO_DAEMON)
+        )
     }
 
     /// The rollout of conversation `id`, newest day first.
@@ -2175,6 +2241,43 @@ impl AiCliProvider for CodexProvider {
         found
     }
 
+    fn prepare_ownership(
+        &self,
+        _config_dir: &Path,
+        _session_id: Uuid,
+        env: &mut Vec<(String, String)>,
+        args: &mut Vec<String>,
+    ) {
+        // The user's own choice of server stands; ownership is then not provable and the
+        // session stays unbound.
+        let chosen = args
+            .iter()
+            .any(|arg| arg == Self::NO_DAEMON || arg.starts_with("--remote"));
+        if !chosen && Self::has_daemon(env) {
+            args.push(Self::NO_DAEMON.to_string());
+        }
+    }
+
+    fn own_conversation(
+        &self,
+        config_dir: &Path,
+        cwd: &Path,
+        _session_id: Uuid,
+        since: std::time::SystemTime,
+        holds: &dyn Fn(&Path) -> bool,
+    ) -> Option<ConversationRef> {
+        // The process that owns a thread keeps its rollout open for as long as it runs.
+        self.new_conversations(config_dir, cwd, since)
+            .into_iter()
+            .find(|conversation| {
+                Self::rollout_path(config_dir, &conversation.id).is_some_and(|path| {
+                    holds(&path)
+                        && Self::read_bounded(&path)
+                            .is_some_and(|prefix| !Self::is_subagent(&prefix))
+                })
+            })
+    }
+
     fn bind(
         &self,
         config_dir: &Path,
@@ -2288,6 +2391,47 @@ impl OpenCodeProvider {
     const CLOCK_ALLOWANCE: std::time::Duration = std::time::Duration::from_secs(2);
     /// Sessions asked of `session list`: the newest are the ones that can have just appeared.
     const LIST_LIMIT: &'static str = "50";
+    /// The plugin that records which conversation this session's CLI process created.
+    const PLUGIN: &'static str = include_str!("opencode_bind.js");
+    /// The variable naming the file the plugin writes.
+    const CLAIM_VAR: &'static str = "MICOLD_BIND_FILE";
+    /// OpenCode's variable for configuration merged over its files.
+    const CONFIG_VAR: &'static str = "OPENCODE_CONFIG_CONTENT";
+
+    /// The file the plugin of `session_id`'s process writes its conversation id to.
+    fn claim_path(config_dir: &Path, session_id: Uuid) -> PathBuf {
+        config_dir
+            .join("micold-bindings")
+            .join(format!("{session_id}.created"))
+    }
+
+    /// `path` as a `file:` URL.
+    fn file_url(path: &Path) -> String {
+        let path = path
+            .display()
+            .to_string()
+            .replace('%', "%25")
+            .replace(' ', "%20")
+            .replace('#', "%23")
+            .replace('?', "%3F");
+        format!("file://{path}")
+    }
+
+    /// `existing` configuration with `plugin` added to its plugins, or `None` when it is not a
+    /// JSON object this can extend.
+    fn with_plugin(existing: Option<&str>, plugin: &str) -> Option<String> {
+        let mut config: serde_json::Value = match existing.filter(|text| !text.trim().is_empty()) {
+            Some(text) => serde_json::from_str(text).ok()?,
+            None => serde_json::json!({}),
+        };
+        config
+            .as_object_mut()?
+            .entry("plugin")
+            .or_insert_with(|| serde_json::json!([]))
+            .as_array_mut()?
+            .push(plugin.into());
+        Some(config.to_string())
+    }
 
     /// Run `opencode <args>` in `cwd`, bounded, and return its stdout as JSON, or `None` for
     /// anything else: no CLI on the `PATH`, a spawn failure, a timeout, a non-zero exit, oversized
@@ -2431,13 +2575,63 @@ impl AiCliProvider for OpenCodeProvider {
         found
     }
 
+    fn prepare_ownership(
+        &self,
+        config_dir: &Path,
+        session_id: Uuid,
+        env: &mut Vec<(String, String)>,
+        _args: &mut Vec<String>,
+    ) {
+        let claim = Self::claim_path(config_dir, session_id);
+        let dir = config_dir.join("micold-bindings");
+        let plugin = dir.join("micold-bind.js");
+        // An earlier run's claim would keep this one from being written.
+        let _ = std::fs::remove_file(&claim);
+        // Without the plugin there is no proof, and the session stays unbound.
+        if std::fs::create_dir_all(&dir)
+            .and_then(|()| std::fs::write(&plugin, Self::PLUGIN))
+            .is_err()
+        {
+            return;
+        }
+        let existing = env
+            .iter()
+            .find(|(name, _)| name == Self::CONFIG_VAR)
+            .map(|(_, value)| value.clone())
+            .or_else(|| std::env::var(Self::CONFIG_VAR).ok());
+        // A value this cannot extend is the user's, and stays as it is.
+        let Some(config) = Self::with_plugin(existing.as_deref(), &Self::file_url(&plugin)) else {
+            return;
+        };
+        env.retain(|(name, _)| name != Self::CONFIG_VAR && name != Self::CLAIM_VAR);
+        env.push((Self::CONFIG_VAR.to_string(), config));
+        env.push((Self::CLAIM_VAR.to_string(), claim.display().to_string()));
+    }
+
+    fn own_conversation(
+        &self,
+        config_dir: &Path,
+        cwd: &Path,
+        session_id: Uuid,
+        since: std::time::SystemTime,
+        _holds: &dyn Fn(&Path) -> bool,
+    ) -> Option<ConversationRef> {
+        // Every `opencode` shares one database, so the proof is what the plugin recorded.
+        let claim = std::fs::read_to_string(Self::claim_path(config_dir, session_id)).ok()?;
+        self.new_conversations(config_dir, cwd, since)
+            .into_iter()
+            .find(|conversation| conversation.id == claim.trim())
+    }
+
     fn bind(
         &self,
         config_dir: &Path,
         session_id: Uuid,
         conversation: &ConversationRef,
     ) -> io::Result<()> {
-        write_binding(config_dir, session_id, conversation)
+        write_binding(config_dir, session_id, conversation)?;
+        let _ = std::fs::remove_file(Self::claim_path(config_dir, session_id));
+        Ok(())
     }
 
     fn config_dir(&self) -> Option<PathBuf> {
