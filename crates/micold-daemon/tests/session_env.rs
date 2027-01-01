@@ -8,10 +8,14 @@
 
 use std::path::Path;
 use std::process::Command;
+use std::sync::Arc;
 
 use micold_core::coordination::work_order::TaskId;
 use micold_core::sessions::session::AiCli;
+use micold_core::workspaces::project_registry::GitIdentity;
 use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::config_load::LoadedFile;
+use micold_daemon::platform::config_watch::ConfigRuntime;
 use micold_daemon::platform::state::DaemonState;
 use micold_daemon::sessions::supervisor::apply_session_base;
 use portable_pty::CommandBuilder;
@@ -168,4 +172,61 @@ fn a_repositorys_settings_are_reported_for_claude_code_only() {
         .worker_start()
         .session_starts_in(dir.path(), AiCli::Codex);
     assert_eq!(state.worker_start().report().not_in_effect, Some(vec![]));
+}
+
+/// #3252: a shell and a setup script get `[session.env]` and `[session.secret_env]`, the secret
+/// without its trailing newline; `env` wins over `secret_env`, the daemon's variables for the
+/// session over both, and both over a confirmed variable of the project's workers.
+#[test]
+fn the_session_tables_of_the_configuration_reach_a_shell() {
+    let dir = tempfile::tempdir().unwrap();
+    let secret = |name: &str, text: &str| {
+        let file = dir.path().join(name);
+        std::fs::write(&file, text).unwrap();
+        format!("{name} = '{}'\n", file.display())
+    };
+    let gone = format!("GONE_3252 = '{}'\n", dir.path().join("none").display());
+    let text = format!(
+        "schema = 1\n[daemon]\nname = \"d\"\nkind = \"kubernetes\"\n\
+         [session.env]\nPLAIN_3252 = \"a b\"\nBOTH_3252 = \"env\"\nCONFIRMED_3252 = \"env\"\n\
+         [session.secret_env]\n{}{}{}{gone}",
+        secret("SECRET_3252", "s3cr3t\n"),
+        secret("BOTH_3252", "secret\n"),
+        secret("GIT_AUTHOR_NAME", "from the file\n"),
+    );
+    let config =
+        micold_core::platform::daemon_config::parse(&text, "test.toml").expect("a valid config");
+    let state = DaemonState::new(Catalog::ephemeral());
+    state.set_config(Arc::new(ConfigRuntime::new(LoadedFile {
+        path: "test.toml".into(),
+        config,
+        hash: "x".into(),
+        warnings: Vec::new(),
+    })));
+    state
+        .worker_start()
+        .given(&micold_core::fleet::worker_file::WorkerFile {
+            env: [("CONFIRMED_3252".to_owned(), "confirmed".to_owned())].into(),
+            ..Default::default()
+        });
+
+    let env = run_env(&state, dir.path());
+    for line in [
+        "PLAIN_3252=a b",
+        "SECRET_3252=s3cr3t",
+        "BOTH_3252=env",
+        "CONFIRMED_3252=env",
+        "GIT_AUTHOR_NAME=from the file",
+    ] {
+        assert!(env.lines().any(|l| l == line), "{line}: {env}");
+    }
+    assert!(!env.contains("GONE_3252"), "{env}");
+
+    let identity = GitIdentity::new("The Author", "a@example.com").unwrap();
+    state.remember_project_identity(dir.path(), Some(&identity));
+    let env = run_env(&state, dir.path());
+    assert!(
+        env.lines().any(|l| l == "GIT_AUTHOR_NAME=The Author"),
+        "{env}"
+    );
 }
