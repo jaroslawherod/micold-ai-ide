@@ -1,12 +1,14 @@
 //! The settings of coordinators and tasks and the links of tasks to pull requests (#3247, migration
 //! 0054). A value is one row; a link is only ever added.
 
+use crate::platform::store::Reading;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::StoreError;
 use sqlx::AnyConnection;
+use sqlx::Row as _;
 
 use crate::platform::store::StoreHandle;
 
@@ -128,45 +130,47 @@ fn by_id(rows: Vec<(String, String, String)>) -> RowsById {
 
 /// The rows of every task that has an override.
 pub(crate) async fn task_rows_in(
-    conn: &mut AnyConnection,
+    read: &mut Reading<'_>,
     tenant: &str,
 ) -> Result<RowsById, sqlx::Error> {
-    sqlx::query_as("SELECT task, setting, value FROM task_settings WHERE tenant_id = $1")
-        .bind(tenant)
-        .fetch_all(conn)
-        .await
-        .map(by_id)
+    let sql = "SELECT task, setting, value FROM task_settings WHERE tenant_id = $1";
+    triples(read, sql, tenant).await.map(by_id)
+}
+
+/// The rows of `sql`, three texts each.
+async fn triples(
+    read: &mut Reading<'_>,
+    sql: &str,
+    tenant: &str,
+) -> Result<Vec<(String, String, String)>, sqlx::Error> {
+    let rows = read.rows(sql, &[tenant]).await?;
+    let texts = rows
+        .iter()
+        .map(|row| Ok((row.try_get(0)?, row.try_get(1)?, row.try_get(2)?)));
+    texts.collect()
 }
 
 /// The linked pull requests of every task, by task.
 pub(crate) async fn task_prs_in(
-    conn: &mut AnyConnection,
+    read: &mut Reading<'_>,
     tenant: &str,
 ) -> Result<BTreeMap<String, BTreeSet<String>>, sqlx::Error> {
-    let rows: Vec<(String, String)> =
-        sqlx::query_as("SELECT task, pr FROM task_prs WHERE tenant_id = $1")
-            .bind(tenant)
-            .fetch_all(conn)
-            .await?;
+    let sql = "SELECT task, pr FROM task_prs WHERE tenant_id = $1";
     let mut by_task: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for (task, pr) in rows {
-        by_task.entry(task).or_default().insert(pr);
+    for row in read.rows(sql, &[tenant]).await?.iter() {
+        let task = row.try_get(0)?;
+        by_task.entry(task).or_default().insert(row.try_get(1)?);
     }
     Ok(by_task)
 }
 
 /// The rows of every coordinator, by id.
 pub(crate) async fn coordinator_rows_in(
-    conn: &mut AnyConnection,
+    read: &mut Reading<'_>,
     tenant: &str,
 ) -> Result<RowsById, sqlx::Error> {
-    sqlx::query_as(
-        "SELECT coordinator, setting, value FROM coordinator_settings WHERE tenant_id = $1",
-    )
-    .bind(tenant)
-    .fetch_all(conn)
-    .await
-    .map(by_id)
+    let sql = "SELECT coordinator, setting, value FROM coordinator_settings WHERE tenant_id = $1";
+    triples(read, sql, tenant).await.map(by_id)
 }
 
 /// Links the pull request `pr` to the task whose worker is `unit`, if it is a task's.

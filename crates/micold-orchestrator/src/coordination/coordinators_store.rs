@@ -3,6 +3,7 @@
 //! from it keeps its id in every selection (spec edge case). The input limits are enforced here,
 //! not only by the caller (FR-010).
 
+use crate::platform::store::Reading;
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::future::Future;
@@ -119,7 +120,8 @@ impl SqlCoordinatorStore {
             .bind(id.as_str().to_owned())
             .fetch_all(&mut *tx)
             .await?;
-            let mut rows = coordinator_rows_in(&mut tx, &self.tenant()).await?;
+            let mut rows =
+                coordinator_rows_in(&mut Reading::fresh(&self.db, &mut tx), &self.tenant()).await?;
             let own = rows.remove(id.as_str()).unwrap_or_default();
             let own = own.iter().map(|(s, v)| (s.as_str(), v.as_str()));
             let approval = CoordinatorSettings::read(own, true).0.approval;
@@ -292,19 +294,20 @@ impl CoordinatorStore for SqlCoordinatorStore {
 
     fn list(&self) -> Result<Vec<CoordinatorRecord>, CoordinatorError> {
         self.run(async {
-            let rows = sqlx::query(&format!(
+            let tenant = self.tenant();
+            let sql = format!(
                 "SELECT {COLUMNS} FROM coordinators WHERE tenant_id = $1 ORDER BY created_at, id"
-            ))
-            .bind(self.tenant())
-            .fetch_all(self.db.pool())
-            .await?;
-            let selected: Vec<(String, String)> = sqlx::query_as(
-                "SELECT coordinator_id, project FROM coordinator_projects \
-                 WHERE tenant_id = $1 ORDER BY coordinator_id, project",
-            )
-            .bind(self.tenant())
-            .fetch_all(self.db.pool())
-            .await?;
+            );
+            let rows = self.db.select_cached(&sql, &[&tenant]).await?;
+            let sql = "SELECT coordinator_id, project FROM coordinator_projects \
+                 WHERE tenant_id = $1 ORDER BY coordinator_id, project";
+            let selected: Vec<(String, String)> = self
+                .db
+                .select_cached(sql, &[&tenant])
+                .await?
+                .iter()
+                .map(|row| Ok((row.try_get(0)?, row.try_get(1)?)))
+                .collect::<Result<_, sqlx::Error>>()?;
             let mut by_coordinator: HashMap<String, Vec<String>> = HashMap::new();
             for (coordinator, project) in selected {
                 by_coordinator.entry(coordinator).or_default().push(project);

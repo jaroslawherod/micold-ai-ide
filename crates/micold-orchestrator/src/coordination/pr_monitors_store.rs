@@ -179,13 +179,11 @@ impl SqlPrStore {
             "SELECT {COLUMNS} FROM pr_monitors WHERE tenant_id = $1{filter} \
              ORDER BY created_at, number, id"
         );
-        let rows = self.db.run(async {
-            let mut query = sqlx::query(&sql).bind(self.tenant());
-            if let Some(b) = bind {
-                query = query.bind(b);
-            }
-            query.fetch_all(self.db.pool()).await
-        })?;
+        let tenant = self.tenant();
+        let binds: Vec<&str> = std::iter::once(tenant.as_str())
+            .chain(bind.as_deref())
+            .collect();
+        let rows = self.db.run(self.db.select_cached(&sql, &binds))?;
         self.rows(&rows)
     }
 
@@ -207,16 +205,10 @@ impl SqlPrStore {
     pub fn units_with_more_to_come(
         &self,
     ) -> Result<std::collections::BTreeSet<String>, StoreError> {
-        let rows = self.db.run(async {
-            sqlx::query(
-                "SELECT unit_id, follow, phase FROM queue_tasks WHERE tenant_id = $1 \
-                 AND unit_id IS NOT NULL AND (phase = 'handoff' OR follow IS NOT NULL \
-                 AND phase IN ('todo', 'plan', 'implement', 'ci', 'review_ship'))",
-            )
-            .bind(self.tenant())
-            .fetch_all(self.db.pool())
-            .await
-        })?;
+        let sql = "SELECT unit_id, follow, phase FROM queue_tasks WHERE tenant_id = $1 \
+             AND unit_id IS NOT NULL AND (phase = 'handoff' OR follow IS NOT NULL \
+             AND phase IN ('todo', 'plan', 'implement', 'ci', 'review_ship'))";
+        let rows = self.db.run(self.db.select_cached(sql, &[&self.tenant()]))?;
         rows.iter()
             .map(|row| {
                 let text: Option<String> = row.try_get("follow")?;
@@ -244,13 +236,13 @@ impl SqlPrStore {
         which: &str,
     ) -> Result<std::collections::BTreeSet<String>, StoreError> {
         self.db.run(async {
-            sqlx::query(&format!(
+            let sql = format!(
                 "SELECT unit_id FROM queue_tasks WHERE tenant_id = $1 AND unit_id IS NOT NULL{which}"
-            ))
-            .bind(self.tenant())
-            .fetch_all(self.db.pool())
-            .await?
-            .iter()
+            );
+            self.db
+                .select_cached(&sql, &[&self.tenant()])
+                .await?
+                .iter()
             .map(|row| row.try_get("unit_id"))
             .collect()
         })
@@ -276,15 +268,9 @@ impl SqlPrStore {
 
     /// Every link, in link order.
     pub fn links(&self) -> Result<Vec<Link>, StoreError> {
-        let rows = self.db.run(async {
-            sqlx::query(
-                "SELECT monitor_id, unit_id, linked_seq, only_monitored FROM pr_monitor_units \
-                 WHERE tenant_id = $1 ORDER BY linked_seq",
-            )
-            .bind(self.tenant())
-            .fetch_all(self.db.pool())
-            .await
-        })?;
+        let sql = "SELECT monitor_id, unit_id, linked_seq, only_monitored FROM pr_monitor_units \
+             WHERE tenant_id = $1 ORDER BY linked_seq";
+        let rows = self.db.run(self.db.select_cached(sql, &[&self.tenant()]))?;
         rows.iter()
             .map(|r| {
                 Ok(Link {

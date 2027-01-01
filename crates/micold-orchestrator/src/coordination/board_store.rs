@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::platform::store::Reading;
 use micold_core::access::audit::NewAuditEntry;
 use micold_core::coordination::board::{
     absorb, answer_resumes, asks_for_pod, lacks_pod_only, merged_without_approval, needs_worker,
@@ -1293,10 +1294,10 @@ impl SqlQueueStore {
     /// Every item's marks.
     pub(crate) async fn blocks_in(
         &self,
-        conn: &mut AnyConnection,
+        read: &mut Reading<'_>,
     ) -> Result<BTreeMap<String, BTreeSet<BlockCause>>, sqlx::Error> {
         let mut blocks: BTreeMap<String, BTreeSet<BlockCause>> = BTreeMap::new();
-        for (task, cause) in self.block_since_in(conn).await?.into_keys() {
+        for (task, cause) in self.block_since_in(read).await?.into_keys() {
             blocks.entry(task).or_default().insert(cause);
         }
         Ok(blocks)
@@ -1304,11 +1305,10 @@ impl SqlQueueStore {
 
     async fn block_since_in(
         &self,
-        conn: &mut AnyConnection,
+        read: &mut Reading<'_>,
     ) -> Result<BTreeMap<(String, BlockCause), i64>, sqlx::Error> {
-        sqlx::query("SELECT task_id, cause, since FROM task_blocks WHERE tenant_id = $1")
-            .bind(self.tenant())
-            .fetch_all(conn)
+        let sql = "SELECT task_id, cause, since FROM task_blocks WHERE tenant_id = $1";
+        read.rows(sql, &[&self.tenant()])
             .await?
             .iter()
             .map(|row| {
@@ -1408,12 +1408,8 @@ impl SqlQueueStore {
         })
     }
 
-    async fn load(
-        &self,
-        conn: &mut AnyConnection,
-        reads: Reads<'_>,
-    ) -> Result<Loaded, sqlx::Error> {
-        let block_since = self.block_since_in(&mut *conn).await?;
+    async fn load(&self, read: &mut Reading<'_>, reads: Reads<'_>) -> Result<Loaded, sqlx::Error> {
+        let block_since = self.block_since_in(&mut *read).await?;
         let mut blocks: BTreeMap<String, BTreeSet<BlockCause>> = BTreeMap::new();
         for (task, cause) in block_since.keys() {
             blocks.entry(task.clone()).or_default().insert(*cause);
@@ -1423,16 +1419,12 @@ impl SqlQueueStore {
              ORDER BY coordinator_id, position, created_at, id"
         );
         let mut tasks = Vec::new();
-        for row in &sqlx::query(&sql)
-            .bind(self.tenant())
-            .fetch_all(&mut *conn)
-            .await?
-        {
+        for row in read.rows(&sql, &[&self.tenant()]).await?.iter() {
             let id: String = row.try_get("id")?;
             let marks = blocks.remove(&id).unwrap_or_default();
             tasks.push(Self::decode(row, marks)?);
         }
-        let mut own = super::settings_store::task_rows_in(&mut *conn, &self.tenant()).await?;
+        let mut own = super::settings_store::task_rows_in(&mut *read, &self.tenant()).await?;
         for t in &mut tasks {
             let rows = own.remove(&t.task.id).unwrap_or_default();
             let rows = rows.iter().map(|(s, v)| (s.as_str(), v.as_str()));
@@ -1442,17 +1434,12 @@ impl SqlQueueStore {
             }
             t.settings = read;
         }
-        let prs = super::settings_store::task_prs_in(&mut *conn, &self.tenant()).await?;
-        let (limits, overrides) = self.limits_in(&mut *conn).await?;
+        let prs = super::settings_store::task_prs_in(&mut *read, &self.tenant()).await?;
+        let (limits, overrides) = self.limits_in(&mut *read).await?;
         let mut plans = BTreeMap::new();
-        for row in &sqlx::query(
-            "SELECT task_id, plan_version, recorded_at, posted_version, post_error \
-             FROM task_plans WHERE tenant_id = $1",
-        )
-        .bind(self.tenant())
-        .fetch_all(&mut *conn)
-        .await?
-        {
+        let sql = "SELECT task_id, plan_version, recorded_at, posted_version, post_error \
+             FROM task_plans WHERE tenant_id = $1";
+        for row in read.rows(sql, &[&self.tenant()]).await?.iter() {
             let (version, posted): (i64, i64) =
                 (row.try_get("plan_version")?, row.try_get("posted_version")?);
             plans.insert(
@@ -1464,13 +1451,13 @@ impl SqlQueueStore {
                 },
             );
         }
-        let settings = self.settings_in(&mut *conn).await?;
-        let approval = self.approval_in(&mut *conn, &settings, &limits).await?;
-        let handing_off = super::hand_offs_store::open_in(&mut *conn, &self.tenant()).await?;
+        let settings = self.settings_in(&mut *read).await?;
+        let approval = self.approval_in(&mut *read, &settings, &limits).await?;
+        let handing_off = super::hand_offs_store::open_in(&mut *read, &self.tenant()).await?;
         let (mut facts, reports) = self
-            .facts_in(&mut *conn, &tasks, &plans, &handing_off, reads)
+            .facts_in(&mut *read, &tasks, &plans, &handing_off, reads)
             .await?;
-        let decisions = self.decisions_in(&mut *conn).await?;
+        let decisions = self.decisions_in(&mut *read).await?;
         for d in &decisions {
             if let Some(f) = facts.get_mut(&d.task) {
                 f.decisions.push(d.decision.clone());
@@ -1480,29 +1467,28 @@ impl SqlQueueStore {
             (*cause == BlockCause::BounceLimit).then(|| task.clone())
         };
         let marked = block_since.keys().filter_map(marked).collect();
-        let let_go = self.let_go_in(&mut *conn, marked).await?;
+        let let_go = self.let_go_in(read.conn(), marked).await?;
         // A reader has no time of its own.
         let now = if reads.now == 0 {
             super::board::wall_ms() / 1_000
         } else {
             reads.now
         };
-        let quiet_until: Option<i64> =
-            sqlx::query_scalar("SELECT quiet_until FROM room_backoff WHERE tenant_id = $1")
-                .bind(self.tenant())
-                .fetch_optional(&mut *conn)
-                .await?
-                .flatten();
+        let sql = "SELECT quiet_until FROM room_backoff WHERE tenant_id = $1";
+        let quiet_until: Option<i64> = match read.rows(sql, &[&self.tenant()]).await?.first() {
+            Some(row) => row.try_get(0)?,
+            None => None,
+        };
         let quiet_until = quiet_until.filter(|until| *until > now);
         let items: Vec<_> = tasks.iter().map(|t| item_of(t, quiet_until)).collect();
         let rooms = self
-            .rooms_in(&mut *conn, &tasks, &items, reads, now, quiet_until)
+            .rooms_in(&mut *read, &tasks, &items, reads, now, quiet_until)
             .await?;
         let (rooms, workers) = rooms.unzip();
         let starts = |t: &StoredTask| t.is_open() && t.unit.is_none() && !t.place_in(Phase::Todo);
         let mut starting = BTreeMap::new();
         if tasks.iter().any(starts) {
-            for row in rows_in(&mut *conn, &self.tenant()).await? {
+            for row in rows_in(&mut *read, &self.tenant()).await? {
                 if row.state != WorkerState::Starting {
                     continue;
                 }
@@ -1513,10 +1499,10 @@ impl SqlQueueStore {
         }
         let unstopped = self.unstopped.read();
         let unstopped = unstopped.unwrap_or_else(|e| e.into_inner()).clone();
-        let step_reports = reports_in(&mut *conn, &self.tenant()).await?;
+        let step_reports = reports_in(&mut *read, &self.tenant()).await?;
         let refused = step_reports.values().flat_map(BTreeMap::values);
         let prs_over = match refused.into_iter().any(|one| one.refusal.is_some()) {
-            true => over_in(&mut *conn, &self.tenant()).await?,
+            true => over_in(&mut *read, &self.tenant()).await?,
             false => BTreeMap::new(),
         };
         let mut loaded = Loaded {
@@ -1600,7 +1586,7 @@ impl SqlQueueStore {
     #[allow(clippy::type_complexity)]
     async fn limits_in(
         &self,
-        conn: &mut AnyConnection,
+        read: &mut Reading<'_>,
     ) -> Result<
         (
             BTreeMap<String, micold_core::coordination::board::Limits>,
@@ -1611,23 +1597,16 @@ impl SqlQueueStore {
         let defaults = self.kanban().limits;
         let (mut limits, mut overrides) = (BTreeMap::new(), BTreeMap::new());
         let mut projects = Vec::new();
-        for row in
-            &sqlx::query("SELECT identity, kanban FROM project_registry WHERE tenant_id = $1")
-                .bind(self.tenant())
-                .fetch_all(&mut *conn)
-                .await?
-        {
+        let sql = "SELECT identity, kanban FROM project_registry WHERE tenant_id = $1";
+        for row in read.rows(sql, &[&self.tenant()]).await?.iter() {
             projects.push((
                 row.try_get::<String, _>("identity")?,
                 row.try_get::<Option<String>, _>("kanban")?,
             ));
         }
         // A task may outlive its project's row: its board has the defaults.
-        for row in &sqlx::query("SELECT DISTINCT project FROM queue_tasks WHERE tenant_id = $1")
-            .bind(self.tenant())
-            .fetch_all(&mut *conn)
-            .await?
-        {
+        let sql = "SELECT DISTINCT project FROM queue_tasks WHERE tenant_id = $1";
+        for row in read.rows(sql, &[&self.tenant()]).await?.iter() {
             projects.push((row.try_get("project")?, None));
         }
         for (identity, stored) in projects {
@@ -1650,37 +1629,31 @@ impl SqlQueueStore {
     /// The facts of every open item.
     async fn facts_in(
         &self,
-        conn: &mut AnyConnection,
+        read: &mut Reading<'_>,
         tasks: &[StoredTask],
         plans: &BTreeMap<String, PlanInfo>,
         handing_off: &BTreeSet<String>,
         reads: Reads<'_>,
     ) -> Result<(BTreeMap<String, Facts>, BTreeMap<String, Vec<PrReport>>), sqlx::Error> {
-        let questions: BTreeSet<String> = sqlx::query(
-            "SELECT DISTINCT m.unit_id FROM messages m LEFT JOIN message_state s \
+        let tenant = self.tenant();
+        let sql = "SELECT DISTINCT m.unit_id FROM messages m LEFT JOIN message_state s \
              ON s.tenant_id = m.tenant_id AND s.message_id = m.id \
              WHERE m.tenant_id = $1 AND m.kind = 'question' AND m.unit_id IS NOT NULL \
              AND m.event_type IS NULL \
-             AND s.answered_by IS NULL AND s.dismissed_at IS NULL AND s.asker_gone_at IS NULL",
-        )
-        .bind(self.tenant())
-        .fetch_all(&mut *conn)
-        .await?
-        .iter()
-        .map(|r| r.try_get("unit_id"))
-        .collect::<Result<_, _>>()?;
+             AND s.answered_by IS NULL AND s.dismissed_at IS NULL AND s.asker_gone_at IS NULL";
+        let questions: BTreeSet<String> = read
+            .rows(sql, &[&tenant])
+            .await?
+            .iter()
+            .map(|r| r.try_get("unit_id"))
+            .collect::<Result<_, _>>()?;
         // What is known of the workers in pods of their own (#2915 FR-024, FR-034).
-        let pods = super::worker_pods_store::rows_in(&mut *conn, &self.tenant()).await?;
+        let pods = super::worker_pods_store::rows_in(&mut *read, &tenant).await?;
         // The latest `done` of each unit, the pull requests it named, and when it was stored.
         let mut done: BTreeMap<String, (Option<Outcome>, Vec<PrRef>, i64)> = BTreeMap::new();
-        for row in &sqlx::query(
-            "SELECT unit_id, outcome, prs, created_at FROM messages WHERE tenant_id = $1 \
-             AND kind = 'done' AND unit_id IS NOT NULL ORDER BY seq",
-        )
-        .bind(self.tenant())
-        .fetch_all(&mut *conn)
-        .await?
-        {
+        let sql = "SELECT unit_id, outcome, prs, created_at FROM messages WHERE tenant_id = $1 \
+             AND kind = 'done' AND unit_id IS NOT NULL ORDER BY seq";
+        for row in read.rows(sql, &[&tenant]).await?.iter() {
             let outcome: Option<String> = row.try_get("outcome")?;
             let prs: Option<String> = row.try_get("prs")?;
             let prs = prs.map(|prs| serde_json::from_str(&prs)).transpose();
@@ -1700,18 +1673,14 @@ impl SqlQueueStore {
         let mut watched: BTreeMap<String, BTreeMap<PrKey, bool>> = BTreeMap::new();
         // By unit and repository, the one with the highest number.
         let mut reports: BTreeMap<String, BTreeMap<String, (u64, PrReport)>> = BTreeMap::new();
-        for row in &sqlx::query(
+        let sql =
             "SELECT u.unit_id, m.repository, m.number, m.state, m.ci, m.ci_reason, m.facts_at, \
              m.head_sha, m.check_details, m.checks_at, m.changes_review, m.mergeable, \
              m.merge_state, m.draft, m.review_required, m.base, m.checks_unfinished, \
              u.only_monitored FROM pr_monitor_units u JOIN pr_monitors m \
              ON m.tenant_id = u.tenant_id AND m.id = u.monitor_id \
-             WHERE u.tenant_id = $1 ORDER BY m.created_at, m.version",
-        )
-        .bind(self.tenant())
-        .fetch_all(&mut *conn)
-        .await?
-        {
+             WHERE u.tenant_id = $1 ORDER BY m.created_at, m.version";
+        for row in read.rows(sql, &[&tenant]).await?.iter() {
             let (state, ci): (String, String) = (row.try_get("state")?, row.try_get("ci")?);
             let reason: Option<String> = row.try_get("ci_reason")?;
             let details = crate::coordination::pr_monitors_store::details_of(row)?;
@@ -1774,13 +1743,13 @@ impl SqlQueueStore {
                 .insert((pr.repository.clone(), pr.number), pr);
         }
         // Only a task with a flow has a hand-off (#3060).
-        let with_flow: BTreeSet<String> =
-            sqlx::query_scalar("SELECT task_id FROM task_flows WHERE tenant_id = $1")
-                .bind(self.tenant())
-                .fetch_all(&mut *conn)
-                .await?
-                .into_iter()
-                .collect();
+        let sql = "SELECT task_id FROM task_flows WHERE tenant_id = $1";
+        let with_flow: BTreeSet<String> = read
+            .rows(sql, &[&tenant])
+            .await?
+            .iter()
+            .map(|row| row.try_get(0))
+            .collect::<Result<_, _>>()?;
         let (mut facts, mut of_task) = (BTreeMap::new(), BTreeMap::new());
         for t in tasks.iter().filter(|t| t.is_open()) {
             let selection = reads.selections.get(&t.task.coordinator);
@@ -1895,6 +1864,16 @@ impl SqlQueueStore {
 
     /// The board as stored, for readers.
     pub fn board(&self, units: &[StoredUnit]) -> Result<Loaded, StoreError> {
+        self.board_as(units, true)
+    }
+
+    /// [`Self::board`] with every row asked of the database: for the answer to one call, which is to
+    /// fail when its tables cannot be read, whatever was kept of them.
+    pub(crate) fn board_unkept(&self, units: &[StoredUnit]) -> Result<Loaded, StoreError> {
+        self.board_as(units, false)
+    }
+
+    fn board_as(&self, units: &[StoredUnit], kept: bool) -> Result<Loaded, StoreError> {
         let reads = Reads {
             units,
             selections: &BTreeMap::new(),
@@ -1908,13 +1887,12 @@ impl SqlQueueStore {
         };
         self.db.run(async {
             // One moment for every table: an item is never read before a move and its decision after.
-            let mut conn = self.db.pool().begin().await?;
-            if self.db.is_postgres() {
-                sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-                    .execute(&mut *conn)
-                    .await?;
-            }
-            let mut loaded = self.load(&mut conn, reads).await?;
+            let mut tx = self.db.begin_read().await?;
+            let mut read = match kept {
+                true => Reading::cached(&self.db, &mut tx).await?,
+                false => Reading::fresh(&self.db, &mut tx),
+            };
+            let mut loaded = self.load(&mut read, reads).await?;
             loaded.end_refusals();
             for item in &loaded.board.items {
                 let facts = loaded.facts.get(&item.id).cloned().unwrap_or_default();
@@ -1936,8 +1914,10 @@ impl SqlQueueStore {
     /// no lock, when nothing changes.
     pub fn advance(&self, reads: Reads<'_>) -> Result<Advanced, StoreError> {
         let still = self.db.run(async {
-            let mut conn = self.db.pool().acquire().await?;
-            let mut loaded = self.load(&mut conn, reads).await?;
+            let mut tx = self.db.begin_read().await?;
+            let mut read = Reading::cached(&self.db, &mut tx).await?;
+            let mut loaded = self.load(&mut read, reads).await?;
+            tx.commit().await?;
             let (before, decided) = (loaded.tasks.clone(), loaded.decisions.clone());
             let reports = loaded.step_reports.clone();
             let unmarked = !loaded.settle_approvals().is_empty();
@@ -1989,7 +1969,9 @@ impl SqlQueueStore {
             let Some(mut wrote) = wrote else {
                 return Ok(None);
             };
-            let mut loaded = self.load(&mut tx, reads).await?;
+            let mut loaded = self
+                .load(&mut Reading::fresh(&self.db, &mut tx), reads)
+                .await?;
             if let Some(unit) = &beside.at_rest {
                 if !super::worker_place::rests_in(&mut tx, &tenant, &loaded, unit).await? {
                     return Ok(None);
@@ -2208,7 +2190,10 @@ impl SqlQueueStore {
             fresh: false,
             now: 0,
         };
-        let marks = self.load(&mut *conn, reads).await?.settle_approvals();
+        let marks = self
+            .load(&mut Reading::fresh(&self.db, &mut *conn), reads)
+            .await?
+            .settle_approvals();
         self.store_void_marks(conn, &marks).await
     }
 
@@ -2271,7 +2256,9 @@ impl SqlQueueStore {
             fresh: false,
             now: 0,
         };
-        let loaded = self.load(conn, reads).await?;
+        let loaded = self
+            .load(&mut Reading::fresh(&self.db, conn), reads)
+            .await?;
         Ok(loaded.wants_session_as_read(task))
     }
 
@@ -2329,15 +2316,17 @@ impl SqlQueueStore {
     /// The values of each coordinator.
     async fn settings_in(
         &self,
-        conn: &mut AnyConnection,
+        read: &mut Reading<'_>,
     ) -> Result<BTreeMap<String, CoordinatorSettings>, sqlx::Error> {
         let mut rows =
-            super::settings_store::coordinator_rows_in(&mut *conn, &self.tenant()).await?;
-        let coordinators: Vec<(String, i64)> =
-            sqlx::query_as("SELECT id, auto_fix FROM coordinators WHERE tenant_id = $1")
-                .bind(self.tenant())
-                .fetch_all(&mut *conn)
-                .await?;
+            super::settings_store::coordinator_rows_in(&mut *read, &self.tenant()).await?;
+        let sql = "SELECT id, auto_fix FROM coordinators WHERE tenant_id = $1";
+        let coordinators: Vec<(String, i64)> = read
+            .rows(sql, &[&self.tenant()])
+            .await?
+            .iter()
+            .map(|row| Ok((row.try_get(0)?, row.try_get(1)?)))
+            .collect::<Result<_, sqlx::Error>>()?;
         let mut settings = BTreeMap::new();
         for (id, auto_fix) in coordinators {
             let own = rows.remove(&id).unwrap_or_default();
@@ -2354,7 +2343,7 @@ impl SqlQueueStore {
     /// What the approval of a task comes from, below the task.
     async fn approval_in(
         &self,
-        conn: &mut AnyConnection,
+        read: &mut Reading<'_>,
         settings: &BTreeMap<String, CoordinatorSettings>,
         limits: &BTreeMap<String, micold_core::coordination::board::Limits>,
     ) -> Result<ApprovalValues, sqlx::Error> {
@@ -2366,23 +2355,25 @@ impl SqlQueueStore {
             };
             values.coordinators.insert(id.clone(), of);
         }
-        let selected: Vec<(String, String)> = sqlx::query_as(
-            "SELECT coordinator_id, project FROM coordinator_projects WHERE tenant_id = $1",
-        )
-        .bind(self.tenant())
-        .fetch_all(&mut *conn)
-        .await?;
+        let sql = "SELECT coordinator_id, project FROM coordinator_projects WHERE tenant_id = $1";
+        let selected: Vec<(String, String)> = read
+            .rows(sql, &[&self.tenant()])
+            .await?
+            .iter()
+            .map(|row| Ok((row.try_get(0)?, row.try_get(1)?)))
+            .collect::<Result<_, sqlx::Error>>()?;
         for (id, project) in selected {
             if let Some(of) = values.coordinators.get_mut(&id) {
                 of.projects.insert(project);
             }
         }
-        let projects: Vec<(String, i64)> = sqlx::query_as(
-            "SELECT identity, require_approval FROM project_registry WHERE tenant_id = $1",
-        )
-        .bind(self.tenant())
-        .fetch_all(&mut *conn)
-        .await?;
+        let sql = "SELECT identity, require_approval FROM project_registry WHERE tenant_id = $1";
+        let projects: Vec<(String, i64)> = read
+            .rows(sql, &[&self.tenant()])
+            .await?
+            .iter()
+            .map(|row| Ok((row.try_get(0)?, row.try_get(1)?)))
+            .collect::<Result<_, sqlx::Error>>()?;
         for (identity, required) in projects {
             let of = ProjectValues {
                 required: required != 0,
@@ -2589,23 +2580,22 @@ impl SqlQueueStore {
     /// The plans to post now: not on the issue in their latest version, not held by a run that
     /// started in the last minute, and not waiting for a retry.
     pub fn due_plans(&self, now: i64) -> Result<Vec<DuePlan>, StoreError> {
-        let rows = self.db.run(async {
-            sqlx::query(
-                "SELECT p.task_id, p.body, p.plan_version, p.recorded_at, p.comment_id, t.title, \
-                 t.project, t.issue_repository, t.issue_number FROM task_plans p \
-                 JOIN queue_tasks t ON t.tenant_id = p.tenant_id AND t.id = p.task_id \
-                 WHERE p.tenant_id = $1 AND p.posted_version < p.plan_version \
-                 AND t.issue_number IS NOT NULL AND t.issue_repository IS NOT NULL \
-                 AND (p.next_try_at IS NULL OR p.next_try_at <= $2) \
-                 AND (p.posting_at IS NULL OR p.posting_at <= $3) ORDER BY p.recorded_at",
-            )
-            .bind(self.tenant())
-            .bind(now)
-            .bind(now - CLAIM_SECS)
-            .fetch_all(self.db.pool())
-            .await
-        })?;
+        // The times are judged here: a query that binds the clock could not be kept.
+        let sql =
+            "SELECT p.task_id, p.body, p.plan_version, p.recorded_at, p.comment_id, t.title, \
+             t.project, t.issue_repository, t.issue_number, p.next_try_at, p.posting_at \
+             FROM task_plans p \
+             JOIN queue_tasks t ON t.tenant_id = p.tenant_id AND t.id = p.task_id \
+             WHERE p.tenant_id = $1 AND p.posted_version < p.plan_version \
+             AND t.issue_number IS NOT NULL AND t.issue_repository IS NOT NULL \
+             ORDER BY p.recorded_at";
+        let rows = self.db.run(self.db.select_cached(sql, &[&self.tenant()]))?;
+        let by = |r: &AnyRow, column: &str, at: i64| {
+            let stored: Result<Option<i64>, _> = r.try_get(column);
+            stored.map_or(true, |stored| stored.is_none_or(|t| t <= at))
+        };
         rows.iter()
+            .filter(|r| by(r, "next_try_at", now) && by(r, "posting_at", now - CLAIM_SECS))
             .map(|r| {
                 Ok(DuePlan {
                     task: r.try_get("task_id")?,
@@ -2725,9 +2715,7 @@ impl SqlQueueStore {
     /// since that move and not on hold, no message after a resume tells of it, and its unit runs in
     /// the session the event is addressed to. Of parked units, or of the others.
     pub(crate) fn unread_go_ons(&self, parked: bool) -> Result<Vec<GoOn>, StoreError> {
-        let rows = self.db.run(async {
-            sqlx::query(
-                "SELECT m.id, b.task_id, b.seq, t.coordinator_id, u.session_id, t.hold_note, \
+        let sql = "SELECT m.id, b.task_id, b.seq, t.coordinator_id, u.session_id, t.hold_note, \
                  COALESCE(s.pointer_pending, 0) AS line_made FROM queue_tasks t \
                  JOIN board_moves b ON b.tenant_id = t.tenant_id AND b.task_id = t.id \
                  AND b.seq = (SELECT MAX(l.seq) FROM board_moves l \
@@ -2740,17 +2728,18 @@ impl SqlQueueStore {
                  LEFT JOIN message_state s ON s.tenant_id = m.tenant_id AND s.message_id = m.id \
                  WHERE t.tenant_id = $1 AND t.phase = $2 AND t.on_hold_at IS NULL \
                  AND b.to_phase = $2 AND b.cause = $5 AND u.state = 'running' \
-                 AND (u.parked_at IS NOT NULL) = ($6 = 1) AND s.acked_at IS NULL ORDER BY m.seq",
-            )
-            .bind(self.tenant())
-            .bind(Phase::Implement.as_str())
-            .bind(RUNTIME_SENDER)
-            .bind(PHASE_OPEN_EVENT)
-            .bind(MoveCause::Planned.as_str())
-            .bind(i64::from(parked))
-            .fetch_all(self.db.pool())
-            .await
-        })?;
+                 AND (u.parked_at IS NOT NULL) = ($6 = '1') AND s.acked_at IS NULL ORDER BY m.seq";
+        let tenant = self.tenant();
+        let parked = if parked { "1" } else { "0" };
+        let binds = [
+            tenant.as_str(),
+            Phase::Implement.as_str(),
+            RUNTIME_SENDER,
+            PHASE_OPEN_EVENT,
+            MoveCause::Planned.as_str(),
+            parked,
+        ];
+        let rows = self.db.run(self.db.select_cached(sql, &binds))?;
         let read = |r: &AnyRow| -> Result<Option<GoOn>, sqlx::Error> {
             let seq = r.try_get("seq")?;
             let note: Option<HoldNote> = json_of(r, "hold_note")?;

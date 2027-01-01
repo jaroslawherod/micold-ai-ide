@@ -1,6 +1,7 @@
 //! The hand-off of each finished task (#3060, FR-028, migration 0047, `task_hand_offs`). The board makes the
 //! row when it moves a task to Done; [`super::hand_offs`] and the worker's report change it.
 
+use crate::platform::store::Reading;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -67,13 +68,9 @@ impl SqlHandOffsStore {
         task: Option<&str>,
     ) -> Result<BTreeMap<String, HandOff>, StoreError> {
         let sql = format!("SELECT {COLUMNS} FROM task_hand_offs WHERE tenant_id = $1 {only}");
-        let rows = self.db.run(async {
-            let mut query = sqlx::query(&sql).bind(self.tenant());
-            if let Some(task) = task {
-                query = query.bind(task.to_owned());
-            }
-            query.fetch_all(self.db.pool()).await
-        })?;
+        let tenant = self.tenant();
+        let binds: Vec<&str> = std::iter::once(tenant.as_str()).chain(task).collect();
+        let rows = self.db.run(self.db.select_cached(&sql, &binds))?;
         let read = |row| self.decode(row);
         rows.iter().map(read).collect()
     }
@@ -204,14 +201,11 @@ pub(super) async fn begin_in(
 
 /// The tasks whose hand-off still needs its worker.
 pub(super) async fn open_in(
-    conn: &mut AnyConnection,
+    read: &mut Reading<'_>,
     tenant: &str,
 ) -> Result<BTreeSet<String>, sqlx::Error> {
-    let tasks: Vec<String> = sqlx::query_scalar(
-        "SELECT task_id FROM task_hand_offs WHERE tenant_id = $1 AND state IN ('due', 'running')",
-    )
-    .bind(tenant.to_owned())
-    .fetch_all(conn)
-    .await?;
-    Ok(tasks.into_iter().collect())
+    let sql =
+        "SELECT task_id FROM task_hand_offs WHERE tenant_id = $1 AND state IN ('due', 'running')";
+    let rows = read.rows(sql, &[tenant]).await?;
+    rows.iter().map(|row| row.try_get(0)).collect()
 }
