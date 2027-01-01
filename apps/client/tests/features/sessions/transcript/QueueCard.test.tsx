@@ -209,7 +209,7 @@ describe("QueueCard", () => {
     await act(async () => fireEvent.press(screen.getByTestId("queue-remove-confirm")));
     await s.pending[1]!.reject(refused("queue_gone"));
     expect(screen.queryByTestId("queue-remove")).toBeNull();
-    expect(screen.getByTestId("queue-notice").props.accessibilityLiveRegion).toBe("polite");
+    expect(within(screen.getByTestId("queue-notice")).getByText("That message was already sent or removed.", { exact: false }).parent!.props.accessibilityLiveRegion).toBe("polite");
   });
 
   it("keeps an open edit and a take-back with their session", async () => {

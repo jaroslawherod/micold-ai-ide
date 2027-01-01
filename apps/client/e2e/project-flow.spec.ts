@@ -129,7 +129,7 @@ for (const [name, size] of SIZES) {
       await expect(shown.getByRole("link", { name: "What each mistake means (user guide)" })).toHaveAttribute("href", /project-flows\.html#mistakes$/);
       await expect(shown.getByTestId(/^project-flow-action-/)).toHaveCount(0);
       await expect(shown.locator("img")).toHaveCount(0);
-      await expect(banner.getByRole("button", { name: "Read again" })).toHaveCount(1);
+      await expect(shown.getByTestId(/-mistakes$/).getByRole("button", { name: "Read again" })).toHaveCount(1);
       await expect(again(page)).toHaveCount(1);
       await whole(shown);
       await readable(page);
