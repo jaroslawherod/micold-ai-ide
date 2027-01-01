@@ -3,7 +3,7 @@
 //!
 //! The orchestrator hands the combined flow of a task with its facts, as they were stored at the start.
 //! Both texts are kept under `<data>/task-flows/<task>/`, out of every worktree. Each launch of the
-//! worker writes the flow's files from them again, read-only, and starts the CLI on those files alone,
+//! worker makes the flow's files as these texts say again, read-only, and starts the CLI on those files alone,
 //! so nothing on the worker's branch and no later change of the project reaches a running task.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -91,7 +91,13 @@ impl Files {
         if let Err(error) = clear(&self.frozen()) {
             tracing::warn!(%error, "the files of a flow could not be removed");
         }
-        for what in ["bundle.json", "context.json", "journal.json", "workspace"] {
+        for what in [
+            "bundle.json",
+            "context.json",
+            "journal.json",
+            "workspace",
+            "new",
+        ] {
             let _ = std::fs::remove_file(self.of(what));
         }
     }
@@ -376,14 +382,14 @@ impl TaskFlows for StoredFlows {
 /// The MCP servers of the steps, in the frozen folder.
 const MCP_FILE: &str = "mcp.json";
 
-/// Write the files of `flow` into the folder `to` anew, read-only.
+/// The content of each file of a frozen folder, and whether it can be run.
+type Wanted = BTreeMap<PathBuf, (Vec<u8>, bool)>;
+
+/// Make the folder `to` hold the files of `flow` and nothing else, read-only. What is there as it should be stays
+/// where it is, and what changed is replaced in one move: a step of the task may be reading while its session is
+/// launched again (#3437).
 fn freeze(to: &Path, flow: &TaskFlow) -> io::Result<()> {
-    clear(to)?;
-    let write = |path: &Path, bytes: &[u8], executable: bool| {
-        std::fs::create_dir_all(path.parent().unwrap_or(to))?;
-        std::fs::write(path, bytes)?;
-        read_only(path, executable)
-    };
+    let mut wanted = Wanted::new();
     for (name, file) in &flow.files {
         let bytes = match &file.content {
             FrozenContent::Text(text) => text.clone().into_bytes(),
@@ -392,11 +398,62 @@ fn freeze(to: &Path, flow: &TaskFlow) -> io::Result<()> {
                 .map_err(io::Error::other)?,
         };
         // `TaskFlow::read` refused every path that leaves the folder.
-        write(&to.join(name), &bytes, file.executable)?;
+        wanted.insert(to.join(name), (bytes, file.executable));
     }
     let servers = json!({ "mcpServers": flow.mcp });
-    write(&to.join(MCP_FILE), servers.to_string().as_bytes(), false)?;
+    wanted.insert(to.join(MCP_FILE), (servers.to_string().into_bytes(), false));
+
+    if std::fs::symlink_metadata(to).is_ok_and(|about| !about.is_dir()) {
+        std::fs::remove_file(to)?;
+    }
+    std::fs::create_dir_all(to)?;
+    prune(to, &wanted)?;
+    // Beside the folder, so that no name of the flow's can be its name.
+    let new = to.with_extension("new");
+    for (path, (bytes, executable)) in &wanted {
+        place(path, &new, bytes, *executable)?;
+    }
     for_each_dir(to, &|dir| read_only(dir, true))
+}
+
+/// Remove from the folder `dir` all that is no file of `wanted` and no folder of one, and leave what stays
+/// writable.
+fn prune(dir: &Path, wanted: &Wanted) -> io::Result<()> {
+    writable(dir)?;
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let (path, kind) = (entry.path(), entry.file_type()?);
+        if kind.is_dir() {
+            prune(&path, wanted)?;
+            if !wanted
+                .keys()
+                .any(|file| file.starts_with(&path) && *file != path)
+            {
+                std::fs::remove_dir(&path)?;
+            }
+        } else if !(kind.is_file() && wanted.contains_key(&path)) {
+            std::fs::remove_file(&path)?;
+        }
+    }
+    Ok(())
+}
+
+/// Have the file `path` hold `bytes`, read-only: one that does not is written as `new` and moved over it.
+fn place(path: &Path, new: &Path, bytes: &[u8], executable: bool) -> io::Result<()> {
+    if std::fs::read(path).is_ok_and(|there| there == bytes) {
+        return read_only(path, executable);
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    // Left by a launch that was cut off.
+    match std::fs::remove_file(new) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    std::fs::write(new, bytes)?;
+    read_only(new, executable)?;
+    std::fs::rename(new, path)
 }
 
 /// The frozen folder's skills are files of the project's repository, so they are the project's. An
