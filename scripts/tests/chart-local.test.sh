@@ -223,6 +223,13 @@ refused "api.nodePort with the NetworkPolicies" "do not go with networkPolicy.en
 refused "web.service.nodePort with the NetworkPolicies" "do not go with networkPolicy.enabled" --set networkPolicy.enabled=true --set orchestrator.api.nodePort=0
 grep -qE 'nodePort:|api-relay|orchestrator-relay' "$tmp/A.yaml" && fail "the production render sets a node port or has a relay" || pass "production render sets no node port and has no relay"
 
+# #3530: the web server in front of the orchestrator's API. Off by default; on, it names the relay Service.
+render "${PROD[@]}" "${OVERLAY[@]}" --set web.proxyApi=true >"$tmp/proxy.yaml"
+extra="$(diffrender "$tmp/B.yaml" "$tmp/proxy.yaml" | grep -v '^Secret/micold-listener-credential:')"
+[ "$extra" = 'Deployment/micold-web:.spec.template.spec.containers[web].env' ] && grep -qF 'value: "micold-orchestrator-relay:8730"' "$tmp/proxy.yaml" \
+  && pass "web.proxyApi points the web server at the relay Service and changes nothing else" || fail "web.proxyApi: $(tr '\n' ' ' <<<"$extra" | cut -c1-300)"
+refused "web.proxyApi without the relay" "web.proxyApi needs orchestrator.api.nodePort" --set web.proxyApi=true --set orchestrator.api.nodePort=0
+
 # #2824: the database server and the dump client are one pinned image. The CloudNativePG Cluster and the
 # db-dump CronJob take it from cloudnativepg.imageName, so pg_dump can never be older than the server (the operator's
 # own default image moved to a new major while the dump kept an older client). Both follow an override together.
