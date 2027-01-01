@@ -298,6 +298,10 @@ pub struct DaemonState {
     /// The CLIs' answers to deferred effort changes, on their way to
     /// [`Self::follow_effort_answer`] (#1554 FR-005): a reader never takes the state's lock.
     effort_answers: crate::sessions::plan_usage::Feed<(SessionId, EffortAnswer)>,
+    /// Run once, between an answered effort pick's "is it the latest" check and its write
+    /// ([`DaemonState::on_next_effort_keep`]).
+    #[cfg(feature = "test-env")]
+    effort_keep_hook: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// The conversations structured sessions' CLIs report in `init` lines that differ from the one
     /// launched, on their way to [`Self::follow_reported_conversation`] (#943 FR-005a,
     /// provisional): a reader never takes the state's lock.
@@ -1626,6 +1630,8 @@ impl DaemonState {
             acp_permissions: crate::sessions::plan_usage::Feed::default(),
             model_answers: crate::sessions::plan_usage::Feed::default(),
             effort_answers: crate::sessions::plan_usage::Feed::default(),
+            #[cfg(feature = "test-env")]
+            effort_keep_hook: Mutex::default(),
             conversation_reports: crate::sessions::plan_usage::Feed::default(),
             model_reports: crate::sessions::plan_usage::Feed::default(),
             prompt_endings: Arc::default(),
@@ -7276,7 +7282,7 @@ impl DaemonState {
                 picks.kept = picks.latest;
                 let kept = Self::keep_model_locked(inner, session, &model);
                 drop(guard);
-                return ModelPick::Answered(self.announce_model(kept));
+                return ModelPick::Answered(self.announce_kept(kept).map(drop));
             };
             let busy = !child.turn().is_idle();
             let picks = inner.model_picks.entry(session).or_default();
@@ -7304,7 +7310,7 @@ impl DaemonState {
                 }
                 let kept = Self::keep_model_locked(inner, session, &model);
                 drop(guard);
-                return ModelPick::Answered(self.announce_model(kept));
+                return ModelPick::Answered(self.announce_kept(kept).map(drop));
             }
             (child, picks.latest)
         };
@@ -7347,7 +7353,7 @@ impl DaemonState {
             picks.kept = pick;
             Self::keep_model_locked(&mut inner, session, &model)
         };
-        self.announce_model(kept)
+        self.announce_kept(kept).map(drop)
     }
 
     /// A session's CLI answered a model change (#943 R7): a deferred pick it refused is put back to
@@ -7380,7 +7386,7 @@ impl DaemonState {
                     .is_some_and(|(_, s)| s.model == chosen);
                 unchanged.then(|| Self::keep_model_locked(&mut inner, session, &previous))
             };
-            if let Some(Err(err)) = put_back.map(|kept| self.announce_model(kept)) {
+            if let Some(Err(err)) = put_back.map(|kept| self.announce_kept(kept)) {
                 tracing::warn!(session = %session.0, %err, "the refused model choice was not put back");
             }
         }
@@ -7508,7 +7514,7 @@ impl DaemonState {
     /// Persist `model` as `session`'s choice, broadcasting the catalog when it changed.
     pub(crate) fn keep_model(&self, session: SessionId, model: &ModelChoice) -> Result<(), String> {
         let kept = Self::keep_model_locked(&mut self.lock(), session, model);
-        self.announce_model(kept)
+        self.announce_kept(kept).map(drop)
     }
 
     /// Persist `model` as `session`'s choice under the lock the caller holds: whether it changed.
@@ -7523,12 +7529,13 @@ impl DaemonState {
             .map_err(|why| why.to_string())
     }
 
-    /// Broadcast the catalog when [`Self::keep_model_locked`] changed it, once the lock is free.
-    fn announce_model(&self, kept: Result<bool, String>) -> Result<(), String> {
-        if kept? {
+    /// Broadcast the catalog when [`Self::keep_model_locked`] or [`Self::keep_effort_locked`]
+    /// changed it, once the lock is free; whether it did.
+    fn announce_kept(&self, kept: Result<bool, String>) -> Result<bool, String> {
+        if matches!(kept, Ok(true)) {
             self.broadcast_catalog();
         }
-        Ok(())
+        kept
     }
 
     /// Store what a new structured session starts on, before its first launch (#2811): `Default`
@@ -7637,15 +7644,44 @@ impl DaemonState {
         session: SessionId,
         effort: &EffortChoice,
     ) -> Result<bool, String> {
-        let changed = self
-            .lock()
+        let kept = Self::keep_effort_locked(&mut self.lock(), session, effort);
+        self.announce_kept(kept)
+    }
+
+    /// Persist `effort` as `session`'s choice under the lock the caller holds: whether it changed.
+    fn keep_effort_locked(
+        inner: &mut Inner,
+        session: SessionId,
+        effort: &EffortChoice,
+    ) -> Result<bool, String> {
+        inner
             .catalog
             .set_effort(session, effort)
-            .map_err(|why| why.to_string())?;
-        if changed {
-            self.broadcast_catalog();
+            .map_err(|why| why.to_string())
+    }
+
+    /// For tests: run `hook` between the next answered effort pick's "is it the latest" check and
+    /// its write.
+    #[cfg(feature = "test-env")]
+    pub fn on_next_effort_keep(&self, hook: impl FnOnce() + Send + 'static) {
+        *self
+            .effort_keep_hook
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Box::new(hook));
+    }
+
+    /// Run the hook [`Self::on_next_effort_keep`] left, its own lock released first: a pick
+    /// finished inside it takes that lock too.
+    #[cfg(feature = "test-env")]
+    fn run_effort_keep_hook(&self) {
+        let hook = self
+            .effort_keep_hook
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(hook) = hook {
+            hook();
         }
-        Ok(changed)
     }
 
     /// The effort pick `ClientMsg::SetSessionEffort` makes (#1554 R5, FR-004–FR-006, FR-012,
@@ -7686,15 +7722,17 @@ impl DaemonState {
             }
             let child = match (kind, child) {
                 (SessionKind::Terminal, _) => {
+                    let kept = Self::keep_effort_locked(inner, session, &effort);
                     drop(guard);
-                    return match self.keep_effort(session, &effort) {
+                    return match self.announce_kept(kept) {
                         Ok(_) => refused(ErrorKind::Refused, TERMINAL_EFFORT_REFUSAL.to_owned()),
                         Err(why) => refused(ErrorKind::Refused, why),
                     };
                 }
                 (SessionKind::Structured, None) => {
+                    let kept = Self::keep_effort_locked(inner, session, &effort);
                     drop(guard);
-                    return match self.keep_effort(session, &effort) {
+                    return match self.announce_kept(kept) {
                         Ok(true) => EffortPick::Stored,
                         Ok(false) => EffortPick::Answered(Ok(())),
                         Err(why) => refused(ErrorKind::Refused, why),
@@ -7728,8 +7766,9 @@ impl DaemonState {
                 });
                 // Held for the pick this one replaces: this one is written with the choice now.
                 picks.reapply_held = false;
+                let kept = Self::keep_effort_locked(inner, session, &effort);
                 drop(guard);
-                return match self.keep_effort(session, &effort) {
+                return match self.announce_kept(kept) {
                     Ok(_) => EffortPick::Answered(Ok(())),
                     Err(why) => refused(ErrorKind::Refused, why),
                 };
@@ -7804,19 +7843,19 @@ impl DaemonState {
             .effort_answer(&request_id, answer)
             .await
             .map_err(refused)?;
-        let latest = {
+        // Checked and stored under one lock, as a model pick's (`finish_model_pick`).
+        let kept = {
             let mut inner = self.lock();
             let picks = inner.effort_picks.entry(session).or_default();
-            let latest = pick > picks.kept;
-            if latest {
-                picks.kept = pick;
+            if pick <= picks.kept {
+                return Ok(());
             }
-            latest
+            picks.kept = pick;
+            #[cfg(feature = "test-env")]
+            self.run_effort_keep_hook();
+            Self::keep_effort_locked(&mut inner, session, &effort)
         };
-        if latest {
-            self.keep_effort(session, &effort).map_err(refused)?;
-        }
-        Ok(())
+        self.announce_kept(kept).map(drop).map_err(refused)
     }
 
     /// Note in `session`'s event history the effort choice the catalog holds now (#1554 R5,
