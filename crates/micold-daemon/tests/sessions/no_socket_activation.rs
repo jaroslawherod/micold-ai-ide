@@ -1,3 +1,5 @@
+//! ci-reads: no test files
+//!
 //! Socket activation is gone, and stays gone (feature 028, T013 — FR-004, lifecycle contract §1.3).
 //!
 //! §1.3 says a service MUST NOT be startable by socket activation: the application is the only

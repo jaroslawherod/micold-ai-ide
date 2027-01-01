@@ -1,3 +1,5 @@
+//! ci-reads: no test files
+//!
 //! A task of the Spec Kit preset on the board of the web client, over the real protocol (#3062 US1, T016).
 
 use super::flow_epic::{a_plan_is_written, plan, TWO};

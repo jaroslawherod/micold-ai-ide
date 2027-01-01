@@ -1,3 +1,5 @@
+//! ci-reads: no test files
+//!
 //! The SQL store's schema and handle (#1948, FR-003, FR-007): opening a SQLite file creates it
 //! owner-only, applies `0001_orchestrator_schema` once, turns WAL and foreign keys on, and never
 //! panics inside an async runtime.
