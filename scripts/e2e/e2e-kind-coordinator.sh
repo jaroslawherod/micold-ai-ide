@@ -119,7 +119,7 @@ co_worker() {
       jq -e --arg d "$wd" '[.rows[]? | select(.id == $d and .status == "online")] | length == 1' >/dev/null && break
     sleep 2
   done
-  pod="$(cok get pods -l "micold.dev/daemon=$wd" -o name | head -n1)"
+  pod="$(cok get pods -l "micold.dev/daemon=$wd" -o name | sed -n 1p)"
   cok exec "$pod" -c daemon -- sh -c \
     "git init -q $repo && git -C $repo -c user.name=e2e -c user.email=e2e@example.invalid commit -q --allow-empty -m init" || return 1
   co_call "{\"id\": 83, \"type\": \"add_project\", \"daemon\": \"$wd\", \"path\": \"$repo\"}" >/dev/null || return 1
@@ -170,7 +170,7 @@ coordinator_steps() {
   snap="$(co_call '{"id": 64, "type": "subscribe"}')"
   jq -e --arg d "$d2" '[.snapshot.projects[] | select(.daemon_id == $d and (tostring | contains("octocat/hello-world")))] | length > 0' >/dev/null <<<"$snap" ||
     coord_fail "C4 P is not on c2's daemon"
-  pod="$(cok get pods -l "micold.dev/daemon=$d2" -o name | head -n1)"
+  pod="$(cok get pods -l "micold.dev/daemon=$d2" -o name | sed -n 1p)"
   cok exec "$pod" -c daemon -- sh -c \
     "a=\$(find / \\( -path /proc -o -path /sys \\) -prune -o -type d -path '*/coordinator-areas/$c2/.claude/worktrees/state' -print 2>/dev/null | head -n1); [ -n \"\$a\" ] && printf 'old\n' > \"\$a/notes/old.md\"" ||
     coord_fail "C4 notes/old.md not written in c2's area"
@@ -215,7 +215,7 @@ coordinator_steps() {
   # a miss, when the pod is gone.
   before="runtime $(co_call "{\"id\": 60, \"type\": \"get_coordinator_runtime\", \"coordinator\": \"$c2\"}" | jq -c '.runtime | {state, attempts, session}')" || true
   before="$before containers $(cok get pods -l "micold.dev/daemon=$d2" -o json | jq -c '[.items[].status.containerStatuses[]? | {name, restartCount, lastState}]')" || true
-  pod="$(cok get pods -l "micold.dev/daemon=$d2" -o name | head -n1)" || true
+  pod="$(cok get pods -l "micold.dev/daemon=$d2" -o name | sed -n 1p)" || true
   before="$before cgroup $(cok exec "$pod" -c daemon -- sh -c 'grep . /sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory.events' 2>&1 | tr '\n' ' ')" || true
   before_log="$(cok logs "$pod" -c daemon --tail=80 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-240 | tr '\n' '|')" || true
   before_log="$before_log previous container: $(cok logs "$pod" -c daemon --previous --tail=40 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-240 | tr '\n' '|')" || true
@@ -256,7 +256,7 @@ coordinator_steps() {
     # From M5 (FR-024, SC-008): the area is restored from C4's backup, so notes/old.md and its
     # commit are there and `state` is at or after the backup's head.
     grep -q 'restored from its last backup' <<<"$briefing" || coord_fail "C7 the briefing does not say the area was restored: $briefing"
-    pod="$(cok get pods -l "micold.dev/daemon=$d7" -o name | head -n1)"
+    pod="$(cok get pods -l "micold.dev/daemon=$d7" -o name | sed -n 1p)"
     co_in_area "$pod" "$c2" '[ -e "$a/notes/old.md" ]' || coord_fail "C7 no notes/old.md in c2's area on $d7"
     [ -n "$note" ] && co_in_area "$pod" "$c2" "git -C \"\$a\" merge-base --is-ancestor $note state" ||
       coord_fail "C7 the commit of notes/old.md '$note' is not in the restored area's git log"

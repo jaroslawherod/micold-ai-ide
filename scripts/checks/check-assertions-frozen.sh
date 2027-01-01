@@ -172,7 +172,7 @@ MATCH_REASON=""
 detect_scope() {
   local i
   for i in "${!FEATURE_DIRS[@]}"; do
-    if git diff --name-only "$MERGE_BASE" HEAD -- "${FEATURE_DIRS[$i]}" | grep -q .; then
+    if [ -n "$(git diff --name-only "$MERGE_BASE" HEAD -- "${FEATURE_DIRS[$i]}")" ]; then
       MATCH_DIR="${FEATURE_DIRS[$i]}"
       MATCH_RULE="${FEATURE_RULES[$i]}"
       MATCH_REASON="it touches ${FEATURE_DIRS[$i]}"

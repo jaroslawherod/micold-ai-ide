@@ -17,23 +17,6 @@ async fn a_labelled_bug_shows_its_flow_from_start_to_merge_in_the_browser() {
     let (stand, office) = Stand::with_clean_office(Turns::End).await;
     let check = "[actions.check]\nafter = [{ run = \"echo checked\" }]\n";
     let task = Task::with_flow(&stand, &office, ISSUE, &["flow:bug"], check).await;
-    let shared = tempfile::tempdir().unwrap();
-    let seen = shared.path().join("seen");
-    let mut browser = stand.browser("named-flow");
-    browser
-        .env("MICOLD_REAL_TASK", task.row.task.as_ref().unwrap())
-        .env("MICOLD_REAL_SEEN", &seen);
-    let mut browser = browser.spawn().expect("npx runs");
-    // The window has seen `count` states, one after the other.
-    let mut saw = async |count: u64| {
-        while std::fs::metadata(&seen).map_or(0, |seen| seen.len()) < count {
-            let ended = browser.try_wait().unwrap();
-            assert_eq!(ended, None, "it ended before state {count}");
-            tokio::time::sleep(LOOK).await;
-        }
-    };
-
-    saw(1).await;
     task.launched.asks(&["next"]);
     task.chooses(&stand, "bug", "label", &[]);
     task.launched.walks(&["next"]);
@@ -41,6 +24,20 @@ async fn a_labelled_bug_shows_its_flow_from_start_to_merge_in_the_browser() {
     let at = stand.worktree(&task.row);
     commits(&at, "blue.txt", "blue\n");
     task.launched.walks(&["at", "implement"]);
+    // The window looks at a task that stands still (#3396): a card that changes column is drawn anew.
+    let shared = tempfile::tempdir().unwrap();
+    let seen = shared.path().join("seen");
+    let mut browser = stand.browser("named-flow");
+    browser
+        .env("MICOLD_REAL_TASK", task.row.task.as_ref().unwrap())
+        .env("MICOLD_REAL_SEEN", &seen);
+    let mut browser = browser.spawn().expect("npx runs");
+    while !seen.exists() {
+        let ended = browser.try_wait().unwrap();
+        assert_eq!(ended, None, "it ended before it saw the task");
+        tokio::time::sleep(LOOK).await;
+    }
+
     // US7.1: the check fails, the task comes back and goes by the step `triage-red`, which finds the code at fault.
     let red = json!({"checks": [{"name": "test", "conclusion": "FAILURE"}]});
     stand.reports(&task.row, PULL, red).await;
@@ -51,7 +48,6 @@ async fn a_labelled_bug_shows_its_flow_from_start_to_merge_in_the_browser() {
     assert!(did.iter().any(|(name, _)| name == "triage-red"), "{did:?}");
     let green = json!({"checks": [{"name": "test", "conclusion": "SUCCESS"}]});
     stand.reports(&task.row, PULL, green).await;
-    saw(2).await;
     stand.is_merged(&office, &task.row, PULL).await;
     stand.is_asked(&task.row, 1).await;
     Launched::last_in(&at).walks(&["at", "done"]);

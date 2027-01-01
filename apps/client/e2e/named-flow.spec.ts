@@ -88,7 +88,7 @@ test("in Polish the card and the dialog name the flow", async ({ page }) => {
 });
 
 // `crates/micold-orchestrator/tests/orchestrator/flow_named_e2e.rs` plays the installation and the worker, and runs this
-// with `playwright.real.config.ts`: each line that this writes lets the worker go on.
+// with `playwright.real.config.ts`: what this writes to `MICOLD_REAL_SEEN` lets the worker go on.
 test("against a real orchestrator: a labelled bug shows its flow from start to merge", async ({ page }) => {
   test.skip(!REAL || !process.env.MICOLD_REAL_TASK, "flow_named_e2e.rs runs this one");
   test.setTimeout(120_000);
@@ -104,7 +104,8 @@ test("against a real orchestrator: a labelled bug shows its flow from start to m
     await expect(dialog(page)).toBeVisible();
   };
 
-  goOn();
+  // The worker stands still until the "go on" below: a card that changes column is drawn anew, which closes its menu,
+  // and a task that was sent back has one more review round (#3396).
   await expect(onCard).toContainText(/Flow bug: \d+ of \d+ steps passed/, { timeout: 60_000 });
   await openSteps();
   await expect(summary(page)).toHaveText(/^Flow bug · 2 review rounds$/);

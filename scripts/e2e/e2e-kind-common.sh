@@ -109,7 +109,7 @@ e2e_client_call() {
 # does not use up the link.
 e2e_owner_signin() {
   local n="$1" pod link i
-  pod="$(k -n "$n" get pods -l app.kubernetes.io/instance=micold,app.kubernetes.io/component=orchestrator -o name | head -n1)"
+  pod="$(k -n "$n" get pods -l app.kubernetes.io/instance=micold,app.kubernetes.io/component=orchestrator -o name | sed -n 1p)"
   link="$(k -n "$n" exec "$pod" -c orchestrator -- /micold-daemon orchestrator auth local-link \
     --data-dir /var/lib/micold --config /etc/micold/daemon.toml)" || return 1
   # Waited for: the next forward needs its port.
