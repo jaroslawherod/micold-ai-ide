@@ -37,16 +37,26 @@ static ENV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 fn install_codex(bin: &Path, home: &Path) {
     let script = format!(
         r#"#!/bin/sh
+[ "$1" = --help ] && exit 0
 echo "$@" >> '{bin}/args.log'
-if [ "$1" != resume ]; then
-  # A test that needs every session running before any conversation exists holds this (#2761).
-  while [ -e '{bin}/hold' ]; do sleep 0.05; done
-  id=$(printf '%08d-0000-4000-8000-%012d' $$ $$)
+record() {{
+  id=$(printf '%08d-0000-4000-8000-%012d' "$1" $$)
   dir='{home}/sessions/2026/10/09'
   mkdir -p "$dir"
   file="$dir/rollout-2026-10-09T10-00-00-$id.jsonl"
   printf '{{"type":"session_meta","payload":{{"id":"%s","cwd":"%s"}}}}\n' "$id" "$(pwd -P)" > "$file"
   printf '{{"type":"event_msg","payload":{{"type":"user_message","message":"hello codex"}}}}\n' >> "$file"
+}}
+if [ "$1" != resume ]; then
+  # A test that needs every session running before any conversation exists holds this (#2761).
+  while [ -z "$OUTSIDE" ] && [ -e '{bin}/hold' ]; do sleep 0.05; done
+  record 1
+  # The real CLI keeps the rollout of its conversation open.
+  exec 8>>"$file"
+  # `again`: the user starts a new conversation inside the running CLI (`/new`).
+  while [ ! -e '{bin}/again' ]; do sleep 0.05; done
+  record 2
+  exec 9>>"$file"
 fi
 exec sleep 600
 "#,
@@ -81,13 +91,22 @@ if [ "$1" = export ]; then
   exit 0
 fi
 echo "$@" >> '{bin}/args.log'
+record() {{
+  printf '{{"id":"%s","title":"t","created":4102444800000,"updated":4102444800000,"directory":"%s"}}' "$1" "$(pwd -P)" > "$store/$1.json"
+  # What Micold's plugin does on the CLI's own `session.created`: the first one only.
+  if [ -n "$MICOLD_BIND_FILE" ] && [ ! -e "$MICOLD_BIND_FILE" ]; then
+    printf '%s' "$1" > "$MICOLD_BIND_FILE"
+  fi
+}}
 if [ "$1" != --session ]; then
   # The conversation appears a moment after the start, as with the real CLI. A test that needs
   # every session running before any conversation exists holds this (#2761).
   sleep 1
-  while [ -e '{bin}/hold' ]; do sleep 0.05; done
-  id="ses_$$"
-  printf '{{"id":"%s","title":"t","created":4102444800000,"updated":4102444800000,"directory":"%s"}}' "$id" "$(pwd -P)" > "$store/$id.json"
+  while [ -z "$OUTSIDE" ] && [ -e '{bin}/hold' ]; do sleep 0.05; done
+  record "ses_$$"
+  # `again`: the user starts a new conversation inside the running CLI (`/new`).
+  while [ ! -e '{bin}/again' ]; do sleep 0.05; done
+  record "ses_again_$$"
 fi
 exec sleep 600
 "#,
@@ -269,6 +288,39 @@ impl Fixture {
         }
     }
 
+    /// Wait for two binder polls that begin from now on, or for `session` to bind: a binder that
+    /// takes a conversation stops polling.
+    async fn until_polled_or_bound(&self, session: u128) {
+        let seen = micold_daemon::platform::state::bind_polls_started();
+        self.until("bind polls", |f| {
+            f.binding(session).exists()
+                || micold_daemon::platform::state::bind_polls_started() >= seen + 2
+        })
+        .await;
+    }
+
+    fn assert_unbound(&self, session: u128) {
+        assert!(
+            !self.binding(session).exists(),
+            "session {session} bound {:?}",
+            std::fs::read_to_string(self.binding(session))
+        );
+    }
+
+    /// The stand-in CLI run outside the app, in the sessions' folder.
+    fn run_outside(&self) -> std::process::Child {
+        let command = match self.cli {
+            AiCli::OpenCode => "opencode",
+            _ => "codex",
+        };
+        std::process::Command::new(self.bin.join(command))
+            .current_dir(self.project.join(".claude/worktrees/b"))
+            .env("OUTSIDE", "1")
+            .env_remove("MICOLD_BIND_FILE")
+            .spawn()
+            .unwrap()
+    }
+
     fn stop(&self, state: &DaemonState, ids: &[u128]) {
         for n in ids {
             for pty in state.remove_session(sid(*n)) {
@@ -382,28 +434,25 @@ async fn never_cross_resume(cli: AiCli) {
         f.argument_lines().len() == 2 && f.recorded_conversations() == 2
     })
     .await;
-    // Two conversations, two running sessions: nothing says which is whose, so nothing is bound.
-    // Wait for the binder to have looked at both (a poll that began after they exist), not for a
-    // fixed time: a binder that has not polled yet has not refused anything.
-    let seen = micold_daemon::platform::state::bind_polls_started();
-    f.until("a bind poll after both conversations", |_| {
-        micold_daemon::platform::state::bind_polls_started() >= seen + 2
+    // Each CLI is proven to own its conversation, so each session binds its own.
+    f.until("both bindings", |f| {
+        f.binding(1).exists() && f.binding(2).exists()
     })
     .await;
-    assert!(!f.binding(1).exists() && !f.binding(2).exists());
+    let bound = [1, 2].map(|n| std::fs::read_to_string(f.binding(n)).unwrap());
+    assert_ne!(bound[0], bound[1]);
 
-    // Restarting an unbound session starts fresh, and is not refused as "no longer has it".
     f.state.mark_live_sessions_interrupted();
     f.stop(&f.state, &[1, 2]);
-    f.start(&f.state, 1, LaunchMode::Resume).await;
-    f.start(&f.state, 2, LaunchMode::Resume).await;
-    f.until("both restarts", |f| f.argument_lines().len() == 4)
-        .await;
-    assert!(
-        f.argument_lines().iter().all(|line| line.is_empty()),
-        "a session resumed some conversation: {:?}",
-        f.argument_lines()
-    );
+    // One at a time, so each argument line is known to be its session's.
+    for (n, conversation) in [1, 2].into_iter().zip(&bound) {
+        let seen = f.argument_lines().len();
+        f.start(&f.state, n, LaunchMode::Resume).await;
+        f.until("the restart", |f| f.argument_lines().len() == seen + 1)
+            .await;
+        assert_eq!(f.argument_lines()[seen], f.resume_line(conversation));
+    }
+    f.stop(&f.state, &[1, 2]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -417,8 +466,8 @@ async fn closing_an_opencode_session_does_not_hand_its_conversation_to_the_one_b
 }
 
 /// Session 1 records a conversation and is closed before session 2 has one. Session 2 is then the
-/// only unbound session and the conversation the only candidate, but it ran beside session 1, so
-/// it cannot tell that the conversation is its own (#2768).
+/// only unbound session and the conversation the only candidate, but its own CLI did not create
+/// it (#2768).
 async fn closed_peers_conversation_stays_unbound(cli: AiCli) {
     let _guard = ENV.lock().await;
     let f = Fixture::new(cli, &[1, 2]).await;
@@ -432,18 +481,69 @@ async fn closed_peers_conversation_stays_unbound(cli: AiCli) {
     assert_eq!(f.recorded_conversations(), 1);
 
     f.stop(&f.state, &[1]);
-    let seen = micold_daemon::platform::state::bind_polls_started();
-    // A binder that takes the conversation stops polling, so wait for that too.
-    f.until("bind polls after the close", |f| {
-        f.binding(2).exists() || micold_daemon::platform::state::bind_polls_started() >= seen + 2
+    f.until_polled_or_bound(2).await;
+    f.assert_unbound(2);
+    f.stop(&f.state, &[2]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_codex_session_does_not_take_a_new_conversation_of_its_bound_neighbour() {
+    neighbours_new_conversation_stays_unbound(AiCli::Codex).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_opencode_session_does_not_take_a_new_conversation_of_its_bound_neighbour() {
+    neighbours_new_conversation_stays_unbound(AiCli::OpenCode).await;
+}
+
+/// Session 1 is bound. Session 2 has no conversation yet when the user starts another one inside
+/// session 1: it is the only new one in the folder, and it is not session 2's (#3217).
+async fn neighbours_new_conversation_stays_unbound(cli: AiCli) {
+    let _guard = ENV.lock().await;
+    let f = Fixture::new(cli, &[1, 2]).await;
+    f.start(&f.state, 1, LaunchMode::Fresh).await;
+    f.until("session 1 bound", |f| f.binding(1).exists()).await;
+    std::fs::write(f.bin.join("hold"), "").unwrap();
+    f.start(&f.state, 2, LaunchMode::Fresh).await;
+    f.until("session 2 running", |f| f.argument_lines().len() == 2)
+        .await;
+    std::fs::write(f.bin.join("again"), "").unwrap();
+    f.until("the new conversation", |f| f.recorded_conversations() == 2)
+        .await;
+    f.until_polled_or_bound(2).await;
+    f.assert_unbound(2);
+    f.stop(&f.state, &[1, 2]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_codex_session_does_not_take_a_conversation_started_outside_the_app() {
+    outside_conversation_stays_unbound(AiCli::Codex).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_opencode_session_does_not_take_a_conversation_started_outside_the_app() {
+    outside_conversation_stays_unbound(AiCli::OpenCode).await;
+}
+
+/// The CLI run by hand in the session's folder records the only new conversation there (#3217).
+async fn outside_conversation_stays_unbound(cli: AiCli) {
+    let _guard = ENV.lock().await;
+    let f = Fixture::new(cli, &[1]).await;
+    std::fs::write(f.bin.join("hold"), "").unwrap();
+    f.start(&f.state, 1, LaunchMode::Fresh).await;
+    f.until("the session running", |f| f.argument_lines().len() == 1)
+        .await;
+    let mut outside = f.run_outside();
+    f.until("the outside conversation", |f| {
+        f.recorded_conversations() == 1
     })
     .await;
-    assert!(
-        !f.binding(2).exists(),
-        "session 2 bound {:?}",
-        std::fs::read_to_string(f.binding(2))
-    );
-    f.stop(&f.state, &[2]);
+    f.until_polled_or_bound(1).await;
+    let taken = f.binding(1).exists();
+    outside.kill().unwrap();
+    outside.wait().unwrap();
+    assert!(!taken, "the session took the outside conversation");
+    f.stop(&f.state, &[1]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

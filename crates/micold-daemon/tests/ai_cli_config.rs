@@ -45,12 +45,12 @@ fn wait_until(timeout: Duration, mut cond: impl FnMut() -> bool) -> bool {
 
 /// A stand-in for `command` that records its argv (joined by `$*`) and its whole environment to
 /// `<bin>/<command>.argv` / `.env`, then reads its stdin until closed (as a real AI CLI's PTY
-/// child would).
+/// child would). A `--help` probe is not a launch.
 fn stand_in(bin: &Path, command: &str) {
     let argv_file = bin.join(format!("{command}.argv"));
     let env_file = bin.join(format!("{command}.env"));
     let script = format!(
-        "#!/bin/sh\nprintf '%s' \"$*\" > '{a}.tmp'\nenv > '{e}.tmp'\nmv '{e}.tmp' '{e}'\nmv '{a}.tmp' '{a}'\nexec cat > /dev/null\n",
+        "#!/bin/sh\n[ \"$1\" = --help ] && exit 0\nprintf '%s' \"$*\" > '{a}.tmp'\nenv > '{e}.tmp'\nmv '{e}.tmp' '{e}'\nmv '{a}.tmp' '{a}'\nexec cat > /dev/null\n",
         a = argv_file.display(),
         e = env_file.display(),
     );

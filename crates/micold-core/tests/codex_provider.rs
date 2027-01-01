@@ -457,3 +457,31 @@ mod resume {
         assert!(!base.path().join("sessions").exists());
     }
 }
+
+/// #3217: a release with a shared background server is kept out of it, so the session's own
+/// process holds its rollout; one without the server would reject the flag.
+#[cfg(unix)]
+#[test]
+fn the_shared_server_is_left_only_where_the_cli_has_one() {
+    use std::os::unix::fs::PermissionsExt;
+    let prepared = |help: &str, args: &[&str]| {
+        let bin = tempfile::tempdir().unwrap();
+        let program = bin.path().join("codex");
+        std::fs::write(&program, format!("#!/bin/sh\necho '{help}'\n")).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut env = vec![("PATH".to_string(), bin.path().display().to_string())];
+        let mut args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+        CodexProvider.prepare_ownership(bin.path(), Uuid::from_u128(1), &mut env, &mut args);
+        args
+    };
+    assert_eq!(prepared("      --no-daemon", &[]), ["--no-daemon"]);
+    assert_eq!(
+        prepared("      --no-daemon", &["--no-daemon"]),
+        ["--no-daemon"]
+    );
+    assert_eq!(
+        prepared("      --no-daemon", &["--remote=unix://"]),
+        ["--remote=unix://"]
+    );
+    assert!(prepared("      --remote <ADDR>", &[]).is_empty());
+}

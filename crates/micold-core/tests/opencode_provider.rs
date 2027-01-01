@@ -122,6 +122,30 @@ fn closing_a_session_leaves_a_marker_outside_the_cli_store() {
     assert!(!OpenCodeProvider.is_archived(base.path(), cwd, Uuid::from_u128(7)));
 }
 
+/// #3217: the plugin is added to the configuration the user already passes, not in its place.
+#[test]
+fn a_start_adds_the_binding_plugin_to_the_users_configuration() {
+    let base = tempfile::tempdir().unwrap();
+    let prepared = |config: &str| {
+        let mut env = vec![("OPENCODE_CONFIG_CONTENT".to_string(), config.to_string())];
+        OpenCodeProvider.prepare_ownership(base.path(), id(), &mut env, &mut Vec::new());
+        env.into_iter().collect::<std::collections::HashMap<_, _>>()
+    };
+
+    let env = prepared(r#"{"model":"m","plugin":["theirs"]}"#);
+    let config: serde_json::Value = serde_json::from_str(&env["OPENCODE_CONFIG_CONTENT"]).unwrap();
+    assert_eq!(config["model"], "m");
+    assert_eq!(config["plugin"][0], "theirs");
+    let plugin = config["plugin"][1].as_str().unwrap();
+    assert!(plugin.starts_with("file://") && plugin.ends_with("micold-bind.js"));
+    assert!(env["MICOLD_BIND_FILE"].ends_with(&format!("{}.created", id())));
+
+    // A value this cannot extend stays the user's own.
+    let env = prepared("// not json");
+    assert_eq!(env["OPENCODE_CONFIG_CONTENT"], "// not json");
+    assert!(!env.contains_key("MICOLD_BIND_FILE"));
+}
+
 // ---------------------------------------------------------------------------------------
 // M4 (T023): resume, binding and naming, read through a stand-in `opencode` CLI.
 // ---------------------------------------------------------------------------------------

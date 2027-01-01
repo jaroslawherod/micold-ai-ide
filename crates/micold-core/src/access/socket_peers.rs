@@ -30,7 +30,7 @@ static SPAWNING: RwLock<()> = RwLock::new(());
 static PEERS: RwLock<Vec<Peer>> = RwLock::new(Vec::new());
 
 /// A process's parent and start time, from `/proc/<pid>/stat`. `None` when it is gone.
-fn stat(pid: u32) -> Option<(u32, u64)> {
+pub(crate) fn stat(pid: u32) -> Option<(u32, u64)> {
     let text = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     // The command's name is in parentheses and may hold anything, a parenthesis too.
     let fields: Vec<&str> = text.rsplit_once(')')?.1.split_whitespace().collect();
