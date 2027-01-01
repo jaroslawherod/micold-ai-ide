@@ -173,12 +173,12 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
       ) : null}
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.xs }}>
         <AppText role="caption" tone="muted">{t(isEnded(task) ? "board.ended" : "board.since")}</AppText>
-        <RelativeTime at={task.phase_since * 1000} testID={`task-since-${id}`} />
+        <RelativeTime at={task.phase_since * 1000} tone="muted" testID={`task-since-${id}`} />
       </View>
       {hold ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.xs }}>
           <Mark testID={`task-hold-mark-${id}`} icon="pause-circle-outline" text={hold} />
-          <RelativeTime at={task.hold!.since * 1000} testID={`task-hold-since-${id}`} />
+          <RelativeTime at={task.hold!.since * 1000} tone="muted" testID={`task-hold-since-${id}`} />
         </View>
       ) : null}
       {task.hold?.stopping ? <Mark testID={`task-hold-stopping-${id}`} icon="timer-sand" text={t("board.hold.stopping")} /> : null}
