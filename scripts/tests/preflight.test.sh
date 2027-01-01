@@ -53,7 +53,7 @@ run() { env -i PATH="$work/bin:$work/sys" HOME="$work" EMAIL="${EMAIL-me@x.y}" L
   NAME="${NAME-n}" MICOLD_GIT_IDENTITY_MISSING="${NOTICE:-}" REMOTE="${REMOTE:-}" PREFLIGHT_NEED_LSP="${NEED_LSP:-}" \
   GIT_AUTHOR_NAME="${ENV_NAME:-}" GIT_COMMITTER_NAME="${ENV_NAME:-}" GIT_AUTHOR_EMAIL="${ENV_EMAIL:-}" GIT_COMMITTER_EMAIL="${ENV_EMAIL:-}" "$BASH_BIN" "$SCRIPT" 2>&1 || true; }
 run_here() { env -i PATH="$work/bin:$work/sys" HOME="$HOME" EMAIL=me@x.y PWD="$PWD" "$BASH_BIN" "$SCRIPT" 2>&1 || true; }
-has() { printf '%s\n' "$out" | grep -qF -- "$1"; }
+has() { grep -qF -- "$1" <<<"$out"; }
 
 healthy
 out="$(run)"

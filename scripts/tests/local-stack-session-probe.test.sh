@@ -285,7 +285,7 @@ if [ "$out" = "real-claude: -p --output-format stream-json --permission-mode aut
 rm -f /tmp/fake-claude-argv.*
 out="$(cd "$tmp/work" && timeout 2 "$standin" --session-id abc 2>&1 || true)"
 rec="$(cat /tmp/fake-claude-argv.* 2>/dev/null | tr '\n' ' ')"
-if [ "$rec" = "--session-id abc " ] && printf '%s' "$out" | grep -q "fake-claude: ready in" && ! printf '%s' "$out" | grep -q real-claude; then
+if [ "$rec" = "--session-id abc " ] && grep -q "fake-claude: ready in" <<<"$out" && ! grep -q real-claude <<<"$out"; then
   pass "a terminal launch is recorded and stays the stand-in"; else fail "terminal: out=[$out] rec=[$rec]"; fi
 rm -f /tmp/fake-claude-argv.*
 # Every setting the probe changes is one `update_settings` still takes: an unknown field is ignored,

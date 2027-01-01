@@ -57,7 +57,7 @@ run() {
     failures=$((failures + 1))
     return
   fi
-  if [ "$want_reason" != "-" ] && ! printf '%s' "$got_reason" | grep -qF -- "$want_reason"; then
+  if [ "$want_reason" != "-" ] && ! grep -qF -- "$want_reason" <<<"$got_reason"; then
     printf 'FAIL  %-46s want reason ~ %-22s got=%s\n' "$name" "$want_reason" "${got_reason:-<none>}"
     failures=$((failures + 1))
     return

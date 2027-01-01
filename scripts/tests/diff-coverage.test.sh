@@ -65,13 +65,13 @@ run() { (cd "$repo" && python3 "$SCRIPT" --config "$work/scope.conf" --base base
 
 { lcov_for crates/micold-daemon/src/a.rs "3 4 5 6 7"; } >"$work/full.lcov"
 out="$(run --lcov "$work/full.lcov")"; rc=$?
-[ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q '100' && pass "fully covered changed lines pass" \
+[ "$rc" -eq 0 ] && grep -q '100' <<<"$out" && pass "fully covered changed lines pass" \
   || fail "fully covered changed lines pass" "rc=$rc $out"
 
 { lcov_for crates/micold-daemon/src/a.rs "3 4"; } >"$work/low.lcov"
 out="$(run --lcov "$work/low.lcov")"; rc=$?
-[ "$rc" -eq 1 ] && printf '%s' "$out" | grep -q 'crates/micold-daemon/src/a.rs' \
-  && printf '%s' "$out" | grep -q '5-7' && pass "40% covered fails and names the uncovered lines" \
+[ "$rc" -eq 1 ] && grep -q 'crates/micold-daemon/src/a.rs' <<<"$out" \
+  && grep -q '5-7' <<<"$out" && pass "40% covered fails and names the uncovered lines" \
   || fail "40% covered fails and names the uncovered lines" "rc=$rc $out"
 
 out="$(run --lcov "$work/low.lcov" --threshold 40)"; rc=$?
@@ -112,13 +112,13 @@ out="$(run --lcov "$work/missing.lcov")"; rc=$?
 [ "$rc" -eq 2 ] && pass "a missing lcov file is a usage error, not a pass" || fail "a missing lcov file is a usage error, not a pass" "rc=$rc $out"
 
 globs="$(cd "$ROOT" && python3 "$SCRIPT" --print-globs rust 2>&1)"
-{ printf '%s' "$globs" | grep -qx 'crates/micold-daemon/src/\*\*' \
-  && printf '%s' "$globs" | grep -qx 'crates/micold-orchestrator/src/\*\*'; } \
+{ grep -qx 'crates/micold-daemon/src/\*\*' <<<"$globs" \
+  && grep -qx 'crates/micold-orchestrator/src/\*\*' <<<"$globs"; } \
   && pass "the checked-in scope covers daemon and orchestrator" \
   || fail "the checked-in scope covers daemon and orchestrator" "$globs"
 
 out="$(run --lcov "$work/orch.lcov")"
-printf '%s' "$out" | grep -q 'not instrumented' && printf '%s' "$out" | grep -q 'crates/micold-daemon/src/a.rs' \
+grep -q 'not instrumented' <<<"$out" && grep -q 'crates/micold-daemon/src/a.rs' <<<"$out" \
   && pass "an in-scope changed file the lcov data lacks is named, not passed silently" \
   || fail "an in-scope changed file the lcov data lacks is named, not passed silently" "$out"
 
@@ -139,7 +139,7 @@ sed -i '2s/$/ edited/' "$repo/crates/micold-daemon/src/sessions/a.rs"
 git -C "$repo" commit -qam move
 { echo "SF:$repo/crates/micold-daemon/src/sessions/a.rs"; printf 'DA:%s,0\n' 1 3 4 5; echo DA:2,1; echo end_of_record; } >"$work/move.lcov"
 out="$(cd "$repo" && python3 "$SCRIPT" --config "$work/scope.conf" --base deleted --lcov "$work/move.lcov" 2>&1)"; rc=$?
-[ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q '1/1 changed executable lines' \
+[ "$rc" -eq 0 ] && grep -q '1/1 changed executable lines' <<<"$out" \
   && pass "a moved file counts only the lines the move edited" \
   || fail "a moved file counts only the lines the move edited" "rc=$rc $out"
 

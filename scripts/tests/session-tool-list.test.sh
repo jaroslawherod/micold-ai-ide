@@ -71,7 +71,7 @@ drift() {
     grep -qx -- "$name" <<<"$rows" && continue
     allowed "$name" && continue
     hit="$(mentions "$name" "$dir")"
-    if [ -n "$hit" ] || printf '%s\n' "$(preflight_tools "$dir")" | grep -qx -- "$name"; then
+    if [ -n "$hit" ] || grep -qx -- "$name" <<<"$(preflight_tools "$dir")"; then
       echo "tool $name is used by ${hit:-$dir/preflight.sh} but is no session row of $list"
       rc=1
     fi
