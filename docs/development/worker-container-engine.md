@@ -132,7 +132,7 @@ engine pods reduce what a break-out reaches.
 - **Images:** an engine image (podman, crun, netavark, aardvark-dns, nftables); a podman client in the
   daemon image. kind and kubectl come through mise.
 - **Network:** images come from public registries on port 443, which the
-  [network policy](../user-guide/kubernetes-install.md) allows; a private mirror needs an exception.
+  [network policy](../admin-guide/kubernetes-install.md) allows; a private mirror needs an exception.
 - **Lifetime:** the inner cluster is lost when the pod restarts.
 
 ## Milestones
