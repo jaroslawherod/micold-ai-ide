@@ -2,10 +2,12 @@
 // Cancel. A message that was sent or removed meanwhile leaves the text to copy and only Discard.
 import React from "react";
 import { View } from "react-native";
+import type { SessionCommand } from "@micold/protocol";
 import { useT } from "../../../i18n/IntlProvider";
 import { spacing } from "../../../theme/tokens.generated";
 import { AppBanner, AppButton, AppTextField } from "../../../ui";
 import { PictureChips } from "./PictureChips";
+import { menuCommands } from "./commands";
 import { editBlock, type QueueEdit } from "./queue";
 
 const FIELD_MAX_HEIGHT = 160;
@@ -17,13 +19,15 @@ export interface QueuedEditProps {
   onChange(next: QueueEdit): void;
   onSave(): void;
   onClose(): void;
+  /** The session's own command list (#2351): it says which commands need the terminal. */
+  commands?: readonly SessionCommand[] | null;
 }
 
-export function QueuedEdit({ edit, enabled, onChange, onSave, onClose }: QueuedEditProps) {
+export function QueuedEdit({ edit, enabled, onChange, onSave, onClose, commands = null }: QueuedEditProps) {
   const t = useT();
   const gone = edit.phase === "gone";
   const saving = edit.phase === "saving";
-  const block = gone ? null : editBlock(edit);
+  const block = gone ? null : editBlock(edit, menuCommands(commands));
   const why = block?.why === "empty" ? t("queue.editEmpty") : block ? t("commands.refused", { name: block.command.name, why: block.command.terminalOnly ? t(block.command.terminalOnly) : "" }) : undefined;
   // The chips show what stays; a drop is found again among all the pictures the edit began with.
   const kept = edit.pictures.flatMap((name, index) => (edit.kept[index] ? [{ name, index }] : []));

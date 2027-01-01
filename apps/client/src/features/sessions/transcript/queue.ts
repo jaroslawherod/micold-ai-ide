@@ -4,7 +4,7 @@
 import { ApiError, type ContentEntry, type HandedView, type QueuedView, type SessionInputView } from "@micold/protocol";
 import type { MessageId } from "../../../i18n/catalog";
 import { errorKeyOf } from "../../../platform/api/errors";
-import { terminalOnlyOf, type SlashCommand } from "./commands";
+import { FALLBACK_COMMANDS, terminalOnlyOf, type SlashCommand } from "./commands";
 import { toolCards } from "./toolCards";
 
 const isRefusal = (err: unknown, reason: string): boolean => err instanceof ApiError && err.code === "refused" && err.reason === reason;
@@ -89,9 +89,9 @@ export function startEdit(entry: QueuedView): QueueEdit {
 export const editRequest = ({ text, kept, pictures }: QueueEdit) => ({ text, keep: kept.flatMap((k, i) => (k ? [i] : [])), pictures: pictures.length });
 
 /** Why the form cannot be saved as it is, or null. */
-export function editBlock({ text, kept }: QueueEdit): { why: "empty" } | { why: "terminal"; command: SlashCommand } | null {
+export function editBlock({ text, kept }: QueueEdit, rows: readonly SlashCommand[] = FALLBACK_COMMANDS): { why: "empty" } | { why: "terminal"; command: SlashCommand } | null {
   if (text.trim() === "" && !kept.includes(true)) return { why: "empty" };
-  const command = terminalOnlyOf(text);
+  const command = terminalOnlyOf(rows, text);
   return command ? { why: "terminal", command } : null;
 }
 

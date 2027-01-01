@@ -268,13 +268,10 @@ impl UnitStore for SqlUnitStore {
     }
 
     fn units(&self) -> Result<Vec<StoredUnit>, UnitError> {
-        let rows = self.run(
-            sqlx::query(&format!(
-                "SELECT {COLUMNS}, {PARKING} FROM units WHERE tenant_id = $1 ORDER BY created_at, id"
-            ))
-            .bind(self.tenant())
-            .fetch_all(self.db.pool()),
-        )?;
+        let sql = format!(
+            "SELECT {COLUMNS}, {PARKING} FROM units WHERE tenant_id = $1 ORDER BY created_at, id"
+        );
+        let rows = self.run(self.db.select_cached(&sql, &[&self.tenant()]))?;
         self.decode_all(&rows)
     }
 

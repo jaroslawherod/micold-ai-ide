@@ -1627,6 +1627,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
           ...(message.resolved_model ? { resolvedModel: message.resolved_model } : {}),
           ...(message.stream ? { stream: message.stream } : {}),
           ...(message.input ? { input: message.input } : {}),
+          ...(message.commands && typeof message.commands_seq === "number" ? { commands: message.commands, commandsSeq: message.commands_seq } : {}),
         });
         return;
       }
@@ -1640,6 +1641,10 @@ export class RealOrchestratorApi implements OrchestratorApi {
       case "transcript_entries":
         if ((message.raw ?? false) !== this.transcripts.get(message.session)?.raw) return;
         this.toTranscript(message.session, { type: "entries", entries: message.entries });
+        return;
+      case "transcript_commands":
+        if ((message.raw ?? false) !== this.transcripts.get(message.session)?.raw) return;
+        this.toTranscript(message.session, { type: "commands", seq: message.seq, commands: message.commands });
         return;
       case "transcript_reset":
         if ((message.raw ?? false) !== this.transcripts.get(message.session)?.raw) return;

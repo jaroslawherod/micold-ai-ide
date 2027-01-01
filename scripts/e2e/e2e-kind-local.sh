@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shards `local-a` to `local-d` of CI's `kube-prod-e2e` (#2657 M1, FR-014..FR-017, contracts/e2e-inventory.md): the kind-mode local stack
 # (scripts/local-stack/local-stack.sh) on the production chart, the database as CloudNativePG and daemons only as provisioned pods (#2838: no fixed daemons).
-# Ported from scripts/local-stack-kind-live.sh. Rows (scripts/e2e/e2e-inventory.txt): S1..S4 the script suites, L01..L29 the live
+# Ported from scripts/local-stack-kind-live.sh. Rows (scripts/e2e/e2e-inventory.txt): S1..S4 the script suites, L01..L30 the live
 # run, B3 seeded breakage that must make the state assertion fail. Each prints `check: <ID> ok|skip|FAILED`; the end
 # compares them with the registry rows of the part that ran. The run is split in four parts, one CI shard each, so that each
 # stays within SC-008's 25 minutes:
@@ -13,7 +13,7 @@
 #   3. a rerun reuses the cluster (L08), a stopped node (L09)
 #   4. a cluster without the data mount (B3), down and reset (L11), the phase durations (L14)
 #   part b (shard local-b): its own new cluster with a marker row, a rerun on it with the operator as a stack from before the
-#      helmfile had it (L25), then `down` and a new cluster over the kept data (L10), the
+#      helmfile had it (L25), one with the daemon link Service as a stack from before #3297 had it (L30), then `down` and a new cluster over the kept data (L10), the
 #      secret scan (L15) and, after a reset, the default ephemeral stack with a coordinator (L18; here and not in part a for
 #      SC-008's 25 minutes, #3355).
 #   part c (shard local-c, BUG-2829): its own new cluster with no static daemon and a coordinator, whose daemon, volume, Claude login,
@@ -416,6 +416,42 @@ operator_adopted() {
   probe adopted && marker_kept || { say "the marker row did not survive the new operator" >&2; return 1; }
 }
 row b L25 operator_adopted || note_rc 1
+stop_stack
+
+# L30 (#3304): a stack from before #3297 has the daemon link Service as a node port. The release is put back to that through the
+# helmfile, so Helm owns the field as it did there; the rerun makes it cluster-internal at the same address, and the daemon links again.
+link_service() {
+  k -n "$NS" get service micold-orchestrator-link -o jsonpath='{.spec.type} {.spec.clusterIP} {.spec.ports[0].nodePort}'
+}
+# daemon_online: waits up to 120 s for the daemon PROV_NAME to be online in the client API.
+daemon_online() {
+  local i status=""
+  e2e_owner_signin "$NS" || { say "owner sign-in for the daemon's status failed" >&2; return 1; }
+  for i in $(seq 1 60); do
+    status="$(e2e_client_call '{"id": 1, "type": "list_daemons"}' | jq -r --arg n "$PROV_NAME" '[.rows[]? | select(.name == $n) | .status][0] // empty')"
+    [ "$status" = online ] && break
+    sleep 2
+  done
+  kill "$E2E_PF_PID" 2>/dev/null || true
+  [ "$status" = online ] || { say "the daemon $PROV_NAME is '${status:-not listed}', not online within 120 s" >&2; return 1; }
+}
+link_upgraded() {
+  user_daemon || return 1
+  kill "$E2E_PF_PID" 2>/dev/null || true
+  daemon_online || return 1
+  helmfile_sync local "$CTX" "$NS" -l tier=app --state-values-set wait=false --state-values-set fakes=true \
+    --set link.service.type=NodePort >/dev/null || return 1
+  local before after type ip node_port
+  before="$(link_service)"
+  read -r type ip node_port <<<"$before"
+  [ "$type" = NodePort ] && [ -n "$node_port" ] || { say "could not make the link Service a node port: $before" >&2; return 1; }
+  up || return 1
+  grep -q "reusing cluster $CLUSTER" "$LOG" || { say "the rerun did not reuse the cluster" >&2; return 1; }
+  after="$(link_service)"
+  [ "${after% }" = "ClusterIP $ip" ] || { say "the link Service is '$after' after the rerun, not ClusterIP at $ip with no node port" >&2; return 1; }
+  daemon_online && probe upgraded && marker_kept
+}
+row b L30 link_upgraded || note_rc 1
 stop_stack
 
 recreate() {

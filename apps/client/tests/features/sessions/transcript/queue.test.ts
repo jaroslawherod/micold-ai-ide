@@ -1,5 +1,6 @@
 // The state machines of a waiting message's edit and take-back, and the shown hold (#3001, data-model.md).
 import { ApiError, type ContentEntry } from "@micold/protocol";
+import { menuCommands } from "../../../../src/features/sessions/transcript/commands";
 import { appended, commandRuns, editBlock, editRefused, editRequest, handedGroups, holdOf, offersInterrupt, offersSendAll, offersSendNow, settled, shownEdit, startEdit, startTake, stillQueued, takeLost, waitsForTurnEnd } from "../../../../src/features/sessions/transcript/queue";
 import { busy, goes, handing, interrupting, IDLE, input, refused, waits } from "../../../support/turnQueue";
 
@@ -20,6 +21,11 @@ describe("edit of a waiting message", () => {
     expect(editBlock({ ...edit, text: "  ", kept: [false, false] })).toEqual({ why: "empty" });
     expect(editBlock({ ...edit, text: "/login now" })).toMatchObject({ why: "terminal", command: { name: "login" } });
     expect(editBlock({ ...edit, text: "/compact" })).toBeNull();
+  });
+
+  it("refuses what the session's own list marks for the terminal (#2351)", () => {
+    const rows = menuCommands([{ name: "doctor", kind: "built_in", terminal_only: "cli" }]);
+    expect(editBlock({ ...startEdit(entry), text: "/doctor" }, rows)).toMatchObject({ why: "terminal", command: { name: "doctor" } });
   });
 
   it("is gone when a known input of a live transcript does not list it, and only then", () => {

@@ -4,7 +4,7 @@
 //! request key (FR-033).
 //!
 //! The mailbox is listed many times a second, and mostly nothing changed (#3512). So the store keeps
-//! the tenant's messages and reads only the rows written since its last look: migration 0060 stamps
+//! the tenant's messages and reads only the rows written since its last look: migration 0061 stamps
 //! each write, also one made beside this store. No message is ever deleted.
 
 use std::collections::BTreeMap;

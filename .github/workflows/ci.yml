@@ -588,9 +588,9 @@ jobs:
         with:
           key: ${{ fromJSON(needs.classify.outputs.keys || '{}')[format('client-e2e-{0}', matrix.browser)] }}
 
-  # #3062: the browser tests against a real orchestrator and daemon (`mise run client-e2e-real`), those of a task's steps,
-  # a project's flow and the preset's flows, in Chromium. They ran by hand only, so they caught nothing on a pull
-  # request. `crates/**` and `flow/**` select the Rust jobs, `apps/client/**` the client's: either plan runs this one.
+  # #3062, #3316: every browser test against a real orchestrator and daemon (`mise run client-e2e-real`), in Chromium:
+  # the `*_in_the_browser` tests of the two targets named below (every_test_file_is_wired.rs keeps them there).
+  # `crates/**` and `flow/**` select the Rust jobs, `apps/client/**` the client's: either plan runs this one.
   client-e2e-real:
     name: client e2e real
     needs: classify
@@ -624,19 +624,31 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-chromium-${{ hashFiles('pnpm-lock.yaml') }}
+      # #3411: the browser's system packages from the cache `client-e2e (chromium)` saves on main (#3202),
+      # so a slow Ubuntu mirror has little or nothing to deliver. Restored only: that job keeps it.
+      - name: Runner image, for the package cache key
+        id: image
+        run: echo "id=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-debs
+          key: apt-debs-chromium-${{ steps.image.outputs.id }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: apt-debs-chromium-
       - name: Playwright browsers
+        env:
+          PLAYWRIGHT_DEB_CACHE: /home/runner/.cache/apt-debs
         run: scripts/ci/playwright-install.sh chromium
       - name: Web export for the browser
         run: pnpm --filter @micold/client web:export:e2e
       # One at a time: each starts an orchestrator, daemons and a browser. A filter that no test has would run nothing,
-      # so the number of tests is checked.
+      # so each of the two targets must report tests that passed.
       - name: Browser tests against a real orchestrator
         shell: bash
         run: |
           set -o pipefail
-          cargo test -p micold-orchestrator --test orchestrator -- --ignored --test-threads=1 \
-            flow_steps_e2e:: flow_named_e2e:: project_flow_e2e:: | tee real.log
-          grep -qE '^test result: ok\. [1-9][0-9]* passed' real.log
+          cargo test -p micold-orchestrator --test orchestrator --test hold_and_first -- --ignored --test-threads=1 \
+            in_the_browser | tee real.log
+          test "$(grep -cE '^test result: ok\. [1-9][0-9]* passed' real.log)" = 2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         continue-on-error: true
@@ -1308,7 +1320,7 @@ jobs:
     timeout-minutes: 25
     # #2657 M1, T037 (#2826 dropped the carry-over shards): one job, one matrix. `prod` is the production path (scripts/e2e/e2e-kind-prod.sh, rows
     # P1..P8); `local-a` to `local-d` the kind-mode local stack on the same chart (scripts/e2e/e2e-kind-local.sh, MICOLD_E2E_PART=a|b|c|d:
-    # a is S1..S4, L01..L09, L11..L14, L16, L17, L26, L27, B3; b is L25, L10, L15, L18; c is L20, L21 and d is L22..L24, BUG-2829); scripts/e2e/e2e-inventory.txt lists the rows of each and
+    # a is S1..S4, L01..L09, L11..L14, L16, L17, L26, L27, B3; b is L25, L30, L10, L15, L18; c is L20, L21 and d is L22..L24, BUG-2829); scripts/e2e/e2e-inventory.txt lists the rows of each and
     # scripts/tests/e2e-inventory.test.sh keeps the registry, the scripts, the matrix and the timeout together.
     strategy:
       fail-fast: false
@@ -1354,7 +1366,7 @@ jobs:
         env:
           MICOLD_NO_BUILD_LOCK: "1"
         run: scripts/e2e/e2e-kind-prod.sh
-      - name: Run the local stack end to end (part a rows S1..S4, L01..L09, L11..L14, L16, L17, L26, L27, B3, part b rows L25, L10, L15, L18, part c rows L20, L21, part d rows L22..L24)
+      - name: Run the local stack end to end (part a rows S1..S4, L01..L09, L11..L14, L16, L17, L26, L27, B3, part b rows L25, L30, L10, L15, L18, part c rows L20, L21, part d rows L22..L24)
         if: startsWith(matrix.shard, 'local-')
         env:
           MICOLD_NO_BUILD_LOCK: "1"

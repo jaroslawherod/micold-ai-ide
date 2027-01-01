@@ -13,7 +13,8 @@
 # A key is a hash of the job's inputs: every tracked file of HEAD except those that cannot change the
 # job's result (`included`), what the plan selects for the job, and, for `test`, `client`, `shell`
 # and `kube-chart` on a pull request, the diff of those files against the base (diff coverage, no-new-images and
-# chart-local.test.sh read it).
+# chart-local.test.sh read it). A push also takes a pull request's pass whose diff was the pushed commit's
+# against its parent.
 #
 # A result is reused only on a pull request, a merge group or a push to main without a full-CI label,
 # whose change leaves .github/ and scripts/ci/ alone, and only from a ci.yml run of this repository that concluded
@@ -52,17 +53,26 @@ lines "$work/tree.z" "$work/tree" || doubt "a path with a newline"
 [ -s "$work/tree" ] || doubt "empty tree"
 cut -f2- "$work/tree" >"$work/paths"
 
-# The diff of a pull request as "path<TAB>modes and blobs" lines.
+# diff_lines <base> <out>: the diff of HEAD against <base> as "path<TAB>modes and blobs" lines.
+diff_lines() {
+  git diff --raw --no-renames --abbrev=40 -z "$1...HEAD" >"$work/diff.z" 2>/dev/null \
+    && lines "$work/diff.z" "$work/diff.lines" \
+    && paste - - <"$work/diff.lines" | awk -F'\t' '{ print $2 "\t" $1 }' >"$2"
+}
+# The diff a pull request's keys hash. A push has none, so it also hashes its commit's diff against
+# the parent, to find the pass of the pull request that diffed the same (#3476).
 diff_of="none"
 : >"$work/diff"
+: >"$work/diff.parent"
 if [ "${EVENT:-}" = pull_request ]; then
   diff_of="pull_request"
-  git diff --raw --no-renames --abbrev=40 -z "${BASE:-}...HEAD" >"$work/diff.z" 2>/dev/null || doubt "cannot read the diff"
-  lines "$work/diff.z" "$work/diff.lines" || doubt "a path with a newline"
-  paste - - <"$work/diff.lines" | awk -F'\t' '{ print $2 "\t" $1 }' >"$work/diff" || doubt "cannot read the diff"
+  diff_lines "${BASE:-}" "$work/diff" || doubt "cannot read the diff"
   [ -s "$work/diff" ] || doubt "empty diff"
-  cut -f1 "$work/diff" >>"$work/paths"
+elif [ "${EVENT:-}" = push ]; then
+  # No parent, or it cannot be read: only this second look-up is lost.
+  diff_lines 'HEAD^' "$work/diff.parent" || : >"$work/diff.parent"
 fi
+cut -f1 "$work/diff" "$work/diff.parent" >>"$work/paths"
 
 sort -u "$work/paths" | tr '\n' '\0' \
   | git check-attr --stdin -z micold-docs micold-rust micold-client >"$work/attrs.z" 2>/dev/null \
@@ -94,20 +104,32 @@ included() {
 for class in all rust browser other; do
   { included "$class" "$work/tree" 2 >"$work/inputs.$class" \
     && { echo "diff $diff_of"; included "$class" "$work/diff" 1; } >"$work/changes.$class"; } || doubt "cannot list the inputs"
+  if [ -s "$work/diff.parent" ]; then
+    { echo "diff pull_request"; included "$class" "$work/diff.parent" 1; } >"$work/parent.$class" || doubt "cannot list the inputs"
+  fi
   sha256sum <"$work/inputs.$class" | cut -d' ' -f1 >"$work/hash.$class"
 done
 
 # --- the jobs -----------------------------------------------------------------------------------
 
 keys='{}'
-declare -A key_of=()
-# key <name> <class> <selection> [diff]: `diff` for a job with a step that reads the pull request's diff.
-key() {
+declare -A key_of=() pr_key_of=()
+# hash_of <name> <class> <selection> [<diff file>]: prints the key.
+hash_of() {
   local h
-  h="$({ printf 'v1\n%s\n%s\n%s\n' "$1" "$3" "$(cat "$work/hash.$2")"; [ "${4:-}" != diff ] || cat "$work/changes.$2"; } | sha256sum | cut -d' ' -f1)"
-  [ "${#h}" -eq 64 ] || doubt "cannot hash"
-  key_of[$1]="$1-$h"
-  keys="$(jq -c --arg n "$1" --arg k "$1-$h" '.[$n] = $k' <<<"$keys")" || doubt "cannot list the keys"
+  h="$({ printf 'v1\n%s\n%s\n%s\n' "$1" "$3" "$(cat "$work/hash.$2")"; [ -z "${4:-}" ] || cat "$4"; } | sha256sum | cut -d' ' -f1)"
+  [ "${#h}" -eq 64 ] && echo "$1-$h"
+}
+# key <name> <class> <selection> [diff]: `diff` for a job with a step that reads the pull request's diff.
+# On a push such a job has a second key, looked up and never recorded: the pull request's.
+key() {
+  local changes=""
+  [ "${4:-}" != diff ] || changes="$work/changes.$2"
+  key_of[$1]="$(hash_of "$1" "$2" "$3" "$changes")" || doubt "cannot hash"
+  if [ "${4:-}" = diff ] && [ -e "$work/parent.$2" ]; then
+    pr_key_of[$1]="$(hash_of "$1" "$2" "$3" "$work/parent.$2")" || doubt "cannot hash"
+  fi
+  keys="$(jq -c --arg n "$1" --arg k "${key_of[$1]}" '.[$n] = $k' <<<"$keys")" || doubt "cannot list the keys"
 }
 
 cargo="$(sel cargo-args)" || doubt "no crate selection"
@@ -150,12 +172,18 @@ cutoff="$(jq -rn --argjson t "$((now - MAX_AGE_DAYS * 86400))" '$t | todate')" |
 
 reused_runs='{}'
 declare -A url_of=() run_url=()
-# passed <name>: exit 0 when a run this may rely on recorded the name's key.
+# passed <name>: exit 0 when a run this may rely on recorded one of the name's keys.
 passed() {
-  local ids id url
+  local k
   [ -n "${key_of[$1]:-}" ] || return 1
-  ids="$(gh api "repos/$REPO/actions/artifacts?name=ok-${key_of[$1]}&per_page=30" 2>/dev/null \
-    | jq -r --argjson repo "$REPO_ID" --argjson run "$RUN_ID" --arg name "ok-${key_of[$1]}" --arg cutoff "$cutoff" '
+  for k in "${key_of[$1]}" ${pr_key_of[$1]:-}; do recorded "$1" "$k" && return 0; done
+  return 1
+}
+# recorded <name> <key>
+recorded() {
+  local ids id url
+  ids="$(gh api "repos/$REPO/actions/artifacts?name=ok-$2&per_page=30" 2>/dev/null \
+    | jq -r --argjson repo "$REPO_ID" --argjson run "$RUN_ID" --arg name "ok-$2" --arg cutoff "$cutoff" '
       .artifacts[] | select(.name == $name and .expired == false and .created_at > $cutoff
         and .workflow_run.id != $run and .workflow_run.repository_id == $repo
         and .workflow_run.head_repository_id == $repo) | .workflow_run.id')" || return 1

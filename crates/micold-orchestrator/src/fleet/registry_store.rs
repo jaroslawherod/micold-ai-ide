@@ -1,8 +1,9 @@
 //! `RegistryStore` over the SQL database (#1948): `load` returns every tenant's records ordered by
-//! `(tenant_id, id)`, `save` replaces the whole set in one transaction, `upsert` and `remove` are
-//! one statement each so two writers never lose each other's record.
+//! `(tenant_id, id)`, `save` replaces the whole set in one transaction and writes only the rows
+//! that differ (#3511), `upsert` and `remove` are one statement each so two writers never lose each
+//! other's record.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use micold_core::access::auth::UserId;
@@ -22,6 +23,9 @@ const UPSERT: &str = "INSERT INTO daemons \
     health = excluded.health, last_seen = excluded.last_seen, \
     owner_user_id = CASE WHEN excluded.owner_user_id = 'unowned' THEN daemons.owner_user_id \
     ELSE excluded.owner_user_id END";
+
+const SELECT: &str = "SELECT tenant_id, id, kind, name, protocol_version, capabilities, health, \
+    last_seen, owner_user_id FROM daemons ORDER BY tenant_id, id";
 
 /// The tables whose rows carry an owner; `reassign_unowned` moves them together.
 const OWNED_TABLES: [&str; 3] = ["daemons", "projects", "sessions"];
@@ -101,16 +105,21 @@ fn record_of(row: &AnyRow) -> Result<DaemonRecord, String> {
     Ok(record)
 }
 
+/// Whether upserting `record` would leave the row that reads as `stored` as it is: every column
+/// [`UPSERT`] sets is equal, and an `unowned` record keeps the stored owner.
+fn is_stored(record: &DaemonRecord, stored: &DaemonRecord) -> bool {
+    record.kind == stored.kind
+        && record.name == stored.name
+        && record.protocol_version == stored.protocol_version
+        && record.capabilities == stored.capabilities
+        && record.health == stored.health
+        && record.last_seen == stored.last_seen
+        && (record.owner == OwnerId::Unowned || record.owner == stored.owner)
+}
+
 impl RegistryStore for SqlRegistryStore {
     fn load(&self) -> Result<Vec<DaemonRecord>, StoreError> {
-        let rows = self.run(async {
-            sqlx::query(
-                "SELECT tenant_id, id, kind, name, protocol_version, capabilities, health, \
-                 last_seen, owner_user_id FROM daemons ORDER BY tenant_id, id",
-            )
-            .fetch_all(self.db.pool())
-            .await
-        })?;
+        let rows = self.run(async { sqlx::query(SELECT).fetch_all(self.db.pool()).await })?;
         rows.iter()
             .map(|row| {
                 record_of(row).map_err(|reason| StoreError::Corrupt {
@@ -124,26 +133,30 @@ impl RegistryStore for SqlRegistryStore {
     fn save(&self, records: &[DaemonRecord]) -> Result<(), StoreError> {
         self.run(async {
             let mut tx = self.db.begin_write().await?;
-            for record in records {
-                upsert_row(&mut tx, record).await?;
-            }
-            let keep: HashSet<(&str, &str)> = records
-                .iter()
-                .map(|r| (r.tenant.as_str(), r.id.as_str()))
-                .collect();
-            let existing = sqlx::query("SELECT tenant_id, id FROM daemons")
-                .fetch_all(&mut *tx)
-                .await?;
-            for row in existing {
+            // The stored rows by key; a row that cannot be read back is written again.
+            let mut stored = HashMap::new();
+            for row in sqlx::query(SELECT).fetch_all(&mut *tx).await? {
                 let tenant: String = row.try_get("tenant_id")?;
                 let id: String = row.try_get("id")?;
-                if !keep.contains(&(tenant.as_str(), id.as_str())) {
-                    sqlx::query("DELETE FROM daemons WHERE tenant_id = $1 AND id = $2")
-                        .bind(tenant)
-                        .bind(id)
-                        .execute(&mut *tx)
-                        .await?;
+                stored.insert((tenant, id), record_of(&row).ok());
+            }
+            for record in records {
+                let key = (
+                    record.tenant.as_str().to_owned(),
+                    record.id.as_str().to_owned(),
+                );
+                let kept = stored.remove(&key).flatten();
+                if !kept.is_some_and(|kept| is_stored(record, &kept)) {
+                    upsert_row(&mut tx, record).await?;
                 }
+            }
+            // What is left is listed no more.
+            for (tenant, id) in stored.into_keys() {
+                sqlx::query("DELETE FROM daemons WHERE tenant_id = $1 AND id = $2")
+                    .bind(tenant)
+                    .bind(id)
+                    .execute(&mut *tx)
+                    .await?;
             }
             tx.commit().await
         })
