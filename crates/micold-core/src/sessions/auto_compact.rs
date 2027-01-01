@@ -19,6 +19,14 @@ pub const MIN_WINDOW_TOKENS: u64 = 100_000;
 /// tokens before the window is full, so near 147K.
 pub const COORDINATOR_WINDOW_TOKENS: u64 = 180_000;
 
+/// The window a percentage is taken of (#3250). Claude Code by itself compacts a 1M model against a
+/// window of 400K, but a percentage alone it takes of the model's whole window, so 70 percent would
+/// compact later than no setting. It caps this window at the model's own.
+pub const PCT_WINDOW_TOKENS: u64 = 400_000;
+
+const WINDOW_VAR: &str = "CLAUDE_CODE_AUTO_COMPACT_WINDOW";
+const PCT_VAR: &str = "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE";
+
 /// When a CLI compacts by itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Threshold {
@@ -30,8 +38,8 @@ pub enum Threshold {
 
 /// Every variable that says whether and when Claude Code compacts by itself.
 pub const COMPACTION_VARS: [&str; 4] = [
-    "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
-    "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
+    WINDOW_VAR,
+    PCT_VAR,
     "DISABLE_AUTO_COMPACT",
     "DISABLE_COMPACT",
 ];
@@ -126,21 +134,29 @@ impl AutoCompact {
                 Self::On {
                     threshold: Some(Threshold::Pct(p)),
                 },
-            ) => pair("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", p.to_string()),
+            ) => vec![
+                (PCT_VAR.to_owned(), p.to_string()),
+                (WINDOW_VAR.to_owned(), PCT_WINDOW_TOKENS.to_string()),
+            ],
             (
                 AiCli::ClaudeCode,
                 Self::On {
                     threshold: Some(Threshold::Tokens(n)),
                 },
-            ) => pair("CLAUDE_CODE_AUTO_COMPACT_WINDOW", n.to_string()),
+            ) => pair(WINDOW_VAR, n.to_string()),
             _ => Vec::new(),
         }
     }
 
     /// Add this setting's variables for `cli` to a launch `env`. A variable the launch already
-    /// sets stays: what a user wrote in `[[ai.cli]].env` is more specific.
+    /// sets stays: what a user wrote in `[[ai.cli]].env` is more specific. A percentage the launch
+    /// already sets gets no window from here either.
     pub fn apply(self, cli: AiCli, env: &mut Vec<(String, String)>) {
-        for (key, value) in self.env(cli) {
+        let mut ours = self.env(cli);
+        if env.iter().any(|(k, _)| k == PCT_VAR) {
+            ours.retain(|(k, _)| k != WINDOW_VAR);
+        }
+        for (key, value) in ours {
             if !env.iter().any(|(k, _)| *k == key) {
                 env.push((key, value));
             }
@@ -171,7 +187,7 @@ pub struct AutoCompactConfig {
     /// `default`, `on` or `off`.
     #[serde(default)]
     pub mode: Option<String>,
-    /// Percent of the context window, with `on`.
+    /// Percent of the context window, counted up to [`PCT_WINDOW_TOKENS`], with `on`.
     #[serde(default)]
     pub threshold_pct: Option<i64>,
 }
@@ -230,10 +246,11 @@ mod tests {
         let on = AutoCompact::parse(Some("on"), Some(70)).unwrap();
         assert_eq!(
             env(on, AiCli::ClaudeCode),
-            [(
-                "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE".to_owned(),
-                "70".to_owned()
-            )]
+            [
+                (PCT_VAR.to_owned(), "70".to_owned()),
+                // #3250: without it the percentage is of a 1M window.
+                (WINDOW_VAR.to_owned(), "400000".to_owned()),
+            ]
         );
         assert!(env(AutoCompact::On { threshold: None }, AiCli::ClaudeCode).is_empty());
     }
@@ -381,6 +398,21 @@ mod tests {
         let mut env = Vec::new();
         AutoCompact::Off.apply(AiCli::ClaudeCode, &mut env);
         assert_eq!(env.len(), 1);
+    }
+
+    /// #3250: a variable of the user's keeps its value, and their percentage stays alone.
+    #[test]
+    fn a_percentage_adds_no_window_beside_a_variable_of_the_users() {
+        let on = AutoCompact::parse(Some("on"), Some(70)).unwrap();
+        let pair = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+
+        let mut env = vec![pair(PCT_VAR, "60")];
+        on.apply(AiCli::ClaudeCode, &mut env);
+        assert_eq!(env, [pair(PCT_VAR, "60")]);
+
+        let mut env = vec![pair(WINDOW_VAR, "900000")];
+        on.apply(AiCli::ClaudeCode, &mut env);
+        assert_eq!(env, [pair(WINDOW_VAR, "900000"), pair(PCT_VAR, "70")]);
     }
 
     #[test]
