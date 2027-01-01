@@ -80,9 +80,9 @@ export function Stopping() {
 export function TurnControl({ turn, short, compact }: { turn: RunningTurn; short: boolean; compact: boolean }) {
   const t = useT();
   if (turn.stop === "overdue") return null;
-  if (turn.stopping) return short && compact ? <IconAction plain compact testID="turn-stop" icon="stop-circle-outline" label={t("turn.stopping")} disabled onPress={turn.stopTurn} /> : <Stopping />;
+  if (turn.stopping) return short && compact ? <IconAction compact testID="turn-stop" icon="stop-circle-outline" label={t("turn.stopping")} disabled onPress={turn.stopTurn} /> : <Stopping />;
   const props = { testID: "turn-stop", icon: "stop-circle-outline", label: t("turn.stop"), disabled: turn.disabled, onPress: turn.stopTurn };
-  return short ? <IconAction plain compact={compact} {...props} /> : <AppButton emphasis="tonal" {...props} />;
+  return short ? <IconAction compact={compact} {...props} /> : <AppButton emphasis="tonal" {...props} />;
 }
 
 /** Whether the turn has anything to say above the message box. */

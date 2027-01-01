@@ -38,7 +38,6 @@ function Suggestion({ view, row, may, onDone, onNotUseful }: { view: TokenUseVie
         may ? (
           <OverflowMenu
             compact
-            plain
             label={t("tokenUse.suggest.actions", { what })}
             testID={`token-use-suggestion-menu-${id}`}
             items={[

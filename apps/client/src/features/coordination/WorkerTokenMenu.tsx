@@ -25,7 +25,6 @@ export function WorkerTokenMenu({ worker: c, title, prefix }: WorkerTokenMenuPro
       label={t("board.actions", { title })}
       items={[{ id: `${prefix}-tokens-${c.unit}`, label: t("tokenUse.menu"), onPress: () => openTokenUse(use) }]}
       compact
-      plain
       testID={`${prefix}-menu-${c.unit}`}
     />
   );

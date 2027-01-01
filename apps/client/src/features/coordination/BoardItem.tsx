@@ -150,7 +150,7 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
             </AppText>
           )}
         </View>
-        {items.length > 0 ? <OverflowMenu label={t("board.actions", { title: task.title })} items={items} compact={!phone} plain testID={`task-menu-${id}`} /> : null}
+        {items.length > 0 ? <OverflowMenu label={t("board.actions", { title: task.title })} items={items} compact={!phone} testID={`task-menu-${id}`} /> : null}
       </View>
       {isEnded(task) ? (
         <AppText role="labelMedium" testID={`task-ending-${id}`}>
