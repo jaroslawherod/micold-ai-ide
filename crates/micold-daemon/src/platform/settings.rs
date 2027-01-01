@@ -241,7 +241,7 @@ mod retired_warning_tests {
             .with_writer(move || writer.clone())
             .with_ansi(false)
             .finish();
-        tracing::subscriber::with_default(subscriber, body);
+        crate::log_capture::with_default(subscriber, body);
         let bytes = cap.0.lock().unwrap().clone();
         String::from_utf8(bytes).unwrap()
     }

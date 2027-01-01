@@ -36,4 +36,5 @@
 - [The CI pipeline](development/ci-pipeline.md)
 - [Diff guardrails: coverage and mutants](development/diff-guardrails.md)
 - [End-to-end tests on kind](development/kube-e2e.md)
+- [A container engine in worker pods](development/worker-container-engine.md)
 - [The duplication budget](development/duplication.md)

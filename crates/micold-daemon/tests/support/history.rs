@@ -2,6 +2,10 @@
 //! catalog that holds given sessions, and reading a session's terminal history.
 #![allow(dead_code)]
 
+// Also what the tests of a binary that includes this file capture their own log lines with.
+#[path = "../../../micold-core/tests/support/log_capture.rs"]
+pub mod log_capture;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -342,7 +346,7 @@ pub fn logged_warnings<T>(f: impl FnOnce() -> T) -> (T, Vec<String>) {
         .with_ansi(false)
         .with_max_level(tracing::Level::WARN)
         .finish();
-    let result = tracing::subscriber::with_default(subscriber, f);
+    let result = log_capture::with_default(subscriber, f);
     let text = String::from_utf8(buffer.0.lock().unwrap().clone()).unwrap();
     (result, text.lines().map(str::to_string).collect())
 }

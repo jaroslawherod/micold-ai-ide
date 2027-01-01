@@ -137,7 +137,8 @@ jest="$(sel jest-args)" || doubt "no Jest selection"
 specs="$(sel e2e-specs)" || doubt "no spec selection"
 suites="$(sel shell-suites)" || doubt "no suite list"
 key lint rust "$cargo"
-key test rust "$cargo" diff
+# #3472: a run of some tests records no key a run of all of them would take for its own.
+key test rust "$cargo $(sel nextest-args) $(sel nextest-filter)" diff
 key test-extras rust "$cargo"
 key shell all "$suites" diff # a suite compares the chart with origin/main (chart-local.test.sh)
 key client other "$jest" diff

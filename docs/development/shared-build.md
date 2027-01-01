@@ -24,7 +24,8 @@ the process tree (`peak.py`, a scratch script):
 |---|---|---|---|---|
 | `mise run check` | 1879 MiB | 2026-12-11 | 6 GiB cgroup, 20 threads | `python3 peak.py mise run check` |
 | `mise run test-core` | 3317 MiB | 2026-12-11 | 6 GiB cgroup, 20 threads | `python3 peak.py mise run test-core` |
-| `cargo test -p micold-core <name>`, cold, 4 jobs | 5285 MiB | 2026-12-31 | 8 GiB cgroup, 1 CPU | `python3 peak.py scripts/dev/build-lock.sh cargo test -p micold-core <name>` |
+| `cargo test -p micold-core <name>`, cold, 4 jobs, before #3402 | 4957 MiB | 2027-01-01 | 8 GiB cgroup, 2 CPUs, rustc 1.101 | `python3 peak.py scripts/dev/build-lock.sh cargo test -p micold-core <name>` |
+| `cargo test -p micold-core <name>`, cold, 4 jobs | 4192 MiB | 2027-01-01 | 8 GiB cgroup, 2 CPUs, rustc 1.101 | `python3 peak.py scripts/dev/build-lock.sh cargo test -p micold-core <name>` |
 | `mise run gate` | 5200 MiB (lower bound) | 2026-12-11 | 6 GiB cgroup, 20 threads | `python3 peak.py mise run gate` |
 
 The linker peak is small, so `rust-lld` is kept.
@@ -32,10 +33,17 @@ The debuginfo level stays `line-tables-only` (linker peak 522 MiB).
 
 ## The smallest limit that can build a test
 
-`micold-core` is one crate, so its size sets a floor that the job count cannot lower (measured 2026-12-31, one
-job): its library alone peaks at 3.1 GiB of `rustc` memory, its unit-test binary at 4.1 GiB, `cargo check` of it
-at 2.2 GiB. In a cgroup limited to less than 6144 MiB the wrapper therefore refuses `cargo build`, `test`,
-`nextest`, `run` and `bench` instead of letting the OOM killer end them (#3361). There:
+`micold-core` is one crate, so its size sets a floor that the job count cannot lower (measured 2027-01-01,
+cold): its unit-test binary peaks at 4.1 GiB of `rustc` memory, its library at 3.1 GiB, `cargo check` of it at
+2.8 GiB with all targets. A named test peaks at 4192 MiB with 4 jobs and 3796 MiB with one; `--test main <name>`,
+which does not build the unit tests, at 3234 MiB. In a cgroup limited to less than 5120 MiB the wrapper therefore
+refuses `cargo build`, `test`, `nextest`, `run` and `bench` instead of letting the OOM killer end them (#3361).
+
+The crate is not optimised in dev and test builds: `opt-level = 1` on it cost 765 MiB of that peak (4957 MiB
+before #3402, when the compile also took four times as long). `scripts/tests/core-test-memory.test.sh` fails if
+it comes back; optimise a dependency that does the hot work instead, as `sha2` is for the saved history.
+
+Under the floor:
 
 - push and let CI run the tests;
 - from 3072 MiB on, `mise run check` finds compile errors locally; below that, run only `cargo fmt --check`;
@@ -70,4 +78,4 @@ Delegate=yes
 ```
 
 To bound builds on their own, run the daemon in one child cgroup and the build in a sibling with `memory.max`
-set to the unit's limit minus 1536 MiB; under 6144 MiB the wrapper refuses to build tests there (see above).
+set to the unit's limit minus 1536 MiB; under 5120 MiB the wrapper refuses to build tests there (see above).

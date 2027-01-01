@@ -1,3 +1,5 @@
+//! ci-reads: no test files
+//!
 //! A start of a task reads its project's flow from GitHub, checks it with the framework itself and fixes
 //! it for the task (#3060 US4, US7: T037, T038, T039, T039a), over a real orchestrator, a played listener
 //! and real daemons, and the store on both of its dialects.

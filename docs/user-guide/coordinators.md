@@ -68,7 +68,7 @@ A green pull request waits in **Review and ship**. In the card's **⋮** menu on
 - **Ask for changes**: write a note; the task goes back to **Implement**.
 - **Reject**: closes the pull request; end the task or put it back in **To do**.
 
-A project (**Settings › Projects**) or a coordinator (**⋮ → Coordinator settings**) can be set to merge
+A project (**Settings › Projects**) or a coordinator (**⋮ → This coordinator's settings**) can be set to merge
 without approval. The coordinator's **Approval before a merge** goes first; on **Default** each project's setting
 holds, and where nobody set one, approval is required. The view and the board say where the value comes from.
 
@@ -97,12 +97,16 @@ through Handoff too.
 
 | What | Where |
 |---|---|
-| Approval before a merge, for one coordinator | **⋮ → Coordinator settings**; per task, **Settings** on its card |
-| Model and effort of this coordinator and its new workers | **⋮ → Edit projects and models**; the workers' two also in **Coordinator settings** |
-| Default models for all | **Settings › Coordinators** |
-| Fix failed checks and conflicts without asking | **⋮ → Coordinator settings**; per task, **Settings** on its card |
+| Approval before a merge, for one coordinator | **⋮ → This coordinator's settings**; per task, **Settings** on its card |
+| Model and effort of this coordinator and its new workers | **⋮ → This coordinator's settings** |
+| Which projects this coordinator has | **⋮ → Edit projects** |
+| Global default models | **Settings › All coordinators** |
+| Fix failed checks and conflicts without asking | **⋮ → This coordinator's settings**; per task, **Settings** on its card |
 | Memory, CPU, start-up script, extra instructions of a project's workers | Ask the coordinator, or see **Worker settings** in the project's settings, where you can **Revert** a change |
 | Board limits, and a project's approval | **Settings › Projects** |
+
+Under a value the app says where it comes from: **Global default**, **Inherited** from a project or a coordinator,
+or **Overridden** here. An override that has an editable default links to it.
 
 ## A worker that waits for room
 
@@ -132,5 +136,5 @@ more worker.
 The coordinator writes notes and decisions, and reads them again after a restart. Read or edit them under
 **⋮ → Memory and decisions**.
 
-**⋮ → Remove** stops the coordinator and deletes it. It first names any unsaved work that would be lost.
-**⋮ → Token use** shows what it cost.
+**⋮ → Remove coordinator** stops the coordinator and deletes it. It first names any unsaved work that would be lost.
+**⋮ → Coordinator token use** shows what it cost, over all its sessions. **Session token use** is the open session alone.

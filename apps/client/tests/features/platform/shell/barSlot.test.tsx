@@ -21,6 +21,11 @@ function Reader() {
   );
 }
 
+/** The menu's ids, with `|` where a line stands above an item. */
+function Grouped() {
+  return <Text testID="grouped">{useBar().menu.map((m) => `${m.divider ? "|" : ""}${m.id}`).join(",")}</Text>;
+}
+
 const item = (id: string) => ({ id, label: id, onPress: () => {} });
 const identity = (title: string) => ({ title, titleTestID: "t" });
 const text = (id: string) => screen.getByTestId(id);
@@ -38,6 +43,20 @@ describe("bar slot", () => {
     expect(text("title")).toHaveTextContent("screen");
     expect(text("details")).toHaveTextContent("csr");
     expect(text("menu")).toHaveTextContent("end,remove");
+  });
+
+  it.each([
+    ["sets the screen's menu apart from the session's before it", ["end"], "end,|remove,edit"],
+    ["draws no line above a menu that stands alone", [], "remove,edit"],
+  ])("%s", async (_, session, drawn) => {
+    await render(
+      <BarProvider>
+        <Publisher source="session" part={{ menu: session.map(item) }} />
+        <Publisher source="screen" part={{ menu: ["remove", "edit"].map(item) }} />
+        <Grouped />
+      </BarProvider>,
+    );
+    expect(text("grouped").props.children).toBe(drawn);
   });
 
   it("leaves nothing of a publisher that unmounts, and does not render the publisher again", async () => {

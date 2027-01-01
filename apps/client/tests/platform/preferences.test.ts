@@ -3,6 +3,7 @@
 import {
   DRAWER_COLLAPSED_KEY,
   DRAWER_WIDTH_KEY,
+  SIDE_WIDTH_KEY,
   THEME_KEY,
   createPreferencesStore,
 } from "../../src/platform/preferences";
@@ -93,5 +94,26 @@ describe("the side column's choices", () => {
     store.getState().setWideSideShown(true);
     expect(data).toMatchObject({ "micold.desk.sideHidden": "true", "micold.desk.wideSideShown": "true" });
     expect(createPreferencesStore({ storage }).getState()).toMatchObject({ sideHidden: true, wideSideShown: true });
+  });
+});
+
+describe("the side column's width", () => {
+  it.each([
+    [undefined, 340],
+    ["500", 500],
+    ["100", 280],
+    ["9999", 720],
+    ["400.6", 401],
+    ["wide", 340],
+    ["", 340],
+  ])("reads %p as %p", (stored, width) => {
+    expect(load(stored === undefined ? {} : { [SIDE_WIDTH_KEY]: stored }).sideWidth).toBe(width);
+  });
+
+  it("is clamped, written and read again", () => {
+    const { data, storage } = fakeStorage();
+    createPreferencesStore({ storage }).getState().setSideWidth(1000);
+    expect(data).toEqual({ "micold.desk.sideWidth": "720" });
+    expect(createPreferencesStore({ storage }).getState().sideWidth).toBe(720);
   });
 });

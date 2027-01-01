@@ -40,6 +40,12 @@ files = [
 ]
 
 [[own-step]]
+why = "Files a met flake through this repository's ci-triage.sh, flake-report.sh and ci/flakes.yaml (#2742)."
+files = [
+    ".claude/skills/speckit-autopilot/tasks/report-flake.md",
+]
+
+[[own-step]]
 why = "Also a script of this repository's CI (scripts/ci/diff-coverage.py)."
 files = [
     "scripts/autopilot/lcov_diff.py",

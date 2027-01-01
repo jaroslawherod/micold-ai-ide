@@ -1,3 +1,5 @@
+//! ci-reads: no test files
+//!
 //! Durable coordinator messages in the store (#2778 M3, T037): migration 0023 on both dialects, the
 //! conditional first-answer update, replay and `request_mismatch`, and rows that survive a reopen.
 
