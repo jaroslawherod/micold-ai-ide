@@ -64,7 +64,7 @@ run() {
     failures=$((failures + 1))
     return
   fi
-  if [ "$want_out" != "-" ] && ! printf '%s' "$out" | grep -qF -- "$want_out"; then
+  if [ "$want_out" != "-" ] && ! grep -qF -- "$want_out" <<<"$out"; then
     printf 'FAIL  %-56s want output ~ %s\n' "$name" "$want_out"
     printf '%s\n' "$out" | sed 's/^/        | /' | head -8
     failures=$((failures + 1))

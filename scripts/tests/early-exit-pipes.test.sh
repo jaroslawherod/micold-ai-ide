@@ -73,4 +73,14 @@ found="$(scan)"
 [ -z "$found" ] || printf '%s\n' "$found" >&2
 check "no end-to-end or CI script pipes into a reader that leaves early" [ -z "$found" ]
 
+# bash writes a builtin's output a line at a time, so a reader that left at an early line breaks the pipe even for a
+# few lines: the test suites and autopilot scripts feed `grep -q` a here-string.
+printed() {
+  git -C "$ROOT" grep -nE '(^|[^[:alnum:]_])(printf|echo) [^|]*\|[[:space:]]*grep[[:space:]]+(-[A-Za-z]+[[:space:]]+)*(-[A-Za-z]*q|--quiet)' \
+    -- scripts/tests scripts/autopilot ':!scripts/tests/early-exit-pipes.test.sh'
+}
+found="$(printed)"
+[ -z "$found" ] || printf '%s\n' "$found" >&2
+check "no test or autopilot script prints into a grep that leaves early" [ -z "$found" ]
+
 [ "$failures" -eq 0 ] || { echo "$failures failed" >&2; exit 1; }
