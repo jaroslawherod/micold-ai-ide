@@ -22,7 +22,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 
 cell() { tr '\n' ' ' <<<"$1" | sed 's/|/\\|/g; s/  */ /g; s/^ //; s/ $//'; }
 field() {  # field <text> <name>: the first line of "- **<name>**: ..."
-  sed -n "s/^- \*\*$2\*\*:[ ]*//p" <<<"$1" | head -1
+  sed -n "s/^- \*\*$2\*\*:[ ]*//p" <<<"$1" | sed -n 1p
 }
 
 esc="$(ledger_note "$ledger" escalation | grep -vE '^[[:space:]]*(```.*)?$')"

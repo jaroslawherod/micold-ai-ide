@@ -78,7 +78,7 @@ describe("Settings page", () => {
     expect(screen.getByTestId("settings-page")).toBeOnTheScreen();
     expect(SETTINGS_SECTIONS).toEqual(["account", "appearance", "projects", "coordinators", "integrations", "tokens", "users"]);
     const names = SETTINGS_SECTIONS.map((id) => screen.getByTestId(`settings-section-${id}`).props.accessibilityLabel);
-    expect(names).toEqual(["Account", "Appearance", "Projects", "Coordinators", "Integrations", "Tokens", "Users"]);
+    expect(names).toEqual(["Account", "Appearance", "Projects", "All coordinators", "Integrations", "Tokens", "Users"]);
     expect(selected()).toEqual(["Appearance"]);
     for (const [i, id] of SETTINGS_SECTIONS.entries()) {
       await pick(id);

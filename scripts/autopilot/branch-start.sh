@@ -17,7 +17,7 @@ branch="$(git branch --show-current)"
 [ -n "$branch" ] || { echo "DETACHED: HEAD is not on a branch"; exit 1; }
 if [ -n "$(git status --porcelain)" ]; then
   echo "DIRTY: commit or discard these first:"
-  git status --porcelain | head -20
+  git status --porcelain | sed -n 1,20p
   exit 1
 fi
 if [ -n "${1:-}" ]; then

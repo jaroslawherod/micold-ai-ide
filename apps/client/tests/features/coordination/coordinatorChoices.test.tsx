@@ -56,24 +56,27 @@ const edit = async () => {
 const save = () => press("new-coordinator-submit");
 
 describe("a coordinator's choices on the desk", () => {
-  it.each([1440, 700, 390])("at %i shows them, and a change of the workers' default is sent alone and shown", async (width) => {
+  it.each([1440, 700, 390])("at %i shows them, and a change of the workers' default is made in the settings view", async (width) => {
     const { mock, id } = await desk(width, { view: "settings" });
     await press("bar-details");
     expect(own()).toHaveTextContent("Coordinator: model Opus, effort High");
     workers("Default", "Default");
 
-    const projects = jest.spyOn(mock.api.orchestrator, "setCoordinatorProjects");
     const choices = jest.spyOn(mock.api.orchestrator, "setCoordinatorChoices");
+    await press("coordinator-settings-worker-model");
+    await press("coordinator-settings-worker-model-sonnet");
+    expect(choices).toHaveBeenCalledWith(id, { model: "opus", effort: "high", worker_model: "sonnet", worker_effort: null });
+    await waitFor(() => workers("Sonnet", "Default"));
+  });
+
+  it("edits the projects alone: no model is set in two places", async () => {
+    await desk(1440);
     await press("desk-menu");
-    expect(screen.getByText("Edit projects and models")).toBeTruthy();
+    expect(screen.getByText("Edit projects")).toBeTruthy();
     await press("desk-menu");
     await edit();
-    await press("coordinator-worker-choices-model");
-    await press("coordinator-worker-choices-model-sonnet");
-    await save();
-    expect(choices).toHaveBeenCalledWith(id, { model: "opus", effort: "high", worker_model: "sonnet" });
-    expect(projects).not.toHaveBeenCalled();
-    await waitFor(() => workers("Sonnet", "Default"));
+    expect(screen.queryByTestId("coordinator-own-choices-model")).toBeNull();
+    expect(screen.queryByTestId("coordinator-worker-choices-model")).toBeNull();
   });
 
   it.each([390, 700])("at %i, keeps them in the details panel also while a question waits", async (width) => {
@@ -92,22 +95,17 @@ describe("a coordinator's choices on the desk", () => {
     expect(own()).toHaveTextContent("Coordinator: model Haiku, effort Low");
   });
 
-  it("keeps the pickers off while the change is being saved, each named by its whole label", async () => {
-    const { mock } = await desk(1440);
+  it("keeps the pickers of both cards off while a change is being saved", async () => {
+    const { mock } = await desk(1440, { view: "settings" });
     let saved: () => void = () => undefined;
     jest.spyOn(mock.api.orchestrator, "setCoordinatorChoices").mockImplementation(() => new Promise((done) => (saved = () => done(undefined as never))));
-    await edit();
-    const pickers = ["coordinator-own-choices-model", "coordinator-own-choices-effort", "coordinator-worker-choices-model", "coordinator-worker-choices-effort"];
+    const pickers = ["coordinator-settings-own-model", "coordinator-settings-own-effort", "coordinator-settings-worker-model", "coordinator-settings-worker-effort"];
     for (const id of pickers) expect(screen.getByTestId(id)).toBeEnabled();
-    expect(screen.getByTestId("coordinator-worker-choices-effort")).toHaveAccessibleName("Effort: Default");
-    await press("coordinator-worker-choices-model");
-    await press("coordinator-worker-choices-model-sonnet");
-    await save();
+    await press("coordinator-settings-worker-model");
+    await press("coordinator-settings-worker-model-sonnet");
     for (const id of pickers) expect(screen.getByTestId(id)).toBeDisabled();
-    await press("coordinator-worker-choices-effort");
-    expect(screen.queryByTestId("coordinator-worker-choices-effort-low")).toBeNull();
     await act(async () => saved());
-    await waitFor(() => expect(screen.queryByTestId("new-coordinator-dialog")).toBeNull());
+    for (const id of pickers) expect(screen.getByTestId(id)).toBeEnabled();
   });
 
   it("refuses an emptied selection, and sends the projects alone when only they changed", async () => {

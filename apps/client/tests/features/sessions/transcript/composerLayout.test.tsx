@@ -139,7 +139,7 @@ describe("composer layout", () => {
     const notes = within(screen.getByTestId("composer-notes"));
     const order = notes.getAllByTestId(/^(composer-failed|mode-auto-unavailable|command-palette|composer-hint)$/).map((n) => n.props.testID);
     expect(order).toEqual(["composer-failed", "mode-auto-unavailable", "command-palette", "composer-hint"]);
-    expect(notes.getByTestId("composer-failed").props.accessibilityRole).toBe("alert");
+    expect(within(notes.getByTestId("composer-failed")).getByRole("alert")).toBeTruthy();
     expect(notes.getByTestId("composer-failed")).toHaveTextContent(/The prompt was not sent\..+/);
     const ids = screen.getAllByTestId(/^composer-(notes|box)$/).map((n) => n.props.testID);
     expect(ids).toEqual(["composer-notes", "composer-box"]);

@@ -1,3 +1,5 @@
+//! ci-reads: no test files
+//!
 //! #2778 M1 (T011): the web client's coordinator list and a project's repositories over
 //! `/api/ws`. No answer names a daemon (FR-007); each repository refusal is typed and changes
 //! nothing; a viewer reads and is forbidden every change; no link message carries the new writes.

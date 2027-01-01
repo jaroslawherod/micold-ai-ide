@@ -814,10 +814,7 @@ async fn a_forgotten_daemon_is_logged() {
         .with_ansi(false)
         .with_writer(move || writer.clone())
         .finish();
-    // While one subscriber is all there is, a log line that another test's thread reaches first is
-    // turned off for everyone. A second one makes `tracing` ask both.
-    let _second = tracing::Dispatch::new(tracing_subscriber::registry());
-    let _guard = tracing::subscriber::set_default(subscriber);
+    let _guard = crate::history::log_capture::set_default(subscriber);
     let last_seen = START - STALE_SECS;
     let rig = Rig::with(Given {
         records: vec![offline("old", last_seen)],

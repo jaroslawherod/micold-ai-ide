@@ -67,7 +67,7 @@ case "$tool \$*" in
   "docker run"*) [ -z "\${STUB_RM_FAIL:-}" ] || [ -n "\${STUB_KEEP:-}" ] || unlink "\$STUB_RM_FAIL" ;;
   # The daemon data directories as they are when kind is called (#2317 FR-004).
   "kind create cluster"*) cp "\${@: -1}" "\$STUB_LOG.kind-config"
-    d="\$(sed -n 's/^.*hostPath: //p' "\${@: -1}" | head -1)"; stat -c '%n %a' "\$d"/daemon-* >"\$STUB_LOG.daemon-dirs" 2>&1 ;;
+    d="\$(sed -n 's/^.*hostPath: //p' "\${@: -1}" | sed -n 1p)"; stat -c '%n %a' "\$d"/daemon-* >"\$STUB_LOG.daemon-dirs" 2>&1 ;;
   *"crictl images") printf 'docker.io/library/micold-orchestrator  local  1  1MB\ndocker.io/library/micold-web  local  2  1MB\n'
     [ -n "\${STUB_NO_DAEMON_IMAGE:-}" ] || echo 'docker.io/library/micold-daemon  local  3  1MB'
     [ -z "\${STUB_MANY_IMAGES:-}" ] || seq -f 'registry.k8s.io/filler-%g  v1  4  1MB' 5000 ;;
@@ -202,12 +202,12 @@ grep -qF "hostPath: $data" "$c" && grep -qF "containerPath: /var/micold-local" "
 all "the listener's claims go to <data>/instance-pvc through a link in the node, made before the chart (BUG-2829)" \
   '[ "$(stat -c %a "$data/instance-pvc")" = 777 ]' \
   'has "$l" "ln -sfnT /var/micold-local/instance-pvc /var/local-path-provisioner/micold"' \
-  '[ "$(grep -n "ln -sfnT" "$l" | head -1 | cut -d: -f1)" -lt "$(grep -n "^helmfile .*tier=app" "$l" | head -1 | cut -d: -f1)" ]'
+  '[ "$(grep -n "ln -sfnT" "$l" | sed -n 1p | cut -d: -f1)" -lt "$(grep -n "^helmfile .*tier=app" "$l" | sed -n 1p | cut -d: -f1)" ]'
 # CloudNativePG (FR-019) before the release, both through the helmfile and nothing beside it.
 all "the operator and the fakes are installed before the release, all by the helmfile (#2913)" \
   'has "$l" "$HELMFILE -l tier!=app --state-values-set secretsDir=$data/secrets"' \
-  '[ "$(grep -n "tier!=app" "$l" | head -1 | cut -d: -f1)" -lt "$(grep -n "tier=app" "$l" | head -1 | cut -d: -f1)" ]' \
-  '! grep -E "^helm |^kubectl .* apply " "$l" | grep -vqE "^helm (get values|test) "'
+  '[ "$(grep -n "tier!=app" "$l" | sed -n 1p | cut -d: -f1)" -lt "$(grep -n "tier=app" "$l" | sed -n 1p | cut -d: -f1)" ]' \
+  '! grep -vqE "^helm (get values|test) " < <(grep -E "^helm |^kubectl .* apply " "$l")'
 # Install, one step on a new cluster with no dump, the values sources of FR-002.
 [ "$(grep -c '^helmfile .*tier=app' "$l")" = 1 ] && pass "a new cluster installs in one step" || fail "installs: $(grep helmfile "$l")"
 all "the release is told where the generated Secrets are and nothing it was not asked for" \
@@ -252,7 +252,7 @@ run_stack "$tmp/reuse" STUB_CLUSTERS=micold-local MICOLD_LOCAL_KEEP=0 STUB_MOUNT
 l="$tmp/reuse"
 all "a rerun keeps the CA and the link certificate" '[ "$(cat "$data/secrets/ca.crt")" = "$ca1" ]' '[ "$(cat "$data/secrets/link.crt")" = "$link1" ]'
 all "a reuse starts an orchestrator and a listener that a killed down left stopped, before it waits for them (BUG-2829)" \
-  '[ "$(grep -nF "scale deployment/micold-orchestrator deployment/micold-listener --replicas=1" "$l" | head -1 | cut -d: -f1)" -lt "$(grep -nF "rollout status deployment/micold-orchestrator" "$l" | head -1 | cut -d: -f1)" ]'
+  '[ "$(grep -nF "scale deployment/micold-orchestrator deployment/micold-listener --replicas=1" "$l" | sed -n 1p | cut -d: -f1)" -lt "$(grep -nF "rollout status deployment/micold-orchestrator" "$l" | sed -n 1p | cut -d: -f1)" ]'
 has "$l" "kind create cluster" && fail "reuse created a cluster" || pass "reuse skips kind create"
 grep -qF "local-stack: reusing cluster micold-local" "$l.out" && pass "reuse says so" || fail "no reuse line"
 [ "$(grep -c '^docker build' "$l")" = 3 ] && [ "$(grep -c '^kind load image-archive' "$l")" = 3 ] && pass "reuse rebuilds and reloads all three images" || fail "reuse build/load: $(cat "$l")"
@@ -262,7 +262,7 @@ has "$l" "kind delete cluster" && fail "MICOLD_LOCAL_KEEP=0 deleted the cluster"
 has "$l" "pg_restore" && fail "a reuse restored a dump" || pass "a reuse never restores"
 
 # #3161: the daemon image reaches the node only once the new orchestrator runs.
-at() { grep -nE -- "$2" "$1" | head -1 | cut -d: -f1; }
+at() { grep -nE -- "$2" "$1" | sed -n 1p | cut -d: -f1; }
 all "a reuse loads the daemon image after the upgrade and the orchestrator's restart, then restarts the rest (#3161)" \
   '[ "$(at "$l" "^helmfile .*tier=app")" -lt "$(at "$l" "rollout restart deployment/micold-orchestrator")" ]' \
   '[ "$(at "$l" "rollout restart deployment/micold-orchestrator")" -lt "$(at "$l" "^kind load .*micold-daemon|^docker save.*micold-daemon")" ]' \
@@ -363,10 +363,10 @@ all "a new cluster restores the newest dump between the installs" \
   '[ "$(grep -n "pg_restore" "$l" | cut -d: -f1)" -lt "$(grep -n "replicas=1" "$l" | cut -d: -f1)" ]' \
   '[ "$(grep -n "replicas=1" "$l" | cut -d: -f1)" -lt "$(grep -n "^helmfile .*tier=app" "$l" | tail -1 | cut -d: -f1)" ]' \
   '[ "$(grep -c "^helmfile .*tier=app" "$l")" = 2 ]' \
-  '[ "$(grep -n "^helmfile .*tier=app" "$l" | head -1 | cut -d: -f1)" -lt "$(grep -n "scale deployment.*replicas=0" "$l" | cut -d: -f1)" ]'
+  '[ "$(grep -n "^helmfile .*tier=app" "$l" | sed -n 1p | cut -d: -f1)" -lt "$(grep -n "scale deployment.*replicas=0" "$l" | cut -d: -f1)" ]'
 # #2657 M4: the first install starts no orchestrator on the empty database: it would delete the
 # carried token value files whose rows the restore brings back.
-[ "$(grep -c "tier=app.*orchestratorStopped=true$" "$l")" = 1 ] && grep "^helmfile .*tier=app" "$l" | head -1 | grep -q "orchestratorStopped=true" \
+[ "$(grep -c "tier=app.*orchestratorStopped=true$" "$l")" = 1 ] && grep -q "orchestratorStopped=true" < <(grep "^helmfile .*tier=app" "$l" | sed -n 1p) \
   && pass "a restoring first install starts no orchestrator" || fail "restore: $(grep '^helmfile' "$l")"
 rm -f "$data"/dumps/app-*.dump
 
@@ -379,7 +379,7 @@ sub() {
 }
 sub down down STUB_CLUSTERS=micold-local
 rc=$?
-dump="$(ls "$data"/dumps/app-*.dump 2>/dev/null | head -1)"
+dump="$(ls "$data"/dumps/app-*.dump 2>/dev/null | sed -n 1p)"
 all "down dumps the database from the primary pod, then deletes the cluster, keeping the data" '[ "$rc" = 0 ]' \
   'has "$tmp/down" "-n micold exec pod/micold-db-1 -c postgres -- pg_dump -Fc -d app"' 'has "$tmp/down" "kind delete cluster --name micold-local"' \
   '[ "$(cat "$dump")" = DUMPDATA ]' '[ -z "$(ls "$data"/dumps/*.tmp 2>/dev/null)" ]' '[ "$(cat "$data/orchestrator-pvc/marker")" = keep ]' \
@@ -447,7 +447,7 @@ rc=$?
 all "a failed dump keeps the cluster and exits 1, no dump file left" '[ "$rc" = 1 ]' '! has "$tmp/down-fail" "kind delete"' '[ -z "$(ls -A "$data/dumps")" ]' 'grep -q "dump" "$tmp/down-fail.out"'
 # BUG-2829: claims of coordinator pods that an older cluster keeps outside the data directory are copied into it by down.
 pvcs='micold-d1-data|standard|pvc-1\nmicold-d2-data|micold-instances|pvc-2\nmicold-d3-data|standard|\n'
-at() { grep -nF -- "$2" "$1" | head -1 | cut -d: -f1; }
+at() { grep -nF -- "$2" "$1" | sed -n 1p | cut -d: -f1; }
 rm -f "$data"/dumps/app-*.dump
 sub down-claims down STUB_CLUSTERS=micold-local STUB_PVCS="$pvcs"
 rc=$?
@@ -588,18 +588,18 @@ last() { tail -n 1 "$tmp/policy.out"; }
 policy
 all "the check: restricted" '[ "$rc" = 0 ]' '[ "$(last)" = "$RESTRICTED" ]'
 policy STUB_CHECK_RC=1 STUB_CHECK="NOT RESTRICTED: a daemon pod reached 10.0.0.1:8080"
-all "the check: not restricted is a warning and exit 1" '[ "$rc" = 1 ]' 'last | grep -qF "local-stack: $OPEN"' '! has "$tmp/policy.out" "$UNCHECKED"'
+all "the check: not restricted is a warning and exit 1" '[ "$rc" = 1 ]' 'grep -qF "local-stack: $OPEN" < <(last)' '! has "$tmp/policy.out" "$UNCHECKED"'
 for case in "STUB_CHECK_RC=1 STUB_CHECK=no-pod-line" "STUB_CHECK_RC=1 STUB_CHECK=THE_TEST_DID_NOT_WORK" "STUB_NO_RELEASE=1" "STUB_VALUES=networkPolicy:\\n__clusterCIDRs:_[]\\n"; do
   policy $case
-  all "the check: any other failure says it is not known, although the notes hold the command ($case)" '[ "$rc" = 1 ]' 'last | grep -qF "local-stack: $UNCHECKED"' '! has "$tmp/policy.out" "$OPEN"'
+  all "the check: any other failure says it is not known, although the notes hold the command ($case)" '[ "$rc" = 1 ]' 'grep -qF "local-stack: $UNCHECKED" < <(last)' '! has "$tmp/policy.out" "$OPEN"'
 done
 policy STUB_NO_RELEASE=1
-all "the check that cannot ask the release says why" 'last | grep -qF "release: not found"' '! has "$tmp/policy" "helm test"'
+all "the check that cannot ask the release says why" 'grep -qF "release: not found" < <(last)' '! has "$tmp/policy" "helm test"'
 policy STUB_VALUES="$off" MICOLD_LOCAL_DATA_DIR="$own"
 all "the check: turned off names the file, exits 0 and tries nothing" '[ "$rc" = 0 ]' \
   '[ "$(last)" = "local-stack: network       daemon pods are not restricted: turned off in $own/network-policy.yaml" ]' '! has "$tmp/policy" "helm test"'
 policy STUB_VALUES="$off"
-all "the check without MICOLD_LOCAL_DATA_DIR names the default directory" 'last | grep -qF "turned off in $data/network-policy.yaml"'
+all "the check without MICOLD_LOCAL_DATA_DIR names the default directory" 'grep -qF "turned off in $data/network-policy.yaml" < <(last)'
 for case in STUB_CHECK_RC=1 STUB_NO_RELEASE=1 STUB_VALUES="$off"; do
   run_stack "$tmp/check-start" MICOLD_LOCAL_DATA_DIR="$own" "$case"
   all "a start does not fail on the check and says its result after the addresses ($case)" '[ "$stack_rc" = 0 ]' '! has "$tmp/check-start.out" "$RESTRICTED"' \
@@ -670,14 +670,14 @@ done
 mkdir -p "$tmp/ct/secrets"; chmod 700 "$tmp/ct"; echo pods-v1 >"$tmp/ct/layout"; echo sk-stub-token >"$tmp/ct/secrets/claude-token"
 run_stack "$tmp/claude" MICOLD_LOCAL_DATA_DIR="$tmp/ct" MICOLD_LOCAL_RELINK_SECS=20
 all "a saved Claude token and the test relink bound reach the release, the token itself no call and no log" \
-  'grep "^helmfile .*tier=app" "$tmp/claude" | grep -q "relinkSeconds=20 --state-values-set claudeSignIn=true"' \
+  'grep -q "relinkSeconds=20 --state-values-set claudeSignIn=true" < <(grep "^helmfile .*tier=app" "$tmp/claude")' \
   '! grep -q sk-stub-token "$tmp/claude" "$tmp/claude.out"' '! has "$tmp/fresh" claudeSignIn' '! has "$tmp/fresh" relinkSeconds'
 
 # Ports overridable.
 run_stack "$tmp/ports" MICOLD_LOCAL_API_PORT=9730 MICOLD_LOCAL_WEB_PORT=9731 MICOLD_LOCAL_DATA_DIR="$tmp/p-data"
 all "port overrides reach the build and the published ports, and the web port is an allowed origin" \
   'has "$tmp/ports" "EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:9730/api/ws"' 'grep -qF "hostPort: 9730" "$tmp/ports.kind-config"' \
-  'grep -qF "hostPort: 9731" "$tmp/ports.kind-config"' 'grep "^helmfile .*tier=app" "$tmp/ports" | grep -q "webPort=9731"' \
+  'grep -qF "hostPort: 9731" "$tmp/ports.kind-config"' 'grep -q "webPort=9731" < <(grep "^helmfile .*tier=app" "$tmp/ports")' \
   'grep -q "^helmfile .*tier=app" "$tmp/fresh"'
 grep -q "webPort=$web" "$tmp/fresh" && pass "a web port other than 8731 is passed to the helmfile" || fail "no webPort=$web: $(grep '^helmfile' "$tmp/fresh")"
 run_stack "$tmp/defports" MICOLD_LOCAL_API_PORT=8730 MICOLD_LOCAL_WEB_PORT=8731 MICOLD_LOCAL_DATA_DIR="$tmp/dp-data" STUB_CLUSTERS=micold-local STUB_MOUNTS="/var/micold-local=$tmp/dp-data" 

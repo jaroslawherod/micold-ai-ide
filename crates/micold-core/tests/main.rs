@@ -83,6 +83,7 @@ mod jira_load;
 mod jira_parse;
 mod jira_query;
 mod jira_site_release;
+mod log_captures;
 mod mcp_binding_plan;
 mod mcp_jsonrpc;
 mod mcp_name_collision;

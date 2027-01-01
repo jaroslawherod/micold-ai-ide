@@ -1,8 +1,9 @@
 // Browser preferences (2174 R7, data-model *Browser preferences*): the theme, the drawer's width and
-// collapsed state, and the desk's side column (3069 FR-202), per browser, never sent anywhere. Each value is validated when read; storage
+// collapsed state, and the desk's side column (3069 FR-202) and its width, per browser, never sent anywhere. Each value is validated when read; storage
 // that throws leaves the values in memory for the page's life (src/platform/storage.ts).
 import { createStore } from "zustand/vanilla";
 import { useStore } from "zustand";
+import { DESK_SIDE_MAX_WIDTH, DESK_SIDE_MIN_WIDTH, DESK_SIDE_WIDTH } from "../theme/layout";
 import { browserStorage, safeRead, safeWrite, type KeyValueStorage } from "./storage";
 
 export const THEME_KEY = "micold.theme";
@@ -11,6 +12,7 @@ export const DRAWER_COLLAPSED_KEY = "micold.drawer.collapsed";
 
 export const SIDE_HIDDEN_KEY = "micold.desk.sideHidden";
 export const WIDE_SIDE_SHOWN_KEY = "micold.desk.wideSideShown";
+export const SIDE_WIDTH_KEY = "micold.desk.sideWidth";
 
 export const THEMES = ["system", "light", "dark"] as const;
 export type ThemePreference = (typeof THEMES)[number];
@@ -27,6 +29,9 @@ export interface PreferencesState {
   sideHidden: boolean;
   /** The column is shown on the board and the Workers view, which start without it. */
   wideSideShown: boolean;
+  /** The column's width, before the page caps what it shows. */
+  sideWidth: number;
+  setSideWidth(width: number): void;
   setSideHidden(hidden: boolean): void;
   setWideSideShown(shown: boolean): void;
   setTheme(theme: ThemePreference): void;
@@ -37,17 +42,24 @@ export interface PreferencesState {
 const parseTheme = (raw: string | undefined): ThemePreference =>
   (THEMES as readonly string[]).includes(raw ?? "") ? (raw as ThemePreference) : "system";
 
-const clampWidth = (width: number) => Math.min(DRAWER_MAX_WIDTH, Math.max(DRAWER_MIN_WIDTH, Math.round(width)));
+const clamp = (width: number, min: number, max: number) => Math.min(max, Math.max(min, Math.round(width)));
 
-function parseWidth(raw: string | undefined): number {
+function parseWidth(raw: string | undefined, min: number, max: number, fallback: number): number {
   const n = raw === undefined || raw.trim() === "" ? NaN : Number(raw);
-  return Number.isFinite(n) ? clampWidth(n) : DRAWER_DEFAULT_WIDTH;
+  return Number.isFinite(n) ? clamp(n, min, max) : fallback;
 }
 
 export function createPreferencesStore({ storage }: { storage: KeyValueStorage | undefined }) {
   return createStore<PreferencesState>((set) => ({
     theme: parseTheme(safeRead(storage, THEME_KEY)),
-    drawerWidth: parseWidth(safeRead(storage, DRAWER_WIDTH_KEY)),
+    drawerWidth: parseWidth(safeRead(storage, DRAWER_WIDTH_KEY), DRAWER_MIN_WIDTH, DRAWER_MAX_WIDTH, DRAWER_DEFAULT_WIDTH),
+    sideWidth: parseWidth(safeRead(storage, SIDE_WIDTH_KEY), DESK_SIDE_MIN_WIDTH, DESK_SIDE_MAX_WIDTH, DESK_SIDE_WIDTH),
+    setSideWidth: (width) => {
+      if (!Number.isFinite(width)) return;
+      const sideWidth = clamp(width, DESK_SIDE_MIN_WIDTH, DESK_SIDE_MAX_WIDTH);
+      set({ sideWidth });
+      safeWrite(storage, SIDE_WIDTH_KEY, String(sideWidth));
+    },
     drawerCollapsed: safeRead(storage, DRAWER_COLLAPSED_KEY) === "true",
     sideHidden: safeRead(storage, SIDE_HIDDEN_KEY) === "true",
     wideSideShown: safeRead(storage, WIDE_SIDE_SHOWN_KEY) === "true",
@@ -66,7 +78,7 @@ export function createPreferencesStore({ storage }: { storage: KeyValueStorage |
     },
     setDrawerWidth: (width) => {
       if (!Number.isFinite(width)) return;
-      const drawerWidth = clampWidth(width);
+      const drawerWidth = clamp(width, DRAWER_MIN_WIDTH, DRAWER_MAX_WIDTH);
       set({ drawerWidth });
       safeWrite(storage, DRAWER_WIDTH_KEY, String(drawerWidth));
     },

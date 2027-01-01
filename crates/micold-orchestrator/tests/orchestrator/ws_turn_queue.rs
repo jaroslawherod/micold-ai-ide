@@ -737,8 +737,14 @@ async fn pass_on(
                 }
                 match on_take.take() {
                     Some(OnTake::Cut) => {
-                        // It does the take, and its answer goes nowhere.
-                        let _ = daemon.readable().await;
+                        // It does the take, and its answer goes nowhere. The link ends only once
+                        // the answer is here: other frames reach us before the take is done.
+                        let mut said = Vec::new();
+                        while !String::from_utf8_lossy(&said).contains("\"Taken\"") {
+                            let n = daemon.read(&mut from_daemon).await.unwrap();
+                            assert_ne!(n, 0, "the daemon left before its answer");
+                            said.extend_from_slice(&from_daemon[..n]);
+                        }
                         return true;
                     }
                     Some(OnTake::Late(by)) => tokio::time::sleep(by).await,

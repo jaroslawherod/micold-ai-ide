@@ -20,11 +20,11 @@ for f in compose.yaml daemon.toml .env.example; do check "$f exists" test -f "$D
 check "e2e-compose.sh is executable" test -x "$ROOT/scripts/e2e/e2e-compose.sh"
 check ".env.example is not git-ignored" bash -c "! git -C '$ROOT' check-ignore -q deploy/examples/compose/.env.example"
 
-pg="$(sed -n 's/^  image: \(docker.io\/library\/postgres:[^ ]*\)$/\1/p' "$ROOT/deploy/helm/micold/values.yaml" | head -1)"
+pg="$(sed -n 's/^  image: \(docker.io\/library\/postgres:[^ ]*\)$/\1/p' "$ROOT/deploy/helm/micold/values.yaml" | sed -n 1p)"
 check "Postgres is the chart's pinned image ($pg)" bash -c "[ -n '$pg' ] && grep -qF 'image: $pg' '$D/compose.yaml'"
 check "Postgres password comes from a file" grep -q 'POSTGRES_PASSWORD_FILE: /run/secrets/postgres-password' "$D/compose.yaml"
 check "the database URL is read from a file" grep -q 'url_file = "/run/secrets/database-url"' "$D/daemon.toml"
-check "secrets are file-based, under ./secrets" bash -c "grep -c 'file: ./secrets/' '$D/compose.yaml' | grep -qx 2"
+check "secrets are file-based, under ./secrets" bash -c "grep -qx 2 < <(grep -c 'file: ./secrets/' '$D/compose.yaml')"
 check "/readyz port is published on loopback" grep -q '127.0.0.1:${MICOLD_OPS_PORT:-9090}:9090' "$D/compose.yaml"
 check "no inline password or URL with a password" bash -c "! grep -E 'postgres://[^:]+:[^@\$%]+@|PASSWORD: [^/]' '$D/compose.yaml' '$D/daemon.toml' '$D/.env.example' | grep -v 'printf'"
 check "orchestrator waits for a healthy Postgres" grep -q 'condition: service_healthy' "$D/compose.yaml"

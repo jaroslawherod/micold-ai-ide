@@ -165,3 +165,17 @@ test("a worktree selected in the wide drawer is not used once the window narrows
   await page.setViewportSize({ width: 1280, height: 844 });
   await expect(page.getByTestId("breadcrumb-worktree")).toHaveText("default worktree");
 });
+
+// #3289: the rail has no room to spare, so a wider tile or font is easy to lose.
+test("every destination label of the collapsed rail is shown whole", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signIn(page);
+  await page.getByTestId("nav-toggle").click();
+  await expect(page.getByTestId("rail")).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  for (const label of ["Coordinators", "Overview"]) {
+    const text = page.getByTestId("rail").getByText(label, { exact: true });
+    await expect(text).toBeVisible();
+    expect(await text.evaluate((el) => el.scrollWidth - el.clientWidth), label).toBeLessThanOrEqual(0);
+  }
+});

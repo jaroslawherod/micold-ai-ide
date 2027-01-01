@@ -918,10 +918,41 @@ fn nothing_waits_for_an_operation_while_a_daemon_waits_for_its_next_try() {
         )
         .await
     });
+    // #3398: nor does a start wait for it.
+    let started = rig.block(async {
+        tokio::time::timeout(Duration::from_secs(2), rig.supervisor.start("r1")).await
+    });
     stop_gate.add_permits(1);
     assert!(answered.is_ok(), "the link outcome waited for the stop");
+    assert!(matches!(started, Ok(Err(Refusal::Busy))), "{started:?}");
     rig.idle("r1");
     assert_eq!(rig.state("r1"), ProvisionState::Stopped);
+}
+
+/// #3398: a daemon stopped since the orchestrator restarted may be held by the next check of its
+/// instance; a start that comes then waits for the check instead of being answered busy.
+#[test]
+fn a_start_during_a_check_of_the_instance_is_not_answered_busy() {
+    let rig = rig();
+    let gate = Arc::new(Semaphore::new(0));
+    rig.fake.gate_reinstate(gate.clone());
+    rig.add("r1", ProvisionState::Running, 1);
+    rig.block(rig.supervisor.restore()).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while !rig.supervisor.is_busy("r1") {
+        assert!(std::time::Instant::now() < deadline, "no try");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    rig.store
+        .set_state("r1", &ProvisionState::Stopped, None, 2)
+        .unwrap();
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        gate.add_permits(1);
+    });
+    rig.block(rig.supervisor.start("r1")).unwrap();
+    release.join().unwrap();
+    rig.idle("r1");
 }
 
 #[test]

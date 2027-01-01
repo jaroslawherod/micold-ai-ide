@@ -226,13 +226,13 @@ flow "a worktree, the real claude's screen, then a commit and a push the fake Gi
 # the daemon of the pod it execs into.
 if grep -q "^list_providers local-prov$" "$tmp/log.daemons" && grep -q "^add_project local-prov$" "$tmp/log.daemons" && ! grep -qv " local-prov$" "$tmp/log.daemons"; then
   pass "works on local-prov when local-other is listed first"; else fail "daemon picked: $(cat "$tmp/log.daemons" 2>&1)"; fi
-if grep -q "env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin claude --version" "$tmp/log" && ! grep "claude --version" "$tmp/log" | grep -q fake-bin; then
+if grep -q "env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin claude --version" "$tmp/log" && ! grep -q fake-bin < <(grep "claude --version" "$tmp/log"); then
   pass "runs the real claude on the image's PATH"; else fail "version check: $(cat "$tmp/log")"; fi
 if grep -q -- "-- uptime$" "$tmp/log" && grep -q -- "-- jq --version$" "$tmp/log" && grep -q -- "-- mise --version$" "$tmp/log"; then
   pass "runs uptime, jq --version and mise --version in the daemon (#2247)"; else fail "session tools: $(cat "$tmp/log")"; fi
 if grep -q -- "tar -xC /tmp/preflight" "$tmp/log" && grep -q -- "-- bash .*/scripts/autopilot/preflight.sh$" "$tmp/log"; then
   pass "copies the preflight into the daemon and runs it there, identity and gh lines tolerated (#2247)"; else fail "preflight run: $(cat "$tmp/log")"; fi
-rm_at="$(grep -n 'rm -f /tmp/fake-bin/claude' "$tmp/log" | head -n 1 | cut -d: -f1)"; plant_at="$(grep -n '^planted$' "$tmp/log" | head -n 1 | cut -d: -f1)"
+rm_at="$(grep -n 'rm -f /tmp/fake-bin/claude' "$tmp/log" | sed -n 1p | cut -d: -f1)"; plant_at="$(grep -n '^planted$' "$tmp/log" | sed -n 1p | cut -d: -f1)"
 if [ -n "$rm_at" ] && [ -n "$plant_at" ] && [ "$rm_at" -lt "$plant_at" ]; then
   pass "clears a leftover stand-in first and plants the stand-in only after the real claude's session"
 else fail "order: $(cat "$tmp/log")"; fi

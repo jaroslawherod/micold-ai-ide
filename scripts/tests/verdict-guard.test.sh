@@ -124,7 +124,7 @@ d="$(new_repo)"; cd "$d/wt"; git config diff.renames false  # so only an explici
 seq 1 40 > old.txt; printf 'a\n' > a.txt; printf 'b\n' > b.txt; git add -A; git commit -qm base2; git push -q origin wt; git branch -f main wt
 git mv old.txt new.txt; sed -i '5s/.*/five/' new.txt; echo a2 >> a.txt; echo b2 >> b.txt; git add -A; git commit -qm "rename with an edit, touch a and b"
 check "identity lists a rename as one status line with its two paths, score stripped" 0 '^R'$'\t''old\.txt'$'\t''new\.txt$' identity wt main
-check "identity has no delete/add pair for a rename" 0 '^none$' bash -c '! identity wt main | grep -qE "^(D|A)\s(old|new)\.txt$" && echo none'
+check "identity has no delete/add pair for a rename" 0 '^none$' bash -c '! grep -qE "^(D|A)\s(old|new)\.txt$" < <(identity wt main) && echo none'
 stable_id="$(git diff-tree -p --root --no-commit-id wt | git patch-id --stable | cut -d' ' -f1)"
 check "identity's patch-id is git's stable patch-id" 0 "^$stable_id\$" identity wt main
 cd "$ROOT"
@@ -194,7 +194,7 @@ check "carry: a carry failure names the review and round" 7 're-review: Review B
 
 # Static (#2673 US3-2): the guard decides through vl_evaluate and reads the PR only through vl_read_pr.
 check "guard keeps no copy of the verdict rules" 0 '^none$' bash -c '[ -f "$0" ] && ! grep -nwE "vl_(approved|is_sha|identity|ledger_diff)" "$0" && echo none' "$S/verdict-guard.sh"
-check "guard reads the PR head through vl_read_pr" 0 '^ok$' bash -c 'grep -qw vl_read_pr "$0" && ! grep -n "gh pr view" "$0" | grep -v -- "--json comments" | grep -q . && echo ok' "$S/verdict-guard.sh"
+check "guard reads the PR head through vl_read_pr" 0 '^ok$' bash -c 'grep -qw vl_read_pr "$0" && ! grep -q . < <(grep -n "gh pr view" "$0" | grep -v -- "--json comments") && echo ok' "$S/verdict-guard.sh"
 
 # --- wait-merge.sh -----------------------------------------------------------------------------
 wm() { "$S/wait-merge.sh" "$@"; }

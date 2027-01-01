@@ -81,16 +81,16 @@ check "skip: no cluster work" '! grep -q "^kind\|^helm\|^docker" "$calls"'
 run
 check "a passing run exits 0" '[ "$rc" -eq 0 ]'
 check "cluster deleted before create (default name)" \
-  '[ "$(grep -n "^kind delete cluster --name micold-e2e" "$calls" | head -1 | cut -d: -f1)" -lt "$(grep -n "^kind create cluster --name micold-e2e" "$calls" | cut -d: -f1)" ]'
+  '[ "$(grep -n "^kind delete cluster --name micold-e2e" "$calls" | sed -n 1p | cut -d: -f1)" -lt "$(grep -n "^kind create cluster --name micold-e2e" "$calls" | cut -d: -f1)" ]'
 check "image built and loaded" 'grep -q "^docker build -f .*packaging/orchestrator/Dockerfile" "$calls" && grep -q "^docker save -o .* ghcr.io/.*micold-orchestrator:e2e" "$calls" && grep -q "^kind load image-archive --name micold-e2e " "$calls"'
 check "the node pulls docker.io through the mirror, set before anything is installed (#3351)" \
-  '[ "$(grep -n "^docker exec -i node-1 .*certs.d/docker.io/hosts.toml" "$calls" | cut -d: -f1)" -lt "$(grep -n "^helmfile " "$calls" | head -1 | cut -d: -f1)" ]'
+  '[ "$(grep -n "^docker exec -i node-1 .*certs.d/docker.io/hosts.toml" "$calls" | cut -d: -f1)" -lt "$(grep -n "^helmfile " "$calls" | sed -n 1p | cut -d: -f1)" ]'
 check "chart installed by the helmfile's e2e environment into this cluster and namespace" 'grep -q "^helmfile .*deploy/helmfile.yaml.gotmpl -e e2e --state-values-set context=kind-micold-e2e,namespace=micold-e2e sync --state-values-set imageTag=e2e" "$calls"'
 check "nothing is installed but through the helmfile (#2913)" '! grep -q "^helm upgrade\|^helm install\|^kubectl .*apply .*-f [^-]" "$calls"'
 check "suites run with MICOLD_E2E=1 and REQUIRED=1" 'grep -q "^cargo test -p micold-e2e --test ops" "$calls" && grep -q "MICOLD_E2E=1 REQUIRED=1 NS=micold-e2e" "$calls"'
 
 # line_of <pattern>: the number of the first line of calls.log matching it.
-line_of() { grep -n -- "$1" "$calls" | head -1 | cut -d: -f1; }
+line_of() { grep -n -- "$1" "$calls" | sed -n 1p | cut -d: -f1; }
 
 check "each suite runs on its own cargo test, restart before link" \
   '[ "$(line_of "^cargo test -p micold-e2e --test ops ")" -lt "$(line_of "^cargo test -p micold-e2e --test restart ")" ] && [ "$(line_of "^cargo test -p micold-e2e --test restart ")" -lt "$(line_of "^cargo test -p micold-e2e --test link ")" ]'
@@ -101,7 +101,7 @@ check "the matrix installs each of the five breakages" \
 check "tokens (#2126) runs after link and before refusal, after an upgrade to the tokens environment" \
   '[ "$(line_of "^cargo test -p micold-e2e --test link ")" -lt "$(line_of "^helmfile .*-e e2e-tokens ")" ] && [ "$(line_of "^helmfile .*-e e2e-tokens ")" -lt "$(line_of "^cargo test -p micold-e2e --test tokens")" ] && [ "$(line_of "^cargo test -p micold-e2e --test tokens")" -lt "$(line_of "^helmfile .*-e e2e-refusal ")" ]'
 check "the tokens release runs this run's daemon image in the sessions namespace (#2838)" \
-  'grep "^helmfile .*-e e2e-tokens " "$calls" | grep -q "daemonImage=micold-daemon:e2e --state-values-set sessionsNamespace=micold-e2e-sessions" && grep -q "^DAEMON_IDS=a,b,c" "$calls"'
+  'grep -q "daemonImage=micold-daemon:e2e --state-values-set sessionsNamespace=micold-e2e-sessions" < <(grep "^helmfile .*-e e2e-tokens " "$calls") && grep -q "^DAEMON_IDS=a,b,c" "$calls"'
 check "the daemon and fake GitHub images are built, smoke-tested (gh among them) and loaded for tokens" \
   'grep -q "^docker build -f .*packaging/orchestrator/Dockerfile --target daemon -t micold-daemon:e2e" "$calls" && grep -q "^docker build -f .*packaging/orchestrator/Dockerfile --target fake-github -t micold-fake-github:e2e" "$calls" && grep -q "^docker run --rm --entrypoint gh micold-daemon:e2e --version" "$calls" && [ "$(grep -c "^kind load image-archive" "$calls")" -eq 4 ]'
 check "the fake identity provider image is built for the auth suite's sign-in release (#1733 M2)" \
@@ -231,7 +231,7 @@ check "every step runs in the full set and in a local run" '[ "$(steps full)" = 
 
 run MICOLD_E2E_SUITES=tokens,restart MICOLD_E2E_ARGS_tokens="--skip stateless::"
 check "a suite's extra libtest arguments (MICOLD_E2E_ARGS_<suite>, #2473) reach its cargo test and no other" \
-  'grep -q "^cargo test -p micold-e2e --test tokens -- --test-threads=1 --skip stateless::" "$calls" && ! grep "^cargo test -p micold-e2e --test restart" "$calls" | grep -q "stateless"'
+  'grep -q "^cargo test -p micold-e2e --test tokens -- --test-threads=1 --skip stateless::" "$calls" && ! grep -q "stateless" < <(grep "^cargo test -p micold-e2e --test restart" "$calls")'
 
 run STUB_RUN_RC=1 MICOLD_E2E_SUITES=tokens
 check "an image that fails the smoke test fails the run before any install" '[ "$rc" -ne 0 ] && grep -q "MISSING: git" <<<"$out" && ! grep -q "^helmfile" "$calls"'

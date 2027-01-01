@@ -1,6 +1,6 @@
 // The Settings page's route (2174 FR-013, research R6; #2277 FR-008, research R8): `/settings?section=<id>`,
 // its own address, so the browser's Back leaves it. It fills the window: no app bar, no navigation
-// drawer. Its back control returns to the page it was opened from, or to the home page when Settings
+// drawer. `&project=<identity>` brings that project's card into view. Its back control returns to the page it was opened from, or to the home page when Settings
 // was opened directly. A tab picked replaces the address's section, so Back still leaves Settings in one
 // step. It changes the params only: `router.replace` would build the page anew, and with it lose the opened
 // tabs, their unsaved text and the focus (#3109). Its keyboard shortcuts work as on the other pages.
@@ -30,7 +30,7 @@ export default function Settings() {
 function SettingsRoute() {
   useTitle("settings.title");
   const router = useRouter();
-  const { section: raw } = useLocalSearchParams<{ section?: string }>();
+  const { section: raw, project } = useLocalSearchParams<{ section?: string; project?: string }>();
   const section = raw ? sectionOf(raw) : undefined;
   const onSection = useCallback((next: SettingsSectionId) => router.setParams({ section: next }), [router]);
   const onBack = useCallback(() => {
@@ -49,7 +49,7 @@ function SettingsRoute() {
   return (
     <>
       <QuestionNotifier />
-      <SettingsPage section={section} onSection={onSection} onBack={onBack} />
+      <SettingsPage section={section} project={project} onSection={onSection} onBack={onBack} />
       <ShortcutSheet visible={sheet} onDismiss={() => setSheet(false)} />
       {newSession ? <NewSessionHost preferredLocationId={picked} onDismiss={() => setNewSession(false)} onCreated={openSession} /> : null}
     </>

@@ -5,7 +5,10 @@ import { confirmationOf } from "../../../src/features/coordination/settings/Appr
 import en from "../../../src/i18n/en.json";
 import { localeStore } from "../../../src/i18n/localeStore";
 import { openDesk, press, PROJECT, push, taskRow, withCoordinators, type Mock } from "./desk/support";
+import { openHref } from "../../../src/platform/openHref";
 
+// The router is loaded on use, which Jest cannot follow.
+jest.mock("../../../src/platform/openHref", () => ({ openHref: jest.fn() }));
 jest.mock("expo-router", () => require("../../support/mockRouter").expoRouter);
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({ __esModule: true, default: () => ({ width: 1440, height: 900, scale: 1, fontScale: 1 }) }));
 
@@ -61,7 +64,7 @@ describe("the approval before a merge", () => {
     expect(option("not_required")).toHaveTextContent(en["coordinatorSettings.approval.notRequired"]);
     expect(option("default")).toHaveTextContent("Default (Required)");
     expect(checked()).toBe("default");
-    expect(screen.getByTestId("coordinator-approval-source")).toHaveTextContent(en["coordinatorSettings.source.project"]);
+    expect(screen.getByTestId("coordinator-approval-source")).toHaveTextContent(/^Inherited from .*app\.$/);
   });
 
   it("says Default (per project) where the projects differ", async () => {
@@ -167,7 +170,7 @@ describe("what moved from the details panel", () => {
     expect(screen.getByTestId("coordinator-auto-fix").props.value).toBe(true);
     expect(screen.getByTestId("coordinator-auto-fix-source")).toHaveTextContent(en["coordinatorSettings.source.installation"]);
     await act(async () => void fireEvent(screen.getByTestId("coordinator-auto-fix"), "valueChange", false));
-    expect(screen.getByTestId("coordinator-auto-fix-source")).toHaveTextContent(en["coordinatorSettings.source.coordinator"]);
+    expect(screen.getByTestId("coordinator-auto-fix-source")).toHaveTextContent(en["coordinatorSettings.autoFix.own"]);
   });
 
   it("sets what new workers run on, keeping the coordinator's own choices", async () => {
@@ -179,6 +182,24 @@ describe("what moved from the details panel", () => {
     expect(save).toHaveBeenCalledWith(id, { model: "sonnet", effort: "high", worker_model: "opus", worker_effort: null });
     expect(screen.getByTestId("coordinator-settings-worker-model-source")).toHaveTextContent(en["coordinatorSettings.model.coordinator"]);
     expect(screen.getByTestId("coordinator-settings-worker-effort-source")).toHaveTextContent(en["coordinatorSettings.effort.default"]);
+  });
+});
+
+describe("the way from an override to its default", () => {
+  it("links a coordinator's approval to each project's card, and an own model to the global defaults", async () => {
+    await view((mock, id) => mock.api.orchestrator.setCoordinatorChoices(id, { model: "sonnet" }));
+    expect(screen.queryByTestId(`coordinator-approval-default-link-${PROJECT}`)).toBeNull();
+    expect(screen.queryByTestId("coordinator-settings-worker-model-default-link")).toBeNull();
+    await press("coordinator-approval-required");
+    await press(`coordinator-approval-default-link-${PROJECT}`);
+    expect(openHref).toHaveBeenLastCalledWith(`/settings?section=projects&project=${encodeURIComponent(PROJECT)}`);
+    await press("coordinator-settings-own-model-default-link");
+    expect(openHref).toHaveBeenLastCalledWith("/settings?section=coordinators");
+  });
+
+  it("gives a viewer no link to a default their Settings page does not have", async () => {
+    await view((mock, id) => mock.api.orchestrator.setCoordinatorChoices(id, { model: "sonnet" }), "viewer");
+    expect(screen.queryByTestId("coordinator-settings-own-model-default-link")).toBeNull();
   });
 });
 

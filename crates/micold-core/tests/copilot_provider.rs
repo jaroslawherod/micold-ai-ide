@@ -1,3 +1,5 @@
+//! ci-reads: no test files
+//!
 //! `CopilotProvider` — the GitHub Copilot profile of the AI CLI seam (feature 026, T017/T017a/T018).
 //!
 //! Every path derivation here is pure, so the whole provider is testable **without `copilot`

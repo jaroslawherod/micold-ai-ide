@@ -57,7 +57,7 @@ page >"$work/list.json"
 run
 check "an empty cache: nothing is deleted" '[ "$rc" -eq 0 ] && [ -z "$(deleted)" ] && grep -q "nothing superseded" <<<"$out"'
 check "ci.yml runs it on a push to main only, with the right to delete" \
-  'b="$(awk "\$0 == \"  ci-complete:\" {on=1} on" "$ROOT/.github/workflows/ci.yml")"; grep -B6 "ci-cache-prune.sh" <<<"$b" | grep -q "github.event_name == .push. && github.ref == .refs/heads/main." && grep -q "^      actions: write$" <<<"$b"'
+  'b="$(awk "\$0 == \"  ci-complete:\" {on=1} on" "$ROOT/.github/workflows/ci.yml")"; grep -q "github.event_name == .push. && github.ref == .refs/heads/main." < <(grep -B6 "ci-cache-prune.sh" <<<"$b") && grep -q "^      actions: write$" <<<"$b"'
 
 echo
 if [ "$failures" -ne 0 ]; then

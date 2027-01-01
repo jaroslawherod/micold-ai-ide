@@ -34,7 +34,7 @@ elif [ "$n" -gt 0 ]; then
 fi
 
 if ! verr="$("$(dirname "${BASH_SOURCE[0]}")/schema.sh" json "$ledger" 2>&1 >/dev/null)"; then
-  left+=("ledger is not readable YAML: $(printf '%s' "$verr" | head -1)")
+  left+=("ledger is not readable YAML: $(printf '%s' "$verr" | sed -n 1p)")
 fi
 while IFS= read -r msg; do [ -n "$msg" ] && left+=("$msg"); done < <(
   ledger_json "$ledger" | jq -r '.tasks[]? | . as $t

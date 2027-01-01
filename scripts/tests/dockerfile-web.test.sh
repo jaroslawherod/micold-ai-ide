@@ -24,9 +24,9 @@ if [ "${MICOLD_DOCKER_TESTS:-0}" = 1 ]; then
   tag=micold-web:test url=ws://127.0.0.1:9999/api/ws
   docker build -q -f "$F" --build-arg EXPO_PUBLIC_ORCHESTRATOR_URL=$url -t $tag "$ROOT" >/dev/null || fail "docker build"
   id="$(docker run -d --read-only --tmpfs /tmp -p 127.0.0.1::8731 $tag)"
-  port="$(docker port "$id" 8731 | head -1 | sed 's/.*://')"
+  port="$(docker port "$id" 8731 | sed -n 1p | sed 's/.*://')"
   sleep 2
-  curl -fs "http://127.0.0.1:$port/" | grep -q html && pass "the image serves index.html on 8731" || fail "nothing served"
+  grep -q html < <(curl -fs "http://127.0.0.1:$port/") && pass "the image serves index.html on 8731" || fail "nothing served"
   docker run --rm --entrypoint sh $tag -c "grep -rlq 127.0.0.1:9999 /srv/web" && pass "the export carries the URL" || fail "URL not in the export"
   docker rm -f "$id" >/dev/null
 else

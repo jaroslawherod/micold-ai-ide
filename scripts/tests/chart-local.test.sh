@@ -110,14 +110,14 @@ render "${PROD[@]}" "${OVERLAY[@]}" -f "$ROOT/deploy/environments/local/fakes.ya
 
 for b in B B2; do
   extra="$(disallowed "$tmp/A.yaml" "$tmp/$b.yaml")"
-  [ -z "$extra" ] && pass "$b: every difference from production is in an allowed group" || fail "$b: not in an allowed group: $(printf '%s' "$extra" | head -20 | tr '\n' ' ')"
+  [ -z "$extra" ] && pass "$b: every difference from production is in an allowed group" || fail "$b: not in an allowed group: $(printf '%s' "$extra" | sed -n 1,20p | tr '\n' ' ')"
 done
 
 # #3015 (FR-015): the overlay limits what daemon pods can reach, and the switch changes that one object.
 render "${PROD[@]}" "${OVERLAY[@]}" --set networkPolicy.daemons.enabled=false >"$tmp/Boff.yaml"
 # The listener's credential is random in every render.
 extra="$(diffrender "$tmp/Boff.yaml" "$tmp/B.yaml" | grep -v '^Secret/micold-listener-credential:')"
-[ "$extra" = NetworkPolicy/micold-daemons ] && pass "the overlay turns the daemon pods' policy on, and nothing else comes with it" || fail "the daemon pods' policy in the overlay: $(tr '\n' ' ' <<<"$extra" | head -c 300)"
+[ "$extra" = NetworkPolicy/micold-daemons ] && pass "the overlay turns the daemon pods' policy on, and nothing else comes with it" || fail "the daemon pods' policy in the overlay: $(tr '\n' ' ' <<<"$extra" | cut -c1-300)"
 
 # Negative controls: each must produce a difference (or a render error) the allow-list refuses.
 negative() { # <label> <helm args...>
@@ -154,7 +154,7 @@ if git -C "$ROOT" cat-file -e "$base:$prod" 2>/dev/null; then
       grep -v -e 'checksum/config:' -e '^  imageName: "ghcr.io/cloudnative-pg/' -e '#2824: pinned'
   }
   strip_gate "$tmp/base.yaml" >"$tmp/base.cmp"; strip_gate "$tmp/Anotests.yaml" >"$tmp/A.cmp"
-  cmp -s "$tmp/base.cmp" "$tmp/A.cmp" && pass "the production render is identical to $base" || fail "the production render differs from $base: $(diff "$tmp/base.cmp" "$tmp/A.cmp" | head -10)"
+  cmp -s "$tmp/base.cmp" "$tmp/A.cmp" && pass "the production render is identical to $base" || fail "the production render differs from $base: $(diff "$tmp/base.cmp" "$tmp/A.cmp" | sed -n 1,10p)"
 else
   echo "skip  production render against $base: not available"
 fi

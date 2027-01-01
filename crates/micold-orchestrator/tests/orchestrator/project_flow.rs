@@ -1,3 +1,5 @@
+//! ci-reads: no test files
+//!
 //! The flow of a project in its settings (#3061 US3, FR-019 to FR-024): what `get_project_flow` answers,
 //! over a real orchestrator, the flow program and the fake GitHub. That a viewer may ask is checked with
 //! every other read in `ws_viewer.rs`.
