@@ -3,7 +3,7 @@
 // half-typed message never reaches another one. It waits for the first snapshot before it says anything.
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ScrollView, View } from "react-native";
-import { ActivityIndicator, useTheme } from "react-native-paper";
+import { ActivityIndicator } from "react-native-paper";
 import { useRouter } from "expo-router";
 import type { ChildRow, CoordinatorRow, CoordinatorView, SessionId } from "@micold/protocol";
 import type { MessageId } from "../../../i18n/catalog";
@@ -29,6 +29,7 @@ import { CoordinatorSettings } from "../settings/CoordinatorSettings";
 import { DeskChat } from "./DeskChat";
 import { useDeskBar } from "./DeskHeader";
 import { DeskNotifiers } from "./DeskNotifiers";
+import { DeskSide } from "./DeskSide";
 import { DeskView } from "./DeskView";
 import { ItemArea } from "./ItemArea";
 import { NeedsYou, type QuestionFocus } from "./NeedsYou";
@@ -159,16 +160,16 @@ const VIEW: Record<DeskViewId, { label: MessageId; icon: string }> = {
   settings: { label: "coordinatorSettings.title", icon: "cog-outline" },
 };
 
-function useDeskLayout(): Layout {
+function useDeskLayout(paneWidth: number): Layout {
   const { wide } = useLayout();
-  const full = usePaneWidth() >= DESK_SIDE_MIN_PANE;
+  const full = paneWidth >= DESK_SIDE_MIN_PANE;
   return !wide ? "phone" : full ? "full" : "compact";
 }
 
 function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView; address: DeskAddress }) {
   const t = useT();
-  const { colors } = useTheme();
-  const layout = useDeskLayout();
+  const paneWidth = usePaneWidth();
+  const layout = useDeskLayout(paneWidth);
   const full = layout === "full";
   const phone = layout === "phone";
   const [tab, setTab] = useCoordinatorTab(c.id);
@@ -199,6 +200,8 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
   useEffect(() => {
     if (!side) forget();
   }, [side, forget]);
+  // Offered only where there is something to undo.
+  const resized = usePreferences((s) => s.sideWidth !== DESK_SIDE_WIDTH);
   const views = VIEWS[full && !side ? "compact" : layout];
   const view = views.find((v) => v === address.view);
   const openTab = (next: CoordinatorTab) => {
@@ -261,7 +264,10 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
     onSettings: () => openView("settings"),
     ...(side ? {} : { onOpenNeeds: () => openView("needs") }),
     ...(full ? { side: { shown: side, toggle: toggleSide } } : {}),
-    menu: [...views.map((v) => ({ id: `desk-open-${v}`, label: t(VIEW[v].label), icon: VIEW[v].icon, onPress: () => openView(v) })), ...actions.items],
+    menu: [...views.map((v) => ({ id: `desk-open-${v}`, label: t(VIEW[v].label), icon: VIEW[v].icon, onPress: () => openView(v) })),
+      ...(side && resized ? [{ id: "desk-side-reset", label: t("desk.side.reset"), icon: "arrow-collapse-horizontal", onPress: () => preferences.getState().setSideWidth(DESK_SIDE_WIDTH) }] : []),
+      ...actions.items,
+    ],
   });
   // The chat says a refused start beside its own Start.
   const failure = chat && !composerState(c.runtime).enabled ? null : actions.failure;
@@ -277,18 +283,11 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
           {centre}
         </View>
         {side ? (
-          <ScrollView
-            testID="desk-side"
-            role="region"
-            accessibilityLabel={t("desk.side")}
-            tabIndex={0}
-            style={{ flexGrow: 0, flexShrink: 0, width: DESK_SIDE_WIDTH, borderStartWidth: 1, borderColor: colors.outlineVariant }}
-            contentContainerStyle={{ gap: spacing.lg, padding: spacing.md }}
-          >
+          <DeskSide maxWidth={paneWidth - DESK_MIN_PANE}>
             {needs}
             <WorkerList coordinator={c.id} onOpen={address.openWorker} />
             {queue}
-          </ScrollView>
+          </DeskSide>
         ) : null}
       </View>
       {actions.dialogs}
