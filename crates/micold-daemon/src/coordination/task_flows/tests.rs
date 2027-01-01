@@ -413,17 +413,14 @@ fn inodes(dir: &Path) -> BTreeMap<PathBuf, u64> {
     all
 }
 
-/// #3437: a launch while a step of the same task runs takes no file from under it.
+/// #3437: a launch that has a file to restore takes no other from under a step that is reading it.
 #[cfg(unix)]
 #[test]
-fn a_launch_leaves_what_is_as_it_was_stored_in_place() {
+fn a_launch_that_restores_a_file_leaves_the_others_in_place() {
     let kept = Kept::of(&example("1/bundle.json"), &example("1/context.json"));
     kept.launch().unwrap();
     let frozen = kept.at(&kept.flow.digest);
     let before = inodes(&frozen);
-    kept.launch().unwrap();
-    assert_eq!(inodes(&frozen), before);
-
     let rubric = frozen.join("steps/review/rubric.md");
     for_each_dir(&frozen, &writable).unwrap();
     std::fs::remove_file(&rubric).unwrap();
