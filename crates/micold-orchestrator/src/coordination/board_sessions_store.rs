@@ -22,7 +22,8 @@ impl SqlQueueStore {
         Ok(changed.rows_affected() == 1)
     }
 
-    /// Marks `unit` parked at `now`; a claimed resume of it is over.
+    /// Marks `unit` parked at `now`; a claimed resume of it is over. Its session is to be down, so its stop is
+    /// due until [`Self::clear_stop_due`]: one that is lost is still made once the item is over (#3011).
     pub fn park_unit(&self, unit: &UnitId, now: i64) -> Result<bool, StoreError> {
         self.on_unit(unit, PARK, Some(now))
     }
@@ -113,7 +114,7 @@ impl SqlQueueStore {
         self.on_unit(unit, sql, Some(now))
     }
 
-    /// The due stop of `unit` showed: its session is down.
+    /// The stop of `unit` that was due is made, or its session is down.
     pub fn clear_stop_due(&self, unit: &UnitId) -> Result<bool, StoreError> {
         let sql = "UPDATE units SET stop_due = 0 WHERE tenant_id = $1 AND id = $2 AND stop_due = 1";
         self.on_unit(unit, sql, None)
@@ -430,8 +431,8 @@ impl SqlQueueStore {
 }
 
 const PARK: &str = "UPDATE units SET parked_at = COALESCE(parked_at, $3), \
-     resume_started_at = NULL, resume_failures = 0, replace_known = NULL \
-     WHERE tenant_id = $1 AND id = $2 AND state = 'running'";
+     resume_started_at = NULL, resume_failures = 0, replace_known = NULL, \
+     stop_due = 1 WHERE tenant_id = $1 AND id = $2 AND state = 'running'";
 
 /// The unread messages to a session that is not, or no longer, their unit's.
 const STRAY: &str = "FROM messages m JOIN message_state s \
