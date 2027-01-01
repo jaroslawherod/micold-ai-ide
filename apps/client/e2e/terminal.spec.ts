@@ -214,7 +214,8 @@ test("the terminal draws with the bundled monospace font, its columns measured w
       }),
     )
     .toEqual({ family: "FiraMono_400Regular", loaded: true });
-  // A narrow and a wide letter take the same width: the grid fits the face that draws it.
+  // A narrow and a wide letter take the same width: the grid fits the face that draws it. Within 1px:
+  // WebKit rounds a range's box out to whole pixels, so two equal runs can read 181 and 180.
   await expect
     .poll(() =>
       rows.evaluate((el) => {
@@ -230,8 +231,8 @@ test("the terminal draws with the bundled monospace font, its columns measured w
             widths.push(range.getBoundingClientRect().width);
           }
         }
-        return widths.length === 2 && Math.abs(widths[0]! - widths[1]!) < 1;
+        return widths.length === 2 ? Math.abs(widths[0]! - widths[1]!) : Infinity;
       }),
     )
-    .toBe(true);
+    .toBeLessThanOrEqual(1);
 });
