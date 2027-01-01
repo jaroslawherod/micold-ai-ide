@@ -394,3 +394,26 @@ describe("mock echo agent", () => {
     });
   });
 });
+
+describe("the mock's session command list (#2351)", () => {
+  const ref = { daemon: daemonIdOf("d1"), project: projectIdOf("p1"), session: sessionId("d1-p1-l1-s1") };
+  const settle = async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  };
+
+  it("carries a reported list on open, pushes the next one with a higher seq, and to that session only", async () => {
+    const { api, control } = createMockApi();
+    const seen: TranscriptEvent[] = [];
+    const other: TranscriptEvent[] = [];
+    control.reportCommands(ref.session, [{ name: "a-skill", kind: "skill" }]);
+    api.orchestrator.openTranscript(ref).onEvent((e) => seen.push(e));
+    api.orchestrator.openTranscript({ ...ref, session: sessionId("d1-p1-l1-s2") }).onEvent((e) => other.push(e));
+    await settle();
+    control.reportCommands(ref.session, [{ name: "new-skill", kind: "skill" }]);
+    expect(seen).toEqual([
+      expect.objectContaining({ type: "opened", commands: [{ name: "a-skill", kind: "skill" }], commandsSeq: 1 }),
+      { type: "commands", seq: 2, commands: [{ name: "new-skill", kind: "skill" }] },
+    ]);
+    expect(other).toEqual([expect.not.objectContaining({ commands: expect.anything() })]);
+  });
+});

@@ -32,6 +32,26 @@ A test may read another crate's sources, so the plan also selects that reader (#
 - a test that walks every crate declares it with a `//! ci-reads: every crate` line, and its crate runs
   with every changed `.rs` file of a crate.
 
+### Only some tests of a crate
+
+A crate selected for its test files alone (a changed test, a test that reads a changed path or walks every
+crate) builds and runs only the test targets and modules that reach those files (#3472,
+`scripts/ci/ci-test-select.py`). A crate with a changed source, or a dependency on one, runs every test.
+`build + test` does this; lint, the build and the doctests stay per crate.
+
+- A module is reached when it changes, or names a reached module (`crate::x`, `super::x`, a `use` group,
+  a bare path beside a glob import or in the parent), or reads its file by name.
+- A changed target root (other than new `mod` lines), a macro, or an `impl` for a type from elsewhere takes
+  the whole target.
+- A fixture or other data file, a file no target compiles, a test file a source names, or a module tree the
+  plan cannot read takes the whole crate.
+- A test that walks directories (`CARGO_MANIFEST_DIR` with `read_dir`, or the wiring check) is taken to read
+  the crate's test files and runs with them. One that reads only sources or data says so with a
+  `//! ci-reads: no test files` line.
+
+What a pull request no longer runs: a test that depends on a changed test module in a way the plan does not
+see (for example a path built from parts). The nightly runs everything.
+
 ### What narrows the selection
 
 Every doubt still selects everything. A comment line in Rust names nothing. Each narrowing gives up something (#3205):
@@ -75,7 +95,11 @@ summaries name each such job and the run it relies on.
 
 **Inputs.** Each job and matrix leg has a key: a hash of every tracked file, what the plan selects for
 it, and for `test`, `client`, `shell suites` and the chart job the pull request's diff. Workflows,
-scripts and lock files are tracked files. Left out, by class of job:
+scripts and lock files are tracked files. A push to `main` has no pull request diff, so for those
+four jobs it also looks for a pass whose tree and diff are the pushed commit's tree and its diff
+against its parent, which is what the squashed pull request ran on. Diff coverage and no-new-images
+run only on a pull request, and `chart-local.test.sh` compares with the same base there, so that run
+checked at least what the push would. Another tree or another diff runs the job. Left out, by class of job:
 
 | Jobs | Left out |
 |---|---|
@@ -152,7 +176,8 @@ cancel, because a skipped required check counts as passed.
 ## When a run is red
 
 `scripts/ci/ci-triage.sh` sorts a red pull request into code, flaky or infrastructure. A flaky test is
-hunted with `scripts/flake-hunt.sh`. A red push to `main` files an issue. The nightly reports plan misses
+filed once per test with `scripts/ci/flake-report.sh` by whoever meets it, and hunted later with
+`scripts/flake-hunt.sh`. A red push to `main` files an issue. The nightly reports plan misses
 and surviving mutants.
 
 ## Rules for changing the pipeline

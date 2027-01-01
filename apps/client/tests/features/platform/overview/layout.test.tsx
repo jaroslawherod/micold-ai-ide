@@ -1,6 +1,6 @@
 // The Overview grid and the stacking breakpoint (FR-012, SC-003, US3 scenarios 1-3; Edge Cases, Viewport).
 import React from "react";
-import { AccessibilityInfo, Animated, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { AccessibilityInfo, StyleSheet } from "react-native";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import Index from "../../../../app/(app)/sessions";
 import { localeStore } from "../../../../src/i18n/localeStore";
@@ -12,10 +12,6 @@ import { createMockApi } from "@micold/protocol/mock";
 jest.mock("expo-router", () => require("../../../support/mockRouter").expoRouter);
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({ __esModule: true, default: jest.fn() }));
 const dims = require("react-native/Libraries/Utilities/useWindowDimensions").default as jest.Mock;
-
-// React Native loads these on first use, which is the first render: on a cold transform cache that
-// took over a second of the first test's 5 s (#3467). Reading them here loads them outside it.
-void [Animated.View, ScrollView, Text, TextInput, View];
 
 /** The mock cut to its first project: enough cards for several columns. Rendering all 30 worktrees
  * took most of Jest's 5 s on a busy machine (#3467); Overview.test covers that many. */

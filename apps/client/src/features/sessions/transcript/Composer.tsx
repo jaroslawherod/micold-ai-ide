@@ -11,10 +11,10 @@
 // the box, in an area that scrolls, so that the row never moves under the pointer.
 // `/model` and `/effort` are not sent (#2333): alone they open that choice's menu, with an argument they pick.
 // Up and Down step through the messages sent to the session (2376, useInputHistory).
-import React, { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ScrollView, useWindowDimensions, View, type TextInputKeyPressEvent } from "react-native";
 import { useTheme } from "react-native-paper";
-import type { ContentEntry, DaemonId, PermissionMode, ReportedModel, SessionId } from "@micold/protocol";
+import type { ContentEntry, DaemonId, PermissionMode, ReportedModel, SessionCommand, SessionId } from "@micold/protocol";
 import { useApi } from "../../../platform/api/ApiProvider";
 import { useT } from "../../../i18n/IntlProvider";
 import type { MessageId } from "../../../i18n/catalog";
@@ -36,7 +36,7 @@ import { reveal, type Measurable } from "../../../platform/reveal";
 import { onFileDrop, pickFiles as browserPick, type PickedFile } from "../../../platform/files";
 import { admitPicture, promptImages } from "./attachments";
 import { NO_PICTURES, useComposerDraft, useQueueTake } from "./composerDraft";
-import { appCommandOf, narrow, paletteQuery, terminalOnlyOf, type AppCommand, type SlashCommand } from "./commands";
+import { appCommandOf, commandKey, menuCommands, narrow, paletteQuery, terminalOnlyOf, type AppCommand, type SlashCommand } from "./commands";
 import type { MenuHandle } from "../../../ui/useMenuOverlay";
 import { CommandPalette } from "./CommandPalette";
 import { LargeEditor } from "./LargeEditor";
@@ -97,6 +97,8 @@ export interface ComposerProps {
   onNotes?: (shown: boolean) => void;
   /** The turn in progress (#3001): the row has its Stop beside Send. */
   turn?: RunningTurn | null;
+  /** The session's own command list (#2351); null while it has reported none: the fixed list. */
+  commands?: readonly SessionCommand[] | null;
   /** The prompt field, for what gives it the focus. */
   fieldRef?: AppTextFieldProps["fieldRef"];
 }
@@ -129,7 +131,7 @@ const Choice = ({ testID, choice: c, short = false, menu }: { testID: string; ch
 /** A session choice as an entry of the "+" menu. */
 const entry = (id: string, icon: string, { label, value, options, onChange, repick, disabled }: SessionChoice) => ({ id, icon, label, disabled, choices: { value, options, onChange, repick } });
 
-export function Composer({ daemon, sessionId, model, models, resolvedModel, provider, effort, permissionMode, autoUnavailable, enabled, connected, entries = NO_ENTRIES, pickFiles = browserPick, onSend, coordinator, room, onNotes, turn = null, fieldRef }: ComposerProps) {
+export function Composer({ daemon, sessionId, model, models, resolvedModel, provider, effort, permissionMode, autoUnavailable, enabled, connected, entries = NO_ENTRIES, pickFiles = browserPick, onSend, coordinator, room, onNotes, turn = null, commands = null, fieldRef }: ComposerProps) {
   const t = useT();
   const theme = useTheme<AppTheme>();
   const { orchestrator } = useApi();
@@ -155,7 +157,8 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
   const rowHeight = compact ? BUTTON_HEIGHT : ICON_TARGET;
   const [notesHeight, setNotesHeight] = useState(0);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  const [highlight, setHighlight] = useState(0);
+  // The highlighted row, by `commandKey`: a list that changes under the menu keeps it where it still is.
+  const [highlight, setHighlight] = useState<string | null>(null);
   // Escape closes the list for the text it was pressed on; typing opens it again.
   const [closedFor, setClosedFor] = useState<string | null>(null);
   const [terminalRefused, setTerminalRefused] = useState<Refused | null>(null);
@@ -166,7 +169,9 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
   const moreMenu = useRef<MenuHandle>(null);
   // The app's own commands open no list: it would say that they are sent as typed.
   const query = closedFor === text || appCommandOf(text) ? null : paletteQuery(text);
-  const rows = query === null ? [] : narrow(query);
+  const menu = useMemo(() => menuCommands(commands), [commands]);
+  const rows = query === null ? [] : narrow(menu, query);
+  const highlighted = Math.max(0, rows.findIndex((r) => commandKey(r) === highlight));
   const sendsOnEnter = enterSends();
   const canSend = enabled && !busy && !taking && text.trim() !== "";
   // The caret, so Alt+Enter can add a line where it is; unknown until the field reports it.
@@ -211,7 +216,7 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
     history.edited(next);
     setClosedFor(null);
     setText(next);
-    setHighlight(0);
+    setHighlight(null);
     setTerminalRefused(null);
     setArgRefused(null);
   };
@@ -260,7 +265,7 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
       runCommand(command);
       return;
     }
-    const terminal = terminalOnlyOf(prompt);
+    const terminal = terminalOnlyOf(menu, prompt);
     if (terminal?.terminalOnly) {
       setTerminalRefused({ name: terminal.name, why: terminal.terminalOnly });
       return;
@@ -309,12 +314,16 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
       if (rows.length > 0) {
         if (key === "ArrowDown" || key === "ArrowUp") {
           stop();
-          setHighlight((h) => (h + (key === "ArrowDown" ? 1 : rows.length - 1)) % rows.length);
+          const step = key === "ArrowDown" ? 1 : rows.length - 1;
+          setHighlight((h) => {
+            const at = Math.max(0, rows.findIndex((r) => commandKey(r) === h));
+            return commandKey(rows[(at + step) % rows.length]!);
+          });
           return;
         }
         if ((key === "Enter" && !altKey && !shiftKey) || key === "Tab") {
           stop();
-          const row = rows[Math.min(highlight, rows.length - 1)];
+          const row = rows[highlighted];
           if (row) pick(row);
           return;
         }
@@ -377,7 +386,7 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
   // and take at most a share of the room. With less room than that, one whole notice or command stays in view, and
   // the box scrolls behind its row of controls.
   const statusHeight = status ? theme.fonts.bodySmall.lineHeight + GAP : 0;
-  const one = shown ? Math.min(notesHeight - statusHeight, query === null ? COMPOSER_NOTICE_MIN : COMPOSER_COMMAND_MIN) : 0;
+  const one = shown ? Math.min(notesHeight - statusHeight, query === null ? COMPOSER_NOTICE_MIN : COMPOSER_COMMAND_MIN + (rows[highlighted]?.description ? theme.fonts.bodySmall.lineHeight : 0)) : 0;
   const left = room === undefined || !box ? Infinity : Math.max(room - box.height - GAP - 1, Math.min(one, room - GAP - ROW_HEIGHT));
   const least = Math.max(0, Math.min(notesHeight, COMPOSER_NOTES_MIN, left));
   const most = room === undefined ? undefined : Math.max(least, room * COMPOSER_NOTES_MAX_SHARE);
@@ -424,7 +433,7 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
               <PictureChips testID="composer-pictures" chipTestID="composer-picture" names={pictures.map((p) => p.name)} onDrop={drop} />
             </Shown>
           ) : null}
-          {query !== null ? <CommandPalette rows={rows} highlighted={Math.min(highlight, Math.max(rows.length - 1, 0))} onPick={pick} onHighlight={bringUp} /> : null}
+          {query !== null ? <CommandPalette rows={rows} highlighted={highlighted} onPick={pick} onHighlight={bringUp} /> : null}
           {status ? (
             <View testID="composer-status" style={{ flexDirection: "row", flexWrap: "wrap", columnGap: spacing.sm, minHeight: theme.fonts.bodySmall.lineHeight }}>
               {connected ? null : <AppText role="caption" tone="muted">{t("composer.disconnected")}</AppText>}

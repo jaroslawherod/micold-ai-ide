@@ -193,6 +193,32 @@ wired "kube-chart is path-gated on a merge group" "$(job_block "$CI" kube-chart)
 wired "a red cheap check cancels a merge group" "$(job_block "$CI" fail-fast)" "github.event_name == 'merge_group'"
 wired "the assertion freeze diffs the group" "$(job_block "$CI" assertions)" 'github.event.merge_group.base_sha'
 
+# #3472: a plan that runs some tests of a crate.
+meta="$(mktemp -d)"
+cat >"$meta/cargo" <<'STUB'
+#!/usr/bin/env bash
+echo '{"packages":[{"name":"a","targets":[{"kind":["lib"],"name":"a"},{"kind":["test"],"name":"main"}]},
+ {"name":"b","targets":[{"kind":["test"],"name":"suite"}]},{"name":"c","targets":[]}]}'
+STUB
+chmod +x "$meta/cargo"
+trap 'rm -rf "$stub" "$bad" "$meta"' EXIT
+part() { mk "$1" '[]' '[]' false | jq -c --argjson t "$2" '.rust.tests = $t'; }
+only="$(part '["b"]' '{"b":[{"target":"suite","modules":["queue","pods::hold"]}]}')"
+mixed="$(part '["a","b"]' '{"b":[{"target":"suite","modules":null}]}')"
+expect "nextest-args: narrowed crates build the chosen targets" "-p b --test suite" 0 "$only" "$meta" nextest-args
+expect "nextest-args: whole crates keep lib, bins and every target" "-p a -p b --lib --bins --test main --test suite" 0 "$mixed" "$meta" nextest-args
+expect "nextest-filter: the chosen modules" \
+  "not (package(=b)) | (package(=b) & binary(=suite) & test(/^(queue|pods::hold)::/))" 0 "$only" "$meta" nextest-filter
+expect "nextest-filter: a whole target" "not (package(=b)) | (package(=b) & binary(=suite))" 0 "$mixed" "$meta" nextest-filter
+expect "nextest-args: no .rust.tests is cargo-args" "-p a -p b" 0 "$leaf" "$stub" nextest-args
+expect "nextest-filter: no .rust.tests is no filter" "" 0 "$leaf" "$stub" nextest-filter
+expect "nextest-args: failing cargo metadata is the workspace" "--workspace" 0 "$only" "$bad" nextest-args
+expect "nextest-filter: and no filter" "" 0 "$only" "$bad" nextest-filter
+for broken in '{"b":[]}' '{"b":[{"target":"x y","modules":null}]}' '{"b":[{"target":"suite","modules":[]}]}' '{"c":[{"target":"suite","modules":null}]}'; do
+  expect "nextest-args: unusable $broken runs the crate whole" "-p b" 0 "$(part '["b"]' "$broken")" "$meta" nextest-args
+  expect "nextest-filter: unusable $broken filters nothing" "" 0 "$(part '["b"]' "$broken")" "$meta" nextest-filter
+done
+
 out="$(PLAN="$leaf" "$S" summary)"
 cases=$((cases + 1))
 if grep -q 'micold' <<<"$out" || grep -q 'Skipped: Jest' <<<"$out"; then echo "ok   summary names the skips"

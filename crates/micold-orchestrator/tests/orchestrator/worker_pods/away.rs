@@ -413,9 +413,33 @@ async fn a_pod_kept_after_the_close_answered_is_released_in_silence() {
         tokio::time::sleep(Duration::from_secs(9)).await;
         drop(read);
     };
-    let (said, ()) = tokio::join!(stand.close_kept(&office, &row), held);
-    assert_eq!(said, "checking");
+    let (closed, ()) = tokio::join!(stand.close_kept(&office, &row), held);
+    assert_eq!(closed["pod"], "checking", "{closed}");
+    assert!(closed["unsaved"].to_string().contains("draft"), "{closed}");
     stand.released_in_silence(&office, &row).await;
+}
+
+/// #3393: the same of `delete_worktree`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pod_kept_after_the_deletion_answered_is_waited_for() {
+    let (stand, office) = Stand::with_slow_reads().await;
+    let row = stand.worker(&office, "feat/one").await;
+    let at = stand.worktree(&row);
+    std::fs::write(at.join("draft"), "").unwrap();
+    let read = super::hold::HeldRead::of(&at);
+    let held = async {
+        read.begins().await;
+        // Longer than a deletion waits for the check.
+        tokio::time::sleep(Duration::from_secs(9)).await;
+        drop(read);
+    };
+    let deleted = stand.delete_kept(&office, &row.unit, &row.unit);
+    let (deleted, ()) = tokio::join!(deleted, held);
+    assert_eq!(deleted["state"], "checking", "{deleted}");
+    assert!(
+        deleted["unsaved"].to_string().contains("draft"),
+        "{deleted}"
+    );
 }
 
 /// #3185: the volume goes while what is unsaved in the kept pod is read. The dead daemon answers

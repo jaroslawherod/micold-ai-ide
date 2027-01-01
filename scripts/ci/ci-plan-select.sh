@@ -2,6 +2,9 @@
 # What the CI jobs take from the build plan (#2382). The plan is the JSON of scripts/ci/ci-plan.sh, in $PLAN.
 #
 #   ci-plan-select.sh cargo-args        `--workspace`, or `-p <crate>` for each selected crate
+#   ci-plan-select.sh nextest-args      cargo-args, or for a plan with `.rust.tests` (#3472) the packages with the test
+#                                       targets to build
+#   ci-plan-select.sh nextest-filter    the filterset that goes with it; nothing when everything built runs
 #   ci-plan-select.sh has-crate <name>  exit 0 when that crate is selected (always, for the workspace)
 #   ci-plan-select.sh rust-needed       exit 0 when the plan needs the Rust jobs (lint, test)
 #   ci-plan-select.sh client-needed     exit 0 when the plan needs the client jobs
@@ -60,7 +63,44 @@ covers_workspace() {
   [ "$sel" -ge "$total" ]
 }
 
+# narrowed: true when the plan runs only some tests of a crate (#3472, `.rust.tests`) and that part is usable.
+narrowed() {
+  valid && yes '(.full | not) and (.rust.tests | type == "object" and length > 0
+    and all(.[]; type == "array" and length > 0
+      and all(.[]; (.target | test("^[A-Za-z0-9_-]+$"))
+        and (.modules == null or (.modules | length > 0 and all(.[]; test("^[A-Za-z0-9_:]+$")))))))
+    and (.rust.crates | index("*") == null)' \
+    && yes '. as $p | .rust.tests | keys | all(.[]; . as $c | $p.rust.crates | index($c) != null)'
+}
+# nextest_args: the packages and targets nextest builds for a narrowed plan. Prints nothing and fails when
+# `cargo metadata` cannot list the targets of the crates that run whole.
+nextest_args() {
+  local metadata
+  metadata="$(cargo metadata --no-deps --format-version 1 2>/dev/null)" && [ -n "$metadata" ] || return 1
+  jq -r --argjson meta "$metadata" '
+    .rust.crates as $crates | .rust.tests as $tests
+    | [$crates[] | select($tests[.] == null)] as $whole
+    | if ($whole - [$meta.packages[].name]) != [] then error("unknown crate") else . end
+    | [$meta.packages[] | select(.name | IN($whole[])) | .targets[] | select(.kind == ["test"]) | .name] as $names
+    | ($crates | map("-p " + .))
+      + (if $whole == [] then [] else ["--lib", "--bins"] end)
+      + (($names + [$tests[][].target]) | unique | map("--test " + .))
+    | join(" ")' <<<"$PLAN" 2>/dev/null
+}
+
 case "${1:-}" in
+  nextest-args)
+    if narrowed && args="$(nextest_args)"; then printf '%s\n' "$args"; else "$0" cargo-args; fi ;;
+  nextest-filter)
+    # A filterset for `cargo nextest -E`, or nothing: run all that nextest-args builds.
+    if narrowed && nextest_args >/dev/null; then
+      q '.rust.tests as $tests
+        | ([$tests | keys[] | "package(=" + . + ")"] | join(" | ")) as $narrowed
+        | [$tests | to_entries[] | .key as $c | .value[]
+            | "(package(=" + $c + ") & binary(=" + .target + ")"
+              + (if .modules == null then "" else " & test(/^(" + (.modules | join("|")) + ")::/)" end) + ")"] as $chosen
+        | (["not (" + $narrowed + ")"] + $chosen) | join(" | ")'
+    fi ;;
   cargo-args)
     if whole_workspace || covers_workspace; then echo "--workspace"; else q '.rust.crates | map("-p " + .) | join(" ")'; fi ;;
   has-crate)
@@ -138,6 +178,8 @@ case "${1:-}" in
        else
          (if (.rust.crates | length) == 0 then "- Skipped: clippy and tests (no Rust crate affected)."
           else "- Clippy and tests: " + (if .rust.crates | index("*") then "whole workspace" else (.rust.crates | list) end) end),
+         ((.rust.tests // {}) | to_entries[]
+           | "- Tests of `" + .key + "`, only: " + (.value | map("`" + .target + "`" + (if .modules == null then "" else " (" + (.modules | join(", ")) + ")" end)) | join(", "))),
          (if (.client.jest | length) == 0 then "- Skipped: Jest (no client source changed)."
           else "- Jest: " + (if .client.jest | index("*") then "whole suite" else (.client.jest | length | tostring) + " changed file(s), related tests only" end) end),
          (if (.client.e2e | length) == 0 then "- Skipped: Playwright specs (no client change reaches them)."
@@ -152,6 +194,6 @@ case "${1:-}" in
           end)
        end)' ;;
   *)
-    echo "usage: ci-plan-select.sh cargo-args|has-crate <name>|rust-needed|client-needed|shell-needed|shell-suites|jest-args|e2e-specs|e2e-job <name>|e2e-shard <job> <shard>|e2e-matrix <job>|fast-lane|browsers|summary" >&2
+    echo "usage: ci-plan-select.sh cargo-args|nextest-args|nextest-filter|has-crate <name>|rust-needed|client-needed|shell-needed|shell-suites|jest-args|e2e-specs|e2e-job <name>|e2e-shard <job> <shard>|e2e-matrix <job>|fast-lane|browsers|summary" >&2
     exit 2 ;;
 esac

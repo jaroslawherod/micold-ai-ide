@@ -1,3 +1,5 @@
+//! ci-reads: no test files
+//!
 //! An issue's reporter never reaches a log (feature 038, FR-025, contracts/issue-fields.md §5).
 //!
 //! Two halves. `Issue`'s `Debug` output redacts the reporter, so a `{:?}` anywhere — a log line, a

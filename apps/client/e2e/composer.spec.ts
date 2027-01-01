@@ -144,3 +144,73 @@ test("/model and /effort open the chips' choices or pick, and are not sent", asy
   await expect(prompt).toHaveValue("");
   await expect(page.getByTestId("transcript-scroll")).not.toContainText("/effort");
 });
+
+// #2351: the `/` menu lists the session's own commands and follows what it reports.
+const skill = (name: string, description?: string) => ({ name, kind: "skill", ...(description ? { description } : {}) });
+
+const reportCommands = (page: Page, commands: object[]) =>
+  page.evaluate((list) => (globalThis as unknown as { __micoldMock: { reportCommands(session: string, commands: object[]): void } }).__micoldMock.reportCommands("d1-p1-l1-s1", list), commands);
+
+/** Opens the mock's first session, after it reported `commands` (none: nothing). */
+async function openReporting(page: Page, commands?: object[]) {
+  await signIn(page);
+  if (commands) await reportCommands(page, commands);
+  await page.getByTestId("session-row").first().click();
+  return page.getByLabel("Prompt", { exact: true });
+}
+
+const menuRows = (page: Page) => page.getByTestId("command-palette").getByRole("menuitem");
+
+test("/ lists the session's own commands, which can be narrowed, picked and sent", async ({ page }) => {
+  const prompt = await openReporting(page, [
+    { name: "doctor", kind: "built_in", terminal_only: "cli" },
+    { name: "review", kind: "custom" },
+    skill("speckit-autopilot", "Run a feature end to end"),
+    skill("review"),
+    { name: "model", kind: "app" },
+  ]);
+  await prompt.fill("/");
+  await expect(menuRows(page)).toHaveText([/^\/review\s*skill/, /^\/speckit-autopilot\s*skill\s*Run a feature end to end/, /^\/review\s*custom command/, /^\/doctor\s*built-in/]);
+
+  await prompt.fill("/doctor");
+  await prompt.press("Enter");
+  await expect(prompt).toHaveValue("/doctor");
+  await expect(page.getByTestId("composer-notes")).toContainText("/doctor needs Claude Code's terminal and was not sent.");
+
+  await prompt.fill("/spe");
+  await expect(menuRows(page)).toHaveCount(1);
+  await prompt.press("Enter");
+  await expect(prompt).toHaveValue("/speckit-autopilot ");
+  await prompt.pressSequentially("#2351");
+  await prompt.press("Enter");
+  await expect(page.getByTestId("transcript-scroll")).toContainText("/speckit-autopilot #2351");
+});
+
+test("the arrows keep the highlighted command of a long list in view", async ({ page }) => {
+  const prompt = await openReporting(page, Array.from({ length: 40 }, (_, i) => skill(`skill-${String(i).padStart(2, "0")}`, "Does a thing")));
+  await prompt.fill("/");
+  await prompt.press("ArrowUp");
+  await expect(page.getByTestId("command-row-skill-39")).toBeInViewport();
+});
+
+test("the open menu follows the session's list, which stays that session's own", async ({ page }) => {
+  const prompt = await openReporting(page);
+  await prompt.fill("/");
+  await expect(page.getByTestId("command-row-compact")).toBeVisible();
+
+  await reportCommands(page, [skill("old-skill")]);
+  await expect(menuRows(page)).toHaveText([/old-skill/], { timeout: 2000 });
+  await reportCommands(page, [skill("new-skill")]);
+  await expect(menuRows(page)).toHaveText([/new-skill/], { timeout: 2000 });
+
+  // Another session has reported nothing; this one's list is there when it is opened again.
+  await page.goBack();
+  await page.getByTestId("session-row").filter({ hasText: "session 11" }).click();
+  await prompt.fill("/");
+  await expect(page.getByTestId("command-row-compact")).toBeVisible();
+  await expect(page.getByTestId("command-row-new-skill")).toHaveCount(0);
+  await page.goBack();
+  await page.getByTestId("session-row").first().click();
+  await prompt.fill("/");
+  await expect(menuRows(page)).toHaveText([/new-skill/]);
+});

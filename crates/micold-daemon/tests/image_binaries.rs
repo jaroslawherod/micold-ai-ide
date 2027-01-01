@@ -1,3 +1,5 @@
+//! ci-reads: no test files
+//!
 //! #2126 T022 (FR-020): every executable the daemon and core start by a literal name is listed in
 //! `scripts/checks/image-binaries.list`, so `scripts/checks/image-smoke.sh` checks it in the daemon image. A new
 //! `Command::new("tool")` without a line there fails here, naming the tool and the file.

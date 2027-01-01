@@ -1,6 +1,6 @@
 //! What a test's thread logged.
 
-use std::sync::{Arc, Mutex, Once};
+use std::sync::{Arc, Mutex};
 
 /// The lines logged on this thread while the guard of [`Log::capture`] lives.
 #[derive(Clone, Default)]
@@ -24,24 +24,14 @@ impl Log {
     }
 
     /// [`Log::capture`], down to `level`.
-    ///
-    /// Every capture of a test process goes through here (#3426): `tracing` caches for the whole
-    /// process whether a call site is wanted, and while a capture is the only subscriber, a thread
-    /// without one that reaches the call site first has it cached as never wanted. The global
-    /// default, which writes nothing, leaves no thread without one.
     pub(crate) fn capture_at(&self, level: tracing::Level) -> tracing::subscriber::DefaultGuard {
-        static GLOBAL: Once = Once::new();
-        GLOBAL.call_once(|| {
-            tracing::subscriber::set_global_default(tracing_subscriber::registry())
-                .expect("no other global subscriber in a test process");
-        });
         let log = self.clone();
         let subscriber = tracing_subscriber::fmt()
             .with_ansi(false)
             .with_max_level(level)
             .with_writer(move || log.clone())
             .finish();
-        tracing::subscriber::set_default(subscriber)
+        crate::log_capture::set_default(subscriber)
     }
 
     /// All that was logged and not yet taken.

@@ -1,3 +1,5 @@
+//! ci-reads: no test files
+//!
 //! FR-008: the orchestrator never dials a daemon. Daemons dial it, so nothing under the orchestrator's
 //! source may call `connect`, `Stream::connect`, `open_pipe`, `dial` or a `connect_*` helper (the client
 //! side of a local socket or a Windows pipe), or reach a module that dials. The one allowed route to a

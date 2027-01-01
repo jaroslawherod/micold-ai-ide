@@ -1,3 +1,5 @@
+//! ci-reads: no test files
+//!
 //! A session the AI CLI never titled still gets a label: the first thing the user typed in it
 //! (feature 032 — spec US1, US2, US3; contract `specs/032-untitled-session-labels/contracts/
 //! first-turn-label.md`, C6).

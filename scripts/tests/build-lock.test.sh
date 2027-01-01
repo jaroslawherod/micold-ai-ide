@@ -169,6 +169,8 @@ printf 'MemTotal: 2097152 kB\n' >"$tmp/meminfo"
 fake_cgroup "$tmp/2560m" 2684354560
 fake_cgroup "$tmp/6g" 6442450944
 fake_cgroup "$tmp/nolimit" max
+fake_cgroup "$tmp/5g" 5368709120
+fake_cgroup "$tmp/under5g" 5367660544 # 5119 MiB
 
 # build_under <cgroup dir> <command...>: the wrapper's status and output, with a fake cargo.
 build_under() {
@@ -202,6 +204,15 @@ want_refused "so is a test inside a bash -c script" bash -c 'x=0; cargo nextest 
 want_refused "so is a build with a flag before the subcommand" cargo --locked build
 want_built "cargo check runs under 2560 MiB" "$tmp/2560m" cargo check --workspace
 want_built "a test runs at the chart's 6 GiB default" "$tmp/6g" cargo test
+want_built "a test runs at the floor, 5120 MiB (#3402)" "$tmp/5g" cargo test
+cases=$((cases + 1))
+out="$(build_under "$tmp/under5g" cargo test)"
+status=$?
+if [ "$status" -eq 3 ] && [[ $out == *"5119 MiB"*"about 5120 MiB"* ]]; then
+  pass "and is refused one MiB under it"
+else
+  fail "and is refused one MiB under it" "status $status, output: $out"
+fi
 want_built "a host without a cgroup limit is not refused" "$tmp/nolimit" cargo test
 cases=$((cases + 1))
 out="$(cd "$tmp" && PATH="$tmp/bin:$PATH" AUTOPILOT_SUP_CGROUP_DIR="$tmp/2560m" MICOLD_BUILD_ANY_MEMORY=1 \

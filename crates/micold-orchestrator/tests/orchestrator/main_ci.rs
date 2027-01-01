@@ -435,7 +435,7 @@ fn logged(f: impl FnOnce()) -> String {
         .with_ansi(false)
         .with_max_level(tracing::Level::TRACE)
         .finish();
-    tracing::subscriber::with_default(subscriber, f);
+    crate::history::log_capture::with_default(subscriber, f);
     let bytes = log.0.lock().unwrap().clone();
     String::from_utf8(bytes).unwrap()
 }

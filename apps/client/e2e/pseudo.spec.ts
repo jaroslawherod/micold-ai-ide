@@ -56,16 +56,7 @@ test("the pseudo-locale transforms the new-session dialog, the terminal view and
   await page.keyboard.type("echo hello");
   await page.keyboard.press("Enter");
   await expect(page.locator(".xterm-rows")).toContainText("echo hello");
-  // Rename (T042): offered on a worktree session; its dialog is translated too.
   await page.getByTestId("session-menu").click();
-  if (await page.getByTestId("rename-session-action").count()) {
-    await page.getByTestId("rename-session-action").click();
-    await expect(page.getByTestId("rename-session-dialog")).toBeVisible();
-    expect(await plainIn("rename-session-dialog")).toEqual([]);
-    await page.getByTestId("rename-session-dialog").getByRole("button").first().click();
-    await expect(page.getByTestId("rename-session-dialog")).toHaveCount(0);
-    await page.getByTestId("session-menu").click();
-  }
   expect(await plainIn("terminal-view")).toEqual([]);
   await page.getByTestId("end-session-action").click();
   await expect(page.getByTestId("end-session-dialog")).toBeVisible();

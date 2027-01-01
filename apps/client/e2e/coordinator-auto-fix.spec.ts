@@ -65,7 +65,7 @@ test("the switch is set with the keyboard in two presses, and the tasks that fol
   await openTaskSettings(page);
   const own = taskSwitch(page);
   await expect(own).not.toBeChecked();
-  await expect(own).toHaveAccessibleName("Fix automatically: task a. Follows the coordinator");
+  await expect(own).toHaveAccessibleName("Fix automatically: task a. Inherited from the coordinator");
 });
 
 test("a task's own value is set in its settings, and back again, with the keyboard", async ({ page }) => {
@@ -78,7 +78,7 @@ test("a task's own value is set in its settings, and back again, with the keyboa
   await own.focus();
   await page.keyboard.press("Space");
   await expect(own).not.toBeChecked();
-  await expect(own).toHaveAccessibleName("Fix automatically: task a. Set for this task");
+  await expect(own).toHaveAccessibleName("Fix automatically: task a. Overridden for this task");
   await page.getByRole("button", { name: "Use coordinator's setting: task a" }).focus();
   await page.keyboard.press("Enter");
   await expect(own).toBeChecked();
@@ -144,7 +144,7 @@ test.describe("on a touch phone", () => {
     await expect(taskSwitch(page)).not.toBeChecked();
     await page.getByTestId("task-auto-fix-a-reset").tap();
     await expect(taskSwitch(page)).toBeChecked();
-    await page.getByText("Follows the coordinator").tap();
+    await page.getByText("Inherited from the coordinator").tap();
     await expect(taskSwitch(page)).not.toBeChecked();
   });
 });

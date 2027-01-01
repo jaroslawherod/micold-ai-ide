@@ -174,7 +174,7 @@ async fn a_worker_that_is_over_is_not_left_held() {
     stand.project_has("8Gi", None);
     stand.is_held(&row, 2).await;
     stand.resizes(&row, Resize::Held).await;
-    assert_eq!(stand.close(&office, &row).await["pod"], "kept");
+    stand.close_kept(&office, &row).await;
     until("it is released", async || !stand.holds(&row)).await;
     let kept = stand.resizes(&row, Resize::None).await;
     assert_eq!(kept.state, WorkerState::Kept);

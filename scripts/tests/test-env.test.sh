@@ -52,4 +52,24 @@ for v in GH_TOKEN GITHUB_TOKEN GH_HOST GIT_ASKPASS GIT_SSH_COMMAND GIT_AUTHOR_NA
   ok "CI runs the tests with a marker in $v" 'grep -qE "^ +$v: .*(micold-marker|\"1\")" <<<"$step"'
 done
 
+# #3510: a test executable never starts an AI CLI the host has installed. Each one found on PATH is
+# shadowed by one that refuses; one that is not installed stays absent.
+clis="$(grep -A1 -E "fn command\(&self\) -> &'static str" "$root/crates/micold-core/src/sessions/provider.rs" |
+  sed -nE 's/^ +"([a-z]+)"$/\1/p' | sort -u)"
+ok "the providers name their programs" '[ "$(wc -l <<<"$clis")" -ge 6 ]'
+mkdir "$work/installed" "$work/tools"
+for tool in bash env sh; do ln -s "$(command -v "$tool")" "$work/tools/$tool"; done
+for cli in $clis; do
+  printf '#!/bin/sh\necho started >>"%s"\n' "$work/started" >"$work/installed/$cli"
+  chmod +x "$work/installed/$cli"
+done
+for cli in $clis; do
+  PATH="$work/installed:$work/tools" "$runner" "$work/probe-0123456789abcdef" -c "$cli --resume x" 2>/dev/null
+  ok "a test executable cannot start an installed $cli" '[ $? -ne 0 ] && [ ! -e "$work/started" ]'
+  PATH="$work/tools" "$runner" "$work/probe-0123456789abcdef" -c "command -v $cli" >/dev/null
+  ok "$cli stays absent where it is not installed" '[ $? -ne 0 ]'
+done
+PATH="$work/installed:$work/tools" bash -c '. "$1"; claude' _ "$runner" 2>/dev/null
+ok "sourced, it shadows them too" '[ $? -ne 0 ] && [ ! -e "$work/started" ]'
+
 exit "$fail"
