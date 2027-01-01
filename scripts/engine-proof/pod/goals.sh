@@ -61,6 +61,7 @@ YAML
     inner_why() {
       kubectl get pods -A -o wide
       kubectl get events -A --field-selector type=Warning --sort-by=.lastTimestamp | tail -n 8 | cut -c1-900
+      kubectl get pod probe -o jsonpath='{.status.containerStatuses[0].state}{"\n"}'
       kube_why
     }
     trap '[ $? = 0 ] || inner_why' EXIT
