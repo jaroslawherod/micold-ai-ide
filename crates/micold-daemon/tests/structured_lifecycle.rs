@@ -23,8 +23,8 @@ mod history;
 mod structured;
 use history::{ai_session, service};
 use structured::{
-    events_of, events_until, fake_stream_cli, fixture, fixture_events, record, starts,
-    stream_script, structured_session, viewer,
+    clear_records, events_of, events_until, fake_stream_cli, fixture, fixture_events, record,
+    starts, stream_script, structured_session, viewer,
 };
 
 fn one_at_a_time() -> MutexGuard<'static, ()> {
@@ -75,10 +75,18 @@ fn pid_alive(pid: &str) -> bool {
         })
 }
 
-/// Start, stop, start, a crash and its restart, kill: the states each step leaves, for one session.
-fn walk(session: Session) -> Vec<WireLifecycle> {
-    let project = tempfile::tempdir().unwrap();
-    let dir = project.path();
+/// Block until `pid` no longer runs, within 10 s.
+fn wait_gone(pid: &str, otherwise: &str) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while pid_alive(pid) {
+        assert!(Instant::now() < deadline, "{otherwise}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Start, stop, start, a crash and its restart, kill: the states each step leaves, for one session
+/// in `dir`.
+fn walk(dir: &Path, session: Session) -> Vec<WireLifecycle> {
     let id = session.id;
     let state = service(dir, vec![session]);
     let mut seen = Vec::new();
@@ -89,10 +97,16 @@ fn walk(session: Session) -> Vec<WireLifecycle> {
     assert!(state.stop_session(id));
     seen.push(settled(&state, dir, id));
     stream_script(dir, "pause 300\nexit 1\n");
+    clear_records(dir);
     state
         .start_session(id, LaunchMode::Fresh)
         .expect("starts again");
+    let crashing = record(dir, "pid-record");
     seen.push(settled(&state, dir, id));
+    // Only once it has exited has it surely read its script, which changes below (#3321).
+    wait_gone(&crashing, "the stand-in never crashed");
+    // So the records read after the restart are the restarted process's.
+    clear_records(dir);
     stream_script(dir, "");
     let deadline = Instant::now() + Duration::from_secs(10);
     while starts(dir) < 3 {
@@ -105,11 +119,7 @@ fn walk(session: Session) -> Vec<WireLifecycle> {
     for pty in state.remove_session(id) {
         let _ = pty.kill();
     }
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while pid_alive(&pid) {
-        assert!(Instant::now() < deadline, "kill left the stand-in running");
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    wait_gone(&pid, "kill left the stand-in running");
     seen
 }
 
@@ -120,7 +130,23 @@ fn stop_start_restart_and_kill_report_a_terminal_sessions_states() {
     let _serial = one_at_a_time();
     fake_stream_cli();
     let [terminal, structured] = both();
-    assert_eq!(walk(structured), walk(terminal));
+    let walk_fresh = |session| walk(tempfile::tempdir().unwrap().path(), session);
+    assert_eq!(walk_fresh(structured), walk_fresh(terminal));
+}
+
+/// #3321: under load a CLI reads its script later than the states settle. The walk still sees the
+/// crash and its restart.
+#[test]
+fn the_lifecycle_walk_holds_with_a_cli_that_is_slow_to_read_its_script() {
+    let _serial = one_at_a_time();
+    fake_stream_cli();
+    let walk_slow = |session| {
+        let project = tempfile::tempdir().unwrap();
+        std::fs::write(project.path().join(".fake-slow-start"), "1000").unwrap();
+        walk(project.path(), session)
+    };
+    let [terminal, structured] = both();
+    assert_eq!(walk_slow(structured), walk_slow(terminal));
 }
 
 /// Supervise until the session gives up; the number of starts it took.

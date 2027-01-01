@@ -647,13 +647,19 @@ async fn a_worker_that_ends_its_turn_early_is_told_once() {
     })
     .await;
     // The stand-in's coordinator is in a turn that does not end, so its daemon holds the line back.
-    let id = office.coordinator.clone();
-    let all = read(stand.dir(), move |db| {
-        let store = SqlMessageStore::new(db, TenantId::default());
-        store.list(&id).unwrap()
+    // The event is stored first, and marked only once a later look has typed its line.
+    until("a pointer is made", async || {
+        let id = office.coordinator.clone();
+        let all = read(stand.dir(), move |db| {
+            let store = SqlMessageStore::new(db, TenantId::default());
+            store.list(&id).unwrap()
+        })
+        .await;
+        all.iter().any(|(m, s)| {
+            m.message.event_type.as_deref() == Some("worker_idle") && s.pointer_pending
+        })
     })
     .await;
-    assert!(all.last().unwrap().1.pointer_pending, "a pointer is made");
     let worker = stand.task(&office, &task).await["worker"].clone();
     let idle = json!({"state": "idle", "parked": false, "interrupted": false,
                       "interrupted_at": null});

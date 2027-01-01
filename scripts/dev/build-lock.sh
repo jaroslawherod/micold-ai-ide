@@ -20,6 +20,7 @@
 #
 # Opt out of the lock:          MICOLD_NO_BUILD_LOCK=1
 # Opt out of the shared target: set CARGO_TARGET_DIR yourself
+# Build under a small limit:    MICOLD_BUILD_ANY_MEMORY=1
 
 set -euo pipefail
 
@@ -76,6 +77,43 @@ if [ "$print_target_dir" -eq 1 ]; then
 	exit 0
 fi
 
+# A process in a nested cgroup (a systemd service) has no memory.max at the root: read the
+# nearest limit on its own path instead of falling back to the host's MemTotal.
+use_own_cgroup() {
+	local cg
+	[ -z "${AUTOPILOT_SUP_CGROUP_DIR:-}" ] && [ -r /proc/self/cgroup ] || return 0
+	cg=$(sed -n 's/^0:://p' /proc/self/cgroup 2>/dev/null)
+	while [ -n "$cg" ] && [ "$cg" != / ]; do
+		if [ -r "/sys/fs/cgroup$cg/memory.max" ] && [ "$(cat "/sys/fs/cgroup$cg/memory.max")" != max ]; then
+			export AUTOPILOT_SUP_CGROUP_DIR="/sys/fs/cgroup$cg"
+			break
+		fi
+		cg="${cg%/*}"
+	done
+}
+
+# Refuse a build that cannot fit (#3361): micold-core is one crate, and compiling it for a test
+# peaks at about 5.3 GiB (one rustc alone at 4.1 GiB), so under a smaller cgroup limit the OOM killer ends the build and
+# can take the session's turn with it. Only a cgroup limit counts: a host without one has swap.
+MICOLD_BUILD_FLOOR_MIB=6144
+cargo_builds='(^|[[:space:]/;])cargo([[:space:]]+[-+][^[:space:]]*)*[[:space:]]+(build|test|nextest|run|bench)($|[[:space:]])'
+if [ -z "${MICOLD_BUILD_ANY_MEMORY:-}" ] && [[ "$*" =~ $cargo_builds ]]; then
+	if limit=$(
+		# shellcheck source=../lib/memory.sh
+		. "$(dirname "$0")/../lib/memory.sh" 2>/dev/null || exit 1
+		use_own_cgroup
+		# No meminfo: without a cgroup limit this fails instead of reporting the host's memory.
+		AUTOPILOT_SUP_MEMINFO=/dev/null mem_limit_mib 2>/dev/null
+	) && [ "$limit" -lt "$MICOLD_BUILD_FLOOR_MIB" ]; then
+		printf '%s\n' \
+			"${0##*/}: not building: the memory limit is ${limit} MiB, and compiling micold-core for a test" \
+			"needs about ${MICOLD_BUILD_FLOOR_MIB} MiB; it would be killed for want of memory (#3361)." \
+			"Instead: push and let CI run the tests. From 3072 MiB on, 'mise run check' fits for compile errors." \
+			"Run it anyway with MICOLD_BUILD_ANY_MEMORY=1. See docs/development/shared-build.md." >&2
+		exit 3
+	fi
+fi
+
 # Bound the build's memory (feature 2383, FR-007): jobs = clamp(floor((limit - reserve) / per_job),
 # 1, cores), where limit is the cgroup or host memory in MiB (scripts/lib/memory.sh). A preset
 # CARGO_BUILD_JOBS wins. Anything unreadable leaves cargo to `jobs` in .cargo/config.toml.
@@ -86,18 +124,7 @@ if [ -z "${CARGO_BUILD_JOBS:-}" ]; then
 	if jobs=$(
 		# shellcheck source=../lib/memory.sh
 		. "$(dirname "$0")/../lib/memory.sh" 2>/dev/null || exit 1
-		# A process in a nested cgroup (a systemd service) has no memory.max at the root: read the
-		# nearest limit on its own path instead of falling back to the host's MemTotal.
-		if [ -z "${AUTOPILOT_SUP_CGROUP_DIR:-}" ] && [ -r /proc/self/cgroup ]; then
-			cg=$(sed -n 's/^0:://p' /proc/self/cgroup 2>/dev/null)
-			while [ -n "$cg" ] && [ "$cg" != / ]; do
-				if [ -r "/sys/fs/cgroup$cg/memory.max" ] && [ "$(cat "/sys/fs/cgroup$cg/memory.max")" != max ]; then
-					export AUTOPILOT_SUP_CGROUP_DIR="/sys/fs/cgroup$cg"
-					break
-				fi
-				cg="${cg%/*}"
-			done
-		fi
+		use_own_cgroup
 		limit=$(mem_limit_mib 2>/dev/null) || exit 1
 		cores="${AUTOPILOT_SUP_CORES:-$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1)}"
 		case "$cores$MICOLD_BUILD_RESERVE_MIB$MICOLD_BUILD_PER_JOB_MIB" in '' | *[!0-9]*) exit 1 ;; esac

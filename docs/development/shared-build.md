@@ -8,8 +8,9 @@ a worktree builds into a private directory. `MICOLD_NO_BUILD_LOCK=1` skips the l
 
 ## Keep builds cheap
 
-Linking is the expensive part: use `mise run check` or `cargo test -p <crate> <test_name>` (through the
-wrapper) while iterating, and leave the workspace run to CI. A new file under a crate's `tests/` is a `mod` of
+Iterate with `mise run check` or one targeted test through the wrapper, naming the target so that only its test
+binary is built (`-p micold-core --lib <name>` or `-p micold-core --test main <name>`), and leave the workspace
+run to CI. A new file under a crate's `tests/` is a `mod` of
 `tests/main.rs`, or a `[[test]]` of its own when it changes process-global state, times a budget, needs a
 container runtime, or is run by name from CI (`every_test_file_is_wired` checks this).
 
@@ -23,10 +24,25 @@ the process tree (`peak.py`, a scratch script):
 |---|---|---|---|---|
 | `mise run check` | 1879 MiB | 2026-12-11 | 6 GiB cgroup, 20 threads | `python3 peak.py mise run check` |
 | `mise run test-core` | 3317 MiB | 2026-12-11 | 6 GiB cgroup, 20 threads | `python3 peak.py mise run test-core` |
+| `cargo test -p micold-core <name>`, cold, 4 jobs | 5285 MiB | 2026-12-31 | 8 GiB cgroup, 1 CPU | `python3 peak.py scripts/dev/build-lock.sh cargo test -p micold-core <name>` |
 | `mise run gate` | 5200 MiB (lower bound) | 2026-12-11 | 6 GiB cgroup, 20 threads | `python3 peak.py mise run gate` |
 
 The linker peak is small, so `rust-lld` is kept.
 The debuginfo level stays `line-tables-only` (linker peak 522 MiB).
+
+## The smallest limit that can build a test
+
+`micold-core` is one crate, so its size sets a floor that the job count cannot lower (measured 2026-12-31, one
+job): its library alone peaks at 3.1 GiB of `rustc` memory, its unit-test binary at 4.1 GiB, `cargo check` of it
+at 2.2 GiB. In a cgroup limited to less than 6144 MiB the wrapper therefore refuses `cargo build`, `test`,
+`nextest`, `run` and `bench` instead of letting the OOM killer end them (#3361). There:
+
+- push and let CI run the tests;
+- from 3072 MiB on, `mise run check` finds compile errors locally; below that, run only `cargo fmt --check`;
+- or give the workers more memory ([size and limits](../admin-guide/kubernetes-daemons.md#size-and-limits)).
+
+`MICOLD_BUILD_ANY_MEMORY=1` builds anyway, for example when most of the build is already cached. A host without a
+cgroup limit is never refused.
 
 ## Sizing
 
@@ -54,4 +70,4 @@ Delegate=yes
 ```
 
 To bound builds on their own, run the daemon in one child cgroup and the build in a sibling with `memory.max`
-set to the unit's limit minus 1536 MiB.
+set to the unit's limit minus 1536 MiB; under 6144 MiB the wrapper refuses to build tests there (see above).

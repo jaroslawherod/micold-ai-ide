@@ -1,0 +1,23 @@
+name: record a green job
+description: >-
+  Records that a job passed with its inputs (#3206): a tiny artifact `ok-<key>` that scripts/ci/ci-reuse.sh looks for. Use it as
+  the job's last step, so that a failed or cancelled job records nothing. Artifacts do not count against the cache limit; once
+  one expires or is deleted, the job runs again.
+inputs:
+  key:
+    description: The job's key from `classify`; empty records nothing.
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - if: inputs.key != ''
+      shell: bash
+      run: echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$RUNNER_TEMP/green.txt"
+    - if: inputs.key != ''
+      continue-on-error: true
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ok-${{ inputs.key }}
+        path: ${{ runner.temp }}/green.txt
+        retention-days: 3
