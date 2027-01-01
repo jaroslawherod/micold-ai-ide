@@ -6,8 +6,9 @@ import { daemonId, type TerminalEvent, type TerminalPosition } from "@micold/pro
 import { createMockApi } from "@micold/protocol/mock";
 import { exposeTerminal, pasteBytes, TerminalView } from "../../../../src/features/sessions/terminal/TerminalView.web";
 import { localeStore } from "../../../../src/i18n/localeStore";
+import * as fonts from "../../../../src/platform/fonts";
 import { renderWithApi } from "../../../support/renderWithApi";
-import { bytes, mockTerm, mount } from "../../../support/terminal";
+import { bytes, mockFit, mockTerm, mount } from "../../../support/terminal";
 
 jest.mock("@xterm/xterm", () => ({ Terminal: jest.fn(() => require("../../../support/terminal").mockTerm) }));
 jest.mock("@xterm/addon-fit", () => ({ FitAddon: jest.fn(() => require("../../../support/terminal").mockFit) }));
@@ -57,6 +58,26 @@ describe("TerminalView (web)", () => {
     await mount();
     expect(WebLinksAddon).toHaveBeenCalledWith(openLink);
     expect(mockTerm.loadAddon).toHaveBeenCalledWith(WebLinksAddon.mock.results[0]!.value);
+  });
+
+  // #3128: xterm measures its cells when the family changes, so it takes the face only once loaded.
+  it("takes the bundled font once it has loaded, then fits and resizes the session (#3128)", async () => {
+    let loaded = () => undefined as void;
+    const load = jest.spyOn(fonts, "loadTerminalFont").mockReturnValue(new Promise((resolve) => (loaded = () => resolve())));
+    const { Terminal } = jest.requireMock("@xterm/xterm") as { Terminal: jest.Mock };
+    Terminal.mockClear();
+    mockTerm.options = {};
+    const { send, resized } = await mount();
+    expect(Terminal).toHaveBeenCalledWith(expect.objectContaining({ fontFamily: "monospace" }));
+    await send({ type: "opened", epoch: 1, start: 0, pos: 0 });
+    expect(mockTerm.options.fontFamily).toBeUndefined();
+    mockFit.fit.mockClear();
+    resized.length = 0;
+    await act(async () => loaded());
+    expect(mockTerm.options.fontFamily).toBe(fonts.terminalFontStack);
+    expect(mockFit.fit).toHaveBeenCalledTimes(1);
+    expect(resized).toEqual([[120, 40]]);
+    load.mockRestore();
   });
 
   it("writes output in order, with 10 000 lines of scrollback", async () => {
