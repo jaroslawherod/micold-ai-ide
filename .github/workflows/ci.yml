@@ -1316,8 +1316,22 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
+      # #3368: the browser's system packages from the cache `client-e2e (chromium)` saves on main (#3202),
+      # so a slow Ubuntu mirror has little or nothing to deliver to this job.
+      - name: Runner image, for the package cache key
+        id: image
+        if: matrix.shard == 'local-a'
+        run: echo "id=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: matrix.shard == 'local-a'
+        with:
+          path: ~/.cache/apt-debs
+          key: apt-debs-chromium-${{ steps.image.outputs.id }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: apt-debs-chromium-
       - name: Install the client's packages and Chromium for the desk's row (L26)
         if: matrix.shard == 'local-a'
+        env:
+          PLAYWRIGHT_DEB_CACHE: /home/runner/.cache/apt-debs
         run: |
           set -euo pipefail
           corepack enable
