@@ -35,7 +35,7 @@ ledgers_of() {
 ledger_of() {
   local top l
   top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || return 0
-  l=$(ledgers_of "$1" | head -1)
+  l=$(ledgers_of "$1" | sed -n 1p)
   [ -n "$l" ] && echo "$top/$l"
   return 0
 }
@@ -58,7 +58,7 @@ ledger_on_main() {
   # git grep has no -x: take substring hits, then keep only files with the exact line.
   git grep -lF -e "$yline" origin/main -- 'specs/*.yml' 2>/dev/null | sed 's/^origin\/main://' \
     | while read -r f; do
-        git show "origin/main:$f" | grep -qxF -- "$yline" || continue
+        grep -qxF -- "$yline" < <(git show "origin/main:$f") || continue
         ph="$(git show "origin/main:$f" | "$_ledger_dir/schema.sh" json - 2>/dev/null | jq -r '.phase // empty')"
         if [ "$ph" != done ]; then echo "$f (phase $ph)"; fi
       done | sed -n 1p | grep .

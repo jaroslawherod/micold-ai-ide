@@ -85,7 +85,7 @@ mkdir "$tmp/bin"; printf '#!/bin/sh\n[ "$1 $2" = "pr list" ] || echo MERGED\n' >
 inrun() { (cd "$W" && PATH="$tmp/bin:$PATH" HOME="$H" "$@" 2>/dev/null); }
 hand() { inrun "$S/handoff-check.sh" "$L" --close "$@"; }
 run_repo chore chore; turn m1
-ok "a handoff that is not done records nothing" "$(hand | head -1) $(phases)" "NOT DONE "
+ok "a handoff that is not done records nothing" "$(hand | sed -n 1p) $(phases)" "NOT DONE "
 sed -i 's/^    state: running/    state: done/' "$W/$L"
 # a status poll reads a finished run: it writes no row, so none ends when somebody looked
 cp "$W/$L" "$tmp/chore.yml"; set_phase done; cp "$W/$L" "$tmp/before.yml"
@@ -93,7 +93,7 @@ ok "run-status reads the run as done" "$(inrun "$S/run-status.sh" --json . | jq 
 ok "run-status leaves the ledger as it was" "$(cmp "$W/$L" "$tmp/before.yml" && echo same)" "same"
 inrun "$S/verify-run.sh" . >/dev/null
 ok "verify-run leaves the ledger as it was" "$(cmp "$W/$L" "$tmp/before.yml" && echo same)" "same"
-ok "a handoff check without --close passes" "$(inrun "$S/handoff-check.sh" "$L" | head -1)" "OK"
+ok "a handoff check without --close passes" "$(inrun "$S/handoff-check.sh" "$L" | sed -n 1p)" "OK"
 ok "a handoff check without --close records nothing" "$(cmp "$W/$L" "$tmp/before.yml" && echo same)" "same"
 cp "$tmp/chore.yml" "$W/$L"
 out="$(hand)"
@@ -108,11 +108,11 @@ ok "a second handoff adds nothing" "$(phases) $(inputs)" "chore:work chore:10"
 printf 'msg: DONE\nunit: u9\nissue: 9\nresult: merged\nprs: []\ncriteria: met\nfollowups: []\ncleanup: none\n' >"$tmp/done.yml"
 ok "a done message without the lines is refused" "$(hand --done "$tmp/done.yml" | grep -c '^- done message: no \(tokens\|wall\) line')" "2"
 sed 1d <<<"$out" | sed 's/^Tokens: .*/tokens: "&"/; s/^Wall: .*/wall: "&"/' >>"$tmp/done.yml"
-ok "a done message with both lines passes" "$(hand --done "$tmp/done.yml" | head -1)" "OK"
+ok "a done message with both lines passes" "$(hand --done "$tmp/done.yml" | sed -n 1p)" "OK"
 # a ledger that git tracks is not changed after its merge
 run_repo feature done; sed -i 's/^    state: running/    state: done/' "$W/$L"
 (cd "$W"; git add -f "$L"; git commit -qm l; git push -q origin HEAD:main 2>/dev/null)
-ok "the handoff of a committed ledger passes" "$(hand | head -1)" "OK"
+ok "the handoff of a committed ledger passes" "$(hand | sed -n 1p)" "OK"
 ok "a committed ledger stays clean at the handoff" "$(git -C "$W" status --porcelain)" ""
 
 # no transcripts (a cloud thread): the wall row is still written, and the checkpoint says so

@@ -23,7 +23,7 @@ suite killed 'kill -9 $$'
 jobs=2
 run "$work/a.test.sh" "$work/b.test.sh"
 check "two suites run at the same time" '[ "$rc" -eq 0 ] && grep -q "all 2 suites passed" <<<"$out"'
-check "each suite's output is printed whole under its name" 'grep -A2 -x "== $work/a.test.sh" <<<"$out" | tr "\n" "|" | grep -q "|a one|a two|" && grep -A2 -x "== $work/b.test.sh" <<<"$out" | tr "\n" "|" | grep -q "|b one|b two|"'
+check "each suite's output is printed whole under its name" 'grep -q "|a one|a two|" < <(grep -A2 -x "== $work/a.test.sh" <<<"$out" | tr "\n" "|") && grep -q "|b one|b two|" < <(grep -A2 -x "== $work/b.test.sh" <<<"$out" | tr "\n" "|")'
 
 run "$work/red.test.sh" "$work/a.test.sh" "$work/b.test.sh"
 check "a red suite fails the run, named with its status; the others still run" '[ "$rc" -eq 1 ] && grep -qF "red.test.sh (3)" <<<"$out" && grep -qx "a two" <<<"$out" && grep -qx "b two" <<<"$out"'

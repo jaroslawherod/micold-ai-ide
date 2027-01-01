@@ -176,7 +176,7 @@ sed -i "\|\"$S/phases/1-spec.md\",|d" "$d/$LIST"
 expect "a path from before the move that leads nowhere" "$d" "^$S/phases/1-spec\.md was there before the move and leads to no file"
 
 d="$(cp_tree)"; mkdir -p "$d/docs"
-grep -v '^[[:space:]]*$' "$d/flow/steps/review-spec/rubric.md" | head -8 >"$d/docs/copy.md"
+grep -v '^[[:space:]]*$' "$d/flow/steps/review-spec/rubric.md" | sed -n 1,8p >"$d/docs/copy.md"
 expect "a passage of flow/ copied elsewhere" "$d" '^docs/copy\.md repeats a passage of flow/steps/review-spec/rubric\.md'
 printf '\n[[copy]]\nfile = "docs/copy.md"\nof = "flow/steps/review-spec/rubric.md"\nwhy = "boardless runs"\n' >>"$d/$LIST"
 expect "a listed exception" "$d"

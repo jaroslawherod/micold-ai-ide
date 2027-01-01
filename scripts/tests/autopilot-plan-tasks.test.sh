@@ -25,7 +25,7 @@ case "$1 $2" in
   "issue view") [ -f "$D/issues/$3.body" ] || exit 1; json_of "$3" | jq -r "$(q "$@")" ;;
   "issue edit") f=$(arg --body-file "$@"); [ -z "$f" ] || cp "$f" "$D/issues/$3.body" ;;
   "issue close") echo CLOSED > "$D/issues/$3.state" ;;
-  "pr list") [ -f "$D/prs-$(grep -oE '#[0-9]+' <<<"$*" | head -1 | tr -d '#')" ] && cat "$D/prs-$(grep -oE '#[0-9]+' <<<"$*" | head -1 | tr -d '#')" ;;
+  "pr list") [ -f "$D/prs-$(grep -oE '#[0-9]+' <<<"$*" | sed -n 1p | tr -d '#')" ] && cat "$D/prs-$(grep -oE '#[0-9]+' <<<"$*" | sed -n 1p | tr -d '#')" ;;
   "api repos/"*) case "$2" in
       */parent) [ -f "$D/parent-$(basename "$(dirname "$2")")" ] && cat "$D/parent-$(basename "$(dirname "$2")")" || exit 1 ;;
       */issues/[0-9]*) echo "$(( $(basename "$2") * 10 ))" ;;
@@ -101,7 +101,7 @@ check "dry run says so" 0 'PLAN_TASKS 0 created, 0 existing, 3 total \(dry run\)
 refute "dry run makes no issue" 'issue create|issue edit|label create' "$GH_STATE/gh.log"
 check "apply creates one task per milestone" 0 'TASK M1 #101 created' "$S/plan-tasks.sh" "$PLAN" --apply
 check "apply numbers the rest" 0 'TASK M3 #103 created' bash -c "grep -c . '$GH_STATE/issues/103.body' >/dev/null && echo 'TASK M3 #103 created'"
-check "the body carries the marker, the parent and the dependencies" 0 'plan-task:900:M3.*' bash -c "grep -E 'plan-task:900:M3|Parent: #900|Blocked by: #101|Blocked by: #102' '$GH_STATE/issues/103.body' | wc -l | grep -q 4 && echo 'plan-task:900:M3 ok'"
+check "the body carries the marker, the parent and the dependencies" 0 'plan-task:900:M3.*' bash -c "grep -q 4 < <(grep -E 'plan-task:900:M3|Parent: #900|Blocked by: #101|Blocked by: #102' '$GH_STATE/issues/103.body' | wc -l) && echo 'plan-task:900:M3 ok'"
 check "the body is the issue template" 0 '^## Acceptance$' grep -x '## Acceptance' "$GH_STATE/issues/101.body"
 check "the quoted text survives" 0 'The first "deliverable"' grep -F 'The first "deliverable"' "$GH_STATE/issues/101.body"
 check "tasks get flow and effort labels" 0 '^103 --label flow:bug$' grep -x '103 --label flow:bug' "$GH_STATE/labels.log"

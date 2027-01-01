@@ -11,7 +11,7 @@ failures=0
 fail() { printf 'FAIL  %s\n' "$1"; failures=$((failures + 1)); }
 pass() { printf 'ok    %s\n' "$1"; }
 
-from="$(scripts/checks/check-guide-own-image.sh --print | sed -n 's/^FROM //p' | head -n1)"
+from="$(scripts/checks/check-guide-own-image.sh --print | sed -n 's/^FROM //p' | sed -n 1p)"
 if [ "$from" = "ghcr.io/jaroslawherod/micold-daemon:<version>" ]; then
   pass "the own-image example starts FROM the published daemon image $from"
 else
