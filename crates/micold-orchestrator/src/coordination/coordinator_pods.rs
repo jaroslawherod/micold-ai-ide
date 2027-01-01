@@ -496,8 +496,9 @@ pub async fn run(ports: &dyn PodPorts, coordinator: &str, bounds: &Bounds, poll:
 
 #[cfg(test)]
 mod tests {
+    use crate::fleet::test_log::Log;
     use std::collections::BTreeMap;
-    use std::sync::{Arc, Mutex};
+    use std::sync::Mutex;
 
     use micold_core::coordination::coordinator_pod::StartFailure;
 
@@ -996,42 +997,6 @@ mod tests {
         assert_eq!(*fake.revoked.lock().unwrap(), ["inst-1"], "US3.4");
         assert_eq!((lost.state, lost.instance), (PodState::Recovering, None));
         assert_eq!(lost.last_briefing.as_deref(), Some("after the loss"));
-    }
-
-    /// The lines logged on this thread while the guard lives.
-    #[derive(Clone, Default)]
-    struct Log(Arc<Mutex<Vec<u8>>>);
-
-    impl std::io::Write for Log {
-        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(buf);
-            Ok(buf.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
-    impl Log {
-        fn capture(&self) -> tracing::subscriber::DefaultGuard {
-            let log = self.clone();
-            let subscriber = tracing_subscriber::fmt()
-                .with_ansi(false)
-                .with_writer(move || log.clone())
-                .finish();
-            tracing::subscriber::set_default(subscriber)
-        }
-
-        /// The first line with `text`, taken out with all before it.
-        fn take(&self, text: &str) -> String {
-            let mut bytes = self.0.lock().unwrap();
-            let all = String::from_utf8_lossy(&bytes).into_owned();
-            bytes.clear();
-            all.lines()
-                .find(|line| line.contains(text))
-                .unwrap_or_else(|| panic!("no '{text}' in: {all}"))
-                .to_owned()
-        }
     }
 
     /// #2873: a restart that takes counts an attempt and said nothing, so a coordinator that ended
