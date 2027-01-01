@@ -227,12 +227,15 @@ Colours are roles from the theme (`useTheme().colors`), never hex values outside
 The main screen (#2989) has the one persistent right column of the app. Its widths are in `src/theme/layout.ts`.
 
 - **Layouts.** Phone: below `BREAKPOINT` (600), one column. Compact: a pane under `DESK_SIDE_MIN_PANE` (800), tabs
-  without the right column. Full: the right column, `DESK_SIDE_WIDTH` (340) wide. The pane, not the window, decides
+  without the right column. Full: the right column, `DESK_SIDE_WIDTH` (340) wide until resized. The pane, not the window, decides
   between the last two, so the drawer's width counts. The drawer never leaves the pane less than `DESK_MIN_PANE` (360).
 - **The right column** is flat: a 1 px `outlineVariant` line divides it, no shadow and no tone of its own. It is one
   focusable region that scrolls alone; its sections are a `heading` with an optional count badge, then cards or rows.
   A control in the top bar hides and shows it, remembered in the browser; the board and the Workers view, which
   fill the pane, start without it and share a choice of their own. Hidden, the full layout serves what it held as compact does: the needs-you count and the menu's views.
+- **Its width** is the user's: the column's start edge drags it, and Left and Right step it, between
+  `DESK_SIDE_MIN_WIDTH` (280) and `DESK_SIDE_MAX_WIDTH` (720), never leaving the chat less than `DESK_MIN_PANE`.
+  It is remembered in the browser. Enter or a double click on the edge, or the menu's reset, goes back to 340.
 - **The item area** of phone and compact holds the first thing that needs the user. It scrolls inside, takes at most
   35 % of the window's height, and gives height up before the chat does (`DESK_CHAT_HEIGHT`), so that the composer is
   always whole in view. Its position mark is outside the scrolled part.
