@@ -892,7 +892,7 @@ fn the_removed_name_migration_frees_the_names_of_removed_coordinators() {
         };
         let before = migration_names(dialect)
             .iter()
-            .position(|n| n.starts_with("0058_"))
+            .position(|n| n.starts_with("0059_"))
             .unwrap();
         target
             .run_migrations(migration_dir(dialect, before, &[]).path())

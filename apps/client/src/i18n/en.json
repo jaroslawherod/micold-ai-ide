@@ -1375,6 +1375,7 @@
   "board.issue": "Issue {repository} #{number}",
   "board.otherCoordinator": "Coordinator: {name}",
   "board.unknownCoordinator": "another one",
+  "board.removedCoordinator": "Coordinator: removed",
   "board.blocked": "Blocked: {cause}",
   "board.block.question": "its worker waits for an answer",
   "board.block.dependency": "the task it waits for did not succeed",

@@ -161,7 +161,7 @@ pub struct Parking {
     pub go_on_due: bool,
     /// Its session was seen without a process while the unit was failed or stopped (#2885).
     pub seen_down: bool,
-    /// Its item is over and it was parked, and its session is still to be stopped (#2886).
+    /// It is parked and its session is still to be stopped (#2886, #3011).
     pub stop_due: bool,
 }
 

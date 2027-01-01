@@ -1344,7 +1344,10 @@ fn both_tables(coordinator: &str) -> String {
     )
 }
 
-const WORKERS: &str = "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=70";
+const WORKERS: [&str; 2] = [
+    "CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000",
+    "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=70",
+];
 
 /// A task whose folder is `cwd`.
 fn begin_task(state: &DaemonState, cwd: &Path) {
@@ -1380,7 +1383,7 @@ async fn the_coordinator_setting_reaches_no_other_session() {
         for (n, id) in [worker, users].into_iter().enumerate() {
             let had = compaction_at_every_launch(&sandbox, &state, cli, id, 3 * n).await;
             for (launch, had) in had.iter().enumerate() {
-                assert_eq!(*had, [WORKERS], "{table}, {id:?}, launch {launch}");
+                assert_eq!(*had, WORKERS, "{table}, {id:?}, launch {launch}");
             }
         }
         let had = compaction_at_every_launch(&sandbox, &state, cli, ordinary, 6).await;
@@ -1393,7 +1396,7 @@ async fn the_coordinator_setting_reaches_no_other_session() {
 async fn a_worker_has_what_its_table_says_after_a_crash_too() {
     let _guard = ENV.lock().await;
     for (table, expected) in [
-        ("mode = \"on\"\nthreshold_pct = 70", vec![WORKERS]),
+        ("mode = \"on\"\nthreshold_pct = 70", WORKERS.to_vec()),
         ("mode = \"off\"", vec!["DISABLE_AUTO_COMPACT=1"]),
         ("mode = \"default\"", vec![]),
     ] {

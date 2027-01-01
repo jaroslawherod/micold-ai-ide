@@ -96,6 +96,8 @@ pub struct Telling<'a> {
     /// Notes that the session of a failed unit was seen without its process, or with a new one: once it
     /// is live it was started again (#2904).
     pub seen_down: &'a dyn Fn(&micold_core::coordination::unit::UnitId),
+    /// Notes the [`SessionSummary::run`] of a unit's session; whether it was stored.
+    pub ran: &'a dyn Fn(&micold_core::coordination::unit::UnitId, u32) -> bool,
 }
 
 /// What a coordinator is to do about `event_type`.
@@ -314,6 +316,8 @@ struct Row {
 /// The ladder rows of the units this orchestrator supervises.
 pub struct UnitSupervisor {
     rows: Mutex<HashMap<String, Row>>,
+    /// The run of each unit's session that is stored, so that each push does not write it again.
+    runs: Mutex<HashMap<String, u32>>,
     breaker: u8,
     stuck_after: i64,
 }
@@ -336,6 +340,7 @@ impl UnitSupervisor {
     pub fn new(breaker: u8, stuck_after: i64) -> Self {
         Self {
             rows: Mutex::default(),
+            runs: Mutex::default(),
             breaker,
             stuck_after,
         }
@@ -486,6 +491,19 @@ impl UnitSupervisor {
 
     /// The session's compaction count rose (#2891): one `compacted` event per rise, and
     /// `context_full` is armed again, as the context is small now.
+    fn note_run(
+        &self,
+        telling: &Telling<'_>,
+        unit: &micold_core::coordination::unit::UnitId,
+        run: u32,
+    ) {
+        let key = unit.to_string();
+        let runs = || self.runs.lock().unwrap_or_else(|e| e.into_inner());
+        if runs().get(&key) != Some(&run) && (telling.ran)(unit, run) {
+            runs().insert(key, run);
+        }
+    }
+
     fn on_compactions(&self, unit: &str, count: u32) -> Option<UnitEvent> {
         let mut rows = self.rows();
         let row = rows.entry(unit.to_owned()).or_default();
@@ -524,6 +542,15 @@ impl UnitSupervisor {
             return UnitAction::None;
         };
         let session = summary.id.0.to_string();
+        // A start that no watch was open for shows as another run alone (#3266).
+        if let Some(run) = summary.run.map(std::num::NonZeroU32::get) {
+            let its = units
+                .iter()
+                .filter(|u| u.daemon == daemon && u.session_id.as_deref() == Some(&*session));
+            for unit in its {
+                self.note_run(telling, &unit.record.id, run);
+            }
+        }
         let Some(unit) = units.iter().find(|u| is_live_unit_of(u, daemon, &session)) else {
             if matches!(
                 summary.lifecycle,
@@ -722,9 +749,14 @@ impl UnitSupervisor {
         unit: &StoredUnit,
         summary: &SessionSummary,
     ) -> ControlFlow<Option<UnitEvent>> {
+        // The daemon keeps the question only while no later turn began: `Working` beside it is a
+        // background agent's work (#3135).
         let at_rest = !summary.paused_on_user
             && summary.interrupted_at.is_none()
-            && summary.activity == ActivitySignal::AwaitingInput;
+            && matches!(
+                summary.activity,
+                ActivitySignal::AwaitingInput | ActivitySignal::Working
+            );
         let Some(question) = summary.closing_question.as_ref().filter(|_| at_rest) else {
             return ControlFlow::Continue(());
         };
@@ -1203,6 +1235,10 @@ mod tests {
                     about: &|_| self.about.clone(),
                     look_up: &|_, key| self.looked.borrow_mut().push(key.to_owned()),
                     seen_down: &|unit| self.looked.borrow_mut().push(format!("down {unit}")),
+                    ran: &|unit, run| {
+                        self.looked.borrow_mut().push(format!("run {run} {unit}"));
+                        true
+                    },
                 };
                 self.sup.observe(env, &telling, daemon, s)
             }
@@ -1300,6 +1336,20 @@ mod tests {
             fn events(&self) -> usize {
                 self.messages.list_all().unwrap().len()
             }
+        }
+
+        /// #3266: each run of a unit's session is noted once, whatever the unit's state.
+        #[test]
+        fn a_run_of_a_unit_s_session_is_noted_once() {
+            let r = rig();
+            r.seen(100, |s| s.run = std::num::NonZeroU32::new(1));
+            r.seen(101, |s| s.run = std::num::NonZeroU32::new(1));
+            let unit = r.unit().record.id;
+            r.units.set_state(&unit, UnitState::Failed).unwrap();
+            r.seen(102, |s| s.run = std::num::NonZeroU32::new(1));
+            r.seen(103, |s| s.run = std::num::NonZeroU32::new(2));
+            let noted = [format!("run 1 {unit}"), format!("run 2 {unit}")];
+            assert_eq!(*r.looked.borrow(), noted);
         }
 
         /// The real path: the daemon pushes each restart and the give-up as a catalog row, one
@@ -2155,10 +2205,10 @@ mod tests {
         fn asked(at: i64) -> impl Fn(&mut SessionSummary) {
             move |s| {
                 idle(at)(s);
-                s.closing_question = Some(ClosingQuestion {
+                s.closing_question = Some(Box::new(ClosingQuestion {
                     text: ASKED.into(),
                     ended_at: at,
-                });
+                }));
             }
         }
 
@@ -2168,12 +2218,11 @@ mod tests {
         }
 
         #[test]
-        fn a_session_at_a_prompt_cut_off_or_in_a_turn_has_no_question_to_tell() {
+        fn a_session_at_a_prompt_or_cut_off_has_no_question_to_tell() {
             type Of = fn(&mut SessionSummary);
-            let not_ended: [Of; 3] = [
+            let not_ended: [Of; 2] = [
                 |s| s.paused_on_user = true,
                 |s| s.interrupted_at = Some(100),
-                |s| s.activity = ActivitySignal::Working,
             ];
             for of in not_ended {
                 let r = at_work();
@@ -2337,6 +2386,25 @@ mod tests {
             assert!(r.told().is_empty());
             r.about = about;
             r.seen(155, asked(100));
+            assert_eq!(r.told(), [CoordinatorEvent::WorkerQuestion.as_str()]);
+        }
+
+        /// #3135: a background agent's tool made the session count as working before the question
+        /// could be told.
+        #[test]
+        fn a_question_is_told_once_while_a_background_agent_works() {
+            let mut r = at_work();
+            let about = r.about.take();
+            r.seen(100, asked(100));
+            assert!(r.told().is_empty());
+            r.about = about;
+            for now in [105, 110, 200] {
+                r.seen(now, |s| {
+                    asked(100)(s);
+                    s.activity = ActivitySignal::Working;
+                    s.agents = vec![run()];
+                });
+            }
             assert_eq!(r.told(), [CoordinatorEvent::WorkerQuestion.as_str()]);
         }
 

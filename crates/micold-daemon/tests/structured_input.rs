@@ -31,6 +31,8 @@ use micold_core::sessions::structured::{
 use micold_core::sessions::terminal::LaunchMode;
 use micold_daemon::platform::state::DaemonState;
 use micold_daemon::sessions::activity::{ActivityEvent, HookKind};
+use micold_daemon::sessions::hooks::HookReceiver;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 #[path = "support/conn.rs"]
 mod conn;
@@ -1657,6 +1659,56 @@ async fn a_turn_that_ends_with_a_question_shows_it_until_the_next_turn() {
     assert_eq!(asked_of(&state, id), None, "a queued message went out");
     end_turn(dir, 3);
     asks(&state, id, "Should I push?").await;
+    state.stop_session(id);
+}
+
+/// #3135: a background agent's tool is not the worker's next turn, so the question stands.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_background_agents_tool_leaves_the_question_of_the_ended_turn() {
+    let project = tempfile::tempdir().unwrap();
+    let dir = project.path();
+    let turn = ending_with(dir, "Done.\n\nShould I push?", false);
+    let (state, id) = started(dir, &format!("on-message {}\n", turn.display()));
+    let mut window = Window::viewing(&state, dir, id).await;
+    window.sees(id, "idle", idle).await;
+    assert_ack(&window.request(message(1, id, "m1", vec![]), 1).await, "m1");
+    let ended_at = asks(&state, id, "Should I push?").await;
+    let (receiver, listener) = HookReceiver::bind(dir.join("hooks")).await.unwrap();
+    let token = receiver.token_for(id);
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(micold_daemon::sessions::hooks::serve(
+        listener,
+        receiver.tokens(),
+        Arc::clone(&state),
+    ));
+    let hook = |name: &str, agent: &str| {
+        let body = format!(r#"{{"hook_event_name":"{name}"{agent}}}"#);
+        let request = format!(
+            "POST /hook/{} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\n\
+             Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            id.0,
+            body.len()
+        );
+        async move {
+            let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+            stream.write_all(request.as_bytes()).await.unwrap();
+            let mut response = String::new();
+            stream.read_to_string(&mut response).await.unwrap();
+            assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+        }
+    };
+
+    for name in ["PreToolUse", "PostToolUse"] {
+        hook(name, r#","agent_id":"a1""#).await;
+    }
+    assert_eq!(activity(&state, id), ActivitySignal::Working);
+    assert_eq!(
+        asked_of(&state, id),
+        Some(("Should I push?".to_owned(), ended_at))
+    );
+    // A tool of the session itself is a turn of its own.
+    hook("PreToolUse", "").await;
+    assert_eq!(asked_of(&state, id), None);
     state.stop_session(id);
 }
 

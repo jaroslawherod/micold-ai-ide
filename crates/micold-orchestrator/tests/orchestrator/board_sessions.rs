@@ -955,6 +955,93 @@ fn a_finished_items_worker_is_stopped_after_a_crash_between_park_and_stop() {
     });
 }
 
+/// #3011: the stop of a worker parked while its item was open is lost, and the item finishes before it
+/// is made again.
+#[test]
+fn a_parked_workers_lost_stop_is_made_once_its_item_finishes() {
+    for crash in [true, false] {
+        each(|mut w| {
+            let (task, unit) = w.implementing();
+            let stop = format!("stop s-{task}");
+            let monitor = w.report(&unit);
+            if crash {
+                *w.fake.at_stop.lock().unwrap() = Some(Box::new(|| panic!("the process ends")));
+                w.look();
+                let crashed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| w.look()));
+                assert!(crashed.is_err());
+                w.fake.at_stop.clear_poison();
+                *w.fake.at_stop.lock().unwrap() = None;
+                w.fake.called();
+            } else {
+                *w.fake.stuck.lock().unwrap() = true;
+                assert_eq!(w.looks(), std::slice::from_ref(&stop));
+                *w.fake.stuck.lock().unwrap() = false;
+            }
+            assert!(w.unit(&unit).is_parked(), "crash: {crash}");
+            // A later look, that has seen nothing yet.
+            w.looks = Looks::default();
+            w.read_as(&monitor, PrState::Merged, "h1", Ci::Passing);
+            assert_eq!(w.looks(), std::slice::from_ref(&stop), "crash: {crash}");
+            w.look();
+            w.look();
+            assert!(w.fake.called().is_empty(), "crash: {crash}: stopped once");
+        });
+    }
+}
+
+/// The same for the stop of a task on hold (#3011).
+#[test]
+fn a_held_workers_lost_stop_is_made_once_its_item_finishes() {
+    each(|w| {
+        let (task, unit) = w.implementing();
+        let stop = format!("stop s-{task}");
+        let monitor = w.report(&unit);
+        *w.fake.stuck.lock().unwrap() = true;
+        w.hold(&task);
+        w.look();
+        assert_eq!(w.fake.called(), std::slice::from_ref(&stop));
+        assert!(w.unit(&unit).is_parked());
+        *w.fake.stuck.lock().unwrap() = false;
+        w.read_as(&monitor, PrState::Merged, "h1", Ci::Passing);
+        assert_eq!(w.looks(), [stop]);
+    });
+}
+
+/// A session that a user starts after the stop of a parked worker was made runs on when the item
+/// finishes, also when the process ended right after that stop (#3011).
+#[test]
+fn a_session_started_again_after_a_parked_workers_stop_keeps_running() {
+    for crash in [false, true] {
+        each(|mut w| {
+            let (task, unit) = w.implementing();
+            let session = format!("s-{task}");
+            let monitor = w.report(&unit);
+            if crash {
+                *w.fake.at_stop.lock().unwrap() = Some(Box::new(|| panic!("the process ends")));
+                w.look();
+                let crashed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| w.look()));
+                assert!(crashed.is_err());
+                w.fake.at_stop.clear_poison();
+                *w.fake.at_stop.lock().unwrap() = None;
+                w.looks = Looks::default();
+                // The stop was made, and a later look sees that.
+                w.fake.state(&session, SessionState::Stopped);
+                w.look();
+                w.look();
+            } else {
+                assert_eq!(w.looks(), [format!("stop {session}")]);
+            }
+            w.fake.called();
+            w.fake.state(&session, SessionState::Idle);
+            w.read_as(&monitor, PrState::Merged, "h1", Ci::Passing);
+            w.looks();
+            w.looks();
+            assert!(w.fake.called().is_empty(), "crash: {crash}");
+            assert!(w.unit(&unit).is_parked(), "crash: {crash}");
+        });
+    }
+}
+
 #[test]
 fn a_stop_of_a_finished_items_worker_that_fails_is_made_again() {
     each(|w| {
@@ -1108,6 +1195,7 @@ fn summary(
         compactions: 0,
         reported_model: None,
         closing_question: None,
+        run: None,
         last_activity_at: Some(at),
         input_serial: 0,
         live_shells: Vec::new(),
@@ -1142,6 +1230,7 @@ fn a_parked_unit_is_on_no_ladder_and_never_stuck() {
             };
             let telling = Telling {
                 outbox: &outbox,
+                ran: &|_, _| true,
                 about: &|_| Some(About::default()),
                 look_up: &|_, _| (),
                 seen_down: &|_| (),
@@ -2850,9 +2939,11 @@ fn a_released_worker_that_is_down_after_its_machine_came_back_is_parked_or_marke
 #[test]
 fn a_failed_worker_that_was_restarted_unseen_is_taken_back() {
     each(|w| {
-        for told_by in ["a look", "its daemon", "its session"] {
+        for told_by in ["a look", "its daemon", "its session", "its run"] {
             let (task, unit) = w.implementing();
             let session = format!("s-{task}");
+            let id = UnitId::new(&unit);
+            w.queue.note_run(&id, u32::MAX).unwrap();
             w.units
                 .set_state(&UnitId::new(&unit), UnitState::Failed)
                 .unwrap();
@@ -2860,11 +2951,14 @@ fn a_failed_worker_that_was_restarted_unseen_is_taken_back() {
             w.queue.note_daemon_restarted("another").unwrap();
             w.queue.note_session_restarted("another", &session).unwrap();
             w.queue.note_session_restarted("d1", "another").unwrap();
+            // The run it failed in is no new start (#3266).
+            w.queue.note_run(&id, u32::MAX).unwrap();
             w.look();
             w.look();
             assert_eq!(w.unit(&unit).record.state, UnitState::Failed);
             match told_by {
                 "its daemon" => w.queue.note_daemon_restarted("d1").unwrap(),
+                "its run" => w.queue.note_run(&id, 7).unwrap(),
                 "its session" => w.queue.note_session_restarted("d1", &session).unwrap(),
                 _ => {
                     w.fake.process(&session, ProcessState::Starting);

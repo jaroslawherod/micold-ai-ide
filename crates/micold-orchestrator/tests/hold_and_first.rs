@@ -105,6 +105,10 @@ struct Rig {
     /// The number of this rig's pull request. The fake GitHub is one per process and knows a pull
     /// request by repository and number, so tests that run side by side must not share one (#3257).
     pull: u64,
+    /// The test's own view of the orchestrator's database, opened at its first read and kept:
+    /// [`until`] reads every 100 ms, and an open builds a runtime and a pool and checks every
+    /// migration, which starved the rigs of the other tests of CPU (#3420).
+    db: OnceLock<Arc<StoreHandle>>,
 }
 
 /// A worker's process and the child of its turn, as they recorded themselves.
@@ -173,6 +177,7 @@ impl Rig {
             daemon,
             home,
             pull,
+            db: OnceLock::new(),
         };
         rig.coordinator("api", SESSION).await;
         rig
@@ -236,6 +241,7 @@ impl Rig {
             daemon,
             home,
             pull,
+            ..
         } = self;
         let state = Arc::clone(&daemon.state);
         daemon.end().await;
@@ -247,6 +253,7 @@ impl Rig {
             daemon,
             home,
             pull,
+            db: OnceLock::new(),
         }
     }
 
@@ -255,10 +262,19 @@ impl Rig {
         &self,
         read: impl FnOnce(Arc<StoreHandle>) -> T + Send + 'static,
     ) -> T {
-        let dir = Arc::clone(&self.api.orchestrator.dir);
-        tokio::task::spawn_blocking(move || read(StoreHandle::open_sqlite(dir.path()).unwrap()))
-            .await
-            .unwrap()
+        let (dir, kept) = (
+            Arc::clone(&self.api.orchestrator.dir),
+            self.db.get().cloned(),
+        );
+        let (db, answer) = tokio::task::spawn_blocking(move || {
+            let db = kept.unwrap_or_else(|| StoreHandle::open_sqlite(dir.path()).unwrap());
+            (Arc::clone(&db), read(db))
+        })
+        .await
+        .unwrap();
+        // Of two first reads side by side, one handle is kept and the other dropped.
+        let _ = self.db.set(db);
+        answer
     }
 
     /// The coordinator calls `tool`.
@@ -477,6 +493,18 @@ fn conversation(dir: &Path) -> String {
 
 fn holds_slot(item: &StoredTask) -> bool {
     matches!(&item.place, ItemState::Open(open) if open.holds_slot())
+}
+
+/// #3420: however often a test looks at the database, it opens it once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rig_reads_its_database_through_one_handle() {
+    let rig = Rig::start().await;
+    let first = rig.stored(|db| db).await;
+    let second = rig.stored(|db| db).await;
+    assert!(
+        Arc::ptr_eq(&first, &second),
+        "each read opened the database"
+    );
 }
 
 /// US1, E1: the held worker's turn is cut off with everything it runs, its slot is free, and a resume

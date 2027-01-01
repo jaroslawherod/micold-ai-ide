@@ -289,3 +289,12 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 
 State of #3158: implemented; client typecheck and client and contract tests pass locally. The orchestrator
 tests of T080 were not built locally (pod memory); CI runs them.
+
+## Phase: BUG-3011 (a lost stop of an unfinished item's worker is never made once the item finishes)
+
+Root cause and decision: [bugs/BUG-3011.md](bugs/BUG-3011.md). Test first.
+
+- [x] T089 [US3] (BUG-3011) Regression tests in `crates/micold-orchestrator/tests/orchestrator/board_sessions.rs`: the stop of a parked or held worker is lost and the item finishes; a session a user starts after a completed stop runs on.
+- [x] T090 [US3] (BUG-3011) Every park stores `units.stop_due`; `board_sessions.rs` clears it once the stop is made or the session is down.
+
+**Bugfix**: 2027-01-01 — BUG-3011 Updated from bugfix patch

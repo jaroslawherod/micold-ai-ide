@@ -1,6 +1,5 @@
--- Schema version 58 seed (#3032): version 57's rows, with a removed coordinator whose name another
--- one has taken. Never edited once shipped: the chain test upgrades a database seeded with it to the
--- newest schema.
+-- Schema version 58 seed (#3266): version 57's rows, with the run of a unit's session.
+-- Never edited once shipped: the chain test upgrades a database seeded with it to the newest schema.
 INSERT INTO daemons VALUES ('default','d1','host','alpha',81,'["fs"]','online',100,'u1');
 INSERT INTO projects VALUES ('default','p1','d1','proj','/srv/proj','u1',101);
 INSERT INTO sessions VALUES ('default','s1','d1','p1','u1',102);
@@ -34,7 +33,7 @@ INSERT INTO provision_attempts VALUES ('default','pd1',1,119,120,'[]','last line
 INSERT INTO coordinators (tenant_id, id, name, creator, created_at) VALUES ('default','implicit','implicit',NULL,0);
 INSERT INTO coordinators (tenant_id, id, name, creator, created_at) VALUES ('default','c1','api','client:owner',122);
 INSERT INTO coordinator_projects VALUES ('default','c1','remote:github.com/acme-org/tool');
-INSERT INTO units VALUES ('default','8f9c2b0e-1d2a-4c3b-9e4f-5a6b7c8d9e0f','remote:github.com/acme-org/tool','w1','implicit',2,'running',12,'d1',121,'s1','{"repositories":["api","web"],"harness":"api","sources":[]}',131,NULL,0,0,NULL,1,1,1,NULL);
+INSERT INTO units VALUES ('default','8f9c2b0e-1d2a-4c3b-9e4f-5a6b7c8d9e0f','remote:github.com/acme-org/tool','w1','implicit',2,'running',12,'d1',121,'s1','{"repositories":["api","web"],"harness":"api","sources":[]}',131,NULL,0,0,NULL,1,1,1,NULL,NULL);
 INSERT INTO coordinator_runtime (tenant_id, coordinator_id, placement, state, cause, cause_detail, instance, attempts, series_started_at, running_since, session_id, last_briefing, unlinked_since, updated_at) VALUES ('default','c1','none','running',NULL,NULL,NULL,0,123,123,'s1','You are the coordinator "api".',NULL,123);
 INSERT INTO coordinator_areas VALUES ('default','c1','d1','present',123);
 INSERT INTO coordinator_area_backups VALUES ('default','c1','0123456789abcdef0123456789abcdef01234567',3,'\x010203',124,NULL,124);
@@ -98,4 +97,4 @@ UPDATE queue_tasks SET handoff = '{"phase":"handoff","report":{"prs_merged":true
 INSERT INTO coordinator_settings VALUES ('default','c1','approval','not_required');
 INSERT INTO task_settings VALUES ('default','5c4b3a29-1807-4f6e-9d5c-4b3a29180700','approval_required','150');
 INSERT INTO task_prs VALUES ('default','5c4b3a29-1807-4f6e-9d5c-4b3a29180700','tool#12');
-INSERT INTO coordinators (tenant_id, id, name, creator, created_at, removed_at) VALUES ('default','c0','api','client:owner',120,121);
+UPDATE units SET seen_run = -7;

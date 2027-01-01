@@ -902,6 +902,9 @@ jobs:
         with:
           # #2441: the key is the job id, not the shard, so all 4 shards share one entry; only
           # shard 0 saves it, the others would fail to reserve the same key.
+          # #3424: mutants-diff.sh optimises the dependencies, which the key does not see; on an exact
+          # hit nothing is saved, so a key of its own replaces the entry with the unoptimised ones.
+          key: optimised-deps
           save-if: ${{ matrix.shard == 0 }}
       - name: Pick the base
         id: base

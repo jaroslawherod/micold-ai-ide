@@ -423,7 +423,8 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// 145 → 146 for #2740 M2a's controls (`AiCliAvailability.capabilities`).
 /// 146 → 147 for #3218's interrupt and send now (`ClientMsg::InterruptAndSend`,
 /// `StructuredInput.interrupt_and_send`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 147;
+/// 147 → 148 for #3266's `SessionSummary::run`.
+const FEATURE_026_PROTOCOL_VERSION: u32 = 148;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {

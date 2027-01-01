@@ -54,6 +54,16 @@ impl Stand {
         assert_eq!(item["slot_released"], false, "{item}");
     }
 
+    /// Whether the run of the only worker's session is stored.
+    async fn knows_a_run(&self) -> bool {
+        read(self.dir(), |db| {
+            let count = sqlx::query_scalar("SELECT COUNT(*) FROM units WHERE seen_run IS NOT NULL");
+            let count: Result<i64, _> = db.block_on(count.fetch_one(db.pool())).unwrap();
+            count.unwrap() == 1
+        })
+        .await
+    }
+
     /// The unit of the only worker failed, as after its last restart.
     async fn fails(&self) {
         self.sql("UPDATE units SET state = 'failed'").await;
@@ -134,6 +144,30 @@ async fn a_failed_worker_resumed_by_a_new_daemon_process_loses_its_mark() {
         crate::structured::starts(&at) == 2
     })
     .await;
+    stand.has_its_place_again(&office, &task).await;
+}
+
+/// #3266: a failed worker that is started again while no watch is open on its daemon, here while the
+/// orchestrator is down, was told to nobody. Its session is another run when it is next seen.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_worker_restarted_while_no_watch_is_open_loses_its_mark() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, task) = stand.at_work(&office).await;
+    let session = SessionId::from_uuid(stand.session(&row).await.parse().unwrap());
+    let state = stand.state_of(row.instance.as_ref().unwrap());
+    // Its watch, which opens within moments of the start, has seen the run it is about to fail in.
+    until("its run is noted", async || stand.knows_a_run().await).await;
+    stand.fails().await;
+    stand
+        .gives_its_place_up(&office, &task, "worker_failed")
+        .await;
+
+    let clock = Arc::clone(&stand.clock);
+    let (dir, listener, templates) = stand.stop().await;
+    assert!(ops::stop_session(&state, session).await.unwrap());
+    let started = ops::start_session(&state, session, LaunchMode::Resume, Additional::No);
+    assert!(started.await.unwrap());
+    let stand = Stand::on_clock(dir, listener, templates, None, clock).await;
     stand.has_its_place_again(&office, &task).await;
 }
 

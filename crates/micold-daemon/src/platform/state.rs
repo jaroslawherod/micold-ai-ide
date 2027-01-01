@@ -9,6 +9,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
 use std::io;
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -407,6 +408,8 @@ struct Inner {
     /// Cleared when the session runs again ([`Self::register_session`]) and when it leaves the
     /// catalog for good (`remove_live_by_ids`).
     ended: HashMap<SessionId, ActivitySignal>,
+    /// The [`SessionSummary::run`] of each session's last AI CLI process (#3266).
+    runs: HashMap<SessionId, NonZeroU32>,
     /// Per-directory cache of the environment-include-resolved variables (feature 011), already
     /// merged with the hardcoded `TERM` pair — ready to hand straight to a spawn site's `env`
     /// (FR-012b, BUG-003). Keyed by the directory the sourcing subprocess ran in, mirroring
@@ -516,6 +519,10 @@ impl Inner {
     /// off with the one before it (BUG-2995). First in that section, before a turn of the new
     /// process can begin. Written whatever `was_running` says: after a restart it is true already.
     fn note_process_started(&mut self, id: SessionId) {
+        // Random, so that no value comes again after a restart of this service.
+        let (random, _, _, _) = uuid::Uuid::new_v4().as_fields();
+        self.runs
+            .insert(id, NonZeroU32::new(random).unwrap_or(NonZeroU32::MIN));
         if self.catalog.process_started(id, unix_secs()) {
             tracing::info!(session = %id.0, "the session's process was replaced in a turn");
             // The new process is in no turn, and no hook will say that the old one's is over.
@@ -1535,6 +1542,7 @@ impl DaemonState {
                     queues: Arc::clone(&queues),
                     event_bounds: crate::sessions::structured::StreamBounds::default(),
                     ended: HashMap::new(),
+                    runs: HashMap::new(),
                     env_include_cache: HashMap::new(),
                     sizes: HashMap::new(),
                     carried: HashMap::new(),
@@ -5202,7 +5210,11 @@ impl DaemonState {
                 summary.activity = live.activity.signal().clone();
                 summary.paused_on_user = live.turn.paused_on_user();
                 summary.state_since = Some(live.state_since);
-                summary.closing_question = live.closing_question.clone();
+                summary.closing_question = live.closing_question.clone().map(Box::new);
+                // A shell alone is no run of the session.
+                summary.run = (live.procs.contains_key(&SessionProcess::Primary))
+                    .then(|| inner.runs.get(&summary.id).copied())
+                    .flatten();
                 summary.input_serial = live.input.expected();
                 summary.hook_activity =
                     (!live.hook_activity.is_empty()).then(|| live.hook_activity.clone());
@@ -7173,6 +7185,8 @@ impl DaemonState {
             return Err(DecisionRefusal::NotStructured);
         }
         let decided = inner.prompts.lock().decide(session, id, choice)?;
+        // With no turn open, only a background agent can have asked (#3135).
+        let by_sub_agent = Self::turn_is_idle(&inner, session) == Some(true);
         // An approved plan is announced by [`Self::finish_plan_approval`], with the mode it set,
         // once the CLI answered the mode change (up to 10 s): meanwhile another client still shows
         // it, and its decision is refused as no longer pending, as for any request decided first.
@@ -7182,7 +7196,13 @@ impl DaemonState {
         drop(inner);
         // The last request decided, the turn goes on (R8).
         if decided.last_of_session {
-            self.note_prompt_activity(session, HookKind::PreToolUse);
+            if by_sub_agent {
+                if self.note_sub_agent_activity(session, HookKind::PreToolUse) {
+                    self.broadcast_catalog();
+                }
+            } else {
+                self.note_prompt_activity(session, HookKind::PreToolUse);
+            }
         }
         Ok(decided)
     }
@@ -10893,6 +10913,21 @@ impl DaemonState {
     /// unread until the closing `Stop`. The prompt is the event that wrote the turn, and it fires
     /// at most once per turn, so the bound SC-006 rests on is unmoved.
     pub fn note_activity(&self, session: SessionId, event: ActivityEvent) -> bool {
+        self.note_activity_of(session, event, false)
+    }
+
+    /// [`Self::note_activity`] for a tool hook of a sub-agent. The session counts as working, but
+    /// no turn of its own began: the question the last one ended with stands (#3135).
+    pub fn note_sub_agent_activity(&self, session: SessionId, hook: HookKind) -> bool {
+        self.note_activity_of(session, ActivityEvent::Hook(hook), true)
+    }
+
+    fn note_activity_of(
+        &self,
+        session: SessionId,
+        event: ActivityEvent,
+        by_sub_agent: bool,
+    ) -> bool {
         if matches!(event, ActivityEvent::ReadyForInput) {
             self.mark_ready_for_input(session);
             return false;
@@ -10916,12 +10951,21 @@ impl DaemonState {
                 live.tool_hook_at = Some(micold_core::platform::clock::now());
             }
         }
-        Self::apply_activity(&mut guard, session, event)
+        Self::apply_activity_of(&mut guard, session, event, by_sub_agent)
     }
 
     /// [`Self::note_activity`]'s change, under the state lock: whether the signal (or the pause)
     /// changed.
     fn apply_activity(inner: &mut Inner, session: SessionId, event: ActivityEvent) -> bool {
+        Self::apply_activity_of(inner, session, event, false)
+    }
+
+    fn apply_activity_of(
+        inner: &mut Inner,
+        session: SessionId,
+        event: ActivityEvent,
+        by_sub_agent: bool,
+    ) -> bool {
         let live_sessions = Arc::clone(&inner.live);
         let mut sessions = live_sessions.lock();
         let Some(live) = sessions.get_mut(&session) else {
@@ -10954,7 +10998,7 @@ impl DaemonState {
         if changed {
             live.last_active = micold_core::platform::clock::now();
         }
-        if live.activity.signal() != &ActivitySignal::AwaitingInput {
+        if !by_sub_agent && live.activity.signal() != &ActivitySignal::AwaitingInput {
             live.closing_question = None;
         }
         if changed || paused_changed {
