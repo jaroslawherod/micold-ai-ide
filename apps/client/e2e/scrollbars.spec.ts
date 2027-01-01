@@ -8,7 +8,7 @@ for (const colorScheme of ["dark", "light"] as const) {
     await signIn(page);
     await openSeeded(page, "seedLongTranscript");
     const styles = await page.evaluate(() => {
-      const scrollers = [...document.querySelectorAll("*")].filter((n) => /auto|scroll/.test(getComputedStyle(n).overflowY));
+      const scrollers = Array.from(document.querySelectorAll("*")).filter((n) => /auto|scroll/.test(getComputedStyle(n).overflowY));
       return scrollers.map((n) => `${getComputedStyle(n).colorScheme} ${getComputedStyle(n).scrollbarColor}`);
     });
     expect(styles.length).toBeGreaterThan(0);

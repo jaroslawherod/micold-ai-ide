@@ -34,6 +34,8 @@ export interface AppMenuProps {
   anchor: ReactNode;
   items: readonly AppMenuItem[];
   onDismiss(): void;
+  /** A line under the items that says what changed while the menu is open. It wraps: it never widens the menu. */
+  note?: { text: string; testID?: string };
   /** Where the menu opens: over the anchor, or under it. */
   placement?: "over" | "under";
 }
@@ -43,7 +45,7 @@ const LABEL_START = 48;
 const ITEM_HEIGHT = 40;
 const ICON_SIZE = 20;
 
-export function AppMenu({ anchor, items, onDismiss, placement = "under" }: AppMenuProps) {
+export function AppMenu({ anchor, items, onDismiss, note, placement = "under" }: AppMenuProps) {
   const theme = useTheme<AppTheme>();
   const { colors, extraColors } = theme;
   const icon = (name: string | undefined, color: string) => (name ? () => <AppIcon name={name} size={ICON_SIZE} color={color} /> : undefined);
@@ -90,6 +92,13 @@ export function AppMenu({ anchor, items, onDismiss, placement = "under" }: AppMe
           </Fragment>
         );
       })}
+      {note ? (
+        <View style={{ width: 0, minWidth: "100%", paddingHorizontal: spacing.md, paddingTop: spacing.sm, borderTopWidth: 1, borderColor: colors.outlineVariant }}>
+          <AppText role="caption" tone="muted" live testID={note.testID}>
+            {note.text}
+          </AppText>
+        </View>
+      ) : null}
     </Menu>
   );
 }

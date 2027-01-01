@@ -3,16 +3,14 @@
 // TODO can be moved and cancelled by who may change things, and one that its dependency blocks can be
 // freed of it. One in REVIEW/SHIP is decided about in a dialog (US4); only an owner approves. No item is
 // moved between columns by hand.
-import React, { useState } from "react";
+import React, { useRef } from "react";
 import { useOpenTokenUse } from "../sessions/tokenUse/open";
 import { Linking, useWindowDimensions, View } from "react-native";
-import type { ChildRow, TaskPlan, TaskRow } from "@micold/protocol";
+import type { ChildRow, TaskRow } from "@micold/protocol";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useCallerRole, useMayChange } from "../../platform/api/useMayChange";
-import { AppButton } from "../../ui/AppButton";
 import { AppCard } from "../../ui/AppCard";
 import { TextLink } from "../../ui/TextLink";
-import { AppDialog, AppDialogScroll } from "../../ui/AppDialog";
 import { AppLoading } from "../../ui/AppLoading";
 import { AppText } from "../../ui/AppText";
 import { CutText } from "../../ui";
@@ -54,20 +52,25 @@ export interface BoardItemProps {
   onRunFirst(task: TaskRow): void;
   /** Opens the settings of one task (#3247, FR-018), a dialog the pane holds: a card is drawn anew in another column. */
   onSettings(task: string): void;
+  /** Opens its recorded plan, a dialog the pane holds too. */
+  onPlan(task: TaskRow): void;
   /** Opens the list of its steps (#3061). */
   onSteps(task: string): void;
   /** The restart of its worker that is on its way or was refused (#2904). */
   restart?: WorkerRestart;
   onRestart(task: TaskRow): void;
+  /** The card's menu opened or closed: the board keeps the card where it is meanwhile (#3414). */
+  onMenu(task: string, open: boolean): void;
+  /** The column the task has gone to while its menu is open. */
+  movedTo?: string;
 }
 
-export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst, onSteps, onSettings, restart, onRestart }: BoardItemProps) {
+export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst, onPlan, onSteps, onSettings, restart, onRestart, onMenu, movedTo }: BoardItemProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const mayChange = useMayChange();
   const isOwner = useCallerRole() === "owner";
   const { busy, failure, run } = useRequest();
-  const [plan, setPlan] = useState<TaskPlan | null>(null);
   const snapshot = useSnapshot((s) => s.snapshot);
   const id = task.id;
   const phone = useWindowDimensions().width < BREAKPOINT;
@@ -110,7 +113,7 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
   const items: OverflowMenuItem[] = [];
   const action = (name: "plan" | "open" | "restart" | "up" | "down" | "cancel" | "dependency" | "approve" | "changes" | "reject" | "withdraw" | "retry" | "hold" | "resume" | "first" | "unfirst", label: MessageId, disabled: boolean, onPress: () => void, destructive = false) =>
     items.push({ id: `task-${name}-${id}`, label: t(label), disabled: busy || disabled, destructive, onPress });
-  if (task.plan) action("plan", "board.plan", false, () => run(() => orchestrator.getTaskPlan(id), setPlan));
+  if (task.plan) action("plan", "board.plan", false, () => onPlan(task));
   if (task.steps) items.push({ id: `task-steps-${id}`, label: t("board.steps.menu"), onPress: () => onSteps(id) });
   if (child?.session) items.push({ id: `task-open-${id}`, label: t("board.worker"), onPress: () => onOpenChild(child) });
   if (mayChange && mayRestart(task)) action("restart", "board.restart.short", restarting, () => onRestart(task));
@@ -140,6 +143,18 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
     if (!(task.first?.place === 1 && !task.first.lacks)) action("first", "board.first.run.short", false, () => onRunFirst(task));
     if (task.first) action("unfirst", "board.first.clear.short", false, () => run(() => orchestrator.clearTaskFirst(id), () => {}));
   }
+  // A card that moved under its open menu keeps the entries in their places (#3414): one that is no
+  // longer offered is disabled, so that no other slides under the pointer, and a note under them says
+  // where the card went.
+  const opened = useRef(items);
+  if (movedTo === undefined) opened.current = items;
+  const shown: OverflowMenuItem[] =
+    movedTo === undefined
+      ? items
+      : [
+          ...opened.current.map((was) => items.find((now) => now.id === was.id) ?? { ...was, disabled: true }),
+          ...items.filter((now) => !opened.current.some((was) => was.id === now.id)),
+        ];
   return (
     <AppCard testID={`task-${id}`} label={task.title} padding="sm" gap="xs">
       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.xs }}>
@@ -154,7 +169,7 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
         </View>
         {/* The card's icons, in one small row (#3519). */}
         <ReviewTaskButton task={id} compact={!phone} />
-        {items.length > 0 ? <OverflowMenu label={t("board.actions", { title: task.title })} items={items} compact={!phone} testID={`task-menu-${id}`} /> : null}
+        {items.length > 0 ? <OverflowMenu label={t("board.actions", { title: task.title })} items={shown} note={movedTo === undefined ? undefined : t("board.cardMoved", { column: movedTo })} compact={!phone} testID={`task-menu-${id}`} onOpenChange={(open) => onMenu(id, open)} /> : null}
       </View>
       {isEnded(task) ? (
         <AppText role="labelMedium" testID={`task-ending-${id}`}>
@@ -264,19 +279,6 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
           {t(failure)}
         </AppText>
       ) : null}
-      <AppDialog
-        visible={plan !== null}
-        onDismiss={() => setPlan(null)}
-        title={t("board.planOf", { title: task.title })}
-        testID="task-plan-dialog"
-        actions={<AppButton label={t("board.close")} onPress={() => setPlan(null)} />}
-      >
-        <AppDialogScroll tabStop maxHeight={420}>
-          <AppText selectable testID="task-plan-body">
-            {plan?.body}
-          </AppText>
-        </AppDialogScroll>
-      </AppDialog>
     </AppCard>
   );
 }

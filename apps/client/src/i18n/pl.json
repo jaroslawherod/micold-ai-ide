@@ -1386,6 +1386,7 @@
   "board.unknownCoordinator": "inny",
   "board.removedCoordinator": "Koordynator: usunięty",
   "board.blocked": "Zablokowane: {cause}",
+  "board.cardMoved": "Karta przeniesiona: {column}",
   "board.block.question": "wykonawca czeka na odpowiedź",
   "board.block.dependency": "zadanie, na które czeka, się nie powiodło",
   "board.block.projectUnselected": "jego projektu nie ma w wyborze koordynatora",

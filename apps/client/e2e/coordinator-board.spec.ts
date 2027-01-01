@@ -322,3 +322,35 @@ test("opening and closing a menu never widens a phone's page (#3439)", async ({ 
     expect(await widest(), button).toBe(390);
   }
 });
+
+// #3414: a task moves while its card's menu is open.
+for (const [name, width] of [["wide", 1280], ["phone", 390]] as const) {
+  test(`a card's open menu stays when the task changes column, and says so, ${name}`, async ({ page }) => {
+    await open(page);
+    await page.setViewportSize({ width, height: 844 });
+    await openDeskPart(page, "kanban");
+    await pushChange(page, boardTask("a", "todo", 0));
+    await page.getByTestId("task-menu-a").click();
+    const cancel = page.getByTestId("task-cancel-a");
+    await menuHasFocus(cancel);
+    // Fully open: an entry is 40 px high once the menu has grown to its size.
+    await expect.poll(async () => (await cancel.boundingBox())!.height).toBe(40);
+    await expect.poll(async () => (await cancel.boundingBox())!.width).toBeGreaterThanOrEqual(112);
+    const at = (await cancel.boundingBox())!;
+    await pushChange(page, boardTask("a", "implement", 0, { title: "task a" }));
+    await expect(page.getByTestId("task-menu-a-note")).toContainText("The card moved to Implement");
+    // No longer offered: disabled, in its place.
+    await expect(cancel).toBeDisabled();
+    // The menu keeps its size and place: the note wraps to its width.
+    expect(await cancel.boundingBox()).toEqual(at);
+    const menu = (await page.getByTestId("task-menu-a-note").boundingBox())!;
+    expect(menu.x + menu.width).toBeLessThanOrEqual(width);
+    // A phone draws the shown column alone.
+    if (width >= 600) await expect(count(page, "implement")).toHaveText("1/2");
+    // An entry that still holds does what it says, and the card then moves.
+    await page.getByTestId("task-hold-a").click();
+    await expect(page.getByTestId("task-hold-a")).toHaveCount(0);
+    if (width < 600) await page.getByRole("radio", { name: /^Implement/ }).click();
+    await expect(page.getByTestId(boardColumn("implement")).getByTestId("task-a")).toBeVisible();
+  });
+}

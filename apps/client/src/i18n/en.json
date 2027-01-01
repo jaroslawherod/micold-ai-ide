@@ -1386,6 +1386,7 @@
   "board.unknownCoordinator": "another one",
   "board.removedCoordinator": "Coordinator: removed",
   "board.blocked": "Blocked: {cause}",
+  "board.cardMoved": "The card moved to {column}",
   "board.block.question": "its worker waits for an answer",
   "board.block.dependency": "the task it waits for did not succeed",
   "board.block.projectUnselected": "its project is not in the coordinator's selection",
