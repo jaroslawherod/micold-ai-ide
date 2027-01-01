@@ -1,0 +1,68 @@
+# The proof of #3479: a k3s node on the hosted runner meets the prerequisites of
+# docs/development/worker-container-engine.md, and scripts/engine-proof/engine-proof.sh runs on it.
+#   gh workflow run engine-proof.yml
+name: Engine proof
+
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [task-ec82eb70] # temporary, removed before the pull request
+
+permissions:
+  contents: read
+
+env:
+  K3S_VERSION: v1.37.4+k3s1
+
+jobs:
+  proof:
+    name: proof (${{ matrix.run }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [full]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Prepare the node
+        run: |
+          sudo modprobe -a overlay br_netfilter nf_tables ip_tables ip6_tables iptable_nat ip6table_nat
+          sudo sysctl -w fs.inotify.max_user_watches=524288 fs.inotify.max_user_instances=512
+          dir=/var/lib/rancher/k3s/agent/etc/containerd
+          sudo mkdir -p "$dir"
+          sudo tee "$dir/config-v3.toml.tmpl" >/dev/null <<'TOML'
+          {{ template "base" . }}
+
+          [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.engine]
+            runtime_type = "io.containerd.runc.v2"
+            cgroup_writable = true
+            [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.engine.options]
+              SystemdCgroup = true
+          TOML
+      - name: Install k3s
+        run: |
+          curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="$K3S_VERSION" sh -s - \
+            --write-kubeconfig-mode 644 --disable traefik --disable servicelb --disable metrics-server
+          echo "KUBECONFIG=/etc/rancher/k3s/k3s.yaml" >>"$GITHUB_ENV"
+          export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+          until kubectl get node -o name 2>/dev/null | grep -q .; do sleep 2; done
+          kubectl wait --for=condition=Ready node --all --timeout=180s
+          kubectl apply -f - <<'YAML'
+          apiVersion: node.k8s.io/v1
+          kind: RuntimeClass
+          metadata:
+            name: engine
+          handler: engine
+          YAML
+          echo "RUNC_VERSION=$(sudo /var/lib/rancher/k3s/data/current/bin/runc --version | head -n 1)" >>"$GITHUB_ENV"
+      - name: Prove
+        env:
+          RUN: ${{ matrix.run }}
+        run: |
+          case "$RUN" in
+            full) scripts/engine-proof/engine-proof.sh ;;
+            minimize-caps) scripts/engine-proof/engine-proof.sh --minimize-caps ;;
+            # A removal that stops the cluster is a finding, not a failed job.
+            *) scripts/engine-proof/engine-proof.sh --without "$RUN" || [ $? = 1 ] ;;
+          esac
