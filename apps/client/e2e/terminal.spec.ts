@@ -193,3 +193,45 @@ test("? and Alt+N typed in a focused terminal reach it: no shortcut sheet, no Ne
   await expect(page.getByTestId("shortcut-sheet")).toHaveCount(0);
   await expect(page.getByTestId("new-session-dialog")).toHaveCount(0);
 });
+
+// #3128: the face is the one the app bundles, not a Fira Mono the computer may or may not have.
+test("the terminal draws with the bundled monospace font, its columns measured with it", async ({ page }) => {
+  await signIn(page);
+  await openTerminal(page);
+  await page.locator(".xterm:visible").click();
+  await page.keyboard.type("i".repeat(20) + "W".repeat(20));
+  const rows = page.locator(".xterm:visible .xterm-rows");
+  await expect(rows).toContainText("WWWW");
+  await expect
+    .poll(() =>
+      rows.evaluate((el) => {
+        const family = getComputedStyle(el).fontFamily.split(",")[0]!.trim().replace(/^["']|["']$/g, "");
+        let loaded = false;
+        document.fonts.forEach((f) => {
+          if (f.family.replace(/^["']|["']$/g, "") === family && f.status === "loaded") loaded = true;
+        });
+        return { family, loaded };
+      }),
+    )
+    .toEqual({ family: "FiraMono_400Regular", loaded: true });
+  // A narrow and a wide letter take the same width: the grid fits the face that draws it.
+  await expect
+    .poll(() =>
+      rows.evaluate((el) => {
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        const widths: number[] = [];
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          for (const run of ["i".repeat(20), "W".repeat(20)]) {
+            const at = node.textContent?.indexOf(run) ?? -1;
+            if (at < 0) continue;
+            const range = document.createRange();
+            range.setStart(node, at);
+            range.setEnd(node, at + run.length);
+            widths.push(range.getBoundingClientRect().width);
+          }
+        }
+        return widths.length === 2 && Math.abs(widths[0]! - widths[1]!) < 1;
+      }),
+    )
+    .toBe(true);
+});
