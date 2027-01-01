@@ -4,8 +4,8 @@
 ALTER TABLE message_state ADD COLUMN rev BIGINT NOT NULL DEFAULT 0;
 CREATE INDEX message_state_by_rev ON message_state (tenant_id, rev);
 
--- The writing transaction's id: no writer waits for another. A reader starts from the oldest
--- transaction that its last snapshot did not see, so a late commit is not passed over.
+-- The writing transaction's id: no writer waits for another. A reader takes the rows whose writer
+-- its last snapshot did not see, so a late commit is not passed over.
 CREATE FUNCTION message_state_stamp() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   NEW.rev := pg_current_xact_id()::text::bigint;

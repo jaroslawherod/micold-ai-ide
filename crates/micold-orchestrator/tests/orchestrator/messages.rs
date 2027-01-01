@@ -1374,6 +1374,19 @@ fn read_by_a_listing(s: &SqlMessageStore) -> u64 {
 #[test]
 fn a_listing_reads_only_what_changed_not_the_history() {
     for (dialect, handle, _keep) in dialect_handles() {
+        // A PostgreSQL transaction older than everything below stays open throughout.
+        let unrelated = (dialect == "postgres").then(|| {
+            handle
+                .block_on(async {
+                    let mut tx = handle.pool().begin().await?;
+                    sqlx::query("SELECT pg_current_xact_id()::text")
+                        .execute(&mut *tx)
+                        .await?;
+                    Ok::<_, sqlx::Error>(tx)
+                })
+                .unwrap()
+                .unwrap()
+        });
         let s = store(&handle);
         let ids: Vec<String> = (0..40)
             .map(|n| stored(&s, &format!("r{n}"), "c1"))
@@ -1384,8 +1397,6 @@ fn a_listing_reads_only_what_changed_not_the_history() {
         };
         s.mark(&ids, &acked).unwrap();
         assert_eq!(s.list("c1").unwrap().len(), 40, "{dialect}");
-        // PostgreSQL may read the rows of a transaction once more while an older one is open.
-        s.list("c1").unwrap();
         assert_eq!(read_by_a_listing(&s), 0, "{dialect}: nothing changed");
 
         // Written beside this store: a new message, a mark, and the message itself.
@@ -1413,6 +1424,9 @@ fn a_listing_reads_only_what_changed_not_the_history() {
             "{dialect}: as a store that reads everything has it"
         );
         assert_eq!(s.list("c2").unwrap().len(), 1, "{dialect}");
+        if let Some(tx) = unrelated {
+            handle.block_on(tx.commit()).unwrap().unwrap();
+        }
     }
 }
 

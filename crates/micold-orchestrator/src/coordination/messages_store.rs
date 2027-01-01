@@ -38,8 +38,9 @@ pub struct SqlMessageStore {
 /// The messages read so far.
 #[derive(Default)]
 struct Held {
-    /// The revision the next read starts at; `None` before the first, which reads every message.
-    from: Option<i64>,
+    /// What the last read had seen: the revision the next one starts at (SQLite), or the snapshot
+    /// taken before it (PostgreSQL). `None` before the first read, which reads every message.
+    seen: Option<String>,
     by_seq: BTreeMap<i64, (StoredMessage, MessageState)>,
 }
 
@@ -163,16 +164,14 @@ impl SqlMessageStore {
 
     /// Brings `held` to what the database has now. A failure leaves it where it was.
     fn catch_up(&self, held: &mut Held) -> Result<(), StoreError> {
-        // Where the next read starts, and where this one ends. Taken before the read: what is
-        // written meanwhile is read again, never passed over.
+        // What this read will have seen. Taken before it: what is written meanwhile is read again,
+        // never passed over.
         let clock = if self.db.is_postgres() {
-            "SELECT pg_snapshot_xmin(s)::text::bigint, pg_snapshot_xmax(s)::text::bigint \
-             FROM (SELECT pg_current_snapshot() AS s) taken"
+            "SELECT pg_current_snapshot()::text"
         } else {
-            "SELECT COALESCE(MAX(rev), 0) + 1, 9223372036854775807 FROM message_clock \
-             WHERE tenant_id = $1"
+            "SELECT CAST(COALESCE(MAX(rev), 0) + 1 AS TEXT) FROM message_clock WHERE tenant_id = $1"
         };
-        let (next, end): (i64, i64) = self.db.run(async {
+        let next: (String,) = self.db.run(async {
             let mut query = sqlx::query_as(clock);
             if !self.db.is_postgres() {
                 query = query.bind(self.tenant());
@@ -180,21 +179,30 @@ impl SqlMessageStore {
             query.fetch_one(self.db.pool()).await
         })?;
         let join = "s.tenant_id = m.tenant_id AND s.message_id = m.id";
-        let sql = match held.from {
+        // On PostgreSQL a revision is its writer's transaction, and a late commit has a low one: the
+        // rows are those the last snapshot did not see, whatever else was open then. The index on
+        // `rev` bounds the search by the snapshot's `xmin`.
+        let changed = if self.db.is_postgres() {
+            "s.rev >= pg_snapshot_xmin($2::text::pg_snapshot)::text::bigint \
+             AND NOT pg_visible_in_snapshot(s.rev::text::xid8, $2::text::pg_snapshot)"
+        } else {
+            "s.rev >= CAST($2 AS INTEGER)"
+        };
+        let sql = match held.seen {
             None => format!(
                 "SELECT {COLUMNS} FROM messages m LEFT JOIN message_state s ON {join} \
                  WHERE m.tenant_id = $1"
             ),
             Some(_) => format!(
                 "SELECT {COLUMNS} FROM message_state s JOIN messages m ON {join} \
-                 WHERE s.tenant_id = $1 AND s.rev >= $2 AND s.rev < $3"
+                 WHERE s.tenant_id = $1 AND {changed}"
             ),
         };
-        let from = held.from;
+        let seen = held.seen.as_ref();
         let rows = self.db.run(async {
             let mut query = sqlx::query(&sql).bind(self.tenant());
-            if let Some(from) = from {
-                query = query.bind(from).bind(end);
+            if let Some(seen) = seen {
+                query = query.bind(seen.clone());
             }
             query.fetch_all(self.db.pool()).await
         })?;
@@ -203,7 +211,7 @@ impl SqlMessageStore {
         let read: Vec<_> = rows.iter().map(|r| self.row(r)).collect::<Result<_, _>>()?;
         held.by_seq
             .extend(read.into_iter().map(|row| (row.0.seq, row)));
-        held.from = Some(next);
+        held.seen = Some(next.0);
         Ok(())
     }
 
