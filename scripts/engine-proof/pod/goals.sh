@@ -16,6 +16,10 @@ kind_why() {
   podman exec kind-control-plane sh -c 'journalctl -u containerd --no-pager | grep -m 5 -E "runc create failed|level=error" | cut -c1-700'
 }
 
+kube_why() {
+  podman exec kind-control-plane sh -c 'journalctl -u kubelet -u containerd --no-pager | grep -E "runc create failed|Failed to create sandbox|Error syncing pod" | tail -n 4 | cut -c1-900'
+}
+
 case "$1" in
   testcontainers)
     if /opt/tc/bin/python "$here/tc.py"; then exit 0; fi
@@ -54,6 +58,12 @@ YAML
       exit 1
     fi
     cat /tmp/kind.log
+    inner_why() {
+      kubectl get pods -A -o wide
+      kubectl get events -A --field-selector type=Warning --sort-by=.lastTimestamp | tail -n 8 | cut -c1-900
+      kube_why
+    }
+    trap '[ $? = 0 ] || inner_why' EXIT
     kubectl wait --for=condition=Ready node --all --timeout=120s
     for _ in $(seq 1 30); do
       kubectl run probe --image=registry.k8s.io/pause:3.10 --restart=Never && break
