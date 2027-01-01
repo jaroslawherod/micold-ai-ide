@@ -122,7 +122,7 @@ export function Overview({
       ) : null}
       {empty && noDaemon ? <NoDaemonNotice t={t} state={noDaemon} /> : null}
       {empty && !noDaemon ? (
-        <EmptyState icon="source-branch" title={t(snapshot?.locations.length === 0 ? "overview.empty" : "overview.noSessions")}>
+        <EmptyState icon="source-branch" title={t(snapshot?.locations.length === 0 ? "overview.empty" : "overview.noSessions")} text={t(snapshot?.locations.length === 0 ? "overview.emptyHint" : "overview.noSessionsHint")}>
           <WhenMayChange>
             <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: spacing.sm }}>
               <AppButton emphasis="tonal" onPress={() => onNewSession?.()} label={t("session.new.action")} />

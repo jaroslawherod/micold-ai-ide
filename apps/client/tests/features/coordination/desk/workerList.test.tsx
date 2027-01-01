@@ -26,6 +26,7 @@ const rows = () => section().queryAllByTestId(/^desk-worker-u\d$/).map((n) => n.
 it("says when there is no worker", async () => {
   await desk();
   expect(section().getByTestId("desk-workers-empty")).toBeTruthy();
+  expect(section().getByTestId("desk-workers-empty")).toHaveTextContent(/No workers yet\..*Give the coordinator a goal/);
 });
 
 it("shows title, state and a chip per pull request, those needing the user first, finished folded", async () => {

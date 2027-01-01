@@ -5,7 +5,7 @@ import { View } from "react-native";
 import type { ChildRow, ChildState } from "@micold/protocol";
 import { useT } from "../../../i18n/IntlProvider";
 import { spacing } from "../../../theme/tokens.generated";
-import { AppButton, AppListRow, AppText, StateMark } from "../../../ui";
+import { AppButton, AppListRow, EmptyState, StateMark } from "../../../ui";
 import { useSnapshot } from "../../platform/sidebar/SnapshotProvider";
 import { childShown, isFinished, sortChildren } from "../child";
 import { projectLabel } from "../coordinatorCauseKey";
@@ -26,9 +26,7 @@ export function WorkerList({ coordinator, onOpen }: { coordinator: string; onOpe
   return (
     <Section title={t("coordinator.page.children")} testID="desk-workers">
       {sorted.length === 0 ? (
-        <AppText tone="muted" testID="desk-workers-empty">
-          {t("child.childrenEmpty")}
-        </AppText>
+        <EmptyState testID="desk-workers-empty" icon="account-group-outline" title={t("child.childrenEmpty")} text={t("child.childrenEmptyHint")} />
       ) : null}
       {shown.map((c) => (
         <Worker key={c.unit} worker={c} onOpen={() => onOpen(c.unit)} />

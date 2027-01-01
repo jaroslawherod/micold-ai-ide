@@ -64,7 +64,7 @@ export function RunsView({ project, location, onBack, onOpenSession }: RunsViewP
         {t("runs.scope")}
       </AppText>
       {none ? (
-        <EmptyState testID="runs-empty" icon="play-circle-outline" title={t("runs.empty")}>
+        <EmptyState testID="runs-empty" icon="play-circle-outline" title={t("runs.empty")} text={t("runs.emptyHint")}>
           <WhenMayChange>
             <AppButton testID="runs-new-session" emphasis="tonal" icon="plus" onPress={() => setCreating(true)} label={t("runs.newSession")} />
           </WhenMayChange>
