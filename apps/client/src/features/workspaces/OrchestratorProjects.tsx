@@ -7,6 +7,7 @@
 // project placed nowhere, and deletes one after a confirmation naming the credentials going with it.
 // #2277 M2 (FR-013, FR-014): each project is its own card (`ProjectCard`), each group saving alone.
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { focusTestID, scrollToTestID } from "../../platform/scrollTo";
 import { View } from "react-native";
 import { userProjects, type GithubTokenEntry, type RegistryProjectEntry, type Snapshot } from "@micold/protocol";
 import { AppBanner, AppButton, AppLoading, AppText, AppTextField, ReadNote } from "../../ui";
@@ -46,9 +47,11 @@ type Props = {
   tokens: GithubTokenEntry[];
   /** The token list changed (a mapping moved): the caller shows the new one. */
   onTokens: (tokens: GithubTokenEntry[]) => void;
+  /** The identity of the project whose card is brought into view once it is listed. */
+  focus?: string | undefined;
 };
 
-export function OrchestratorProjects({ tokens, onTokens }: Props) {
+export function OrchestratorProjects({ tokens, onTokens, focus }: Props) {
   const t = useT();
   const { orchestrator } = useApi();
   const [projects, setProjects] = useState<RegistryProjectEntry[] | undefined>();
@@ -117,6 +120,15 @@ export function OrchestratorProjects({ tokens, onTokens }: Props) {
       setProjects(byIdentity(list));
     };
   }, []);
+  // Once per address: a reload of the list must not move the page again.
+  const reached = useRef<string | null>(null);
+  const listed = focus !== undefined && (projects ?? []).some((p) => p.identity === focus);
+  useEffect(() => {
+    if (!listed || reached.current === focus) return;
+    reached.current = focus!;
+    scrollToTestID(`orchestrator-project-${focus}`, "start");
+    focusTestID(`orchestrator-project-${focus}-toggle`);
+  }, [focus, listed]);
   return (
     <View testID="settings-orchestrator-projects" style={{ gap: spacing.md }}>
       <AppText role="caption" tone="muted">{t("settings.project.sectionHint")}</AppText>

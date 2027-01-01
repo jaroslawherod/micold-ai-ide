@@ -13,7 +13,7 @@ it and the action ([waiting.md](../rules/waiting.md), *PR states and dwell limit
 
 A tooling-only red is not rerun or escalated: see *Tooling-only diffs* below.
 
-Rerun once: `gh run rerun <run-id> --failed`. Passes: a flake, carry on. Fails again: check `main`
+Rerun once: `gh run rerun <run-id> --failed`. Passes: a flake, [report it](report-flake.md), carry on. Fails again: check `main`
 (`gh run list --branch main --status completed --limit 3`). Either way, do not fix it. Escalate as
 *blocked by work outside my flow*, with the evidence.
 

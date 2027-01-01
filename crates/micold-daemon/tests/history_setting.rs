@@ -63,7 +63,7 @@ fn warnings_of<T>(f: impl FnOnce() -> T) -> (T, Vec<String>) {
         .with_ansi(false)
         .with_max_level(tracing::Level::WARN)
         .finish();
-    let result = tracing::subscriber::with_default(subscriber, f);
+    let result = history::log_capture::with_default(subscriber, f);
     let text = String::from_utf8(buffer.0.lock().unwrap().clone()).unwrap();
     (result, text.lines().map(str::to_string).collect())
 }

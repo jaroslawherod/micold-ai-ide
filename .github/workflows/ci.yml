@@ -787,7 +787,13 @@ jobs:
           # ("no profile can be merged") after every test passed. So `--failure-mode all`: an unreadable
           # profile (one test's counters) is named in a warning and left out. #2845: before, a loop read
           # each of the ~9,000 profiles on its own first.
-          cargo llvm-cov nextest $(scripts/ci/ci-plan-select.sh cargo-args) --no-report --no-fail-fast -E "not ($NEXTEST_TIMED)" || rc=$?
+          # #3472: a crate the plan selected for its test files alone builds and runs only the targets and modules
+          # that reach them.
+          read -ra selected <<<"$(scripts/ci/ci-plan-select.sh nextest-args)"
+          only="$(scripts/ci/ci-plan-select.sh nextest-filter)"
+          filter="not ($NEXTEST_TIMED)"
+          if [ -n "$only" ]; then filter="$filter & ($only)"; selected+=(--no-tests pass); fi
+          cargo llvm-cov nextest "${selected[@]}" --no-report --no-fail-fast -E "$filter" || rc=$?
           cargo llvm-cov report --failure-mode all --lcov --output-path lcov.info || rc=$?
           exit "$rc"
       # #1931: do the tests run the lines this pull request changed? Checks the changed executable lines in

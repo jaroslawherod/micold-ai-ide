@@ -6,9 +6,9 @@ use std::fmt;
 use std::io;
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use super::{HistorySnapshot, HistoryStyle, LogicalLine, StyleRun};
-use crate::platform::protocol::hashing::sha256;
 
 /// The version written into every file. Independent of `PROTOCOL_VERSION` and `SETTINGS_VERSION`;
 /// a file of any other version is damaged, never migrated.
@@ -175,7 +175,7 @@ pub(crate) fn frame(magic: &[u8; 8], version: u32, payload: &[u8]) -> Vec<u8> {
     file.extend_from_slice(&version.to_le_bytes());
     file.extend_from_slice(&(payload.len() as u64).to_le_bytes());
     file.extend_from_slice(payload);
-    let checksum = sha256(&file);
+    let checksum = Sha256::digest(&file);
     file.extend_from_slice(&checksum);
     file
 }
@@ -204,7 +204,7 @@ pub(crate) fn unframe<'a>(
     if u64::from_le_bytes(field(header, LENGTH_AT)) != payload.len() as u64 {
         return Err(DamageReason::Truncated);
     }
-    if sha256(body) != checksum {
+    if Sha256::digest(body).as_slice() != checksum {
         return Err(DamageReason::Checksum);
     }
     Ok(payload)

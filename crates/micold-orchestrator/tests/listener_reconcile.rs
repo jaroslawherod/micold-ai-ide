@@ -7,6 +7,8 @@
 //! rollout and a failed one holds the queue, a storage change is reported, not rolled out. #2996
 //! M2: a worker's pod waits at its gate for the project's values, which never touch a running one.
 
+#[path = "../../micold-core/tests/support/log_capture.rs"]
+mod log_capture;
 use std::sync::{Arc, Mutex};
 
 use futures_util::future::BoxFuture;
@@ -2107,7 +2109,7 @@ impl Log {
             .with_ansi(false)
             .with_writer(move || log.clone())
             .finish();
-        tracing::subscriber::set_default(subscriber)
+        crate::log_capture::set_default(subscriber)
     }
 
     fn text(&self) -> String {

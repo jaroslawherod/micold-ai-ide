@@ -3,6 +3,8 @@
 
 #[path = "support/conn.rs"]
 mod conn;
+#[path = "../../micold-core/tests/support/log_capture.rs"]
+mod log_capture;
 
 use std::io;
 use std::path::Path;
@@ -48,7 +50,7 @@ fn memory_log(run: impl FnOnce()) -> Vec<String> {
         .with_ansi(false)
         .with_target(true)
         .finish();
-    tracing::subscriber::with_default(subscriber, run);
+    crate::log_capture::with_default(subscriber, run);
     let text = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
     text.lines()
         .filter(|l| l.contains("micold_daemon::memory"))

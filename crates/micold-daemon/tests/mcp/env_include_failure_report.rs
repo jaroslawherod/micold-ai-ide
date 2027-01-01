@@ -189,7 +189,7 @@ fn the_log_names_the_failed_directory_without_the_scripts_output() {
         .with_ansi(false)
         .with_max_level(tracing::Level::TRACE)
         .finish();
-    tracing::subscriber::with_default(subscriber, || state.availability_in(&dirs.failing));
+    crate::log_capture::with_default(subscriber, || state.availability_in(&dirs.failing));
     let log = String::from_utf8(buffer.0.lock().unwrap().clone()).unwrap();
 
     assert!(

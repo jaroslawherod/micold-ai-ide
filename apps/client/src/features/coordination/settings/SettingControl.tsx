@@ -3,7 +3,7 @@
 import React from "react";
 import { View } from "react-native";
 import { spacing } from "../../../theme/tokens.generated";
-import { AppBanner, AppLoading, AppText } from "../../../ui";
+import { AppBanner, AppLoading, AppText, SettingOrigin, type OriginLink } from "../../../ui";
 import { ChoiceGroup, type ChoiceGroupOption } from "../../../ui/ChoiceGroup";
 
 export interface SettingControlProps<T extends string> {
@@ -14,6 +14,8 @@ export interface SettingControlProps<T extends string> {
   onChange(value: T): void;
   /** Where the value comes from, one line each. */
   source: readonly string[];
+  /** The way from an override to its default. */
+  links?: readonly OriginLink[];
   disabled?: boolean;
   /** Why it is disabled. */
   reason?: string;
@@ -24,18 +26,12 @@ export interface SettingControlProps<T extends string> {
   testID: string;
 }
 
-export function SettingControl<T extends string>({ label, value, options, onChange, source, disabled = false, reason, loading, failure, testID }: SettingControlProps<T>) {
+export function SettingControl<T extends string>({ label, value, options, onChange, source, links, disabled = false, reason, loading, failure, testID }: SettingControlProps<T>) {
   return (
     <View style={{ gap: spacing.xs }}>
       {failure ? <AppBanner tone="error" testID={`${testID}-failure`} text={failure} /> : null}
       <ChoiceGroup label={label} value={value} options={options} onChange={onChange} disabled={disabled || loading !== undefined} optionTestIDPrefix={`${testID}-`} />
-      <View testID={`${testID}-source`}>
-        {source.map((line) => (
-          <AppText key={line} role="caption" tone="muted">
-            {line}
-          </AppText>
-        ))}
-      </View>
+      <SettingOrigin testID={`${testID}-source`} lines={source} {...(links ? { links } : {})} />
       {reason ? (
         <AppText role="caption" tone="muted" testID={`${testID}-reason`}>
           {reason}

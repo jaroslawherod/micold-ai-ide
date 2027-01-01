@@ -41,7 +41,7 @@ const TITLES: Record<SettingsSectionId, MessageId> = {
   account: "shell.account",
   appearance: "settings.section.appearance",
   projects: "settings.orchestratorProjects.title",
-  coordinators: "coordinator.section.title",
+  coordinators: "settings.section.allCoordinators",
   integrations: "settings.section.integrations",
   tokens: "settings.section.tokens",
   users: "settings.section.users",
@@ -55,13 +55,15 @@ export function sectionOf(raw: string | undefined): SettingsSectionId {
 export interface SettingsPageProps {
   /** The section in the address, which is the selected one; undefined, for Account, when it names none. */
   section: SettingsSectionId | undefined;
+  /** The project whose card Projects brings into view (`?project=`). */
+  project?: string | undefined;
   /** A tab was picked: the address names its section. */
   onSection(section: SettingsSectionId): void;
   /** The way back to the page Settings was opened from. */
   onBack(): void;
 }
 
-export function SettingsPage({ section = "account", onSection, onBack }: SettingsPageProps) {
+export function SettingsPage({ section = "account", project, onSection, onBack }: SettingsPageProps) {
   const t = useT();
   const theme = useTheme();
   // A viewer gets the notice in place of every section, nearly each one writes (#1736 D3), and Projects read only, its repositories and worker settings alone (#2778 D20, #2996 FR-031). A caller whose role is not known yet gets neither until it is (FR-002), and an indicator meanwhile (#3109 FR-008).
@@ -77,7 +79,7 @@ export function SettingsPage({ section = "account", onSection, onBack }: Setting
           </AppText>
         </View>
       </View>
-      {mayChange ? <SettingsTabs section={section} onSection={onSection} /> : <Divider />}
+      {mayChange ? <SettingsTabs section={section} project={project} onSection={onSection} /> : <Divider />}
       {role === "viewer" ? <ViewerSettings /> : null}
       {role === "unknown" ? <RoleUnknown /> : null}
     </View>
@@ -88,7 +90,7 @@ export function SettingsPage({ section = "account", onSection, onBack }: Setting
  * The tabs and the panels opened so far (#3109). A section is built when its tab is first opened and then
  * stays, hidden, so what was typed in it and a save under way stay too.
  */
-function SettingsTabs({ section, onSection }: { section: SettingsSectionId; onSection(section: SettingsSectionId): void }) {
+function SettingsTabs({ section, project, onSection }: { section: SettingsSectionId; project: string | undefined; onSection(section: SettingsSectionId): void }) {
   const t = useT();
   // Users is for owners (#1953 FR-011), by the role the app knows already (#3109 FR-002). Its address still
   // opens its panel for an operator, which says that they are not allowed.
@@ -111,7 +113,7 @@ function SettingsTabs({ section, onSection }: { section: SettingsSectionId; onSe
       <OrchestratorTokensProvider>
         {SETTINGS_SECTIONS.filter((id) => id === section || (opened.has(id) && listed.includes(id))).map((id) => (
           <AppTabPanel key={id} id={id} idPrefix="settings" shown={id === section} label={listed.includes(id) ? undefined : t(TITLES[id])} testID={`settings-panel-${id}`}>
-            <SettingsSection id={id} />
+            <SettingsSection id={id} project={project} />
           </AppTabPanel>
         ))}
       </OrchestratorTokensProvider>
@@ -147,23 +149,23 @@ function ViewerSettings() {
 }
 
 /** One section: its card and what is in it. */
-export function SettingsSection({ id }: { id: SettingsSectionId }) {
+export function SettingsSection({ id, project }: { id: SettingsSectionId; project?: string | undefined }) {
   const t = useT();
   return (
     <SettingsCard level="section" testID={`settings-body-${id}`} title={t(TITLES[id])}>
-      <SectionBody id={id} />
+      <SectionBody id={id} project={project} />
     </SettingsCard>
   );
 }
 
-function SectionBody({ id }: { id: SettingsSectionId }) {
+function SectionBody({ id, project }: { id: SettingsSectionId; project: string | undefined }) {
   switch (id) {
     case "account":
       return <AccountSection />;
     case "appearance":
       return <AppearanceSection />;
     case "projects":
-      return <OrchestratorProjectsSection />;
+      return <OrchestratorProjectsSection focus={project} />;
     case "coordinators":
       return <DefaultModelsSettings />;
     case "integrations":

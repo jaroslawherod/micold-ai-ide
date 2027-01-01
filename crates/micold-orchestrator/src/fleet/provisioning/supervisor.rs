@@ -334,7 +334,12 @@ impl Supervisor {
 
     async fn start_as(&self, id: &str, by_itself: bool) -> Result<u64, Refusal> {
         let inner = &self.0;
-        let cancel = inner.slots.reserve(id).ok_or(Refusal::Busy)?;
+        // A check of its instance is waited for, as by a stop; the row is read after it.
+        let cancel = inner
+            .slots
+            .reserve_past_try(id)
+            .await
+            .ok_or(Refusal::Busy)?;
         match self.begin_start(id, by_itself).await {
             Ok((provisioner, row, started_at)) => {
                 let attempt = row.attempt;

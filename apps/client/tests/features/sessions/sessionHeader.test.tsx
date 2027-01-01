@@ -130,12 +130,13 @@ describe("session header", () => {
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 
-  it("puts Rename and End session in the bar's menu", async () => {
+  it("puts the session's token use and End session in the bar's menu, and no rename", async () => {
     await withNav("structured");
     const header = bar();
     expect(header.queryByRole("button", { name: "End session" })).toBeNull();
     await act(async () => fireEvent.press(header.getByTestId("session-menu")));
-    expect(screen.getByTestId("rename-session-action")).toBeOnTheScreen();
+    expect(screen.getByTestId("token-use-action")).toHaveTextContent(/Session token use/);
+    expect(screen.queryByText("Rename worktree")).toBeNull();
     await act(async () => fireEvent.press(screen.getByTestId("end-session-action")));
     expect(screen.getByTestId("end-session-dialog")).toBeOnTheScreen();
   });

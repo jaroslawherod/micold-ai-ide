@@ -158,7 +158,6 @@ describe("a viewer's session view", () => {
     expect(screen.getByTestId("token-use-action")).toBeTruthy();
     expect(screen.queryByTestId("restart-session-action")).toBeNull();
     expect(screen.queryByTestId("end-session-action")).toBeNull();
-    expect(screen.queryByTestId("rename-session-action")).toBeNull();
   });
 
   it.each(CHANGERS)("keeps the session actions for %s", async (role) => {

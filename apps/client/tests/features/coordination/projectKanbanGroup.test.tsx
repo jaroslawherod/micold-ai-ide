@@ -21,8 +21,8 @@ describe("project board limits (#2814 US6)", () => {
   it("shows empty fields with the default that holds, and the cap the operator sets", async () => {
     await openSettings();
     expect(value("plan")).toBe("");
-    expect(hint("plan")).toHaveTextContent("1 to 100. Now: 3");
-    expect(hint("fast_path_label")).toHaveTextContent("Now: fast-path");
+    expect(hint("plan")).toHaveTextContent("1 to 100. Global default: 3");
+    expect(hint("fast_path_label")).toHaveTextContent("Global default: fast-path");
     expect(screen.getByText(/hold at most 8 items/)).toBeOnTheScreen();
     expect(screen.getByTestId(save)).toBeDisabled();
   });
@@ -34,12 +34,12 @@ describe("project board limits (#2814 US6)", () => {
     await type("fast_path_label", " small ");
     await press(save);
     expect((await board(mock)).own).toEqual({ limits: { plan: 1 }, rules: { return_overflow: 0, fast_path_label: "small" } });
-    expect(hint("plan")).toHaveTextContent("1 to 100. Now: 1");
+    expect(hint("plan")).toHaveTextContent("1 to 100. Overridden for this project: 1");
     expect(screen.getByTestId(`kanban-saved-${APP}`)).toBeOnTheScreen();
     await press(`kanban-default-plan-${APP}`);
     await press(save);
     expect((await board(mock)).own).toEqual({ limits: {}, rules: { return_overflow: 0, fast_path_label: "small" } });
-    expect(hint("plan")).toHaveTextContent("1 to 100. Now: 3");
+    expect(hint("plan")).toHaveTextContent("1 to 100. Global default: 3");
   });
 
   it("keeps the settings it has no field for", async () => {
@@ -160,7 +160,7 @@ describe("approval before a merge (#2814 US6 s6, FR-049)", () => {
 
   it("says it is the fallback, and names the coordinators that have their own", async () => {
     const mock = await openSettings();
-    expect(screen.getByTestId(`approval-fallback-${APP}`)).toHaveTextContent("This applies where a coordinator sets no value of its own.");
+    expect(screen.getByTestId(`approval-fallback-${APP}`)).toHaveTextContent("Set for this project. A coordinator or a task may override it.");
     expect(screen.queryByTestId(`approval-overridden-${APP}`)).toBeNull();
     await act(async () => {
       for (const name of ["alpha", "beta"]) {

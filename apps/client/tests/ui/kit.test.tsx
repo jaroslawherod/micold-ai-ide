@@ -3,14 +3,15 @@
 import React, { type ReactElement } from "react";
 import { AccessibilityInfo, StyleSheet, View } from "react-native";
 import { PaperProvider } from "react-native-paper";
-import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import { IntlProvider } from "../../src/i18n/IntlProvider";
 import { buildTheme, type Scheme } from "../../src/theme/buildTheme";
 import { colors, shape, spacing, typeScale } from "../../src/theme/tokens.generated";
 import { ChoiceGroup } from "../../src/ui/ChoiceGroup";
 import { depth } from "../../src/platform/dialogStack";
 import { OverflowMenu } from "../../src/ui/OverflowMenu";
-import { AppBanner, AppButton, AppCard, AppChip, AppDialog, AppListRow, AppLoading, AppPill, AppPopover, AppSpan, SwitchRow, AppTabPanel, AppTable, AppTabs, AppText, AppTextField, ReadNote, ShareBar } from "../../src/ui";
+import { AppBanner, AppButton, AppCard, AppChip, AppDialog, AppListRow, AppLoading, AppPill, AppPopover, AppSpan, SwitchRow, AppTabPanel, AppTable, AppTabs, AppText, AppTextField, ReadNote, SettingOrigin, ShareBar } from "../../src/ui";
+import { PopoverLink } from "../../src/ui/PopoverLink";
 
 const flat = (el: { props: { style?: unknown } }) => StyleSheet.flatten(el.props.style as object) as Record<string, unknown>;
 
@@ -119,6 +120,34 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
   it("AppTextField takes the focus when asked", async () => {
     await show(<AppTextField label="Name" value="" onChangeText={jest.fn()} autoFocus testID="f" />, scheme);
     expect(screen.getByTestId("f").props.autoFocus).toBe(true);
+  });
+
+  it("SettingOrigin says each line muted, with a link where an override has a default to go to", async () => {
+    const go = jest.fn();
+    await show(
+      <>
+        <SettingOrigin testID="plain" lines={["Global default."]} />
+        <SettingOrigin testID="own" lines={["Overridden."]} links={[{ label: "See the default", href: "/settings", onPress: go, testID: "default" }]} />
+      </>,
+      scheme,
+    );
+    expect(flat(within(screen.getByTestId("plain")).getByText("Global default.")).color).toBe(c.onSurfaceVariant);
+    await act(async () => void fireEvent.press(screen.getByTestId("default")));
+    expect(go).toHaveBeenCalled();
+  });
+
+  it("a PopoverLink follows its address and closes the popover", async () => {
+    const go = jest.fn();
+    await show(
+      <AppPopover label="Details" testID="pop" anchor={({ open }) => <AppButton testID="anchor" label="Open" onPress={open} />}>
+        <PopoverLink label="Settings" href="/settings" testID="link" onPress={go} />
+      </AppPopover>,
+      scheme,
+    );
+    await act(async () => void fireEvent.press(screen.getByTestId("anchor")));
+    await act(async () => void fireEvent.press(screen.getByTestId("link")));
+    expect(go).toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByTestId("pop")).toBeNull());
   });
 
   describe("AppSpan", () => {
