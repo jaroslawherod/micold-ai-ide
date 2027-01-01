@@ -20,7 +20,8 @@ path = "src/main.rs"
 
 [features]
 default = []
-# #1537: the retired `MICOLD_*` start-up variables, as in `micold-daemon`.
+# #1537: the retired `MICOLD_*` start-up variables, as in `micold-daemon`. #3417: the SQLite store
+# syncs nothing to disk.
 test-env = ["micold-daemon/test-env"]
 # #1733 (T016): the e2e hook that changes a user's role or removes a user through a loopback
 # endpoint (`MICOLD_AUTH_TEST_CONTROL`). Built into the `:dev` image only, never the release image.
@@ -129,6 +130,11 @@ path = "tests/command_e2e.rs"
 [[test]]
 name = "command_real_cli"
 path = "tests/command_real_cli.rs"
+
+# #3417: replaces `fsync` for the whole process.
+[[test]]
+name = "store_no_sync"
+path = "tests/store_no_sync.rs"
 
 # #1729: the enrollment CA's targets. Each is its own binary: the store cases share the SQL
 # backends of `orchestrator/store_support.rs`, the others bind sockets or spawn the daemon.

@@ -67,6 +67,14 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 /// How long a statement waits for another writer's lock.
 const BUSY_TIMEOUT_MS: u32 = 10_000;
 
+/// How SQLite syncs in a `test-env` build (every test build, no release): never. A temporary
+/// store needs no durability, and on a busy disk one sync can outlast [`TIMEOUT`] (#3417).
+const TEST_SYNCHRONOUS: Option<&str> = if cfg!(any(test, feature = "test-env")) {
+    Some("PRAGMA synchronous = OFF")
+} else {
+    None
+};
+
 /// Connections kept: SQLite serialises writers, so a few readers beside one writer is enough.
 const POOL_SIZE: u32 = 4;
 
@@ -523,6 +531,10 @@ async fn open_sqlite_pool(url: &str, path: &Path) -> Result<AnyPool, String> {
         .after_connect(move |conn, _| {
             let file = file.clone();
             Box::pin(async move {
+                // Before the switch to WAL, which syncs at SQLite's default.
+                if let Some(off) = TEST_SYNCHRONOUS {
+                    conn.execute(off).await?;
+                }
                 let mode = conn
                     .fetch_one("PRAGMA journal_mode = WAL")
                     .await?
@@ -532,10 +544,12 @@ async fn open_sqlite_pool(url: &str, path: &Path) -> Result<AnyPool, String> {
                         "{file} cannot use WAL (journal_mode is {mode}); put the database on a local disk"
                     )));
                 }
+                if TEST_SYNCHRONOUS.is_none() {
+                    conn.execute("PRAGMA synchronous = NORMAL").await?;
+                }
                 conn.execute(
                     format!(
-                        "PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; \
-                         PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}"
+                        "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}"
                     )
                     .as_str(),
                 )
