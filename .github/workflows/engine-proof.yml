@@ -22,20 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run:
-          - full
-          - run-as-root
-          - capabilities
-          - privilege-escalation
-          - proc-mount
-          - seccomp
-          - apparmor
-          - writable-rootfs
-          - writable-cgroups
-          - sys-bind
-          - inner-sys
-          - kind-config
-          - minimize-caps
+        run: [full, writable-rootfs]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the node

@@ -131,7 +131,7 @@ $rc_line
         - {name: conf, mountPath: /engine-conf}
         - {name: socket, mountPath: /run/engine}
         - {name: storage, mountPath: $storage}
-        - {name: engine-run, mountPath: /run/user-engine}
+        - {name: engine-run, mountPath: /run}
         - {name: engine-tmp, mountPath: /tmp}
         - {name: engine-var-tmp, mountPath: /var/tmp}
         - {name: modules, mountPath: /lib/modules}
