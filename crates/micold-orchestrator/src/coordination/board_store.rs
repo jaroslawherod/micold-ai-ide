@@ -1656,31 +1656,45 @@ impl SqlQueueStore {
         handing_off: &BTreeSet<String>,
         reads: Reads<'_>,
     ) -> Result<(BTreeMap<String, Facts>, BTreeMap<String, Vec<PrReport>>), sqlx::Error> {
-        let questions: BTreeSet<String> = sqlx::query(
+        // Only the units of open items: what the others said, and reported, is not read again.
+        let open = tasks.iter().filter(|t| t.is_open());
+        let open: Vec<&str> = open.filter_map(|t| t.unit.as_deref()).collect();
+        // `$2` on: `$1` is the tenant. No unit is `NULL`, which no message is of.
+        let places: Vec<String> = (0..open.len()).map(|n| format!("${}", n + 2)).collect();
+        let of_open = match places.is_empty() {
+            true => "NULL".to_owned(),
+            false => places.join(", "),
+        };
+        let sql = format!(
             "SELECT DISTINCT m.unit_id FROM messages m LEFT JOIN message_state s \
              ON s.tenant_id = m.tenant_id AND s.message_id = m.id \
-             WHERE m.tenant_id = $1 AND m.kind = 'question' AND m.unit_id IS NOT NULL \
+             WHERE m.tenant_id = $1 AND m.unit_id IN ({of_open}) AND m.kind = 'question' \
              AND m.event_type IS NULL \
-             AND s.answered_by IS NULL AND s.dismissed_at IS NULL AND s.asker_gone_at IS NULL",
-        )
-        .bind(self.tenant())
-        .fetch_all(&mut *conn)
-        .await?
-        .iter()
-        .map(|r| r.try_get("unit_id"))
-        .collect::<Result<_, _>>()?;
+             AND s.answered_by IS NULL AND s.dismissed_at IS NULL AND s.asker_gone_at IS NULL"
+        );
+        let mut query = sqlx::query(&sql).bind(self.tenant());
+        for unit in &open {
+            query = query.bind((*unit).to_owned());
+        }
+        let questions: BTreeSet<String> = query
+            .fetch_all(&mut *conn)
+            .await?
+            .iter()
+            .map(|r| r.try_get("unit_id"))
+            .collect::<Result<_, _>>()?;
         // What is known of the workers in pods of their own (#2915 FR-024, FR-034).
         let pods = super::worker_pods_store::rows_in(&mut *conn, &self.tenant()).await?;
         // The latest `done` of each unit, the pull requests it named, and when it was stored.
         let mut done: BTreeMap<String, (Option<Outcome>, Vec<PrRef>, i64)> = BTreeMap::new();
-        for row in &sqlx::query(
+        let sql = format!(
             "SELECT unit_id, outcome, prs, created_at FROM messages WHERE tenant_id = $1 \
-             AND kind = 'done' AND unit_id IS NOT NULL ORDER BY seq",
-        )
-        .bind(self.tenant())
-        .fetch_all(&mut *conn)
-        .await?
-        {
+             AND unit_id IN ({of_open}) AND kind = 'done' ORDER BY seq"
+        );
+        let mut query = sqlx::query(&sql).bind(self.tenant());
+        for unit in &open {
+            query = query.bind((*unit).to_owned());
+        }
+        for row in &query.fetch_all(&mut *conn).await? {
             let outcome: Option<String> = row.try_get("outcome")?;
             let prs: Option<String> = row.try_get("prs")?;
             let prs = prs.map(|prs| serde_json::from_str(&prs)).transpose();
