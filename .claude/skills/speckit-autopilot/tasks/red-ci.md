@@ -11,6 +11,8 @@ code. A fresh unit started with it stays on the PR's branch: skip `branch-start.
    `<run>` and `<log>`: a non-empty `<log>` starts the recipe at step 3 on that file, an empty one
    from step 1. It returns at most ~40 lines (failing step, failing tests, decisive lines). Never
    read the raw log; `grep` `<log>` only for more.
+   `scripts/ci/ci-triage.sh <pr>` says `KNOWN_FLAKE`: report it ([report-flake.md](report-flake.md)),
+   then go on here: without a rerun rule for it, treat the red as your code's.
 2. Run `systematic-debugging` on it. Do not guess-fix.
 3. Fix, run the cheap checks for it ([gate.md](gate.md)) and the failing test alone, commit, push.
    CI is the full gate.

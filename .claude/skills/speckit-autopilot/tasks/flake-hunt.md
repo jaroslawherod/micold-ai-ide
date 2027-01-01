@@ -2,7 +2,7 @@
 
 When: a bug issue names a test that fails now and then (labels `flow:bug` or `flow:chore`,
 `area:flaky-test`). One hunt is one issue. A unit that only meets a flake while doing something else
-reports it as an issue and does not hunt ([ci.md](ci.md)).
+reports it as an issue and does not hunt ([report-flake.md](report-flake.md)).
 
 Tools: `scripts/flake-hunt.sh <crate> <test> --profile cpu|io|single|order [--iterations N]` loops
 the one test (default 500) under a stress profile and stops at the first failure, saving that
