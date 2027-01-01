@@ -8,6 +8,11 @@
 # --copy-vcs true keeps .git in cargo-mutants' scratch copy: tests that run git (micold-core's
 # documentation_is_not_read, via git check-attr) fail the unmutated baseline (exit 4) without it.
 #
+# Dependencies are built at opt-level 2, for this run only (#3424): the orchestrator's tests are
+# CPU-bound, mostly in them, and unoptimised they alone took 21 to 25 minutes of CI's 40-minute
+# budget, once for the baseline and again for each mutant. "*" leaves the workspace's crates, the
+# ones mutated, as Cargo.toml has them.
+#
 # MUTANTS_SHARD=k/n runs only shard k of n of the mutants (cargo-mutants --shard), so CI can split
 # them across jobs; each shard still builds and tests the unmutated baseline once.
 #
@@ -38,6 +43,7 @@ mapfile -t globs < <(python3 scripts/ci/diff-coverage.py --print-globs rust)
 git diff --no-color "$(git merge-base "$base" HEAD)" HEAD >"$out/pr.diff" || exit 2
 
 args=(mutants --in-diff "$out/pr.diff" --test-tool nextest --copy-vcs true --output "$out/raw")
+args+=(--cargo-arg='--config=profile.dev.package."*".opt-level=2')
 for g in "${globs[@]}"; do args+=(--file "$g"); done
 [ -z "${MUTANTS_SHARD:-}" ] || args+=(--shard "$MUTANTS_SHARD")
 run=(cargo "${args[@]}")
