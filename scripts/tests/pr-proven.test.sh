@@ -68,4 +68,16 @@ if out="$(GH_FAIL=1 run)" && grep -qx 'pr_proven=false' <<<"$out"; then
   pass "the API fails: not proven"
 else fail "the API fails" "$out"; fi
 
+# #3201: the ruleset does not require up-to-date branches, so neither place may say it does, and the
+# page says what protects the skip instead.
+DOC=docs/development/ci-pipeline.md
+says() { # <name> <grep -E pattern>
+  if grep -Eq -- "$2" "$DOC"; then pass "$1"; else fail "$1" "no line of $DOC matches: $2"; fi
+}
+says "the page states the setting as it is" '`strict_required_status_checks_policy` is `false`'
+says "the page names the tree comparison as the protection" 'tree comparison'
+if grep -qi 'branch protection' "$SCRIPT"; then
+  fail "the script claims no up-to-date guarantee" "$(grep -i 'branch protection' "$SCRIPT")"
+else pass "the script claims no up-to-date guarantee"; fi
+
 [ "$failures" -eq 0 ] || { echo "$failures failed"; exit 1; }
