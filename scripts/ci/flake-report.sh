@@ -78,7 +78,8 @@ fi
 if [ -n "$found" ]; then
   n=$found
   # The URL followed by a non-digit: run 5 is not run 51.
-  if jq -r '.body, .comments[].body' <<<"$seen" | grep -qE -e "$(sed 's/[][\.*^$()+?{}|]/\\&/g' <<<"$url")([^0-9]|\$)"; then
+  texts="$(jq -r '.body, .comments[].body' <<<"$seen")"
+  if grep -qE -e "$(sed 's/[][\.*^$()+?{}|]/\\&/g' <<<"$url")([^0-9]|\$)" <<<"$texts"; then
     state=known
   else
     { echo "Seen again."; echo; evidence; } >"$work/body.md"
