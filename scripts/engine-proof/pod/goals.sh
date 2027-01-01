@@ -67,7 +67,7 @@ YAML
     trap '[ $? = 0 ] || inner_why' EXIT
     kubectl wait --for=condition=Ready node --all --timeout=120s
     for _ in $(seq 1 30); do
-      kubectl run probe --image=registry.k8s.io/pause:3.10 --restart=Never && break
+      kubectl run probe --image=docker.io/library/nginx:1.29-alpine --restart=Never && break
       sleep 2
     done
     kubectl wait --for=condition=Ready pod/probe --timeout=180s
