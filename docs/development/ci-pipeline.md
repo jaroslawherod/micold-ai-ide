@@ -40,7 +40,8 @@ Every doubt still selects everything. A comment line in Rust names nothing. Each
 
 `scripts/ci/ci-e2e-map.txt` maps paths to the kind jobs (`core`, `provisioning`, `auth2`, ...), `prod`,
 `policy`, `compose`, `local` and the web client browsers. A pull request runs what its paths need, in
-Chromium. Main, the nightly, a dispatch, a release and the `run-e2e` label run everything.
+Chromium. Main, the nightly, a dispatch, a release and the `run-e2e` label select everything (on `main`, a
+job that passed before is [reused](#reusing-a-green-result)).
 [Declare a kind check](kube-e2e.md#declare-a-kind-check) explains how checks are split between jobs.
 
 ## Browser tests against a real orchestrator
@@ -59,11 +60,64 @@ the flow program, in Chromium (`mise run client-e2e-real` runs these and the oth
 The Actions cache holds 10 GB. On each push to `main`, `ci complete` deletes the entries a newer lockfile
 superseded (`scripts/ci/ci-cache-prune.sh`).
 
+## Reusing a green result
+
+A job does not run again when its inputs have passed before (`scripts/ci/ci-reuse.sh`, run by
+`classify change`, so a skipped job starts no runner). The `classify change` and `ci complete`
+summaries name each such job and the run it relies on.
+
+**Inputs.** Each job and matrix leg has a key: a hash of every tracked file, what the plan selects for
+it, and for `test`, `client`, `shell suites` and the chart job the pull request's diff. Workflows,
+scripts and lock files are tracked files. Left out, by class of job:
+
+| Jobs | Left out |
+|---|---|
+| `shell suites` | nothing |
+| `fmt + clippy`, the Rust tests | documentation and the web client, unless also `micold-rust` |
+| web client e2e | documentation that is not `micold-rust`, and `crates/` |
+| every other | documentation that is neither `micold-rust` nor `micold-client` |
+
+**What counts.** A job's pass is recorded as an artifact `ok-<job>-<hash>`
+(`.github/actions/record-green`). It is reused only from a `ci.yml` run of this repository that
+concluded `success` on its first attempt, and for 3 days. An expired or deleted artifact runs the job.
+Artifacts do not use the 10 GB cache.
+
+**Who reuses.** Pull requests, merge groups and pushes to `main`. The nightly, a dispatch, a release
+and the `full-ci`, `ci:full` and `run-e2e` labels run everything, and so does a change under
+`.github/` or `scripts/ci/`. Any error runs the job.
+
+**What a key does not see.** The floating toolchain and images, the runner image, the clock and
+flakiness. The 3 days, the second-attempt rule and the runs that reuse nothing bound this. To run
+everything on a pull request, label it `full-ci`.
+
+A push to `main` is therefore no longer a second run of what merged; the nightly is. A release whose
+commit has a skipped e2e job dispatches a full run first. A job skipped on `main` also does not refresh
+the caches it would have saved.
+
+`assertion freeze`, `docs check`, `client e2e real` and `mutants` are never skipped this way.
+
 ## Draft pull requests
 
 A draft runs only the cheap checks and reports `draft checks`, never `ci complete`, so it cannot merge.
 Marking it ready starts the full run. The labels `run-e2e`, `full-ci` and `ci:full` run everything on a
 draft too.
+
+## Opening a pull request with a label
+
+`gh pr create --label` adds the label after it opens the pull request, so two runs start and the second
+cancels the first. On a ready pull request that leaves a failed `ci complete`. Open it as a draft, and mark
+it ready at once when it should be:
+
+```bash
+gh pr create --draft --label run-e2e …
+gh pr ready <n>
+```
+
+The cancelled runs are then draft ones, stopped within seconds, and the ready run is the only full one.
+
+A label added later also cancels the run going. Micold and the autopilot scripts ignore a cancelled run that
+a newer run on the same head replaced (#3391); GitHub's list keeps its checks. The gate still fails on every
+cancel, because a skipped required check counts as passed.
 
 ## Labels
 

@@ -1634,8 +1634,6 @@ impl DaemonState {
         available
     }
 
-    /// `which`'s own `[[ai.cli]]` entry in the live configuration (#1532), or `None` with no
-    /// configuration file at all, or none naming `which`.
     /// The auto-compact setting of a worker session in `cwd` (#2891): the daemon's
     /// `[session.worker_auto_compact]` when `cwd` is a work order's task, else the CLI's own.
     fn worker_auto_compact_for(
@@ -1672,6 +1670,24 @@ impl DaemonState {
         Some(table.setting().unwrap_or_default())
     }
 
+    /// Add the auto-compact setting of the session `id` to its CLI's `env`: the coordinator's for a
+    /// coordinator, else the workers'. Every start of a CLI goes through here, the respawn after a
+    /// crash too (#3251). Takes the state lock ([`Self::role_of_launch`]).
+    fn apply_auto_compact(
+        &self,
+        id: SessionId,
+        cwd: &Path,
+        provider: AiCli,
+        env: &mut Vec<(String, String)>,
+    ) {
+        match self.coordinator_auto_compact_for(id, cwd) {
+            Some(setting) => setting.apply_unless_set(provider, env),
+            None => self.worker_auto_compact_for(cwd).apply(provider, env),
+        }
+    }
+
+    /// `which`'s own `[[ai.cli]]` entry in the live configuration (#1532), or `None` with no
+    /// configuration file at all, or none naming `which`.
     fn configured_ai_cli(
         &self,
         which: AiCli,
@@ -9650,12 +9666,7 @@ impl DaemonState {
                 let effective_model = self.effective_model_for(plan.provider, plan.model.clone());
                 let mut ai_cli_env =
                     ai_cli_env.expect("the launch gate resolves every AI-CLI start's environment");
-                match self.coordinator_auto_compact_for(id, &plan.cwd) {
-                    Some(setting) => setting.apply_unless_set(plan.provider, &mut ai_cli_env),
-                    None => self
-                        .worker_auto_compact_for(&plan.cwd)
-                        .apply(plan.provider, &mut ai_cli_env),
-                }
+                self.apply_auto_compact(id, &plan.cwd, plan.provider, &mut ai_cli_env);
                 let mut spec = LaunchSpec {
                     cwd: plan.cwd.clone(),
                     session_id: id.0,
@@ -11363,7 +11374,12 @@ impl DaemonState {
     /// Save `pty`'s terminal for the orderly stop (FR-002), unless the last save already holds all of
     /// its output (FR-004). **Blocking**, under the session's gate like [`Self::save_due_at`], so a
     /// periodic save never lands after it. A failure is one warning, once per reason (FR-007).
-    pub(crate) fn save_final(&self, id: SessionId, pty: &Arc<PtySession>) {
+    pub(crate) fn save_final(
+        &self,
+        id: SessionId,
+        pty: &Arc<PtySession>,
+        turns: &tokio::sync::Semaphore,
+    ) {
         let Some(store) = self.history_store.get() else {
             return;
         };
@@ -11386,7 +11402,14 @@ impl DaemonState {
         {
             return;
         }
-        let snapshot = history::capture(&pty.term().lock());
+        // The turn covers the capture alone. It is taken after the gate and the terminal's lock and
+        // given back before the write, so a save that waits for its session or for the disk holds
+        // none.
+        let snapshot = {
+            let term = pty.term().lock();
+            let _turn = block_on(tokio::task::unconstrained(turns.acquire()));
+            history::capture(&term)
+        };
         let result = self.save_to_store(store, id, &snapshot);
         let mut saver = self
             .saver
@@ -11552,9 +11575,7 @@ impl DaemonState {
                 let effective_model = self.effective_model_for(provider, model);
                 let effort = self.launch_effort(id, &effective_model, &effort);
                 let mut env = self.ai_cli_env_for(&cwd, provider);
-                if let Some(setting) = self.coordinator_auto_compact_for(id, &cwd) {
-                    setting.apply_unless_set(provider, &mut env);
-                }
+                self.apply_auto_compact(id, &cwd, provider, &mut env);
                 let mut spec = LaunchSpec {
                     env,
                     cwd,

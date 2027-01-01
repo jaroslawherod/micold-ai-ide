@@ -977,8 +977,29 @@ fn what_a_first_task_lacks_is_an_obstacle_or_room() {
     assert_eq!(lacks(&works, &works.items[0]), None);
 }
 
+/// The CPU time of the calling thread.
+#[cfg(unix)]
+fn thread_time() -> std::time::Duration {
+    let mut time = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `time` is a valid `timespec` for the call to write.
+    let read = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut time) };
+    assert_eq!(read, 0, "the thread clock reads");
+    std::time::Duration::new(time.tv_sec as u64, time.tv_nsec as u32)
+}
+
+/// The wall clock, where there is no thread clock to hand.
+#[cfg(not(unix))]
+fn thread_time() -> std::time::Duration {
+    static BEGAN: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    BEGAN.get_or_init(std::time::Instant::now).elapsed()
+}
+
 /// plan.md *Performance Goals*: under 50 ms, here with every phase just emptied by holds, and more
-/// where the build is not optimized.
+/// where the build is not optimized. The time is this thread's CPU time, so the tests that run beside
+/// this one on a small machine do not count (#3335).
 #[test]
 fn a_large_board_settles_in_time() {
     let mut items = Vec::new();
@@ -1005,9 +1026,9 @@ fn a_large_board_settles_in_time() {
     }
     let mut board = with_pool(tight(items, 20), &machine(), 10, &[]);
     board.limits = limits;
-    let began = std::time::Instant::now();
+    let began = thread_time();
     let changes = settle(&mut board, NOW);
-    let took = began.elapsed();
+    let took = thread_time() - began;
     println!("{} changes in {took:?}", changes.len());
     assert!(changes.len() >= 10, "{changes:?}");
     let most = if cfg!(debug_assertions) { 500 } else { 50 };

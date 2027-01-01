@@ -275,7 +275,7 @@ else
     # (SC-006, US2.1). The project is a repository made on the daemon's volume; the session's
     # provider need not be installed: create_session answers with the session's id either way.
     repo=/var/lib/micold-daemon/e2e-repo
-    pod="$(lisk get pods -l "$sel" -o name | head -n1)"
+    pod="$(lisk get pods -l "$sel" -o name | sed -n 1p)"
     if [ -z "$pod" ]; then
       listener_fail "A4 no pod of $did"
     elif ! lisk exec "$pod" -c daemon -- sh -c \
@@ -310,7 +310,7 @@ else
     [ -z "$bare" ] || listener_fail "B1 bare pod(s) of $did: $bare"
     [ "$(lisk get daemoninstance "$inst" -o jsonpath='{.status.workloadName}' 2>/dev/null)" = "$inst" ] ||
       listener_fail "B1 status.workloadName is not $inst"
-    [ "$(lisk get daemoninstance "$inst" -o jsonpath='{.status.podName}' 2>/dev/null)" = "$(listener_live_pods "$sel" | head -n1)" ] ||
+    [ "$(lisk get daemoninstance "$inst" -o jsonpath='{.status.podName}' 2>/dev/null)" = "$(listener_live_pods "$sel" | sed -n 1p)" ] ||
       listener_fail "B1 status.podName is not the running pod"
     listener_ok B1
 
@@ -410,7 +410,7 @@ else
       lisk delete pod "$old" --wait=false >/dev/null 2>&1 || listener_fail "B2 delete pod $old"
       replaced=""
       for i in $(seq 1 60); do
-        replaced="$(listener_live_pods "$sel" | grep -vx "$old" | head -n1 || true)"
+        replaced="$(listener_live_pods "$sel" | grep -vx "$old" | sed -n 1p || true)"
         [ -n "$replaced" ] && break
         sleep 2
       done
@@ -460,7 +460,7 @@ else
     listener_template_patch '{"spec":{"roles":{"coordinator":{"cpu":{"requests":"300m","limits":"300m"}}}}}' || listener_fail "B5 template edit"
     listener_wait_rolled "$inst" "$sel" "$uid" B5 ||
       { listener_fail "B5 the pod of $did was not replaced, instance $(listener_phase "$inst")"; listener_show "$inst" "$did"; }
-    rolled="$(listener_live_pods "$sel" | head -n1)"
+    rolled="$(listener_live_pods "$sel" | sed -n 1p)"
     cpu="$(lisk get pod "$rolled" -o jsonpath='{.spec.containers[0].resources.requests.cpu}' 2>/dev/null || true)"
     [ "$cpu" = 300m ] || listener_fail "B5 pod $rolled requests cpu '$cpu', expected 300m"
     [ "$(listener_hash "$inst")" != "$hash" ] || listener_fail "B5 the template hash did not change"
@@ -519,7 +519,7 @@ else
       [ "$both" = 0 ] || listener_fail "B8 both instances were rolling out or not ready at once"
       [ "$done" = 1 ] || { listener_fail "B8 the rollout did not finish: $(listener_phase "$inst"), $(listener_phase "$pinst")"; listener_show "$pinst" "$pid"; }
       for x in "$sel" "micold.dev/daemon=$pid"; do
-        rolled="$(listener_live_pods "$x" | head -n1)"
+        rolled="$(listener_live_pods "$x" | sed -n 1p)"
         cpu="$(lisk get pod "$rolled" -o jsonpath='{.spec.containers[0].resources.requests.cpu}' 2>/dev/null || true)"
         [ "$cpu" = 350m ] || listener_fail "B8 pod $rolled requests cpu '$cpu', expected 350m"
       done

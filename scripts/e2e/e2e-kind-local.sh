@@ -11,11 +11,11 @@
 #   2. a marker row, the orchestrator, web and database pods deleted, then a probe on the published ports (L07), then the daemon
 #      pods' network policy deleted and its check (L27)
 #   3. a rerun reuses the cluster (L08), a stopped node (L09)
-#   4. a cluster without the data mount (B3), down and reset (L11), the default ephemeral stack with a coordinator (L18), the
-#      phase durations (L14)
+#   4. a cluster without the data mount (B3), down and reset (L11), the phase durations (L14)
 #   part b (shard local-b): its own new cluster with a marker row, a rerun on it with the operator as a stack from before the
-#      helmfile had it (L25), then `down` and a new cluster over the kept data (L10) and the
-#      secret scan (L15).
+#      helmfile had it (L25), then `down` and a new cluster over the kept data (L10), the
+#      secret scan (L15) and, after a reset, the default ephemeral stack with a coordinator (L18; here and not in part a for
+#      SC-008's 25 minutes, #3355).
 #   part c (shard local-c, BUG-2829): its own new cluster with no static daemon and a coordinator, whose daemon, volume, Claude login,
 #      conversation and worker's session record must survive a rerun (L20) and its pod unlinked past relinkSeconds (L21); a mismatched user's daemon on a volume without a certificate is replaced (L29)
 #   part d (shard local-d, BUG-2829): the same start on its own cluster, then a stopped node (L22), one stopped for longer than
@@ -73,7 +73,7 @@ up() {
   stack=$!
   local t=$SECONDS cap=900 r
   # A rerun on a kept cluster has less to do than a new cluster: 600 s there, 900 s on a new one.
-  ! kind get clusters 2>/dev/null | grep -qx "$CLUSTER" || cap=600
+  ! cluster_there || cap=600
   while kill -0 "$stack" 2>/dev/null; do
     [ "$stays" = 0 ] || ! grep -q "Ctrl+C dumps the database" "$LOG" || break
     [ $((SECONDS - t)) -lt "$cap" ] || { cat "$LOG"; say "the stack did not reach its summary in $cap s" >&2; stop_stack; return 1; }
@@ -102,7 +102,10 @@ phase_note() { say "phase $1 $2s" | tee -a "$PHASES"; }
 phase() { local t=$SECONDS name="$1"; shift; "$@"; local r=$?; phase_note "$name" "$((SECONDS - t))"; return "$r"; }
 probe() { phase "probe $1" env MICOLD_PROBE_TIMEOUT=120 "$ROOT/scripts/local-stack/local-stack-probe.sh"; }
 
-primary() { k -n "$NS" get pod -l "cnpg.io/cluster=micold-db,cnpg.io/instanceRole=primary" -o name 2>/dev/null | head -1; }
+# The kind cluster, asked of a list read to its end (#3195). cluster_gone fails too when kind cannot list.
+cluster_there() { grep -qx "$CLUSTER" <<<"$(kind get clusters 2>/dev/null)"; }
+cluster_gone() { local c; c="$(kind get clusters)" || return 1; ! grep -qx "$CLUSTER" <<<"$c"; }
+primary() { k -n "$NS" get pod -l "cnpg.io/cluster=micold-db,cnpg.io/instanceRole=primary" -o name 2>/dev/null | sed -n 1p; }
 psql() { k -n "$NS" exec "$(primary)" -c postgres -- psql -d app -tAc "$1"; }
 marker_kept() { [ "$(psql "SELECT v FROM local_stack_marker")" = kept ]; }
 orchestrator_pods() { k -n "$NS" get pods -l app.kubernetes.io/component=orchestrator -o name | wc -l; }
@@ -298,11 +301,11 @@ db_dump_job() {
   k -n "$NS" create job "$job" --from=cronjob/micold-db-dump >/dev/null || return 1
   k -n "$NS" wait "job/$job" --for=condition=complete --timeout=240s >/dev/null || {
     say "the dump Job did not complete:" >&2; k -n "$NS" logs "job/$job" --tail 20 >&2 || true; return 1; }
-  f="$(ls -1t "$DATA"/dumps/app-2*.dump 2>/dev/null | grep -v -e '-host\.dump$' | head -1)"
+  f="$(ls -1t "$DATA"/dumps/app-2*.dump 2>/dev/null | grep -v -e '-host\.dump$' | sed -n 1p)"
   [ -s "$f" ] || { say "the dump Job wrote no dump under $DATA/dumps" >&2; return 1; }
   hdr="$(k -n "$NS" exec -i "$(primary)" -c postgres -- pg_restore --list <"$f" 2>&1)" || { say "pg_restore cannot read $f: $hdr" >&2; return 1; }
-  from="$(sed -n 's/^; *Dumped from database version: *\([0-9]*\)\..*/\1/p' <<<"$hdr" | head -1)"
-  by="$(sed -n 's/^; *Dumped by pg_dump version: *\([0-9]*\)\..*/\1/p' <<<"$hdr" | head -1)"
+  from="$(sed -n 's/^; *Dumped from database version: *\([0-9]*\)\..*/\1/p' <<<"$hdr" | sed -n 1p)"
+  by="$(sed -n 's/^; *Dumped by pg_dump version: *\([0-9]*\)\..*/\1/p' <<<"$hdr" | sed -n 1p)"
   [ -n "$from" ] && [ "$from" = "$by" ] || { say "the dump is from server major '$from' written by pg_dump major '$by'" >&2; return 1; }
   k -n "$NS" delete job "$job" >/dev/null || true
 }
@@ -417,7 +420,7 @@ stop_stack
 
 recreate() {
   "$ROOT/scripts/local-stack/local-stack.sh" down || return 1
-  kind get clusters | grep -qx "$CLUSTER" && { say "down left the cluster" >&2; return 1; }
+  cluster_gone || { say "down left the cluster" >&2; return 1; }
   ls "$DATA"/dumps/app-*.dump >/dev/null 2>&1 || { say "down wrote no dump under $DATA/dumps" >&2; return 1; }
   up || return 1
   grep -q "reusing cluster" "$LOG" && { say "the rerun reused a deleted cluster" >&2; return 1; }
@@ -435,7 +438,7 @@ local_secret_scan() {
   for f in "$DATA"/secrets/*; do
     [ -f "$f" ] || continue
     case "$f" in *.crt|*.pub) continue ;; esac
-    line="$(grep -v -e '^-----' -e '^$' "$f" | head -n 1 | tr -d '[:space:]')"
+    line="$(grep -v -e '^-----' -e '^$' "$f" | sed -n 1p | tr -d '[:space:]')"
     [ "${#line}" -ge 16 ] || continue
     for corpus in values specs logs; do
       if grep -qF -- "$line" <<<"${!corpus}"; then say "secret scan: $(basename "$f") found in $corpus" >&2; found=1; fi
@@ -461,7 +464,7 @@ stop_stack
 
 # L11: down keeps the data directory; reset (no sudo) removes it; reset with nothing there exits 0.
 down_reset() {
-  kind get clusters | grep -qx "$CLUSTER" && { "$ROOT/scripts/local-stack/local-stack.sh" down || return 1; }
+  cluster_there && { "$ROOT/scripts/local-stack/local-stack.sh" down || return 1; }
   [ -d "$DATA/dumps" ] || { say "down removed the data directory" >&2; return 1; }
   "$ROOT/scripts/local-stack/local-stack.sh" reset || return 1
   [ ! -e "$DATA" ] || { say "reset left $DATA" >&2; return 1; }
@@ -472,6 +475,8 @@ row a L11 down_reset || note_rc 1
 # L18: the stack has no fixed daemons: no daemon pod or StatefulSet, no sign-in line, the web client answers, a coordinator gets its own
 # pod and runs a session (the listener), and TERM of an ephemeral stack deletes the cluster (the part of the old L12 that is left).
 no_static_daemons() {
+  # From no cluster and no data: what part b's rows above left is not what a new ephemeral stack starts from.
+  "$ROOT/scripts/local-stack/local-stack.sh" reset || return 1
   up MICOLD_LOCAL_EPHEMERAL=1 || return 1
   [ "$(k -n "$NS" get pods -l app.kubernetes.io/component=daemon -o name | wc -l)" = 0 ] || { say "the stack runs fixed daemon pods" >&2; return 1; }
   ! k -n "$NS" get statefulset micold-daemon >/dev/null 2>&1 || { say "the default stack has a daemon StatefulSet" >&2; return 1; }
@@ -480,9 +485,9 @@ no_static_daemons() {
   curl -fsS --retry 10 --retry-delay 2 --retry-all-errors -o /dev/null "http://127.0.0.1:${MICOLD_LOCAL_WEB_PORT:-8731}/" || { say "the web client does not answer" >&2; return 1; }
   rest_user_daemon && coordinator_runs || return 1
   stop_stack
-  ! kind get clusters | grep -qx "$CLUSTER" || { say "TERM with MICOLD_LOCAL_EPHEMERAL=1 left the cluster" >&2; return 1; }
+  cluster_gone || { say "TERM with MICOLD_LOCAL_EPHEMERAL=1 left the cluster" >&2; return 1; }
 }
-row a L18 no_static_daemons || note_rc 1
+row b L18 no_static_daemons || note_rc 1
 
 # Parts c and d (BUG-2829, #2829): what a coordinator's pod holds is kept over everything the owner may do to the stack, although each
 # step leaves the pod unlinked for longer than relinkSeconds (30 here; on the stack onUnlinked is `keep`).
@@ -622,7 +627,7 @@ c_lost_mismatched() {
   [ "$(co_daemon_status)" = online ] || { say "the user's daemon $old did not come back" >&2; co_diagnose; return 1; }
   co_exec "rm -r $CO_ENROLLMENT/*" || { say "could not empty the enrollment of $old" >&2; return 1; }
   k -n "$NS" scale deployment/micold-orchestrator --replicas=0 >/dev/null && e2e_wait_gone "$NS" pod app.kubernetes.io/component=orchestrator || return 1
-  psql "UPDATE provisioned_daemons SET state = '{\"state\":\"version_mismatch\",\"daemon_version\":\"0.0.0\",\"supported\":[]}' WHERE id = '$old'" | grep -qx 'UPDATE 1' || return 1
+  grep -qx 'UPDATE 1' <<<"$(psql "UPDATE provisioned_daemons SET state = '{\"state\":\"version_mismatch\",\"daemon_version\":\"0.0.0\",\"supported\":[]}' WHERE id = '$old'")" || return 1
   k -n "$NS" delete daemoninstance "micold-$old" --timeout=120s >/dev/null || return 1
   k -n "$NS" scale deployment/micold-orchestrator --replicas=1 >/dev/null && k -n "$NS" rollout status deployment/micold-orchestrator --timeout=180s >/dev/null || return 1
   e2e_owner_signin "$NS" || return 1
@@ -665,7 +670,7 @@ co_expire() {
       && openssl ca -batch -notext -config "$dir/ca.cnf" -cert "$DATA/secrets/ca.crt" -keyfile "$DATA/secrets/ca.key" -in "$dir/daemon.csr" \
         -startdate "$(date -u -d '-3 days' +%Y%m%d%H%M%SZ)" -enddate "$(date -u -d '-2 days' +%Y%m%d%H%M%SZ)" -out "$dir/daemon.crt" 2>"$dir/log" \
       && co_exec "echo $(base64 -w0 <"$dir/daemon.crt") | base64 -d >$CO_ENROLLMENT/daemon.crt" \
-      && psql "UPDATE enrolled_daemons SET current_expires_at = $(date -u -d '-2 days' +%s) WHERE daemon_id = '$co_daemon'" | grep -qx 'UPDATE 1' && rc=0
+      && grep -qx 'UPDATE 1' <<<"$(psql "UPDATE enrolled_daemons SET current_expires_at = $(date -u -d '-2 days' +%s) WHERE daemon_id = '$co_daemon'")" && rc=0
     [ "$rc" = 0 ] || { say "could not expire the certificate of $co_daemon" >&2; cat "$dir/log" >&2; }
   fi
   rm -rf "$dir"
@@ -685,7 +690,7 @@ c_expired() {
 c_recreate() {
   stop_stack
   "$ROOT/scripts/local-stack/local-stack.sh" down || return 1
-  ! kind get clusters | grep -qx "$CLUSTER" || { say "down left the cluster" >&2; return 1; }
+  cluster_gone || { say "down left the cluster" >&2; return 1; }
   up_c && ! grep -q "reusing cluster" "$LOG" && state_kept recreated
 }
 # L24: a claim made as an older stack made them (kind's own class, inside the node) is in the data directory after `down`.

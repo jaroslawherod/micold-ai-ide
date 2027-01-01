@@ -115,7 +115,8 @@ pub const COMPACTION: &[&str] = &COMPACTION_VARS;
 /// A stdin line containing `CLOSE-STDIN` is recorded and then the stand-in closes its stdin and
 /// reads no more (`stdin-closed` is written once it did), so the daemon's next write to it fails while the process runs on (#941 T024).
 ///
-/// When the script ends it idles until killed.
+/// When the script ends it idles until killed. A `.fake-slow-start` file in the cwd delays the
+/// reading of the script by that many milliseconds.
 const STAND_IN_SOURCE: &str = r##"
 use std::io::{BufRead, Write};
 use std::sync::{mpsc, Mutex};
@@ -374,6 +375,12 @@ fn main() {
     let _ = std::fs::write("pid-record", format!("{}\n", std::process::id()));
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("starts-record") {
         let _ = writeln!(f, "start {}", std::process::id());
+    }
+
+    // `.fake-slow-start` holds how long this start is, in ms, before it reads its script: a loaded
+    // machine, for a test (#3321).
+    if let Ok(ms) = std::fs::read_to_string(".fake-slow-start") {
+        std::thread::sleep(std::time::Duration::from_millis(ms.trim().parse().unwrap_or(0)));
     }
 
     let script = std::fs::read_to_string(".fake-stream").unwrap_or_default();

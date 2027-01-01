@@ -30,4 +30,4 @@ kind_set_args() {
 
 # kind_step <script> <step>: whether the script runs that step here: always, but for a step declared for the full set in a
 # shard of the pull request set. A step declared `full` needs this call in its script (`if kind_step e2e-kind-x.sh A5; then`).
-kind_step() { [ "${MICOLD_E2E_SET:-}" != pr ] || ! kind_checks_of full "$1" | grep -qxF -e "$2"; }
+kind_step() { [ "${MICOLD_E2E_SET:-}" != pr ] || ! grep -qxF -e "$2" <<<"$(kind_checks_of full "$1")"; }

@@ -34,6 +34,16 @@ set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 status=0
+# #3206: a job skipped because the same inputs passed in an earlier run (scripts/ci/ci-reuse.sh, $REUSED). Only a pull request,
+# a merge group or a push to main without a full-CI label reuses; elsewhere such a skip is judged like any other.
+is_reused() { # <job id> <result>
+  [ "$2" = skipped ] && [ "${FULL_CI:-}" != true ] || return 1
+  case "${EVENT:-}" in pull_request | merge_group | push) ;; *) return 1 ;; esac
+  case "${REUSED:-}" in *" $1 "*) return 0 ;; esac
+  return 1
+}
+reused_ok() { printf 'ok       %-18s skipped (its inputs passed in an earlier run)\n' "$1"; }
+
 check() { # <name> <result>
   case "$2" in
     success | skipped) printf 'ok       %-18s %s\n' "$1" "$2" ;;
@@ -67,6 +77,7 @@ plan_needs() {
 }
 
 client_check() { # <name> <result>
+  if is_reused "$1" "$2"; then reused_ok "$1"; return; fi
   if [ "$2" = "skipped" ] && plan_needs client; then
     printf 'BLOCKED  %-18s skipped, but the build plan needs it\n' "$1"
     status=1
@@ -78,6 +89,7 @@ client_check() { # <name> <result>
 # #2463: the shell suites run in their own job, from the plan's list. Skipped is fine for a
 # documentation-only change, a proven main push, or a plan that lists no suite.
 shell_check() { # <name> <result>
+  if is_reused shell "$2"; then reused_ok "$1"; return; fi
   if [ "$2" = "skipped" ] && [ "${DOCS_ONLY:-}" != "true" ] \
     && ! { [ "${EVENT:-}" != "pull_request" ] && [ "${PR_PROVEN:-}" = "true" ]; } \
     && "$here/ci-plan-select.sh" shell-needed; then
@@ -89,6 +101,7 @@ shell_check() { # <name> <result>
 }
 
 rust_check() { # <name> <result> [allow-proven]
+  if is_reused "$1" "$2"; then reused_ok "$1"; return; fi
   if [ "$2" = "skipped" ]; then
     local why="$rust_skip_reason"
     if [ -n "$why" ] && [ "$why" != "documentation-only change" ] && plan_needs rust; then
@@ -115,6 +128,7 @@ rust_check() { # <name> <result> [allow-proven]
 # Collects the skipped ones for the summary.
 e2e_skipped=()
 e2e_check() { # <name> <result> [<plan job name>]
+  if is_reused "$1" "$2"; then reused_ok "$1"; return; fi
   if [ "$2" = "skipped" ]; then
     if [ "${DOCS_ONLY:-}" = "true" ]; then
       printf 'ok       %-18s skipped (documentation-only change)\n' "$1"
@@ -203,6 +217,12 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo "| fail-fast | \`${FAILFAST:-}\` | no |"
     echo "| diff-coverage | \`${DIFFCOVERAGE:-}\` | ${GUARDRAIL_COVERAGE_BLOCK:-false} |"
     echo "| mutants | \`${MUTANTS:-}\` | ${GUARDRAIL_MUTANTS_BLOCK:-false} |"
+    if [ -n "${REUSED_RUNS:-}" ] && [ "${REUSED_RUNS:-}" != '{}' ]; then
+      echo
+      echo "**Not run, because the same inputs passed in an earlier run** (label the pull request \`full-ci\` to run everything):"
+      echo
+      jq -r 'to_entries[] | "- `\(.key)`: \(.value)"' <<<"$REUSED_RUNS"
+    fi
     if [ "${#e2e_skipped[@]}" -gt 0 ]; then
       echo
       echo "**e2e jobs the plan did not select (counted as passing):** ${e2e_skipped[*]}. Label the pull request \`run-e2e\` (or run ci.yml on the branch) to run them all; main, the nightly and a release always do."
