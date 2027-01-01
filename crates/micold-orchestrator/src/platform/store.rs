@@ -23,6 +23,10 @@ use sqlx::postgres::{PgConnectOptions, PgSslMode};
 use sqlx::{AnyPool, Executor as _, Row as _};
 use tokio::runtime::{Builder, Handle, Runtime};
 
+mod reading;
+
+pub(crate) use reading::Reading;
+
 /// The reasons `AuthStore` refusals carry (`StoreError::Refused`), so a test pins one by name and a
 /// rewording changes it in one place.
 pub mod refusal {
@@ -90,6 +94,8 @@ pub struct StoreHandle {
     /// Where the GitHub tokens' values are, which no audit entry may hold (#2816, FR-017); set by
     /// the token store opened over this database.
     token_values: std::sync::OnceLock<micold_core::trackers::github_token_store::ValueFiles>,
+    /// The rows the periodic readers keep (#3513).
+    rows: reading::RowCache,
 }
 
 impl StoreHandle {
@@ -226,6 +232,7 @@ impl StoreHandle {
             target,
             postgres: postgres_check,
             token_values: std::sync::OnceLock::new(),
+            rows: reading::RowCache::default(),
         });
         handle.block_on(async {
             if postgres_check {

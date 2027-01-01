@@ -4,6 +4,7 @@
 //! 0020 (M4), one `coordinator_area_backups` row per backed-up coordinator. M12a's
 //! `coordinators` table is read through its foreign keys, never altered.
 
+use crate::platform::store::Reading;
 use std::sync::Arc;
 
 use micold_core::coordination::coordinator_pod::{Placement, PodState};
@@ -191,17 +192,15 @@ impl SqlCoordinatorRuntimeStore {
 
     /// The coordinator's row, if it has one.
     pub fn get(&self, coordinator: &str) -> Result<Option<RuntimeRow>, StoreError> {
-        let row = self.db.run(async {
-            sqlx::query(&format!(
-                "SELECT {RUNTIME_COLUMNS} FROM coordinator_runtime \
-                 WHERE tenant_id = $1 AND coordinator_id = $2"
-            ))
-            .bind(self.tenant())
-            .bind(coordinator.to_owned())
-            .fetch_optional(self.db.pool())
-            .await
-        })?;
-        row.map(|row| self.decode(&row)).transpose()
+        let sql = format!(
+            "SELECT {RUNTIME_COLUMNS} FROM coordinator_runtime \
+             WHERE tenant_id = $1 AND coordinator_id = $2"
+        );
+        let tenant = self.tenant();
+        let rows = self
+            .db
+            .run(self.db.select_cached(&sql, &[&tenant, coordinator]))?;
+        rows.first().map(|row| self.decode(row)).transpose()
     }
 
     /// The row of the dedicated coordinator whose current instance is `daemon` (#2460 R8,
@@ -234,16 +233,14 @@ impl SqlCoordinatorRuntimeStore {
     }
 
     fn live_where(&self, filter: &str) -> Result<Vec<RuntimeRow>, StoreError> {
-        let rows = self.db.run(async {
-            sqlx::query(&format!(
-                "SELECT {RUNTIME_COLUMNS} FROM coordinator_runtime \
-                 WHERE tenant_id = $1 AND state <> 'removed'{filter} \
-                 ORDER BY coordinator_id"
-            ))
-            .bind(self.tenant())
-            .fetch_all(self.db.pool())
-            .await
-        })?;
+        let sql = format!(
+            "SELECT {RUNTIME_COLUMNS} FROM coordinator_runtime \
+             WHERE tenant_id = $1 AND state <> 'removed'{filter} \
+             ORDER BY coordinator_id"
+        );
+        let rows = self
+            .db
+            .run(self.db.select_cached(&sql, &[&self.tenant()]))?;
         rows.iter().map(|row| self.decode(row)).collect()
     }
 
@@ -542,19 +539,18 @@ fn runtime_row(row: &AnyRow) -> Result<RuntimeRow, sqlx::Error> {
 
 /// Every row of `tenant`, in the caller's transaction.
 pub(super) async fn runtime_rows_in(
-    conn: &mut AnyConnection,
+    read: &mut Reading<'_>,
     tenant: &str,
 ) -> Result<Vec<RuntimeRow>, sqlx::Error> {
-    sqlx::query(&format!(
+    let sql = format!(
         "SELECT {RUNTIME_COLUMNS} FROM coordinator_runtime WHERE tenant_id = $1 \
          ORDER BY coordinator_id"
-    ))
-    .bind(tenant.to_owned())
-    .fetch_all(conn)
-    .await?
-    .iter()
-    .map(runtime_row)
-    .collect()
+    );
+    read.rows(&sql, &[tenant])
+        .await?
+        .iter()
+        .map(runtime_row)
+        .collect()
 }
 
 /// [`SqlCoordinatorRuntimeStore::mark_removing`] in the caller's transaction.
