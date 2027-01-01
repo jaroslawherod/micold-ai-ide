@@ -336,6 +336,69 @@ fn a_launch_lays_the_flow_out_as_it_was_stored() {
     assert_eq!(std::fs::read_to_string(&journal).unwrap(), "{}");
 }
 
+/// A worker whose session is launched again reads its flow meanwhile (#3437): what is as stored is not
+/// written again.
+#[cfg(unix)]
+#[test]
+fn a_launch_leaves_a_flow_that_is_as_stored_where_it_is() {
+    use std::os::unix::fs::MetadataExt as _;
+    let kept = Kept::one();
+    kept.launch().unwrap();
+    let frozen = kept.at(&kept.flow.digest);
+    let files = || {
+        ["", "mcp.json", "steps/review/rubric.md"]
+            .map(|name| std::fs::metadata(frozen.join(name)).unwrap())
+            .map(|about| (about.ino(), about.mtime(), about.mtime_nsec()))
+    };
+    let before = files();
+    // Else a folder that is written again may get the same numbers and times.
+    let _held = ["mcp.json", "steps/review/rubric.md"]
+        .map(|name| std::fs::File::open(frozen.join(name)).unwrap());
+    kept.launch().unwrap();
+    assert_eq!(files(), before);
+}
+
+/// FR-016: every kind of change is undone, not only another text.
+#[cfg(unix)]
+#[test]
+fn a_launch_restores_what_differs_in_any_way() {
+    use std::os::unix::fs::{symlink, PermissionsExt as _};
+    let kept = Kept::one();
+    kept.launch().unwrap();
+    let frozen = kept.at(&kept.flow.digest);
+    let rubric = frozen.join("steps/review/rubric.md");
+    let stored = std::fs::read(&rubric).unwrap();
+    let copy = kept.data.path().join("copy.md");
+    std::fs::write(&copy, &stored).unwrap();
+    read_only(&copy, false).unwrap();
+    let changes: [(&str, &dyn Fn()); 4] = [
+        ("a mode", &|| mode(&rubric, 0o600).unwrap()),
+        ("a folder that can be written", &|| {
+            writable(&frozen).unwrap()
+        }),
+        ("an empty folder", &|| {
+            writable(&frozen).unwrap();
+            std::fs::create_dir(frozen.join("more")).unwrap();
+        }),
+        ("a link to the same text", &|| {
+            writable(rubric.parent().unwrap()).unwrap();
+            std::fs::remove_file(&rubric).unwrap();
+            symlink(&copy, &rubric).unwrap();
+        }),
+    ];
+    for (what, change) in changes {
+        change();
+        kept.launch().unwrap();
+        let about = std::fs::symlink_metadata(&rubric).unwrap();
+        assert!(about.is_file(), "{what}");
+        assert_eq!(about.permissions().mode() & 0o777, 0o400, "{what}");
+        assert_eq!(std::fs::read(&rubric).unwrap(), stored, "{what}");
+        let root = std::fs::metadata(&frozen).unwrap().permissions();
+        assert_eq!(root.mode() & 0o777, 0o500, "{what}");
+        assert!(!frozen.join("more").exists(), "{what}");
+    }
+}
+
 /// A changed or lost text is no flow: it is said to be missing until it is handed again.
 #[test]
 fn a_flow_that_is_not_as_it_was_stored_starts_nothing() {
