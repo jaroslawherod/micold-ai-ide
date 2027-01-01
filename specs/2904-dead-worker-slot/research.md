@@ -64,7 +64,11 @@ Paths are under `crates/`. `core` is `micold-core/src/coordination`, `orch` is `
   `TaskBook` keeps the new `boot_id` before the `UPDATE`, so the link retries an `UPDATE` that fails. If the orchestrator dies between the two, the
   mark stays until the worker is restarted once more (**Restart worker** is on its card); this is accepted.
   (d) is for a restart while no watch is open: one is opened within 5 seconds and again after each lost link, and a push before that is told
-  to nobody. A failed worker restarted by the daemon's own session tools in that gap keeps its mark until the next restart; this is accepted too.
+  to nobody.
+  A restart by the daemon's own session tools in that gap was first accepted as unseen. #3266 closes it: each summary names the
+  run of the session's AI CLI process (`SessionSummary::run`), the orchestrator keeps the last one per unit (`units.seen_run`,
+  migration 0058), and another run of a failed unit's session marks it seen down. It needs no event, so it covers any time
+  without a watch. A worker marked failed while live keeps its run and stays failed.
 - **Rejected**: a note at the orchestrator's own restart requests alone (it misses the session tools that run in the daemon);
   taking back every failed worker that is live (spec, *Runs again*: a worker marked failed while live stays failed).
 

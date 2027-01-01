@@ -470,7 +470,10 @@
 /// And 146 → 147 for #3218's interrupt and send now: `ClientMsg::InterruptAndSend` (sent only to a
 /// daemon announcing `send-now/2`) and the defaulted `DaemonMsg::StructuredInput.interrupt_and_send`
 /// (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
-pub const PROTOCOL_VERSION: u32 = 147;
+///
+/// And 147 → 148 for #3266's `SessionSummary.run`: defaulted, so the summary of an older daemon reads
+/// as one without it (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+pub const PROTOCOL_VERSION: u32 = 148;
 
 /// The first protocol version whose `SessionCreate` carries `model` (#1737 M2).
 pub const MODEL_AT_CREATE_PROTOCOL_VERSION: u32 = 129;

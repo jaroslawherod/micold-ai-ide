@@ -1107,6 +1107,7 @@ fn summary(
         compactions: 0,
         reported_model: None,
         closing_question: None,
+        run: None,
         last_activity_at: Some(at),
         input_serial: 0,
         live_shells: Vec::new(),
@@ -1141,6 +1142,7 @@ fn a_parked_unit_is_on_no_ladder_and_never_stuck() {
             };
             let telling = Telling {
                 outbox: &outbox,
+                ran: &|_, _| true,
                 about: &|_| Some(About::default()),
                 look_up: &|_, _| (),
                 seen_down: &|_| (),
@@ -2849,9 +2851,11 @@ fn a_released_worker_that_is_down_after_its_machine_came_back_is_parked_or_marke
 #[test]
 fn a_failed_worker_that_was_restarted_unseen_is_taken_back() {
     each(|w| {
-        for told_by in ["a look", "its daemon", "its session"] {
+        for told_by in ["a look", "its daemon", "its session", "its run"] {
             let (task, unit) = w.implementing();
             let session = format!("s-{task}");
+            let id = UnitId::new(&unit);
+            w.queue.note_run(&id, u32::MAX).unwrap();
             w.units
                 .set_state(&UnitId::new(&unit), UnitState::Failed)
                 .unwrap();
@@ -2859,11 +2863,14 @@ fn a_failed_worker_that_was_restarted_unseen_is_taken_back() {
             w.queue.note_daemon_restarted("another").unwrap();
             w.queue.note_session_restarted("another", &session).unwrap();
             w.queue.note_session_restarted("d1", "another").unwrap();
+            // The run it failed in is no new start (#3266).
+            w.queue.note_run(&id, u32::MAX).unwrap();
             w.look();
             w.look();
             assert_eq!(w.unit(&unit).record.state, UnitState::Failed);
             match told_by {
                 "its daemon" => w.queue.note_daemon_restarted("d1").unwrap(),
+                "its run" => w.queue.note_run(&id, 7).unwrap(),
                 "its session" => w.queue.note_session_restarted("d1", &session).unwrap(),
                 _ => {
                     w.fake.process(&session, ProcessState::Starting);

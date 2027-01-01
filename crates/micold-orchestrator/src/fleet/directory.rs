@@ -5682,6 +5682,7 @@ mod tests {
             compactions: 0,
             reported_model: None,
             closing_question: None,
+            run: None,
             input_serial: 0,
             live_shells: Vec::new(),
             attention_seq: 0,
