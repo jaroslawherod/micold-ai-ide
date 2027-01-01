@@ -18,7 +18,7 @@ detect_container_runtime() {
   if [ -z "$CONTAINER_RT" ]; then
     # Fedora's podman-docker installs a `docker` that is podman: treat it as podman, or images are
     # saved as localhost/<name> and pods end in ErrImageNeverPull.
-    if command -v docker >/dev/null 2>&1 && ! docker --version 2>/dev/null | grep -qi podman; then CONTAINER_RT=docker
+    if command -v docker >/dev/null 2>&1 && ! grep -qi podman <<<"$(docker --version 2>/dev/null)"; then CONTAINER_RT=docker
     elif command -v podman >/dev/null 2>&1; then CONTAINER_RT=podman
     else
       echo "no container runtime: install docker or podman (or set MICOLD_CONTAINER_RUNTIME)" >&2

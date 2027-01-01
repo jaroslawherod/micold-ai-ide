@@ -81,7 +81,7 @@ case "${CHANGE_TITLE-}" in
     blocked "the change's title was not provided, so it could not be examined"
     ;;
 esac
-if ! printf '%s' "$CHANGE_TITLE" | grep -Eq '^feat(\([^)]*\))?!?:'; then
+if ! grep -Eq '^feat(\([^)]*\))?!?:' <<<"$CHANGE_TITLE"; then
   passed "not a feature — ${CHANGE_TITLE}"
 fi
 

@@ -28,7 +28,7 @@ fi
 # The peak memory of every job that ran, as {"<id>": "<message>"}.
 mem='{}'
 for id in $(jq -r '.[] | select(.status == "completed" and .conclusion != "skipped") | .id' <<<"$jobs"); do
-  m="$(gh api "repos/$REPO/check-runs/$id/annotations" --jq '.[] | select(.title == "peak memory") | .message' 2>/dev/null | head -n1)"
+  m="$(gh api "repos/$REPO/check-runs/$id/annotations" --jq '.[] | select(.title == "peak memory") | .message' 2>/dev/null | sed -n 1p)"
   [ -n "$m" ] && mem="$(jq -c --arg id "$id" --arg m "$m" '. + {($id): $m}' <<<"$mem")"
 done
 

@@ -51,11 +51,11 @@ verdict() {
     # The newest run that has the job decides, except that any success counts as green.
     line="$(printf '%s\n' "$jobs" | awk -F'\t' -v n="$name" '$1==n {print $2}')"
     if [ -z "$line" ]; then missing=1; continue; fi
-    if printf '%s\n' "$line" | grep -qx success; then continue; fi
-    case "$(printf '%s\n' "$line" | head -1)" in
+    if grep -qx success <<<"$line"; then continue; fi
+    case "${line%%$'\n'*}" in
       pending) pending=1 ;;
       skipped) missing=1 ;;
-      *) echo "red: '$name' is $(printf '%s\n' "$line" | head -1) on $SHA" >&2; echo red; return ;;
+      *) echo "red: '$name' is ${line%%$'\n'*} on $SHA" >&2; echo red; return ;;
     esac
   done
   if [ "$pending" = 1 ]; then echo pending; elif [ "$missing" = 1 ]; then echo missing; else echo green; fi

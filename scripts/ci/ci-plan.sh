@@ -145,7 +145,7 @@ is() { [ "${attrs["$1|$2"]:-}" = "set" ]; }
 
 # Booleans the existing classifier already owns.
 cls="$("$here/classify-change.sh" "$base" "$head" 2>/dev/null)" || full_plan "classify-change.sh failed"
-cval() { printf '%s\n' "$cls" | sed -n "s/^$1=//p" | head -n1; }
+cval() { printf '%s\n' "$cls" | sed -n "s/^$1=//p" | sed -n 1p; }
 for k in docs_only kube_paths; do
   case "$(cval "$k")" in true | false) ;; *) full_plan "classify-change.sh gave no $k" ;; esac
 done
@@ -324,6 +324,8 @@ for p in "${paths[@]}"; do
       *) shell_all=true ;;
     esac
     case "$p" in scripts/autopilot/*) add_suite "autopilot-moved.test.sh" ;; esac
+    # #3195: the scan of this suite reads every script of these directories.
+    case "$p" in scripts/e2e/*.sh | scripts/lib/*.sh | scripts/ci/*.sh | scripts/checks/*.sh) add_suite "early-exit-pipes.test.sh" ;; esac
     # A client path that the Rust side also owns (packages/protocol, package.json) is handled below.
     # #2463: a path the shell suites read builds no crate, unless a file under crates/ names it.
     case "$p" in
