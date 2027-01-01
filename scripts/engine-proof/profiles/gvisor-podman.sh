@@ -1,0 +1,15 @@
+# shellcheck shell=bash disable=SC2034
+# The same layout under a gVisor RuntimeClass (its handler with --allow-suid and --net-raw). runsc
+# takes no user namespace of the pod and no procMount; the sandbox is the boundary instead.
+. "$here/profiles/runc.sh"
+GOALS="testcontainers build"
+RUNTIME_CLASS=gvisor
+HOST_USERS=""
+PROC_MOUNT=""
+SECCOMP=RuntimeDefault
+APPARMOR=""
+STORAGE=vfs                # gvisor#13944: overlay on overlay does not work
+ENGINE_CONF=/opt/proof/gvisor.conf
+BUILD_ARGS="--isolation=chroot"
+INNER_SYS=0
+SETTINGS="privilege-escalation capabilities"

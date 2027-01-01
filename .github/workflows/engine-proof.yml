@@ -1,10 +1,16 @@
-# The proof of #3479: a k3s node on the hosted runner meets the prerequisites of
-# docs/development/worker-container-engine.md, and scripts/engine-proof/engine-proof.sh runs on it.
-#   gh workflow run engine-proof.yml
+# The proof of #3479, by hand only: a throwaway k3s cluster on the hosted runner, with the runtime
+# handlers docs/development/worker-container-engine.md names, and scripts/engine-proof on it. One job;
+# its legs run one after another.
+#   gh workflow run engine-proof.yml [-f legs="runc gvisor-podman"]
 name: Engine proof
 
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      legs:
+        description: "Legs to run (profile, or profile:setting-removed); empty runs all"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -14,53 +20,127 @@ env:
 
 jobs:
   proof:
-    name: proof (${{ matrix.run }})
+    name: proof
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ matrix.run == 'minimize-caps' && 340 || 45 }}
-    strategy:
-      fail-fast: false
-      matrix:
-        run: [full, writable-rootfs]
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the node
         run: |
-          sudo modprobe -a overlay br_netfilter nf_tables ip_tables ip6_tables iptable_nat ip6table_nat
+          sudo modprobe -a overlay br_netfilter nf_tables ip_tables ip6_tables iptable_nat ip6table_nat tun fuse
           sudo sysctl -w fs.inotify.max_user_watches=524288 fs.inotify.max_user_instances=512
-          dir=/var/lib/rancher/k3s/agent/etc/containerd
-          sudo mkdir -p "$dir"
-          sudo tee "$dir/config-v3.toml.tmpl" >/dev/null <<'TOML'
-          {{ template "base" . }}
-
-          [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.engine]
-            runtime_type = "io.containerd.runc.v2"
-            cgroup_writable = true
-            [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.engine.options]
-              SystemdCgroup = true
-          TOML
-      - name: Install k3s
+          # Ubuntu refuses user namespaces to an unconfined unprivileged process otherwise.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          cd /usr/local/bin
+          for f in runsc containerd-shim-runsc-v1; do
+            url="https://storage.googleapis.com/gvisor/releases/release/latest/x86_64/$f"
+            sudo curl -fsSLO "$url"
+            sudo curl -fsSLO "$url.sha512"
+            sha512sum -c "$f.sha512"
+            sudo chmod 755 "$f"
+          done
+          echo "RUNSC_VERSION=$(runsc --version | head -n 1)" >>"$GITHUB_ENV"
+      - name: Install k3s with the runtime handlers
         run: |
           curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="$K3S_VERSION" sh -s - \
             --write-kubeconfig-mode 644 --disable traefik --disable servicelb --disable metrics-server
-          echo "KUBECONFIG=/etc/rancher/k3s/k3s.yaml" >>"$GITHUB_ENV"
           export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+          echo "KUBECONFIG=$KUBECONFIG" >>"$GITHUB_ENV"
+          until kubectl get node -o name 2>/dev/null | grep -q .; do sleep 2; done
+
+          # The handlers' base spec: containerd's default, plus the two devices a rootless engine
+          # needs. noNewPrivileges is off here, so the pod's allowPrivilegeEscalation decides.
+          sudo mkdir -p /etc/containerd
+          sudo k3s ctr oci spec >/tmp/base.json
+          spec() { # <name> <major:minor path>...
+            local name="$1" out
+            shift
+            out="$(jq '.process.noNewPrivileges = false
+              | .process.rlimits = [{type: "RLIMIT_NOFILE", soft: 1048576, hard: 1048576}]' /tmp/base.json)"
+            for d in "$@"; do
+              out="$(jq --arg p "${d#*=}" --argjson minor "${d%=*}" '
+                .linux.devices += [{path: $p, type: "c", major: 10, minor: $minor, fileMode: 438, uid: 0, gid: 0}]
+                | .linux.resources.devices += [{allow: true, type: "c", major: 10, minor: $minor, access: "rwm"}]' <<<"$out")"
+            done
+            sudo tee "/etc/containerd/$name.json" >/dev/null <<<"$out"
+          }
+          spec both 200=/dev/net/tun 229=/dev/fuse
+          spec notun 229=/dev/fuse
+          spec nofuse 200=/dev/net/tun
+
+          {
+            echo '{{ template "base" . }}'
+            handler() { # <name> <spec> <cgroup_writable>
+              cat <<TOML
+
+          [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.$1]
+            runtime_type = "io.containerd.runc.v2"
+            base_runtime_spec = "/etc/containerd/$2.json"
+            cgroup_writable = $3
+            [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.$1.options]
+              SystemdCgroup = true
+          TOML
+            }
+            handler engine both true
+            handler engine-nocgroup both false
+            handler engine-notun notun true
+            handler engine-nofuse nofuse true
+            cat <<TOML
+
+          [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runsc]
+            runtime_type = "io.containerd.runsc.v1"
+            base_runtime_spec = "/etc/containerd/both.json"
+            [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runsc.options]
+              TypeUrl = "io.containerd.runsc.v1.options"
+              ConfigPath = "/etc/containerd/runsc.toml"
+          TOML
+          } | sudo tee /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.tmpl >/dev/null
+          printf '[runsc_config]\n  allow-suid = "true"\n  net-raw = "true"\n  allow-packet-socket-write = "true"\n' |
+            sudo tee /etc/containerd/runsc.toml >/dev/null
+          sudo systemctl restart k3s
           until kubectl get node -o name 2>/dev/null | grep -q .; do sleep 2; done
           kubectl wait --for=condition=Ready node --all --timeout=180s
-          kubectl apply -f - <<'YAML'
-          apiVersion: node.k8s.io/v1
-          kind: RuntimeClass
-          metadata:
-            name: engine
-          handler: engine
-          YAML
+          for c in engine:engine engine-nocgroup:engine-nocgroup engine-notun:engine-notun engine-nofuse:engine-nofuse gvisor:runsc; do
+            printf 'apiVersion: node.k8s.io/v1\nkind: RuntimeClass\nmetadata: {name: %s}\nhandler: %s\n' "${c%:*}" "${c#*:}" |
+              kubectl apply -f -
+          done
           echo "RUNC_VERSION=$(sudo /var/lib/rancher/k3s/data/current/bin/runc --version | head -n 1)" >>"$GITHUB_ENV"
+      - name: Build the experiment images
+        run: |
+          for target in podman docker; do
+            docker build -q --target "$target" -t "docker.io/library/engine-proof:$target" scripts/engine-proof
+            docker save "docker.io/library/engine-proof:$target" | sudo k3s ctr images import -
+          done
       - name: Prove
         env:
-          RUN: ${{ matrix.run }}
+          LEGS: ${{ inputs.legs }}
         run: |
-          case "$RUN" in
-            full) scripts/engine-proof/engine-proof.sh ;;
-            minimize-caps) scripts/engine-proof/engine-proof.sh --minimize-caps ;;
-            # A removal that stops the cluster is a finding, not a failed job.
-            *) scripts/engine-proof/engine-proof.sh --without "$RUN" || [ $? = 1 ] ;;
-          esac
+          if [ -z "$LEGS" ]; then
+            LEGS="runc"
+            for s in $(sed -n 's/^SETTINGS="\(.*\)"$/\1/p' scripts/engine-proof/profiles/runc.sh); do LEGS="$LEGS runc:$s"; done
+            LEGS="$LEGS runc:node-userns gvisor-podman gvisor-podman:privilege-escalation gvisor-podman:capabilities gvisor-podman-hostnet gvisor-docker"
+          fi
+          : >/tmp/results
+          baseline=0
+          for leg in $LEGS; do
+            profile="${leg%%:*}"
+            without=""
+            [ "$leg" = "$profile" ] || without="${leg#*:}"
+            args=(--profile "$profile")
+            [ -z "$without" ] || args+=(--without "$without")
+            # Not a setting of the pod: the node's own restriction, set back after the leg.
+            if [ "$without" = node-userns ]; then
+              args=(--profile "$profile")
+              sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+            fi
+            echo "::group::$leg"
+            rc=0
+            scripts/engine-proof/engine-proof.sh "${args[@]}" 2>&1 | tee /tmp/leg.log || rc=$?
+            echo "::endgroup::"
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 >/dev/null
+            echo "$leg (exit $rc): $(grep '^== RESULT' /tmp/leg.log | tail -n 1)" | tee -a /tmp/results
+            [ "$leg" != runc ] || baseline=$rc
+          done
+          cat /tmp/results
+          # A removal or another runtime that does not work is a finding; runc itself has to work.
+          exit "$baseline"

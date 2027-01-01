@@ -1,6 +1,6 @@
 #!/bin/sh
-# The OCI runtime of the inner cluster's containerd: a privileged pod (kube-proxy first) asks for a new
-# writable sysfs, which the kernel refuses in this pod, so its bundle binds the node's /sys instead.
+# The OCI runtime of the inner cluster's containerd: a privileged pod asks for a new writable sysfs,
+# which the kernel refuses in this pod, so its bundle binds the node's /sys instead.
 prev=""
 for arg in "$@"; do
   if [ "$prev" = --bundle ]; then
