@@ -225,3 +225,21 @@ fn input_moves_the_last_activity_and_not_the_spell() {
     service.works(a);
     assert!(of(&service.state, a).state_since > before.state_since);
 }
+
+/// #3266: each start of a session's process is another `run`, also in another service.
+#[test]
+fn each_start_of_a_session_is_another_run() {
+    let a = session_id(A);
+    let service = Service::with_sessions(&[a]);
+    let first = of(&service.state, a).run.expect("it runs");
+    assert_eq!(
+        of(&service.state, a).run,
+        Some(first),
+        "until it starts again"
+    );
+
+    service.state.register_session(idle_process(a));
+    let second = of(&service.state, a).run.expect("it runs");
+    assert_ne!(second, first);
+    assert_ne!(of(&restarted(&service, a), a).run, Some(second));
+}

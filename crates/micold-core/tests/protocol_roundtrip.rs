@@ -571,13 +571,14 @@ fn sample_summary() -> SessionSummary {
         lost_to_oom: true,
         context_tokens: None,
         last_activity_at: None,
+        run: Some(std::num::NonZeroU32::MAX),
         compactions: 0,
         reported_model: None,
         // Present on purpose, as `origin` below (#2901).
-        closing_question: Some(ClosingQuestion {
+        closing_question: Some(Box::new(ClosingQuestion {
             text: "Should I also migrate the old records?".into(),
             ended_at: 1_788_000_000,
-        }),
+        })),
         title: SessionLabel::Named("Fix login".into()),
         lifecycle: WireLifecycle::Failed {
             reason: "crash loop".into(),
@@ -1515,7 +1516,7 @@ fn the_minimum_compatible_version_stays_97() {
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
     assert_eq!(
         micold_core::platform::protocol::version::PROTOCOL_VERSION,
-        147
+        148
     );
 }
 
@@ -2557,6 +2558,7 @@ fn the_main_marker_round_trips() {
         compactions: 0,
         reported_model: None,
         closing_question: None,
+        run: None,
         input_serial: 0,
         live_shells: Vec::new(),
         attention_seq: 0,

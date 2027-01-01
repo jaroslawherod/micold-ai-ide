@@ -2782,7 +2782,12 @@ pub struct SessionSummary {
     /// ended with none, and once the session begins another turn; a sub-agent's work does not end
     /// it, so it can stand while the session counts as working (#3135). Absent on an older frame means `None`.
     #[serde(default)]
-    pub closing_question: Option<ClosingQuestion>,
+    pub closing_question: Option<Box<ClosingQuestion>>,
+    /// Which start of the session's AI CLI process is live (#3266): another value at each start, so
+    /// who was not told of a restart still sees it. Only equality means anything. Live only; `None`
+    /// with no such process, and from an older daemon.
+    #[serde(default)]
+    pub run: Option<std::num::NonZeroU32>,
 }
 
 /// The question with which a turn's text ended, for whoever drives the session (#2901).
@@ -3931,6 +3936,7 @@ mod attention_wire_tests {
             compactions: 0,
             reported_model: None,
             closing_question: None,
+            run: None,
             input_serial: 0,
             live_shells: Vec::new(),
             attention_seq: COUNTED,
@@ -3975,6 +3981,7 @@ mod attention_wire_tests {
             compactions: 0,
             reported_model: None,
             closing_question: None,
+            run: None,
             input_serial: 0,
             live_shells: Vec::new(),
             attention_seq: 1,

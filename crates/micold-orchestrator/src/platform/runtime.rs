@@ -290,6 +290,13 @@ impl Shared {
                     tracing::warn!(%unit, %error, "a new start of a failed worker was not noted");
                 }
             },
+            ran: &|unit, run| {
+                let noted = services.coordination.queue.note_run(unit, run);
+                if let Err(error) = &noted {
+                    tracing::warn!(%unit, %error, "the run of a worker's session was not noted");
+                }
+                noted.is_ok()
+            },
         };
         self.unit_supervision
             .observe(&env, &telling, daemon, summary)

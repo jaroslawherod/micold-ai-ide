@@ -183,6 +183,20 @@ impl SqlQueueStore {
         self.on_unit(unit, sql, None)
     }
 
+    /// Keeps the run of `unit`'s session (`SessionSummary::run`). A failed unit whose run is another
+    /// one than the kept one was started again, whether or not its daemon was watched then (#3266).
+    pub fn note_run(&self, unit: &UnitId, run: u32) -> Result<(), StoreError> {
+        let sql =
+            "UPDATE units SET seen_down = CASE WHEN state = 'failed' AND seen_run IS NOT NULL \
+                   THEN 1 ELSE seen_down END, seen_run = $3 WHERE tenant_id = $1 AND id = $2 \
+                   AND (seen_run IS NULL OR seen_run <> $3)";
+        self.db.run(async {
+            let query = sqlx::query(sql).bind(self.tenant()).bind(unit.to_string());
+            query.bind(i64::from(run)).execute(self.db.pool()).await
+        })?;
+        Ok(())
+    }
+
     /// Notes that `daemon` is back as another process, with which every session it had went: each of its
     /// failed units that is live again was started again (#2904).
     pub fn note_daemon_restarted(&self, daemon: &str) -> Result<(), StoreError> {

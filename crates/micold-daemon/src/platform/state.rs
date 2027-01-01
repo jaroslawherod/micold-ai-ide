@@ -9,6 +9,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
 use std::io;
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -407,6 +408,8 @@ struct Inner {
     /// Cleared when the session runs again ([`Self::register_session`]) and when it leaves the
     /// catalog for good (`remove_live_by_ids`).
     ended: HashMap<SessionId, ActivitySignal>,
+    /// The [`SessionSummary::run`] of each session's last AI CLI process (#3266).
+    runs: HashMap<SessionId, NonZeroU32>,
     /// Per-directory cache of the environment-include-resolved variables (feature 011), already
     /// merged with the hardcoded `TERM` pair — ready to hand straight to a spawn site's `env`
     /// (FR-012b, BUG-003). Keyed by the directory the sourcing subprocess ran in, mirroring
@@ -516,6 +519,10 @@ impl Inner {
     /// off with the one before it (BUG-2995). First in that section, before a turn of the new
     /// process can begin. Written whatever `was_running` says: after a restart it is true already.
     fn note_process_started(&mut self, id: SessionId) {
+        // Random, so that no value comes again after a restart of this service.
+        let (random, _, _, _) = uuid::Uuid::new_v4().as_fields();
+        self.runs
+            .insert(id, NonZeroU32::new(random).unwrap_or(NonZeroU32::MIN));
         if self.catalog.process_started(id, unix_secs()) {
             tracing::info!(session = %id.0, "the session's process was replaced in a turn");
             // The new process is in no turn, and no hook will say that the old one's is over.
@@ -1535,6 +1542,7 @@ impl DaemonState {
                     queues: Arc::clone(&queues),
                     event_bounds: crate::sessions::structured::StreamBounds::default(),
                     ended: HashMap::new(),
+                    runs: HashMap::new(),
                     env_include_cache: HashMap::new(),
                     sizes: HashMap::new(),
                     carried: HashMap::new(),
@@ -5202,7 +5210,11 @@ impl DaemonState {
                 summary.activity = live.activity.signal().clone();
                 summary.paused_on_user = live.turn.paused_on_user();
                 summary.state_since = Some(live.state_since);
-                summary.closing_question = live.closing_question.clone();
+                summary.closing_question = live.closing_question.clone().map(Box::new);
+                // A shell alone is no run of the session.
+                summary.run = (live.procs.contains_key(&SessionProcess::Primary))
+                    .then(|| inner.runs.get(&summary.id).copied())
+                    .flatten();
                 summary.input_serial = live.input.expected();
                 summary.hook_activity =
                     (!live.hook_activity.is_empty()).then(|| live.hook_activity.clone());
