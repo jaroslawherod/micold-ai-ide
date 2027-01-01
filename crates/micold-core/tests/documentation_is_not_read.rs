@@ -1,5 +1,7 @@
 //! Nothing under test reads project prose (feature 023, FR-024/FR-025).
 //!
+//! ci-reads: every crate
+//!
 //! CI skips the entire build when a change touches only declared documentation. That is sound for
 //! exactly one reason: no test or build step reads those files, so skipping the suite cannot hide a
 //! failure. The constitution's documentation-only exemption says so in writing — and a precondition
