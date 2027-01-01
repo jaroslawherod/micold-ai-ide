@@ -73,3 +73,11 @@ export function stateLayer(hex: string, alpha: number): string {
   const n = parseInt(hex.slice(1), 16);
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }
+
+/** A filled control's own fill under the pointer (#3049): the state layer of its ink laid over it,
+ * opaque, as the control has only one background to give. Both colours are `#rrggbb`. */
+export function hoverFill(fill: string, ink: string): string {
+  const [under, over] = [fill, ink].map((hex) => parseInt(hex.slice(1), 16));
+  const mix = (shift: number) => Math.round(((under! >> shift) & 255) * (1 - state.opacity.hover) + ((over! >> shift) & 255) * state.opacity.hover);
+  return `rgb(${mix(16)}, ${mix(8)}, ${mix(0)})`;
+}
