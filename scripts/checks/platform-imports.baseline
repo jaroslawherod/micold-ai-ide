@@ -688,7 +688,6 @@ crates/micold-daemon/src/platform/state.rs micold_core::sessions::provider::Tool
 crates/micold-daemon/src/platform/state.rs micold_core::sessions::provider::available_here
 crates/micold-daemon/src/platform/state.rs micold_core::sessions::provider::available_in
 crates/micold-daemon/src/platform/state.rs micold_core::sessions::provider::process_path
-crates/micold-daemon/src/platform/state.rs micold_core::sessions::provider::sole_candidate
 crates/micold-daemon/src/platform/state.rs micold_core::sessions::secret_mask::EventMask::default
 crates/micold-daemon/src/platform/state.rs micold_core::sessions::secret_mask::SecretMask
 crates/micold-daemon/src/platform/state.rs micold_core::sessions::session::AiCli

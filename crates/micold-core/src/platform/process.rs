@@ -531,6 +531,14 @@ fn exit_kind(status: std::process::ExitStatus) -> ExitKind {
 #[cfg(all(unix, not(target_os = "linux")))]
 const LIST_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// A process's parent and start time, from `/proc/<pid>/stat`. `None` when it is gone.
+pub(crate) fn stat(pid: u32) -> Option<(u32, u64)> {
+    let text = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // The command's name is in parentheses and may hold anything, a parenthesis too.
+    let fields: Vec<&str> = text.rsplit_once(')')?.1.split_whitespace().collect();
+    Some((fields.get(1)?.parse().ok()?, fields.get(19)?.parse().ok()?))
+}
+
 /// Whether the process `root`, or one descended from it, has `file` open. `false` when it cannot
 /// be told.
 #[cfg(target_os = "linux")]
@@ -543,7 +551,7 @@ pub fn tree_holds_open(root: u32, file: &Path) -> bool {
         .filter_map(Result::ok)
         .filter_map(|entry| entry.file_name().to_str()?.parse().ok())
         .filter_map(|pid| {
-            let (parent, _) = crate::access::socket_peers::stat(pid)?;
+            let (parent, _) = stat(pid)?;
             Some((pid, parent))
         })
         .collect();
