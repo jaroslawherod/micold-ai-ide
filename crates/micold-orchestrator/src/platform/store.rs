@@ -67,6 +67,14 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 /// How long a statement waits for another writer's lock.
 const BUSY_TIMEOUT_MS: u32 = 10_000;
 
+/// How SQLite syncs in a `test-env` build (every test build, no release): never. A temporary
+/// store needs no durability, and on a busy disk one sync can outlast [`TIMEOUT`] (#3417).
+const TEST_SYNCHRONOUS: Option<&str> = if cfg!(any(test, feature = "test-env")) {
+    Some("PRAGMA synchronous = OFF")
+} else {
+    None
+};
+
 /// Connections kept: SQLite serialises writers, so a few readers beside one writer is enough.
 const POOL_SIZE: u32 = 4;
 
@@ -391,9 +399,20 @@ impl Drop for StoreHandle {
         // Closing waits for the connections to finish, which blocks: only when no runtime is
         // current. Inside one, the connections drop with the pool, which is safe.
         if Handle::try_current().is_err() {
-            rt.block_on(self.pool.close());
+            rt.block_on(close_pool(&self.pool));
         }
         rt.shutdown_background();
+    }
+}
+
+/// `pool.close()`, and in a `test-env` build again until no connection is left: sqlx's close
+/// misses one that comes back to the pool while it waits for it. A test copies or compares the
+/// files right after the drop, and without syncs (#3417) that connection could still be writing.
+async fn close_pool(pool: &AnyPool) {
+    pool.close().await;
+    while cfg!(any(test, feature = "test-env")) && pool.size() > 0 {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        pool.close().await;
     }
 }
 
@@ -523,6 +542,10 @@ async fn open_sqlite_pool(url: &str, path: &Path) -> Result<AnyPool, String> {
         .after_connect(move |conn, _| {
             let file = file.clone();
             Box::pin(async move {
+                // Before the switch to WAL, which syncs at SQLite's default.
+                if let Some(off) = TEST_SYNCHRONOUS {
+                    conn.execute(off).await?;
+                }
                 let mode = conn
                     .fetch_one("PRAGMA journal_mode = WAL")
                     .await?
@@ -532,10 +555,12 @@ async fn open_sqlite_pool(url: &str, path: &Path) -> Result<AnyPool, String> {
                         "{file} cannot use WAL (journal_mode is {mode}); put the database on a local disk"
                     )));
                 }
+                if TEST_SYNCHRONOUS.is_none() {
+                    conn.execute("PRAGMA synchronous = NORMAL").await?;
+                }
                 conn.execute(
                     format!(
-                        "PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; \
-                         PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}"
+                        "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}"
                     )
                     .as_str(),
                 )
