@@ -193,6 +193,11 @@ attempt() {
   kubectl create namespace "$namespace" >/dev/null || return 2
   k create configmap engine-proof --from-file="$here/engine.sh" --from-file="$here/containers.conf" \
     --from-file="$here/storage.conf" --from-file="$here/kind.yaml" >/dev/null || return 2
+  local i
+  for i in $(seq 1 60); do
+    k get serviceaccount default >/dev/null 2>&1 && break
+    sleep 1
+  done
   render | k apply -f - || return 1
   if ! k wait --for=condition=Ready pod/engine-proof --timeout=300s; then
     return 1
@@ -207,7 +212,6 @@ attempt() {
     return 2
   fi
 
-  local i
   for i in $(seq 1 30); do
     agent podman info >/dev/null 2>&1 && break
     [ "$i" = 30 ] && { agent podman info; return 1; }
