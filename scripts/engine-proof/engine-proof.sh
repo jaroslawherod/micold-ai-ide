@@ -26,7 +26,7 @@ AGENT_IMAGE="curlimages/curl:8.17.0"
 NODE_IMAGE="kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5"
 PROBE_IMAGE="registry.k8s.io/pause:3.10"
 
-SETTINGS="run-as-root capabilities privilege-escalation proc-mount seccomp apparmor writable-rootfs writable-cgroups sys-bind kind-config"
+SETTINGS="run-as-root capabilities privilege-escalation proc-mount seccomp apparmor writable-rootfs writable-cgroups sys-bind inner-sys kind-config"
 # Every capability Linux names, for --minimize-caps to start from.
 ALL_CAPS="AUDIT_CONTROL AUDIT_READ AUDIT_WRITE BLOCK_SUSPEND BPF CHECKPOINT_RESTORE CHOWN DAC_OVERRIDE DAC_READ_SEARCH FOWNER FSETID IPC_LOCK IPC_OWNER KILL LEASE LINUX_IMMUTABLE MAC_ADMIN MAC_OVERRIDE MKNOD NET_ADMIN NET_BIND_SERVICE NET_BROADCAST NET_RAW PERFMON SETFCAP SETGID SETPCAP SETUID SYSLOG SYS_ADMIN SYS_BOOT SYS_CHROOT SYS_MODULE SYS_NICE SYS_PACCT SYS_PTRACE SYS_RAWIO SYS_RESOURCE SYS_TIME SYS_TTY_CONFIG WAKE_ALARM"
 
@@ -194,6 +194,20 @@ diagnose() {
   agent kubectl get events -A --field-selector type=Warning 2>&1 | tail -n 10
 }
 
+# A privileged pod of the inner cluster (kube-proxy first) asks for a writable sysfs, which the kernel
+# refuses here as it refused the node's: the node's containerd binds the node's /sys for its pods.
+inner_sys() {
+  agent podman exec kind-control-plane sh -ec '
+    f=/etc/containerd/cri-base.json
+    sed -i -E "\#\"destination\": *\"/sys\",?\$#,/}/ {
+      s#\"type\": *\"sysfs\"#\"type\": \"bind\"#
+      s#\"source\": *\"sysfs\"#\"source\": \"/sys\"#
+      s#\"nosuid\"#\"rbind\", \"nosuid\"#
+    }" "$f"
+    grep -q "\"rbind\", \"nosuid\"" "$f" || { echo "engine-proof: no sysfs mount to replace in $f" >&2; cat "$f" >&2; exit 1; }
+    systemctl restart containerd'
+}
+
 # One cluster attempt with the current $without and $caps.
 attempt() {
   note "attempt: without=${without:-nothing} caps=$caps"
@@ -229,6 +243,7 @@ attempt() {
   local config=(--config /engine-conf/kind.yaml)
   [ "$without" = kind-config ] && config=()
   agent timeout 600 kind create cluster "${config[@]}" --image "$NODE_IMAGE" --wait 240s --retain 2>&1 || return 1
+  if [ "$without" != inner-sys ]; then inner_sys || return 1; fi
   agent kubectl wait --for=condition=Ready node --all --timeout=120s || return 1
   for i in $(seq 1 30); do
     agent kubectl run probe --image="$PROBE_IMAGE" --restart=Never && break
