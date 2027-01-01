@@ -163,15 +163,33 @@ for (const section of ["account", "appearance", "tokens"]) {
   });
 }
 
+/** Records how far the page scrolls sideways in every frame it draws; the returned read gives the most. */
+async function sidewaysInAnyFrame(page: Page): Promise<() => Promise<number>> {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __sideways: number };
+    w.__sideways = 0;
+    const frame = () => {
+      const root = document.documentElement;
+      if (root) w.__sideways = Math.max(w.__sideways, root.scrollWidth - root.clientWidth);
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+  return () => page.evaluate(() => (window as unknown as { __sideways: number }).__sideways);
+}
+
 for (const [what, width] of [
   ["300 px", 300],
   ["200 percent zoom of 1280 px", 640],
 ] as const) {
   test(`no horizontal scroll at ${what}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
+    // The top bar is fitted from measured widths: the frames before they arrive count too (#3407).
+    const sideways = await sidewaysInAnyFrame(page);
     await signIn(page);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
+    expect(await sideways()).toBeLessThanOrEqual(0);
   });
 }
 

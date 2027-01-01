@@ -23,5 +23,8 @@ pub mod provisioned_store;
 pub mod provisioning;
 pub mod query;
 pub mod registry_store;
+pub(crate) mod source;
+#[cfg(test)]
+pub(crate) mod test_log;
 pub mod upkeep;
 pub mod watch;

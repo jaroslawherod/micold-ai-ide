@@ -52,6 +52,8 @@ test("Shift+Enter adds a new line and does not send", async ({ page }) => {
 
 test("Enter on an empty or blank draft sends nothing", async ({ page }) => {
   const { box, scroll } = await openComposer(page);
+  // The history loads after the box is there: a baseline read before it is the loading note (#3407).
+  await expect(scroll).toContainText("Hello. What shall we do?");
   const before = await scroll.innerText();
   await box.press("Enter");
   await box.fill("   ");

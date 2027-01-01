@@ -379,6 +379,8 @@ for (const [answer, said, width] of [
   test(`a proposal says ${answer === "no_room" ? "that there is no room" : "that room is not known"}, and can still be confirmed (#3079)`, async ({ page }) => {
     await open(page, "chat");
     await page.setViewportSize({ width, height: 900 });
+    // The page draws once at the new width before the app hears of it: wait for the phone layout, which has no tabs (#3407).
+    await expect(page.getByTestId("coordinator-tab-chat")).toHaveCount(width < 600 ? 0 : 1);
     await page.evaluate((a) => (globalThis as unknown as { __micoldMock: { setProposalRoom(id: string, answer: string): void } }).__micoldMock.setProposalRoom("p1", a), answer);
     await pushChange(page, larger("p1"));
     await expect(page.getByTestId("proposal-room-p1")).toContainText(said);

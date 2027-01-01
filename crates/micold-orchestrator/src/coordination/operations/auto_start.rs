@@ -202,6 +202,7 @@ pub(crate) async fn start_tick(
             CoordinatorId::new(pick.coordinator.as_str()),
             rows,
             pick.task.clone(),
+            start_task::StartedBy::Runtime,
         )
         .await;
         let no_room = started

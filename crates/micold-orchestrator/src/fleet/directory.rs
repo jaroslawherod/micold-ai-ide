@@ -61,6 +61,7 @@ mod for_coordination;
 use super::ask::{Capabilities, DaemonAsk};
 use super::link_start::{root_name, unit_key};
 use super::list::{self, Conversation, CLAUDE_CHECK_DEADLINE, LIST_DEADLINE};
+use super::source::Source;
 use crate::access::project_access::{foreign_repositories, unit_at_location};
 use crate::coordination::auto_fix::FixRuleChange;
 use crate::coordination::coordinator_runtime::{blocking, internal};
@@ -1487,11 +1488,45 @@ async fn kept_setup<T: Send + 'static>(
 /// A session's shared input serial, held while a relay of it is open.
 type InputLane = std::sync::Weak<std::sync::Mutex<u64>>;
 
+/// The parts of the snapshot that are read from a store.
+struct Sources {
+    provisioned: Source<Vec<micold_core::platform::client_api::messages::ProvisionedSummary>>,
+    coordinators: Source<Vec<micold_core::platform::client_api::messages::CoordinatorView>>,
+    default_models: Source<micold_core::coordination::coordinator::DefaultModels>,
+    project_repositories:
+        Source<Vec<micold_core::platform::client_api::messages::ProjectRepositories>>,
+    questions: Source<Vec<micold_core::platform::client_api::messages::QuestionRow>>,
+    children: Source<Vec<micold_core::platform::client_api::messages::ChildRow>>,
+    tasks: Source<Vec<micold_core::platform::client_api::messages::TaskRow>>,
+    prs: Source<Vec<micold_core::platform::client_api::messages::PrRow>>,
+    boards: Source<Vec<micold_core::platform::client_api::messages::ProjectBoard>>,
+    worker_settings: Source<Vec<micold_core::platform::client_api::messages::WorkerSettingsMark>>,
+}
+
+impl Default for Sources {
+    fn default() -> Self {
+        Self {
+            provisioned: Source::new("provisioned daemons"),
+            coordinators: Source::new("coordinators"),
+            default_models: Source::new("default models"),
+            project_repositories: Source::new("project repositories"),
+            questions: Source::new("questions"),
+            children: Source::new("children"),
+            tasks: Source::new("queued tasks"),
+            prs: Source::new("pull requests"),
+            boards: Source::new("project boards"),
+            worker_settings: Source::new("worker settings"),
+        }
+    }
+}
+
 /// The directory of this orchestrator's own links.
 pub struct InProcess {
     shared: Arc<Shared>,
     /// The last list, so a daemon that goes offline keeps its rows, marked unreachable (FR-014a).
     last: Mutex<Snapshot>,
+    /// The stores the snapshot reads, each on its own (#3172).
+    sources: Sources,
     /// Each session's input serial while a relay of it is open (Edge *Concurrency*).
     serials: Mutex<std::collections::HashMap<(String, SessionId, u64), InputLane>>,
     /// The domain services over the orchestrator's store (#2126).
@@ -1520,6 +1555,33 @@ pub struct InProcess {
     working_for: Option<String>,
     /// The queued task a start is for, whose rule about failed checks its orders carry (#3072).
     task: Option<String>,
+}
+
+/// `read` of the store behind `services`, off the runtime's threads (#3172): empty without a store.
+async fn stored<T, E>(
+    services: Option<&Arc<crate::platform::runtime::Services>>,
+    source: &Source<T>,
+    read: impl FnOnce(&crate::platform::runtime::Services) -> Result<T, E> + Send + 'static,
+) -> Option<T>
+where
+    T: Default + Send + 'static,
+    E: std::fmt::Debug + Send + 'static,
+{
+    let Some(services) = services.cloned() else {
+        return Some(T::default());
+    };
+    source
+        .read(async move {
+            tokio::task::spawn_blocking(move || read(&services).map_err(said))
+                .await
+                .map_err(said)?
+        })
+        .await
+}
+
+/// An error as the log shows it.
+fn said(error: impl std::fmt::Debug) -> String {
+    format!("{error:?}")
 }
 
 /// Stop session `session` of a daemon that is being removed.
@@ -1662,6 +1724,7 @@ impl InProcess {
             watches: super::watch::Watches::new(Arc::clone(&shared)),
             shared,
             last: Mutex::default(),
+            sources: Sources::default(),
             serials: Mutex::default(),
             services: None,
             github_api: micold_daemon::trackers::github_http::base_url(),
@@ -4462,109 +4525,81 @@ impl InProcess {
         .await
     }
 
-    /// What the daemons have, as they last said.
+    /// What the daemons have, as they last said, and what the stores hold. Each store is read on
+    /// its own (#3172): where one gives nothing, the rows of the last list stay.
     async fn snapshot(&self) -> Snapshot {
         let records = self.shared.registry().list();
-        let merged =
-            list::gather_watched(&self.shared, ListKind::Projects, Some(&self.watches)).await;
+        let services = LinkDirectory::services(self);
+        let services = services.as_ref();
+        let provisioning = self.shared.provisioning().cloned();
+        let sources = &self.sources;
+        let (
+            merged,
+            provisioned,
+            coordinators,
+            default_models,
+            project_repositories,
+            questions,
+            children,
+            tasks,
+            prs,
+            boards,
+            settings,
+        ) = tokio::join!(
+            list::gather_watched(&self.shared, ListKind::Projects, Some(&self.watches)),
+            async {
+                match provisioning {
+                    Some(service) => {
+                        let rows = async move { service.rows().await.map_err(said) };
+                        sources.provisioned.read(rows).await
+                    }
+                    None => Some(Vec::new()),
+                }
+            },
+            // #2778 FR-001: the coordinators.
+            stored(services, &sources.coordinators, |s| s
+                .coordination
+                .coordinator_views()),
+            // #2992 FR-012: the default models of Settings.
+            async {
+                match services {
+                    Some(_) => {
+                        stored(services, &sources.default_models, |s| {
+                            s.coordination.default_models()
+                        })
+                        .await
+                    }
+                    None => None,
+                }
+            },
+            // #2778 SC-014: each registry project's repositories.
+            stored(services, &sources.project_repositories, |s| s
+                .projects
+                .project_repository_views()),
+            // #2778 M3 FR-032: the coordinators' questions.
+            stored(services, &sources.questions, |s| s
+                .coordination
+                .question_views(None, None)),
+            // #2778 M4 FR-020: the coordinators' children.
+            stored(services, &sources.children, |s| s
+                .coordination
+                .child_views(None)),
+            // #2778 M5 FR-064: the coordinators' queues.
+            stored(services, &sources.tasks, |s| s
+                .coordination
+                .task_views(None)),
+            // #2778 M6 FR-071: the coordinators' PR monitors.
+            stored(services, &sources.prs, |s| s.coordination.pr_views(None)),
+            // #2814: the boards of the registry's projects.
+            stored(services, &sources.boards, |s| s.coordination.board_views()),
+            // #2996: the projects whose workers' settings were changed.
+            stored(services, &sources.worker_settings, |s| s
+                .coordination
+                .settings_marks()),
+        );
         let answered = match merged.rows {
             ListRows::Projects(rows) => rows,
             _ => Vec::new(),
-        };
-        // `None` when the store did not answer: the rows of the last list stay.
-        let provisioned = match self.shared.provisioning() {
-            Some(service) => service.rows().await.ok(),
-            None => Some(Vec::new()),
-        };
-        // #2778 FR-001: the coordinators, read off the runtime's threads; `None` keeps the last.
-        let coordinators = match LinkDirectory::services(self) {
-            Some(services) => {
-                tokio::task::spawn_blocking(move || services.coordination.coordinator_views().ok())
-                    .await
-                    .ok()
-                    .flatten()
-            }
-            None => Some(Vec::new()),
-        };
-        // #2992 FR-012: the default models of Settings; `None` keeps the last.
-        let default_models = match LinkDirectory::services(self) {
-            Some(services) => {
-                tokio::task::spawn_blocking(move || services.coordination.default_models().ok())
-                    .await
-                    .ok()
-                    .flatten()
-            }
-            None => None,
-        };
-        // #2778 SC-014: each registry project's repositories; `None` keeps the last.
-        let project_repositories = match LinkDirectory::services(self) {
-            Some(services) => tokio::task::spawn_blocking(move || {
-                services.projects.project_repository_views().ok()
-            })
-            .await
-            .ok()
-            .flatten(),
-            None => Some(Vec::new()),
-        };
-        // #2778 M3 FR-032: the coordinators' questions; `None` keeps the last.
-        let questions = match LinkDirectory::services(self) {
-            Some(services) => tokio::task::spawn_blocking(move || {
-                services.coordination.question_views(None, None).ok()
-            })
-            .await
-            .ok()
-            .flatten(),
-            None => Some(Vec::new()),
-        };
-        // #2778 M4 FR-020: the coordinators' children; `None` keeps the last.
-        let children = match LinkDirectory::services(self) {
-            Some(services) => {
-                tokio::task::spawn_blocking(move || services.coordination.child_views(None).ok())
-                    .await
-                    .ok()
-                    .flatten()
-            }
-            None => Some(Vec::new()),
-        };
-        // #2778 M5 FR-064: the coordinators' queues; `None` keeps the last.
-        let tasks = match LinkDirectory::services(self) {
-            Some(services) => {
-                tokio::task::spawn_blocking(move || services.coordination.task_views(None).ok())
-                    .await
-                    .ok()
-                    .flatten()
-            }
-            None => Some(Vec::new()),
-        };
-        // #2778 M6 FR-071: the coordinators' PR monitors; `None` keeps the last.
-        let prs = match LinkDirectory::services(self) {
-            Some(services) => {
-                tokio::task::spawn_blocking(move || services.coordination.pr_views(None).ok())
-                    .await
-                    .ok()
-                    .flatten()
-            }
-            None => Some(Vec::new()),
-        };
-        // #2814: the boards of the registry's projects; `None` keeps the last.
-        let boards = match LinkDirectory::services(self) {
-            Some(services) => {
-                tokio::task::spawn_blocking(move || services.coordination.board_views().ok())
-                    .await
-                    .ok()
-                    .flatten()
-            }
-            None => Some(Vec::new()),
-        };
-        // #2996: the projects whose workers' settings were changed; `None` keeps the last.
-        let settings = match LinkDirectory::services(self) {
-            Some(services) => {
-                tokio::task::spawn_blocking(move || services.coordination.settings_marks().ok())
-                    .await
-                    .ok()
-                    .flatten()
-            }
-            None => Some(Vec::new()),
         };
         let mut last = self
             .last
@@ -5973,6 +6008,76 @@ mod tests {
             Arc::new(micold_core::platform::metrics::Metrics::default()),
         );
         (InProcess::new(Arc::new(shared)), saving)
+    }
+
+    /// #3172: a store that fails or never answers keeps its own rows and no one else's.
+    #[test]
+    fn a_source_that_fails_or_hangs_does_not_hold_the_others_back() {
+        use micold_core::platform::client_api::messages::{DefaultModelRole, ProjectPatch};
+        const PROJECT: &str = "remote:github.com/acme/a";
+        let tmp = tempfile::tempdir().unwrap();
+        let db = crate::platform::store::StoreHandle::open_sqlite(tmp.path()).unwrap();
+        let clock = Arc::new(crate::platform::runtime::SystemClock);
+        let services = Arc::new(
+            crate::platform::runtime::Services::open(Arc::clone(&db), tmp.path(), clock).unwrap(),
+        );
+        services
+            .update_project("t", PROJECT, &ProjectPatch::default())
+            .unwrap();
+        let coordinate = |name: &str| {
+            let projects = vec![PROJECT.to_owned()];
+            services
+                .coordination
+                .create_coordinator("client:owner", name, projects, &Default::default())
+                .unwrap();
+        };
+        let choose = |model: &str| {
+            services
+                .coordination
+                .set_default_model("client:owner", DefaultModelRole::Worker, model)
+                .unwrap();
+        };
+        let sql = |statement: &'static str| {
+            db.run(async { sqlx::query(statement).execute(db.pool()).await.map(|_| ()) })
+                .unwrap();
+        };
+        let (directory, _saving) = bare();
+        let directory = directory.with_services(Some(Arc::clone(&services)));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let list = || {
+            let snapshot = runtime.block_on(directory.snapshot());
+            let model = snapshot.default_models.and_then(|m| m.worker);
+            (snapshot.coordinators.len(), model)
+        };
+        let log = crate::fleet::test_log::Log::default();
+        let _guard = log.capture();
+
+        coordinate("first");
+        choose("haiku");
+        assert_eq!(list(), (1, Some("haiku".to_owned())));
+
+        sql("ALTER TABLE default_models RENAME TO default_models_gone");
+        coordinate("second");
+        assert_eq!(list(), (2, Some("haiku".to_owned())));
+        assert!(log.take("was not read").contains("default models"));
+        list();
+        assert_eq!(log.lines(), 0, "no line on every poll");
+
+        sql("ALTER TABLE default_models_gone RENAME TO default_models");
+        choose("sonnet");
+        assert_eq!(list(), (2, Some("sonnet".to_owned())));
+
+        runtime.block_on(async {
+            tokio::time::pause();
+            let never = std::future::pending();
+            assert_eq!(directory.sources.default_models.read(never).await, None);
+            tokio::time::resume();
+        });
+        coordinate("third");
+        assert_eq!(list(), (3, Some("sonnet".to_owned())));
     }
 
     /// #2061 M6a2b review A r4: a forgotten daemon's project locks are dropped (the map no longer

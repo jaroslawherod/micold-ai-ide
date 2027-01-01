@@ -1991,6 +1991,15 @@ async fn serve_all(
             tracing::warn!(%error, "the saved task book could not be read: starting with none");
             crate::coordination::task_book_store::SavedTaskBook::default()
         });
+        // #3186: the owed marks are not saved, so a daemon may have missed a change while no
+        // orchestrator remembered it: each saved location is owed its upstreams again.
+        shared.owed_upstreams().extend(
+            saved
+                .rows
+                .iter()
+                .filter(|row| row.task.is_location())
+                .map(|row| (row.daemon.clone(), row.task.clone())),
+        );
         shared.tasks().attach(store, saved);
         // The handover notes of running tasks, likewise (FR-010).
         let store = Arc::clone(&services.handover_notes);

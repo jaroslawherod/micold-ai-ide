@@ -90,6 +90,7 @@ impl Stores {
             units: &self.units,
             outbox: &self.outbox,
             now: 1_700_000_000,
+            yields_to: None,
         }
     }
 

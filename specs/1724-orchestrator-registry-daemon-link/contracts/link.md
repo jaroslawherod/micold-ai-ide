@@ -17,6 +17,9 @@ after it). Order on one connection:
 `PING_INTERVAL` 3 s, `LIVENESS_DEADLINE` 9 s, `CHECK_INTERVAL` 1 s from `protocol/keepalive.rs`. Offline
 is shown within 10 s of the last frame; online within one frame of return.
 
+A daemon that reaches its deadline more than `CHECK_INTERVAL` late was not running, so it starts the
+deadline over instead of dropping the link (#3383).
+
 ## Verdicts
 
 | Case | Verdict | Registry effect |
