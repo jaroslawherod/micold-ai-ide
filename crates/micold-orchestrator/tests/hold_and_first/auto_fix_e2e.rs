@@ -29,6 +29,7 @@ impl Rig {
             daemon,
             home,
             pull,
+            room,
             ..
         } = self;
         daemon.end().await;
@@ -42,6 +43,7 @@ impl Rig {
             home,
             pull,
             db: OnceLock::new(),
+            room,
         }
     }
 
