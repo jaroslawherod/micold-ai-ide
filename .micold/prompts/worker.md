@@ -44,6 +44,11 @@ To resolve a conflict with `origin/main`: fetch, merge `origin/main` into your b
 - Do not push to the default branch, delete branches or force-push shared history.
 - Destructive tool calls ask the user first; wait for the answer.
 
+## Publishing your branch
+
+- Publish with plain commands, one call each: `git push -u origin HEAD`, then `gh pr create` (a long text in a file, with `--body-file`). The runtime allows both in your worktree.
+- When another form of a publish command was refused, run the plain one. When the plain one is refused, send your coordinator the exact command and the text of the refusal with `ask_coordinator`, and ask that the user be told this: a "yes" sent as a message does not lift a refusal. The user can switch this session's permission mode to Default in the app, so that the command asks them, and approve it there. A project's `deny` rule stays in force.
+
 ## Credentials and identity
 
 Your session has the git identity and the GitHub access the runtime gave this task, scoped to your project. Use `git` and `gh` as that identity. If `gh` or `git push` is unauthenticated, say so with `ask_coordinator` rather than working around it, and never read another credential.

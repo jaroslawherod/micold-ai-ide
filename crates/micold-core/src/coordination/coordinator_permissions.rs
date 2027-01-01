@@ -8,7 +8,7 @@
 
 use std::path::Path;
 
-/// The rules for one coordinator session: Claude Code `permissions.allow` and `permissions.ask`.
+/// The rules for one session's role: Claude Code `permissions.allow` and `permissions.ask`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rules {
     pub allow: Vec<String>,
@@ -216,6 +216,25 @@ pub fn resolve(area: &Path, allow: Option<&[String]>, ask: Option<&[String]>) ->
     rules
 }
 
+/// The publish commands of a worker (#3360): its branch and its pull request.
+const WORKER_PUBLISH: [&str; 3] = [
+    "Bash(git push -u origin HEAD)",
+    "Bash(git push origin HEAD)",
+    "Bash(gh pr create:*)",
+];
+
+/// The default rules for a worker's session in a worktree (#3360). Without them auto mode's
+/// classifier judges each publish, and may refuse one that no message from the user can lift. An
+/// allow rule is decided before the classifier, for each part of a chained command too. The two
+/// pushes are exact, so a force push, another refspec and a merge are judged as before; a
+/// project's `deny` and `ask` rules still win.
+pub fn worker() -> Rules {
+    Rules {
+        allow: WORKER_PUBLISH.map(str::to_owned).to_vec(),
+        ask: Vec::new(),
+    }
+}
+
 impl crate::platform::daemon_config::Coordinator {
     /// The permission rules of a coordinator's session in `area` by this configuration.
     pub fn rules(&self, area: &Path) -> Rules {
@@ -229,6 +248,20 @@ mod tests {
 
     fn area() -> &'static Path {
         Path::new("/data/coordinator-areas/c1/.claude/worktrees/state")
+    }
+
+    #[test]
+    fn a_worker_may_publish_its_branch_and_nothing_wider() {
+        let rules = worker();
+        assert_eq!(
+            rules.allow,
+            [
+                "Bash(git push -u origin HEAD)",
+                "Bash(git push origin HEAD)",
+                "Bash(gh pr create:*)",
+            ]
+        );
+        assert!(rules.ask.is_empty());
     }
 
     #[test]
