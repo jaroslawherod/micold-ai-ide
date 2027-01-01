@@ -608,7 +608,7 @@ fn a_github_token_is_never_logged_or_put_in_a_refusal() {
     state.set_github_tokens_dir(blocked.join("github"));
 
     let mut refusals = Vec::new();
-    tracing::subscriber::with_default(subscriber, || {
+    crate::history::log_capture::with_default(subscriber, || {
         refusals.push(state.set_github_token(Some(TOKEN)));
         refusals.push(state.set_github_token(Some(&format!("{TOKEN} {TOKEN}"))));
         refusals.push(state.set_github_tokens_enabled(true));

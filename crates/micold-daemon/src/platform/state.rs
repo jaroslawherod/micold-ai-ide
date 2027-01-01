@@ -13065,7 +13065,7 @@ mod command_text_tests {
             .with_writer(move || log.clone())
             .finish();
         let role = "r".repeat(MAX_ARGUMENT_BYTES);
-        tracing::subscriber::with_default(subscriber, || {
+        crate::log_capture::with_default(subscriber, || {
             let claude = AiCli::ClaudeCode.provider();
             system_prompt_launch(
                 sid(1),
