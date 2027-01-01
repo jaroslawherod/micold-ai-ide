@@ -26,7 +26,7 @@ AGENT_IMAGE="curlimages/curl:8.17.0"
 NODE_IMAGE="kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5"
 PROBE_IMAGE="registry.k8s.io/pause:3.10"
 
-SETTINGS="run-as-root capabilities privilege-escalation proc-mount seccomp apparmor writable-rootfs writable-cgroups sysfs-remount kind-config"
+SETTINGS="run-as-root capabilities privilege-escalation proc-mount seccomp apparmor writable-rootfs writable-cgroups sys-bind kind-config"
 # Every capability Linux names, for --minimize-caps to start from.
 ALL_CAPS="AUDIT_CONTROL AUDIT_READ AUDIT_WRITE BLOCK_SUSPEND BPF CHECKPOINT_RESTORE CHOWN DAC_OVERRIDE DAC_READ_SEARCH FOWNER FSETID IPC_LOCK IPC_OWNER KILL LEASE LINUX_IMMUTABLE MAC_ADMIN MAC_OVERRIDE MKNOD NET_ADMIN NET_BIND_SERVICE NET_BROADCAST NET_RAW PERFMON SETFCAP SETGID SETPCAP SETUID SYSLOG SYS_ADMIN SYS_BOOT SYS_CHROOT SYS_MODULE SYS_NICE SYS_PACCT SYS_PTRACE SYS_RAWIO SYS_RESOURCE SYS_TIME SYS_TTY_CONFIG WAKE_ALARM"
 
@@ -61,7 +61,7 @@ agent() { k exec engine-proof -c agent -- "$@"; }
 
 render() {
   local run_as=0 non_root=false cap_list esc=true proc=Unmasked seccomp=Unconfined apparmor=Unconfined
-  local sysfs=remount ro_root=false rc_line="  runtimeClassName: $runtime_class" storage=/var/lib/containers engine_home=/root
+  local sys_conf=/engine-conf/sys.conf ro_root=false rc_line="  runtimeClassName: $runtime_class" storage=/var/lib/containers engine_home=/root
   cap_list="[$(printf '%s' "$caps" | sed 's/,/, /g')]"
   case "$without" in
     # Rootless podman as the image's own user, which has sub-ID ranges within the pod's 65536.
@@ -73,7 +73,7 @@ render() {
     apparmor) apparmor=RuntimeDefault ;;
     writable-rootfs) ro_root=true ;;
     writable-cgroups) rc_line="" ;;
-    sysfs-remount) sysfs=keep ;;
+    sys-bind) sys_conf=/dev/null ;;
   esac
   cat <<YAML
 apiVersion: v1
@@ -114,7 +114,7 @@ $rc_line
       command: [bash, /engine-conf/engine.sh]
       env:
         - {name: HOME, value: $engine_home}
-        - {name: ENGINE_SYSFS, value: $sysfs}
+        - {name: CONTAINERS_CONF_OVERRIDE, value: $sys_conf}
         - {name: XDG_RUNTIME_DIR, value: /run/user-engine}
         - {name: CONTAINERS_CONF, value: /engine-conf/containers.conf}
         - {name: CONTAINERS_STORAGE_CONF, value: /engine-conf/storage.conf}
@@ -199,7 +199,7 @@ attempt() {
   cleanup
   kubectl create namespace "$namespace" >/dev/null || return 2
   k create configmap engine-proof --from-file="$here/engine.sh" --from-file="$here/containers.conf" \
-    --from-file="$here/storage.conf" --from-file="$here/kind.yaml" >/dev/null || return 2
+    --from-file="$here/storage.conf" --from-file="$here/sys.conf" --from-file="$here/kind.yaml" >/dev/null || return 2
   local i
   for i in $(seq 1 60); do
     k get serviceaccount default >/dev/null 2>&1 && break

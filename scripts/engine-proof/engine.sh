@@ -11,13 +11,7 @@ else
   echo "engine: /sys/fs/cgroup is not writable" >&2
 fi
 
-# The kernel allows a new writable sysfs (a kind node mounts one) only when a writable one is already
-# in sight, and the pod's /sys is read-only.
-echo "engine: /sys before: $(grep ' /sys ' /proc/self/mountinfo)"
-if [ "${ENGINE_SYSFS:-remount}" = remount ]; then
-  mount -o remount,rw /sys || echo "engine: cannot remount /sys read-write" >&2
-  echo "engine: /sys after: $(grep ' /sys ' /proc/self/mountinfo)"
-fi
+echo "engine: $(grep ' /sys ' /proc/self/mountinfo)"
 
 mkdir -p "${XDG_RUNTIME_DIR:-/run/podman}"
 sock=/run/engine/podman.sock
