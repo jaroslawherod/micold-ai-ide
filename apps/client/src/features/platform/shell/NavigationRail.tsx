@@ -92,7 +92,7 @@ function Destination({ destination: d }: { destination: RailDestination }) {
           {
             alignItems: "center",
             gap: spacing.xs,
-            width: RAIL_WIDTH - 2 * spacing.xs,
+            width: RAIL_WIDTH - spacing.xs,
             paddingVertical: spacing.xs,
             borderRadius: shape.medium,
             backgroundColor: d.selected ? theme.colors.primaryContainer : pressed ? stateLayer(theme.colors.onSurface, state.opacity.pressed) : hovered ? stateLayer(theme.colors.onSurface, state.opacity.hover) : "transparent",
