@@ -92,6 +92,9 @@ for (const [width, columns] of [[1920, 3], [1280, 3], [900, 2], [599, 1]] as con
       expect(box.x + box.width).toBeGreaterThanOrEqual(width - 21 - 16); // A scroll bar takes its own room.
     }
     await expect(page.getByTestId(`project-group-git-${APP}`)).toBeVisible();
+    // These two groups grow the most when their answers arrive: the balance is that of the loaded card (#3407).
+    await expect(page.getByTestId(`rules-text-${APP}`)).toBeVisible();
+    await expect(page.getByTestId("worker-settings-loading")).toHaveCount(0);
     const { card, groups, columns: xs } = await projectGroups(page);
     expect(groups.length).toBe(13);
     expect(xs).toHaveLength(columns);
