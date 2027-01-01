@@ -16,7 +16,7 @@ use micold_core::fleet::connect::{hello_message, Credentials};
 use micold_core::fleet::dial::jittered;
 use micold_core::fleet::resume::{BacklogBound, ConnResume, ACK_EVERY, ACK_INTERVAL};
 use micold_core::platform::protocol::codec::{raw_frame_codec, ClientCodec, Frame};
-use micold_core::platform::protocol::keepalive::LIVENESS_DEADLINE;
+use micold_core::platform::protocol::keepalive::{CHECK_INTERVAL, LIVENESS_DEADLINE};
 use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg};
 use micold_core::platform::protocol::routing::{
     control_body, control_payload, decode_routed_payload, ConnectionId, RoutedBody,
@@ -212,7 +212,8 @@ const OUTBOUND_QUEUE: usize = 256;
 pub type Conns = HashMap<u64, VirtualConn>;
 
 /// The steady state: answer each `LinkPing` with a `LinkPong` of its nonce; any frame resets the
-/// deadline. Routed frames (#1726) are the orchestrator's clients: each `conn` is a virtual client
+/// deadline, and one the loop reaches more than [`CHECK_INTERVAL`] late starts over, so a stall of
+/// this process is not read as the orchestrator's silence. Routed frames (#1726) are the orchestrator's clients: each `conn` is a virtual client
 /// connection served by `state` ([`super::virtual_conn`]); with no `state` they are ignored.
 /// Returns when the link ends: the end of the stream is `Ok`, silence past the deadline or a
 /// transport error is an `Err`. Either way the link is lost; its conns stay in `conns`, parked
@@ -479,7 +480,14 @@ where
                     Err(e) => tracing::warn!(error = %e, "certificate renewal request not built"),
                 }
             }
-            () = tokio::time::sleep_until(deadline) => break Err(timed_out("no frame")),
+            () = tokio::time::sleep_until(deadline) => {
+                if Instant::now() < deadline + CHECK_INTERVAL {
+                    break Err(timed_out("no frame"));
+                }
+                // Fired late: this process was not running (or not reading), so it watched no
+                // silence, and the orchestrator gets one more deadline to be heard (#3383).
+                deadline = Instant::now() + LIVENESS_DEADLINE;
+            }
         }
     };
     result
@@ -656,6 +664,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     /// Review A M4 F1: with frames waiting on the link's queue, an area bundle's part waits for
     /// them, so a pong never queues behind the parts of a large bundle.
@@ -675,5 +684,27 @@ mod tests {
         }
         assert_eq!(got, [&b"pong"[..], b"ack", b"part"]);
         drop((out_tx, backup_tx, writer));
+    }
+
+    /// #3383: silence that passed while the daemon was not running says nothing about the
+    /// orchestrator, so the link gets one more deadline; silence it watched still ends it.
+    #[tokio::test(start_paused = true)]
+    async fn a_daemon_that_was_stalled_gives_the_link_one_more_deadline() {
+        let (near, _far) = tokio::io::duplex(1024);
+        let framed = Framed::new(near, ClientCodec::new());
+        let link = tokio::spawn(async move {
+            steady(framed, None, &mut Conns::new(), BacklogBound::default()).await
+        });
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        // The clock jumps past the deadline, as after the process was not scheduled.
+        tokio::time::advance(LIVENESS_DEADLINE + 2 * CHECK_INTERVAL).await;
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        assert!(!link.is_finished(), "the link is dropped for a stall");
+
+        let ended = timeout(LIVENESS_DEADLINE + CHECK_INTERVAL, link)
+            .await
+            .expect("an orchestrator that stays silent is dropped")
+            .unwrap();
+        assert_eq!(ended.unwrap_err().kind(), io::ErrorKind::TimedOut);
     }
 }
