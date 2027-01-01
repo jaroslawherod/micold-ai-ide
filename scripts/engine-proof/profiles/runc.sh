@@ -1,6 +1,7 @@
 # shellcheck shell=bash disable=SC2034
 # runc with a user namespace of the pod: the layout that has to work now.
 ENGINE=podman
+HELPERS_PATH=""            # newuidmap and newgidmap with file capabilities
 GOALS="testcontainers build kind"
 RUNTIME_CLASS=engine       # writable cgroups, /dev/net/tun and /dev/fuse
 HOST_USERS=false

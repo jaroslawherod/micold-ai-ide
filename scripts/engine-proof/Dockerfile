@@ -10,7 +10,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # The layout under proof: rootless podman, no daemon. 65532 gets the other IDs of the pod's 65536.
 FROM common AS podman
 RUN apt-get install -y --no-install-recommends \
-      podman uidmap passt slirp4netns netavark aardvark-dns crun fuse-overlayfs catatonit \
+      podman uidmap passt slirp4netns netavark aardvark-dns crun fuse-overlayfs catatonit libcap2-bin \
+  && mkdir /opt/suid && cp -p /usr/bin/newuidmap /usr/bin/newgidmap /opt/suid/ && chmod u+s /opt/suid/* \
+  && chmod u-s /usr/bin/newuidmap /usr/bin/newgidmap \
+  && setcap cap_setuid=ep /usr/bin/newuidmap && setcap cap_setgid=ep /usr/bin/newgidmap \
   && printf 'agent:1:65531\nagent:65533:3\n' | tee /etc/subuid >/etc/subgid \
   && echo 'unqualified-search-registries = ["docker.io"]' >/etc/containers/registries.conf \
   && curl -fsSLo /usr/local/bin/kind https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64 \

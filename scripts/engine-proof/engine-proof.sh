@@ -83,6 +83,7 @@ $(optional '  hostUsers: ' "$HOST_USERS")
       command: [bash, /opt/proof/start.sh]
       env:
         - {name: HOME, value: /home/agent}
+        - {name: PATH, value: "${HELPERS_PATH}/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
         - {name: XDG_RUNTIME_DIR, value: /run/user/engine}
         - {name: ENGINE, value: "$ENGINE"}
         - {name: KIND_EXPERIMENTAL_PROVIDER, value: $ENGINE}

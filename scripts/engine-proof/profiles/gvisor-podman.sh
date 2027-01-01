@@ -3,6 +3,7 @@
 # takes no user namespace of the pod and no procMount; the sandbox is the boundary instead.
 . "$here/profiles/runc.sh"
 GOALS="testcontainers build"
+HELPERS_PATH="/opt/suid:"  # gvisor#13944: setuid helpers, with runsc --allow-suid
 RUNTIME_CLASS=gvisor
 HOST_USERS=""
 PROC_MOUNT=""
