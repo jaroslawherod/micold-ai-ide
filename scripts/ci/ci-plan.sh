@@ -56,9 +56,10 @@
 #                job runs this list. flow/** and scripts/autopilot/** also run autopilot-moved.test.sh (#3062), which
 #                ci.yml's `docs check` job runs on every change.
 #   kube         the existing micold-kube attribute.
-#   e2e          #2826: which e2e jobs the change needs. `full` (every target, all three browsers) for a push, the nightly, a
+#   e2e          #2826: which e2e jobs the change needs. `full` (every target, all three browsers) for the nightly, a
 #                dispatch, `CI_PLAN_E2E_FULL` (the `run-e2e` label) and every doubt; else the targets scripts/ci/ci-e2e-map.txt
-#                names for the changed paths (kube-e2e shards, prod, policy, compose, local) and chromium alone.
+#                names for the changed paths (kube-e2e shards, prod, policy, compose, local), in chromium alone on a pull
+#                request and a merge group and in all three browsers, with the chart breakages, on a push to main (#3369).
 #                A changed twin of a full-set check (scripts/ci/ci-kind-checks.txt) also selects the check's full-set shard (#2943).
 #                A change to that list itself selects every kube-e2e shard, which is all it decides (#3205).
 #                `breakage` (#2852) is no job: the `core` shard also runs the seeded chart breakages.
@@ -453,13 +454,15 @@ else
   shell_json="$(printf '%s\n' "${suite_list[@]:-}" | sed '/^$/d' | jq -R . | jq -s 'unique')" || fail "cannot list suites"
 fi
 
-# #2826: the e2e plan. Everything on a push, the nightly (they never get here), a dispatch and the `run-e2e` label; else the
+# #2826: the e2e plan. Everything on the nightly, a dispatch (neither gets here) and the `run-e2e` label; else the
 # targets scripts/ci/ci-e2e-map.txt gives each changed path, and the floor of its attributes when no line matches.
 case "${CI_PLAN_E2E_FULL:-}" in 1 | true | TRUE | yes) e2e_all=true ;; *) e2e_all=false ;; esac
-[ "$event" != push ] || e2e_all=true
-# #2850: the release gate reuses a push run's web client jobs and sees only their conclusion, so a run of everything that runs
-# them at all runs every spec, not only the changed ones (or none).
-if $e2e_all && $client_any; then e2e_json='["*"]'; fi
+# #3369: a push to main runs the jobs its paths need, in every browser.
+push=false
+[ "$event" != push ] || push=true
+# #2850: the release gate reuses a push run's web client jobs and sees only their conclusion, so a run of everything, and a
+# push, that runs them at all runs every spec, not only the changed ones (or none).
+if { $e2e_all || $push; } && $client_any; then e2e_json='["*"]'; fi
 if $e2e_all; then
   e2e_plan="$E2E_ALL"
 else
@@ -524,6 +527,10 @@ else
       images: (($kube | length > 0) or $prod or $policy or $compose or $local),
       kube: $kube, breakage: $breakage, prod: $prod, policy: $policy, compose: $compose, local: $local,
       browsers: ["chromium"]}')" || fail "cannot assemble the e2e plan"
+  # #3369: the gate reads a push's green `core` shard as a whole one, so it keeps the chart breakages.
+  if $push; then
+    e2e_plan="$(jq -c '.browsers = ["chromium","firefox","webkit"] | .breakage = true' <<<"$e2e_plan")" || fail "cannot widen the e2e plan of a push"
+  fi
 fi
 
 reason="$(printf '%s; ' "${notes[@]:-}")"
