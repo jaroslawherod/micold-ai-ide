@@ -132,5 +132,5 @@ refused, so it does not set `person_since`, and it leaves the time of an earlier
   answer, once it is seen down for a minute, or when the runtime brings it back for the hand-off.
 - `LaunchSpec` on the daemon: the digest of the task's flow, as text, when it has one.
 - Daemon files under `<data_dir>/task-flows/<task>/`: `<digest>.bundle.json` and `<digest>.context.json` (the two texts
-  as they were stored), `<digest>/` (frozen, read-only, written anew from them at each launch), `<digest>.journal.json` and
+  as they were stored), `<digest>/` (frozen, read-only, made to match them at each launch, what already does staying in place), `<digest>.journal.json` and
   `<digest>.workspace` (the folders the worker runs in, one a line); removed with the workspace.

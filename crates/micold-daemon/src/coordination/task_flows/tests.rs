@@ -399,6 +399,79 @@ fn a_launch_restores_what_differs_in_any_way() {
     }
 }
 
+/// What is at `dir` and under it, each with the file system's number for it.
+#[cfg(unix)]
+fn inodes(dir: &Path) -> BTreeMap<PathBuf, u64> {
+    use std::os::unix::fs::MetadataExt as _;
+    let about = std::fs::symlink_metadata(dir).unwrap();
+    let mut all = BTreeMap::from([(dir.to_owned(), about.ino())]);
+    if about.is_dir() {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            all.extend(inodes(&entry.unwrap().path()));
+        }
+    }
+    all
+}
+
+/// #3437: a launch that has a file to restore takes no other from under a step that is reading it.
+#[cfg(unix)]
+#[test]
+fn a_launch_that_restores_a_file_leaves_the_others_in_place() {
+    let kept = Kept::of(&example("1/bundle.json"), &example("1/context.json"));
+    kept.launch().unwrap();
+    let frozen = kept.at(&kept.flow.digest);
+    let before = inodes(&frozen);
+    let rubric = frozen.join("steps/review/rubric.md");
+    for_each_dir(&frozen, &writable).unwrap();
+    std::fs::remove_file(&rubric).unwrap();
+    kept.launch().unwrap();
+    let mut after = inodes(&frozen);
+    after.remove(&rubric).unwrap();
+    let mut others = before;
+    others.remove(&rubric).unwrap();
+    assert_eq!(after, others);
+}
+
+/// FR-016: what took the place of a file or a folder, and a mode that was changed, are undone at the next launch.
+#[cfg(unix)]
+#[test]
+fn a_launch_restores_what_was_put_in_the_place_of_the_flows_files() {
+    use std::os::unix::fs::{symlink, PermissionsExt as _};
+    let kept = Kept::of(&example("1/bundle.json"), &example("1/context.json"));
+    kept.launch().unwrap();
+    let frozen = kept.at(&kept.flow.digest);
+    let rubric = frozen.join("steps/review/rubric.md");
+    let servers = frozen.join("mcp.json");
+    let text = std::fs::read(&rubric).unwrap();
+    let told = std::fs::read(&servers).unwrap();
+    let mode_of = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    let outside = kept.data.path().join("outside");
+    std::fs::create_dir(&outside).unwrap();
+    std::fs::write(outside.join("rubric.md"), &text).unwrap();
+
+    // A link for a folder, a folder for a file, a folder of its own and a file that cannot be read.
+    for_each_dir(&frozen, &writable).unwrap();
+    std::fs::remove_dir_all(rubric.parent().unwrap()).unwrap();
+    symlink(&outside, rubric.parent().unwrap()).unwrap();
+    std::fs::remove_file(&servers).unwrap();
+    std::fs::create_dir_all(servers.join("in")).unwrap();
+    std::fs::create_dir_all(frozen.join("more/in")).unwrap();
+    let plugin = frozen.join(".claude-plugin/plugin.json");
+    mode(&plugin, 0o000).unwrap();
+    mode(&frozen.join("more"), 0o000).unwrap();
+    kept.launch().unwrap();
+
+    assert!(!std::fs::symlink_metadata(rubric.parent().unwrap())
+        .unwrap()
+        .is_symlink());
+    assert_eq!(std::fs::read(&rubric).unwrap(), text);
+    assert_eq!(std::fs::read(&servers).unwrap(), told);
+    assert!(!frozen.join("more").exists());
+    assert_eq!(mode_of(&plugin), 0o400);
+    assert_eq!(mode_of(&frozen), 0o500);
+    assert_eq!(std::fs::read(outside.join("rubric.md")).unwrap(), text);
+}
+
 /// A changed or lost text is no flow: it is said to be missing until it is handed again.
 #[test]
 fn a_flow_that_is_not_as_it_was_stored_starts_nothing() {
