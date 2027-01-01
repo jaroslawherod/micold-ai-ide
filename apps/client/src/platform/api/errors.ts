@@ -84,6 +84,7 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   // Auto on a daemon that predates it (#2206 FR-011).
   daemon_needs_upgrade: "refusal.daemonNeedsUpgrade",
   attachment_refused: "refusal.attachmentRefused",
+  pictures_unsupported: "refusal.picturesUnsupported",
   not_a_repository: "refusal.notARepository",
   invalid_path: "refusal.invalidPath",
   invalid_branch: "refusal.invalidBranch",

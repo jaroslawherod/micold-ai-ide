@@ -83,6 +83,26 @@ function Marker({ children, testID }: { children: string; testID?: string }) {
 }
 
 /** A text entry, a status line, or a muted note (thinking, a raw line collapsed behind a toggle). */
+/** The pictures a message was sent with, by name (#3520): the history keeps no bytes of them. */
+function Attached({ names }: { names: readonly string[] }) {
+  const t = useT();
+  const { colors } = useTheme();
+  return (
+    <View testID="transcript-attachments" role="list" accessibilityLabel={t("transcript.attachments")} style={{ flexDirection: "row", flexWrap: "wrap", columnGap: spacing.sm, rowGap: spacing.xs }}>
+      {names.map((name, i) => (
+        <View key={`${i}-${name}`} role="listitem" style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs, maxWidth: "100%" }}>
+          <AppIcon name="paperclip" size={ICON_SIZE} color={colors.onSurfaceVariant} />
+          <View style={{ flexShrink: 1, minWidth: 0 }}>
+            <AppText role="caption" tone="muted" numberOfLines={1}>
+              {name}
+            </AppText>
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 function Entry({ entry }: { entry: ContentEntry }) {
   const t = useT();
   const { colors } = useTheme();
@@ -141,6 +161,7 @@ function Entry({ entry }: { entry: ContentEntry }) {
       ) : (
         <Markdown source={entry.text} final={entry.role !== "assistant"} />
       )}
+      {entry.attachments?.length ? <Attached names={entry.attachments} /> : null}
       {entry.sign_in_needed ? (
         // Prose, so at its width (3069 FR-201).
         <View testID="transcript-sign-in" style={{ maxWidth: COLUMN_WIDTH, gap: spacing.xs }}>

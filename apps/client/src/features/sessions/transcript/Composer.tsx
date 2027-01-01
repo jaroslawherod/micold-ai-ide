@@ -199,7 +199,7 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
     setPictures((held) => {
       let next = held;
       for (const f of files) {
-        const a = admitPicture(next, f.name, f.bytes);
+        const a = f.unreadable ? ({ ok: false, refusal: "attach.unreadable", name: f.name } as const) : admitPicture(next, f.name, f.bytes);
         if (a.ok) next = [...next, a.picture];
         else refused ??= { id: a.refusal, name: a.name };
       }

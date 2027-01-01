@@ -180,6 +180,16 @@ describe("TranscriptView", () => {
   });
 
   // 2377 T012 (FR-014): the user's own message renders as markdown, inside the user bubble.
+  it("names the pictures a message was sent with, and nothing under one without (#3520)", async () => {
+    const api = scripted();
+    await show(api.mock);
+    await api.send({ type: "opened", entries: [{ ...e(1, "text", "Look at these", "user"), attachments: ["a.png", "b.jpg"] }, e(2, "text", "And this", "user")] });
+    const lists = screen.getAllByTestId("transcript-attachments");
+    expect(lists).toHaveLength(1);
+    expect(within(lists[0]!).getByText("a.png")).toBeTruthy();
+    expect(within(lists[0]!).getByText("b.jpg")).toBeTruthy();
+  });
+
   it("renders the user's own message as markdown", async () => {
     const { mock, send } = scripted();
     await show(mock);

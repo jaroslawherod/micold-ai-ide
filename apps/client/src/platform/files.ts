@@ -4,10 +4,19 @@
 export interface PickedFile {
   name: string;
   bytes: Uint8Array;
+  /** The browser could not read it: `bytes` is empty, and it is refused by name (#3520). */
+  unreadable?: boolean;
 }
 
 const read = async (files: ArrayLike<File>): Promise<PickedFile[]> =>
-  Promise.all(Array.from(files).map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) })));
+  Promise.all(
+    Array.from(files).map((f) =>
+      f.arrayBuffer().then(
+        (data): PickedFile => ({ name: f.name, bytes: new Uint8Array(data) }),
+        (): PickedFile => ({ name: f.name, bytes: new Uint8Array(), unreadable: true }),
+      ),
+    ),
+  );
 
 /** Opens the browser's file picker for pictures; resolves with what the user chose. */
 export function pickFiles(): Promise<PickedFile[]> {

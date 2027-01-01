@@ -24,14 +24,14 @@ describe("files", () => {
     expect(Array.from(a.bytes)).toEqual([1, 2]);
   });
 
-  it("pickFiles resolves empty when reading fails", async () => {
+  it("pickFiles marks a file it cannot read, so that it is refused by name (#3520)", async () => {
     const input = stubPicker();
     const picked = pickFiles();
     Object.defineProperty(input, "files", {
       value: [{ name: "x", arrayBuffer: () => Promise.reject(new Error("no")) }],
     });
     input.onchange?.(new Event("change"));
-    expect(await picked).toEqual([]);
+    expect(await picked).toEqual([{ name: "x", bytes: new Uint8Array(), unreadable: true }]);
   });
 
   it("onFileDrop reads dropped files and detaches", async () => {
