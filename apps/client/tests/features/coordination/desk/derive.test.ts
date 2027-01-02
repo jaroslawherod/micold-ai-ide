@@ -40,7 +40,7 @@ describe("needsYouItems", () => {
   });
 
   it("is empty before the first snapshot", () => {
-    expect(needsYouItems(null, "c1")).toEqual({ items: [], gone: [], count: 0 });
+    expect(needsYouItems(null, "c1")).toEqual({ items: [], workers: [], gone: [], count: 0 });
   });
 });
 
