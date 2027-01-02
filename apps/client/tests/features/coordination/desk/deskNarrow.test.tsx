@@ -210,7 +210,7 @@ it("compact names only Needs you and Queue as views; its summary opens the Worke
 });
 
 it("the full layout ignores a view", async () => {
-  await desk(1440, { view: "queue" });
+  await desk(1440, { view: "needs" });
   expect(has("desk-view-back")).toBe(false);
   expect(has("coordinator-chat")).toBe(true);
 });

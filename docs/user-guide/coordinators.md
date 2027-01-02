@@ -22,8 +22,12 @@ the daemon already has). Then check it under **Settings › Projects**:
 3. Optionally choose model and effort for the coordinator and for its **Workers**.
 4. Press **Create**.
 
-The desk has **Chat**, **Board** and **Workers**, and beside them **Needs you**, the workers and the
-**Queue**. On a narrow screen these are in the coordinator's **⋮** menu.
+The desk has **Chat**, **Board** and **Workers**, and beside them **Needs you**, which holds only what waits for
+you. All the workers are in **Workers**; the queue is the board's **To do** column and **Queue** in the
+coordinator's **⋮** menu. On a narrow screen **Needs you** is in that menu too.
+
+Open a worker and the side column shows the **Steps** of its task and its **Recent actions** instead. On a narrow
+screen, press **Steps and recent actions** above the worker's session.
 
 ## Tell it what you want
 

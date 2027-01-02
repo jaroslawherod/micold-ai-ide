@@ -40,7 +40,7 @@ import { QueueList } from "./QueueList";
 import { createdHere, lastShown, rememberShown, resolveSelection } from "./selection";
 import { useCoordinatorActions } from "./useCoordinatorActions";
 import { DESK_VIEWS, useDeskAddress, type DeskAddress, type DeskViewId } from "./useDeskAddress";
-import { WorkerList } from "./WorkerList";
+import { WorkerActivity, WorkerActivityRow } from "./WorkerActivity";
 import { WorkersSummary } from "./WorkersSummary";
 import { WorkerTranscript } from "./WorkerTranscript";
 
@@ -150,7 +150,7 @@ function usePaneWidth(): number {
 type Layout = "phone" | "compact" | "full";
 
 /** Which views a layout has: the full desk shows them all at the side or in a tab but `state`, compact has tabs for two. */
-const VIEWS: Record<Layout, readonly DeskViewId[]> = { phone: DESK_VIEWS, compact: ["needs", "queue", "state", "settings"], full: ["state", "settings"] };
+const VIEWS: Record<Layout, readonly DeskViewId[]> = { phone: DESK_VIEWS, compact: ["needs", "queue", "state", "settings"], full: ["queue", "state", "settings"] };
 const VIEW: Record<DeskViewId, { label: MessageId; icon: string }> = {
   needs: { label: "coordinator.page.needsYou", icon: "bell-outline" },
   board: { label: "needsYou.tabs.board", icon: "view-column-outline" },
@@ -158,6 +158,7 @@ const VIEW: Record<DeskViewId, { label: MessageId; icon: string }> = {
   queue: { label: "desk.queue.title", icon: "format-list-numbered" },
   state: { label: "state.title", icon: "file-document-outline" },
   settings: { label: "coordinatorSettings.title", icon: "cog-outline" },
+  activity: { label: "desk.activity.title", icon: "history" },
 };
 
 function useDeskLayout(paneWidth: number): Layout {
@@ -190,8 +191,9 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
   const wideTab = !worker && tab !== "chat";
   const side = full && (wideTab ? wideSideShown : !sideHidden);
   const toggleSide = () => {
-    // The column takes over what a view in the chat's place held: it does not come back when it is hidden again.
-    if (!side && address.view) address.dropView();
+    // The column takes over what a view it stands for held (not one the full desk has too): that view does not
+    // come back when the column is hidden again.
+    if (!side && address.view && !VIEWS.full.includes(address.view)) address.dropView();
     const { setSideHidden, setWideSideShown } = preferences.getState();
     if (wideTab) setWideSideShown(!side);
     else setSideHidden(side);
@@ -211,7 +213,9 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
   const { openView } = address;
   const openWorker = (child: ChildRow) => address.openWorker(child.unit, child.coordinator);
   const openBoard = () => (phone ? openView("board") : openTab("kanban"));
-  const needs = <NeedsYou coordinator={c.id} focus={side ? pressed : view === "needs" ? addressed : undefined} onOpenBoard={openBoard} />;
+  const needs = <NeedsYou coordinator={c.id} focus={side ? pressed : view === "needs" ? addressed : undefined} onOpenBoard={openBoard} onOpenWorker={address.openWorker} />;
+  // A worker's steps and actions over its session, where no column holds them; the session stays mounted under them.
+  const activity = !!worker && !side && address.view === "activity";
   const queue = <QueueList coordinator={c.id} />;
   const board = <BoardPane coordinator={c.id} projects={c.projects} onOpenChild={openWorker} onCoordinatorSettings={() => openView("settings")} />;
   const workers = (
@@ -224,13 +228,25 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
   // A phone has no tabs: what is not a view is the chat.
   const chat = !worker && !view && (phone || tab === "chat");
   const centre = worker ? (
-    <WorkerTranscript key={worker.unit} worker={worker} />
+    <>
+      {side || activity ? null : <WorkerActivityRow worker={worker} onOpen={address.openActivity} />}
+      <View style={{ flex: 1, minHeight: 0 }}>
+        <View style={{ flex: 1, minHeight: 0, ...(activity ? ({ visibility: "hidden" } as object) : {}) }}>
+          <WorkerTranscript key={worker.unit} worker={worker} />
+        </View>
+        {activity ? (
+          <ScrollView testID="desk-activity" style={{ position: "absolute", top: 0, bottom: 0, start: 0, end: 0 }} contentContainerStyle={{ gap: spacing.lg, padding: spacing.md }}>
+            <WorkerActivity key={worker.unit} worker={worker} />
+          </ScrollView>
+        ) : null}
+      </View>
+    </>
   ) : view === "state" ? (
     // Not in a `DeskView`: its list and its file scroll each on its own.
     <StateView coordinator={c.id} file={address.file} onOpen={address.openFile} onBack={address.closeFile} />
   ) : view ? (
     <DeskView key={view} title={t(VIEW[view].label)}>
-      {{ needs, board, workers, queue, settings: <CoordinatorSettings coordinator={c} /> }[view]}
+      {{ needs, board, workers, queue, settings: <CoordinatorSettings coordinator={c} />, activity: null }[view]}
     </DeskView>
   ) : chat ? (
     <>
@@ -258,11 +274,13 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
     ...(worker ? { worker } : {}),
     ...(view ? { view: t(VIEW[view].label), onNeeds: view === "needs" } : {}),
     phone,
-    onBack: worker ? address.closeWorker : address.closeView,
+    onBack: activity ? address.closeView : worker ? address.closeWorker : address.closeView,
+    activity,
     ...(phone ? {} : { tab }),
     onTab: openTab,
     onSettings: () => openView("settings"),
-    ...(side ? {} : { onOpenNeeds: () => openView("needs") }),
+    // A worker's column holds no questions, so its bar counts them; with the column shown they are one level up.
+    ...(side && !worker ? {} : { onOpenNeeds: side ? address.closeWorker : () => openView("needs") }),
     ...(full ? { side: { shown: side, toggle: toggleSide } } : {}),
     menu: [...views.map((v) => ({ id: `desk-open-${v}`, label: t(VIEW[v].label), icon: VIEW[v].icon, onPress: () => openView(v) })),
       ...(side && resized ? [{ id: "desk-side-reset", label: t("desk.side.reset"), icon: "arrow-collapse-horizontal", onPress: () => preferences.getState().setSideWidth(DESK_SIDE_WIDTH) }] : []),
@@ -283,10 +301,8 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
           {centre}
         </View>
         {side ? (
-          <DeskSide maxWidth={paneWidth - DESK_MIN_PANE}>
-            {needs}
-            <WorkerList coordinator={c.id} onOpen={address.openWorker} />
-            {queue}
+          <DeskSide maxWidth={paneWidth - DESK_MIN_PANE} label={t(worker ? "desk.side.worker" : "desk.side")}>
+            {worker ? <WorkerActivity key={worker.unit} worker={worker} /> : needs}
           </DeskSide>
         ) : null}
       </View>
