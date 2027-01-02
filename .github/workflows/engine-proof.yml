@@ -60,11 +60,13 @@ jobs:
           # needs. noNewPrivileges is off here, so the pod's allowPrivilegeEscalation decides.
           sudo mkdir -p /etc/containerd
           sudo k3s ctr oci spec >/tmp/base.json
+          nnp='.process.noNewPrivileges = false'
+          rlimit='.process.rlimits = [{type: "RLIMIT_NOFILE", soft: 1048576, hard: 1048576}]'
+          edit="$nnp | $rlimit"
           spec() { # <name> <major:minor path>...
             local name="$1" out
             shift
-            out="$(jq '.process.noNewPrivileges = false
-              | .process.rlimits = [{type: "RLIMIT_NOFILE", soft: 1048576, hard: 1048576}]' /tmp/base.json)"
+            out="$(jq "$edit" /tmp/base.json)"
             for d in "$@"; do
               out="$(jq --arg p "${d#*=}" --argjson minor "${d%=*}" '
                 .linux.devices += [{path: $p, type: "c", major: 10, minor: $minor, fileMode: 438, uid: 0, gid: 0}]
@@ -75,6 +77,10 @@ jobs:
           spec both 200=/dev/net/tun 229=/dev/fuse
           spec notun 229=/dev/fuse
           spec nofuse 200=/dev/net/tun
+          # The same devices with only one of the two process settings, or neither.
+          edit="$rlimit" spec handler-nnp 200=/dev/net/tun 229=/dev/fuse
+          edit="$nnp" spec handler-rlimit 200=/dev/net/tun 229=/dev/fuse
+          edit=. spec handler-plain 200=/dev/net/tun 229=/dev/fuse
 
           {
             echo '{{ template "base" . }}'
@@ -93,6 +99,7 @@ jobs:
             handler engine-nocgroup both false
             handler engine-notun notun true
             handler engine-nofuse nofuse true
+            for s in handler-nnp handler-rlimit handler-plain; do handler "engine-$s" "$s" true; done
             gvisor() { # <handler> <spec>
               cat <<TOML
 
@@ -126,7 +133,8 @@ jobs:
           sudo systemctl restart k3s
           until kubectl get node -o name 2>/dev/null | grep -q .; do sleep 2; done
           kubectl wait --for=condition=Ready node --all --timeout=180s
-          for c in engine:engine engine-nocgroup:engine-nocgroup engine-notun:engine-notun engine-nofuse:engine-nofuse gvisor:runsc gvisor-notun:runsc-notun gvisor-nofuse:runsc-nofuse \
+          for c in engine:engine engine-nocgroup:engine-nocgroup engine-notun:engine-notun engine-nofuse:engine-nofuse engine-handler-nnp:engine-handler-nnp \
+            engine-handler-rlimit:engine-handler-rlimit engine-handler-plain:engine-handler-plain gvisor:runsc gvisor-notun:runsc-notun gvisor-nofuse:runsc-nofuse \
             gvisor-no-allow-suid:runsc-no-allow-suid gvisor-no-net-raw:runsc-no-net-raw \
             gvisor-no-packet-socket-write:runsc-no-packet-socket-write \
             gvisor-nospec:runsc-nospec gvisor-bare:runsc-bare; do

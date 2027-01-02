@@ -60,6 +60,7 @@ for setting in ${without//,/ }; do
     net-tun) RUNTIME_CLASS=$RUNTIME_CLASS-notun ;;
     fuse) RUNTIME_CLASS=$RUNTIME_CLASS-nofuse ;;
     allow-suid | net-raw | packet-socket-write) RUNTIME_CLASS=$RUNTIME_CLASS-no-$setting ;;
+    handler-nnp | handler-rlimit | handler-plain) RUNTIME_CLASS=engine-$setting ;;
     handler-spec) RUNTIME_CLASS=gvisor-nospec ;;  # no base_runtime_spec on the handler
     bare-handler) RUNTIME_CLASS=gvisor-bare ;;    # nor any runsc flag
     read-only-root) ROOTFS_READONLY=true ;;
