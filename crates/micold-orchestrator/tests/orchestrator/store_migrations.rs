@@ -481,9 +481,20 @@ impl Target {
             .build()
             .unwrap();
         let url = self.url();
+        let sqlite = matches!(self, Self::Sqlite(_));
         rt.block_on(async move {
             let pool = sqlx::any::AnyPoolOptions::new()
                 .max_connections(1)
+                // A temporary database needs no durability (#3440): at SQLite's default each
+                // statement syncs several times, and on a slow disk one test took minutes.
+                .after_connect(move |conn, _meta| {
+                    Box::pin(async move {
+                        if sqlite {
+                            sqlx::Executor::execute(conn, "PRAGMA synchronous = OFF").await?;
+                        }
+                        Ok(())
+                    })
+                })
                 .connect(&url)
                 .await
                 .unwrap();
@@ -1697,4 +1708,10 @@ fn the_task_flows_migration_adds_its_tables_and_leaves_what_runs_without_a_flow(
              AND prompted_at IS NULL";
         assert_eq!(target.int(fresh), 1, "{dialect}");
     }
+}
+
+/// #3440: the pool these tests seed and read a temporary database through waits for no disk.
+#[test]
+fn the_tests_own_sqlite_pool_syncs_nothing() {
+    assert_eq!(Target::sqlite().int("PRAGMA synchronous"), 0);
 }
