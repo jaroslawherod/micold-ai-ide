@@ -11,9 +11,11 @@ Layout: **rootless podman without a daemon, inside the agent's own container**. 
 Nothing is in the product. #3479 ran the layout by hand-made pods; this page is the result.
 
 **Verdict.** On runc all goals work, with no `privileged`, no host mount and the pod in its own user
-namespace. Under gVisor the layout **does not meet goal 1**: rootless podman cannot start a container
-on a bridge network, so unmodified Testcontainers fails. Docker Engine as root inside the sandbox can.
-Which engine gVisor gets is an open decision of the owner.
+namespace. Under gVisor rootless podman cannot start a container on a bridge network, so goal 1 works
+there only with host networking and tests that know it.
+
+**Decision** (owner, 2027-01-02): podman on both runtimes. Under gVisor, accept host networking and
+changed tests until gVisor fixes netlink.
 
 Marks: **proven** seen in the #3479 runs, **sourced** stated by the linked source and not run here,
 **unproven** neither.
@@ -99,9 +101,19 @@ The handler ran with `--allow-suid --net-raw --allow-packet-socket-write`; no us
 | Variant | Testcontainers | Build |
 |---|---|---|
 | Rootless podman | Fails: `netavark: Netlink error: Invalid argument` | Works |
-| Rootless podman, host networking | Only with changed tests (no mapped ports, no named networks) and Ryuk off | Works |
+| **Rootless podman, host networking** (chosen, `gvisor-podman-hostnet`) | Only with changed tests and Ryuk off | Works |
 | podman as root in the sandbox | Fails (netavark, `vfs` storage errors) | Fails |
 | Docker as root in the sandbox | **Works unchanged** | Works |
+
+What a test has to do under gVisor (`pod/tc.py` with `TC_HOST_NETWORK=1`):
+
+- give the container `network_mode="host"` and reach it at `127.0.0.1` on its own port: there are no
+  mapped ports, so two containers cannot listen on the same one;
+- drop networks and their aliases: containers reach each other over `127.0.0.1`;
+- set `TESTCONTAINERS_RYUK_DISABLED=true`, and remove its containers itself.
+
+A build on the command line takes `--network=host`. Run `gvisor-podman` again after a gVisor release:
+once it passes, host networking and the changed tests go.
 
 - The netlink gaps behind netavark are open upstream (sourced: [#18307][g18307], [#19068][g19068],
   [#19069][g19069], [#13944][g13944]).
@@ -124,6 +136,8 @@ The handler ran with `--allow-suid --net-raw --allow-packet-socket-write`; no us
   `netavark`, `aardvark-dns`, `crun`, an `/etc/subuid` for 65532, kind and kubectl through mise.
 - **Pod:** the settings above, off unless the administrator allows them for a template and a person
   switches them on. Without kind: no writable cgroups, `/dev/fuse` or `/sys` workarounds.
+- **gVisor:** its own profile: no `hostUsers`, no `procMount`, seccomp `Unconfined`, setuid
+  `newuidmap` and `newgidmap`, `vfs` storage, host networking, no cgroups.
 - **Start:** the entrypoint moves the processes into a child cgroup and enables its controllers, and
   starts `podman system service` for Testcontainers.
 - **Namespace:** Pod Security `baseline` refuses `Unconfined` profiles, so the namespace needs
