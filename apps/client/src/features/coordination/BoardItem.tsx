@@ -14,7 +14,7 @@ import { TextLink } from "../../ui/TextLink";
 import { AppLoading } from "../../ui/AppLoading";
 import { AppText } from "../../ui/AppText";
 import { CutText } from "../../ui";
-import { OverflowMenu, type OverflowMenuItem } from "../../ui/OverflowMenu";
+import { OverflowMenu, type OverflowMenuItem, type OverflowMenuNote } from "../../ui/OverflowMenu";
 import { RelativeTime } from "../../ui/RelativeTime";
 import type { MessageId } from "../../i18n/catalog";
 import { useT } from "../../i18n/IntlProvider";
@@ -148,12 +148,13 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
   // where the card went.
   const opened = useRef(items);
   if (movedTo === undefined) opened.current = items;
-  const shown: OverflowMenuItem[] =
+  const shown: (OverflowMenuItem | OverflowMenuNote)[] =
     movedTo === undefined
       ? items
       : [
           ...opened.current.map((was) => items.find((now) => now.id === was.id) ?? { ...was, disabled: true }),
           ...items.filter((now) => !opened.current.some((was) => was.id === now.id)),
+          { id: `task-menu-${id}-note`, note: t("board.cardMoved", { column: movedTo }), divider: true, wraps: true },
         ];
   return (
     <AppCard testID={`task-${id}`} label={task.title} padding="sm" gap="xs">
@@ -169,7 +170,7 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
         </View>
         {/* The card's icons, in one small row (#3519). */}
         <ReviewTaskButton task={id} compact={!phone} />
-        {items.length > 0 ? <OverflowMenu label={t("board.actions", { title: task.title })} items={shown} note={movedTo === undefined ? undefined : t("board.cardMoved", { column: movedTo })} compact={!phone} testID={`task-menu-${id}`} onOpenChange={(open) => onMenu(id, open)} /> : null}
+        {items.length > 0 ? <OverflowMenu label={t("board.actions", { title: task.title })} items={shown} compact={!phone} testID={`task-menu-${id}`} onOpenChange={(open) => onMenu(id, open)} /> : null}
       </View>
       {isEnded(task) ? (
         <AppText role="labelMedium" testID={`task-ending-${id}`}>

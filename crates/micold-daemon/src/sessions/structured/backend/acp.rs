@@ -446,6 +446,10 @@ impl StructuredBackend for AcpBackend {
 
     /// The prompt when the session exists; otherwise the message is held and the handshake (restarted
     /// after a failed one) writes it once the session opens. Pictures are not sent yet.
+    fn carries_pictures(&self) -> bool {
+        false
+    }
+
     fn encode_user_message(
         &self,
         text: &str,

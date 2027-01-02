@@ -176,8 +176,8 @@ test("the message box and the desk's status mirror and pass axe", async ({ page 
     const result = await new AxeBuilder({ page }).include(`[data-testid="${region}"]`).disableRules(without).analyze();
     expect(result.violations.map((v) => v.id)).toEqual([]);
   };
-  expect(await x("composer-attach")).toBeGreaterThan(await x("model-chip"));
-  expect(await x("model-chip")).toBeGreaterThan(await x("composer-send"));
+  expect(await x("composer-attach")).toBeGreaterThan(await x("composer-menu"));
+  expect(await x("composer-menu")).toBeGreaterThan(await x("composer-send"));
   expect(await x("desk-status-connection")).toBeGreaterThan(await x("desk-status-daemons"));
   await axe("composer");
   await axe("drawer", ["label-content-name-mismatch"]);

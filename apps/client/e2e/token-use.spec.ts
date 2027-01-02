@@ -44,9 +44,8 @@ test("from a worker's row and from a session", async ({ page }) => {
   await signInToDesk(page);
   await createCoordinator(page, "use-c");
   await seedChildren(page);
-  await page.getByTestId("coordinator-tab-chat").click();
-  await page.getByTestId("desk-worker-menu-u1").click();
-  await page.getByTestId("desk-worker-tokens-u1").click();
+  await page.getByTestId("child-menu-u1").click();
+  await page.getByTestId("child-tokens-u1").click();
   await expect(page.getByTestId("token-use-total")).toBeVisible();
   await page.getByTestId("token-use-back").click();
 

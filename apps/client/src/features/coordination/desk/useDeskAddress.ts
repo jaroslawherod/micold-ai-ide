@@ -12,7 +12,7 @@ const OPENED = ["view", "question", "worker", "drawer", "file"] as const;
 const without = (params: Params, ...keys: readonly string[]): Params => Object.fromEntries(Object.entries(params).filter(([k]) => !keys.includes(k)));
 
 /** What the desk shows in the chat's place; the full desk only `state` and `settings`, the rest being beside it. */
-export const DESK_VIEWS = ["needs", "board", "workers", "queue", "state", "settings"] as const;
+export const DESK_VIEWS = ["needs", "board", "workers", "queue", "state", "settings", "activity"] as const;
 export type DeskViewId = (typeof DESK_VIEWS)[number];
 
 export interface DeskAddress {
@@ -35,6 +35,8 @@ export interface DeskAddress {
   /** Shows a view, at `question` if named; in place of an open one, so that one Back is the chat. */
   openView(view: DeskViewId, question?: string): void;
   closeView(): void;
+  /** Shows the open worker's steps and recent actions over its session, where there is no column (#3524). */
+  openActivity(): void;
   /** The file of the state area that is open in the view `state` (#3160). */
   file: string | undefined;
   openFile(path: string): void;
@@ -69,6 +71,7 @@ export function useDeskAddress(): DeskAddress {
       [go],
     ),
     closeView: useCallback(() => leave("view"), [leave]),
+    openActivity: useCallback(() => go("push", { ...now.current, view: "activity" }), [go]),
     file: one("file"),
     openFile: useCallback((path) => go(now.current.file ? "replace" : "push", { ...now.current, file: path }), [go]),
     closeFile: useCallback(() => leave("file"), [leave]),

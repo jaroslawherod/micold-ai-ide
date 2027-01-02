@@ -15,7 +15,7 @@ beforeEach(() => {
 it("numbers the queued tasks, marks them, and says when there is none", async () => {
   const { mock, ids } = await withCoordinators("alpha");
   const id = ids.alpha!;
-  await openDesk(mock, { id });
+  await openDesk(mock, { id, view: "queue" });
   const section = () => within(screen.getByTestId("desk-queue"));
   expect(section().getByTestId("desk-queue-empty")).toHaveTextContent(en["desk.queue.empty"]);
   await push(
@@ -34,7 +34,7 @@ it("numbers the queued tasks, marks them, and says when there is none", async ()
 
 it("cuts a long title and gives its full text", async () => {
   const { mock, ids } = await withCoordinators("alpha");
-  await openDesk(mock, { id: ids.alpha! });
+  await openDesk(mock, { id: ids.alpha!, view: "queue" });
   const title = "A very long task title ".repeat(12).trim();
   await push(mock, { type: "task", value: taskRow(ids.alpha!, "t1", { title }) });
   expect(within(screen.getByTestId("desk-queue")).getByText(title).props.numberOfLines).toBe(1);

@@ -809,7 +809,13 @@ export function createMockApi(): { api: Api; control: MockControl } {
     return { input, found, without: { ...input, queue: input.queue.filter((q) => q.id !== entry) } };
   };
   /** A message the agent received, and its answer. */
-  const echoed = (id: SessionId, text: string) => [addEntry(id, "user", "text", text), addEntry(id, "assistant", "text", `Echo: ${text}`)];
+  /** A user's message, naming the pictures sent with it (#3520). */
+  const addSent = (id: SessionId, text: string, pictures: readonly { name: string }[] = []) => {
+    const said = addEntry(id, "user", "text", text);
+    if (pictures.length > 0) said.attachments = pictures.map((p) => p.name);
+    return said;
+  };
+  const echoed = (id: SessionId, text: string, pictures?: readonly { name: string }[]) => [addSent(id, text, pictures), addEntry(id, "assistant", "text", `Echo: ${text}`)];
   /** Each session's reported command list and the event `seq` it came from (#2351); absent: none. */
   const commandLists = new Map<SessionId, { seq: number; list: SessionCommand[] }>();
   let commandsSeq = 0;
@@ -1213,7 +1219,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
           setInput(ref.session, { ...input, queue: [...input.queue, { id: 1000 + nextQueued++, text, pictures }] });
           return;
         }
-        const said = addEntry(ref.session, "user", "text", text);
+        const said = addSent(ref.session, text, images ?? []);
         if (/subagent permission/i.test(text)) {
           // "subagent permission" (#2296 FR-007): a subagent's own Bash call asks for permission while
           // its run is folded, so the prompt must show under the folded group line.
@@ -1354,7 +1360,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
       async releaseQueue(ref) {
         const input = inputs.get(ref.session);
         if (!input?.hold) return;
-        const said = input.queue.flatMap((q) => echoed(ref.session, q.text));
+        const said = input.queue.flatMap((q) => echoed(ref.session, q.text, q.pictures));
         setInput(ref.session, { ...input, hold: false, queue: [] });
         tell(ref.session, { type: "entries", entries: said });
       },

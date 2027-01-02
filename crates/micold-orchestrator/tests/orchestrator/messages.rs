@@ -1352,3 +1352,111 @@ mod ws {
         }
     }
 }
+
+fn stored(s: &SqlMessageStore, request: &str, coordinator: &str) -> String {
+    let message = NewMessage {
+        coordinator: coordinator.into(),
+        ..question("w1", request)
+    };
+    match s.insert(message, 1).unwrap() {
+        Insert::New(m) => m.id,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// How many message rows one listing of `c1` reads.
+fn read_by_a_listing(s: &SqlMessageStore) -> u64 {
+    let before = s.rows_read();
+    s.list("c1").unwrap();
+    s.rows_read() - before
+}
+
+#[test]
+fn a_listing_reads_only_what_changed_not_the_history() {
+    for (dialect, handle, _keep) in dialect_handles() {
+        // A PostgreSQL transaction older than everything below stays open throughout.
+        let unrelated = (dialect == "postgres").then(|| {
+            handle
+                .block_on(async {
+                    let mut tx = handle.pool().begin().await?;
+                    sqlx::query("SELECT pg_current_xact_id()::text")
+                        .execute(&mut *tx)
+                        .await?;
+                    Ok::<_, sqlx::Error>(tx)
+                })
+                .unwrap()
+                .unwrap()
+        });
+        let s = store(&handle);
+        let ids: Vec<String> = (0..40)
+            .map(|n| stored(&s, &format!("r{n}"), "c1"))
+            .collect();
+        let acked = StatePatch {
+            acked_at: Some(5),
+            ..Default::default()
+        };
+        s.mark(&ids, &acked).unwrap();
+        assert_eq!(s.list("c1").unwrap().len(), 40, "{dialect}");
+        assert_eq!(read_by_a_listing(&s), 0, "{dialect}: nothing changed");
+
+        // Written beside this store: a new message, a mark, and the message itself.
+        let other = store(&handle);
+        stored(&other, "late", "c1");
+        stored(&other, "elsewhere", "c2");
+        let listed = StatePatch {
+            listed_at: Some(9),
+            ..Default::default()
+        };
+        assert!(other.patch(&ids[3], &listed).unwrap(), "{dialect}");
+        handle
+            .block_on(async {
+                sqlx::query("UPDATE messages SET to_session = 'w2' WHERE id = $1")
+                    .bind(ids[7].clone())
+                    .execute(handle.pool())
+                    .await
+            })
+            .unwrap()
+            .unwrap();
+        assert_eq!(read_by_a_listing(&s), 4, "{dialect}: the changed rows");
+        assert_eq!(
+            s.list("c1").unwrap(),
+            store(&handle).list("c1").unwrap(),
+            "{dialect}: as a store that reads everything has it"
+        );
+        assert_eq!(s.list("c2").unwrap().len(), 1, "{dialect}");
+        if let Some(tx) = unrelated {
+            handle.block_on(tx.commit()).unwrap().unwrap();
+        }
+    }
+}
+
+/// On PostgreSQL a transaction that took its number first can commit last.
+#[test]
+fn a_write_that_commits_after_a_later_one_is_read() {
+    for (dialect, handle, _keep) in dialect_handles() {
+        // SQLite has one writer at a time.
+        if dialect != "postgres" {
+            continue;
+        }
+        let s = store(&handle);
+        let (early, later) = (stored(&s, "a", "c1"), stored(&s, "b", "c1"));
+        s.list("c1").unwrap();
+        let mark = "UPDATE message_state SET acked_at = 7 WHERE message_id = $1";
+        let open = handle
+            .block_on(async {
+                let mut tx = handle.pool().begin().await?;
+                sqlx::query(mark).bind(early).execute(&mut *tx).await?;
+                Ok::<_, sqlx::Error>(tx)
+            })
+            .unwrap()
+            .unwrap();
+        let acked = StatePatch {
+            acked_at: Some(8),
+            ..Default::default()
+        };
+        assert!(s.patch(&later, &acked).unwrap());
+        assert_eq!(s.list("c1").unwrap()[1].1.acked_at, Some(8));
+        handle.block_on(open.commit()).unwrap().unwrap();
+        assert_eq!(s.list("c1").unwrap()[0].1.acked_at, Some(7));
+    }
+}

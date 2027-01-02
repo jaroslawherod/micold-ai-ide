@@ -6048,6 +6048,9 @@ pub struct ContentEntry {
     /// The name Claude Code refused, on a `model_refused` entry (#1737 M2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// The names of the pictures sent with a user message (#3520); empty on every other entry.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<String>,
 }
 
 impl ContentEntry {
@@ -6076,6 +6079,7 @@ impl ContentEntry {
             interrupted: false,
             is_error: false,
             model: None,
+            attachments: Vec::new(),
         }
     }
 }

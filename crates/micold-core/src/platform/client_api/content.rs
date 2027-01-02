@@ -54,7 +54,7 @@ impl Transcriber {
                     parent_tool_use_id: None,
                     ..
                 } if says_interrupted(blocks) => self.stop_asked = true,
-                StructuredEvent::UserSent { text, .. } => {
+                StructuredEvent::UserSent { text, attachments } => {
                     // A stop that was asked stays until the turn's end: a message sent now can be
                     // received in the turn that ends interrupted (#3218).
                     push(
@@ -63,7 +63,10 @@ impl Transcriber {
                         EntryKind::Text,
                         (text.clone(), None),
                         None,
-                    )
+                    );
+                    if let Some(sent) = out.last_mut() {
+                        sent.attachments = attachments.clone();
+                    }
                 }
                 StructuredEvent::User {
                     blocks,
@@ -397,6 +400,19 @@ mod tests {
         let json = serde_json::to_value(&entries[1]).unwrap();
         assert_eq!(json["kind"], "model_refused");
         assert_eq!(json["model"], "gpt-9");
+    }
+
+    #[test]
+    fn a_sent_message_names_its_pictures_and_one_without_names_nothing() {
+        let sent = |seq, attachments: Vec<String>| {
+            let text = "look".into();
+            at(seq, StructuredEvent::UserSent { text, attachments })
+        };
+        let names = vec!["a.png".to_string(), "b.jpg".to_string()];
+        let entries = entries(&[sent(1, names.clone()), sent(2, Vec::new())], false);
+        assert_eq!(entries[0].attachments, names);
+        let bare = serde_json::to_value(&entries[1]).unwrap();
+        assert_eq!(bare.get("attachments"), None);
     }
 
     #[test]
