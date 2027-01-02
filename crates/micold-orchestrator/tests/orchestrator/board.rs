@@ -373,6 +373,17 @@ fn auto_start_picks_in_queue_order_and_starts_nothing_while_off() {
     });
 }
 
+/// #3546: what the client shows once a project takes its own value back.
+#[test]
+fn the_board_carries_the_global_default_of_auto_start() {
+    each(|w| {
+        let global = || w.queue.board(&[]).unwrap().auto_start_default;
+        assert!(!global(), "off by default");
+        w.queue.set_kanban(auto(1));
+        assert!(global());
+    });
+}
+
 #[test]
 fn auto_start_stops_at_the_wait_cap_and_at_a_full_phase() {
     each(|w| {

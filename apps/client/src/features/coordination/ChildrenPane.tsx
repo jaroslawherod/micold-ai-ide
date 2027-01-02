@@ -11,6 +11,7 @@ import { LIST_ROW_MIN_HEIGHT } from "../../ui/AppListRow";
 import { TOUCH_TARGET } from "../../ui/IconAction";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { EmptyState } from "../../ui/EmptyState";
+import { useMayChange } from "../../platform/api/useMayChange";
 import { PR_COLUMN_MIN_WIDTH, TIME_COLUMN_MIN_WIDTH, WORKERS_TABLE_MIN_WIDTH } from "../../theme/layout";
 import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
@@ -37,6 +38,7 @@ function RowMenu({ stacked, worker, title }: { stacked: boolean; worker: ChildRo
 
 export function ChildrenPane({ coordinator, onOpenChild, onOpenQuestion }: ChildrenPaneProps) {
   const t = useT();
+  const mayChange = useMayChange();
   const snapshot = useSnapshot((s) => s.snapshot);
   const [showFinished, setShowFinished] = useState(false);
   const sorted = sortChildren(snapshot?.children ?? [], coordinator);
@@ -134,7 +136,7 @@ export function ChildrenPane({ coordinator, onOpenChild, onOpenQuestion }: Child
         {t("coordinator.page.children")}
       </AppText>
       {sorted.length === 0 && done.total === 0 ? (
-        <EmptyState testID="children-empty" icon="account-group-outline" title={t("child.childrenEmpty")} text={t("child.childrenEmptyHint")} />
+        <EmptyState testID="children-empty" icon="account-group-outline" title={t("child.childrenEmpty")} text={t(mayChange ? "child.childrenEmptyHint" : "child.childrenEmptyHint.viewer")} />
       ) : (
         <AppTable testID="children-list" stackBelow={WORKERS_TABLE_MIN_WIDTH} label={t("coordinator.page.children")} columns={columns} rows={[...live, ...(showFinished ? done.shown : [])].map(row)} />
       )}

@@ -39,6 +39,16 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 describe("RunsView", () => {
+  it("does not ask a viewer to start a session (#3547)", async () => {
+    const mock = createMockApi();
+    const snap = await mock.api.orchestrator.getSnapshot();
+    mock.api.orchestrator.getSnapshot = async () => ({ ...snap, sessions: snap.sessions.filter((s) => s.locationId !== RUNS) });
+    mock.control.setRole("viewer");
+    await open(RUNS, mock);
+    expect(screen.getByTestId("runs-empty")).toHaveTextContent(/Runs show here once a session is started in this worktree\./);
+    expect(screen.getByTestId("runs-empty")).not.toHaveTextContent(/Start a session here/);
+  });
+
   it("shows three sessions in each group for the fixture's worktree, errors marked", async () => {
     await open();
     expect(rows("running")).toHaveLength(3);

@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-// #3049: chips and filled buttons show hover. On the DOM, because hover is react-native-web's and
+// #3049: chips and filled buttons show hover; so do text buttons (#3454). On the DOM, because hover is react-native-web's and
 // Paper's web TouchableRipple puts its own hover fill under the caller's style.
 import { act, createElement, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -15,6 +15,8 @@ type Control = (disabled: boolean) => ReactElement;
 const controls: [string, Control][] = [
   ...(["primary", "tonal", "destructive"] as const).map((emphasis): [string, Control] => [`${emphasis} button`, (disabled) => createElement(AppButton, { label: "Go", emphasis, disabled, onPress: noop, testID: "c" })]),
   ["selected button", (disabled) => createElement(AppButton, { label: "Go", emphasis: "tonal", selected: true, disabled, onPress: noop, testID: "c" })],
+  ["text button", (disabled) => createElement(AppButton, { label: "Go", disabled, onPress: noop, testID: "c" })],
+  ["selected text button", (disabled) => createElement(AppButton, { label: "Go", selected: true, disabled, onPress: noop, testID: "c" })],
   ["chip", (disabled) => createElement(AppChip, { label: "Model", disabled, onPress: noop, testID: "c" })],
   ["open chip", (disabled) => createElement(AppChip, { label: "Model", expanded: true, disabled, onPress: noop, testID: "c" })],
 ];

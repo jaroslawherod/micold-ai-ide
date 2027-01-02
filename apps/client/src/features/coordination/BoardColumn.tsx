@@ -66,7 +66,7 @@ export function BoardColumn({ title, label, count, limit, paused, released = 0, 
         ) : null}
       </View>
       {foldable && count > 0 ? <FoldToggle open={open} label={t(open ? "board.hide" : "board.show", { phase: title })} onToggle={() => setOpen(!open)} /> : null}
-      {count + paused + released + onHold === 0 ? <AppText role="caption" tone="muted">{t("board.columnEmpty")}</AppText> : open ? children : null}
+      {count + paused + released + onHold === 0 && React.Children.count(children) === 0 ? <AppText role="caption" tone="muted">{t("board.columnEmpty")}</AppText> : open ? children : null}
     </View>
   );
 }

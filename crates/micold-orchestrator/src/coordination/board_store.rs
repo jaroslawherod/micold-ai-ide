@@ -178,6 +178,8 @@ pub struct Loaded {
     pub plans: BTreeMap<String, PlanInfo>,
     /// The projects with a limit or rule of their own.
     pub overrides: BTreeMap<String, KanbanOverride>,
+    /// The global default of `auto_start`, apart from any project's own value.
+    pub auto_start_default: bool,
     pub(crate) facts: BTreeMap<String, Facts>,
     /// The values of each coordinator, auto fix (#3072) among them.
     pub settings: BTreeMap<String, CoordinatorSettings>,
@@ -1505,7 +1507,9 @@ impl SqlQueueStore {
             true => over_in(&mut *read, &self.tenant()).await?,
             false => BTreeMap::new(),
         };
+        let defaults = self.kanban();
         let mut loaded = Loaded {
+            auto_start_default: defaults.limits.auto_start,
             step_reports,
             prs_over,
             unstopped,
@@ -1520,7 +1524,7 @@ impl SqlQueueStore {
             board: Board {
                 items,
                 limits,
-                global_cap: self.kanban().global_cap,
+                global_cap: defaults.global_cap,
                 rooms,
             },
             tasks,

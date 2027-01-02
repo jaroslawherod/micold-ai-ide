@@ -2,7 +2,7 @@
 // keyboard, with touch and as a viewer, against the fake backend. The last case is the same question against
 // a real orchestrator and daemon.
 import { expect, test, type Page } from "@playwright/test";
-import { boardTask, createCoordinator, dialRealOrchestrator, openDeskPart, provisionMock, pushChange, signInToDesk, withCoordinatorSettings } from "./helpers";
+import { boardTask, createCoordinator, dialRealOrchestrator, enterTaskAction, openDeskPart, provisionMock, pushChange, signInToDesk, taskAction, withCoordinatorSettings } from "./helpers";
 
 const WIDE = { width: 1280, height: 900 };
 const PHONE = { width: 360, height: 800 };
@@ -31,7 +31,7 @@ const goAheadQuestion = {
 
 const taskSwitch = (page: Page) => page.getByRole("switch", { name: /^Fix automatically: task a\./ });
 /** The task's switch is in the dialog of its card's Settings button. */
-const openTaskSettings = (page: Page) => page.getByRole("button", { name: "Settings: task a", exact: true }).click();
+const openTaskSettings = async (page: Page) => (await taskAction(page, "a", "settings")).click();
 
 async function desk(page: Page, size = WIDE) {
   await page.setViewportSize(size);
@@ -72,8 +72,7 @@ test("a task's own value is set in its settings, and back again, with the keyboa
   await desk(page);
   await pushChange(page, boardTask("a", "ci", 0));
   await openDeskPart(page, "kanban");
-  await page.getByRole("button", { name: "Settings: task a", exact: true }).focus();
-  await page.keyboard.press("Enter");
+  await enterTaskAction(page, "a", "settings");
   const own = taskSwitch(page);
   await own.focus();
   await page.keyboard.press("Space");
@@ -132,13 +131,14 @@ test.describe("on a touch phone", () => {
   });
 
   // The Board is two presses from the chat (menu, Board). On a phone it shows one column, TODO first, so a
-  // task in a later phase takes one press for its column, then one for its settings (#3247).
+  // task in a later phase takes one press for its column, then two for its settings (#3247, #3519).
   test("a task's own value is set on a phone", async ({ page }) => {
     await desk(page, PHONE);
     await pushChange(page, boardTask("a", "ci", 0));
     await page.getByTestId("desk-menu").tap();
     await page.getByTestId("desk-open-board").tap();
     await page.locator('[data-testid$="-show-ci"]').tap();
+    await page.getByTestId("task-menu-a").tap();
     await page.getByTestId("task-settings-a").tap();
     await taskSwitch(page).tap();
     await expect(taskSwitch(page)).not.toBeChecked();

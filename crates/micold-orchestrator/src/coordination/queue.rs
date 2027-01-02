@@ -1630,6 +1630,7 @@ impl crate::coordination::service::CoordinationService {
                     global_cap: loaded.board.global_cap,
                     require_approval: !loaded.approval_off().contains(&row.identity),
                     require_approval_set: chosen.contains(&row.identity),
+                    auto_start_default: loaded.auto_start_default,
                     overridden_by: overridden_by(&row.identity, &live, &loaded),
                     project: row.identity,
                 }

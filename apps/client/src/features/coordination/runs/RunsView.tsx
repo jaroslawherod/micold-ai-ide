@@ -9,7 +9,7 @@ import { AppText } from "../../../ui/AppText";
 import { EmptyState } from "../../../ui/EmptyState";
 import { BACK_ICON, IconAction } from "../../../ui/IconAction";
 import { RunRow } from "./RunRow";
-import { useChangingState } from "../../../platform/api/useMayChange";
+import { useChangingState, useMayChange } from "../../../platform/api/useMayChange";
 import { WhenMayChange } from "../../../ui/WhenMayChange";
 import { useT } from "../../../i18n/IntlProvider";
 import { spacing } from "../../../theme/tokens.generated";
@@ -45,6 +45,7 @@ function Group({ id, label, empty, runs, onOpen }: { id: string; label: string; 
 
 export function RunsView({ project, location, onBack, onOpenSession }: RunsViewProps) {
   const t = useT();
+  const mayChange = useMayChange();
   const snapshot = useSnapshot((s) => s.snapshot);
   const [creating, setCreating] = useChangingState(false);
   const runs = snapshot ? worktreeRuns(snapshot, location.id) : { running: [], notRunning: [], parallelCount: 0 };
@@ -64,7 +65,7 @@ export function RunsView({ project, location, onBack, onOpenSession }: RunsViewP
         {t("runs.scope")}
       </AppText>
       {none ? (
-        <EmptyState testID="runs-empty" icon="play-circle-outline" title={t("runs.empty")} text={t("runs.emptyHint")}>
+        <EmptyState testID="runs-empty" icon="play-circle-outline" title={t("runs.empty")} text={t(mayChange ? "runs.emptyHint" : "runs.emptyHint.viewer")}>
           <WhenMayChange>
             <AppButton testID="runs-new-session" emphasis="tonal" icon="plus" onPress={() => setCreating(true)} label={t("runs.newSession")} />
           </WhenMayChange>
