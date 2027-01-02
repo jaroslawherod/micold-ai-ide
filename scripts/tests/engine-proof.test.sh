@@ -49,6 +49,19 @@ check "the runc profile lists its settings" test -n "$settings"
 for s in $settings; do
   if [ "$("$SCRIPT" --without "$s" --render)" != "$full" ]; then pass "--without $s changes the pod"; else fail "--without $s changes the pod"; fi
 done
+for p in gvisor-podman-hostnet gvisor-docker; do
+  base="$("$SCRIPT" --profile "$p" --render)"
+  # The settings of gvisor-podman-hostnet are gvisor-podman's.
+  from="$p"
+  [ "$p" = gvisor-podman-hostnet ] && from=gvisor-podman
+  settings="$(sed -n 's/^SETTINGS="\([^"]*\)".*/\1/p' "$dir/profiles/$from.sh")"
+  check "the $p profile lists its settings" test -n "$settings"
+  for s in $settings; do
+    if [ "$("$SCRIPT" --profile "$p" --without "$s" --render)" != "$base" ]; then
+      pass "$p --without $s changes the pod"
+    else fail "$p --without $s changes the pod"; fi
+  done
+done
 "$SCRIPT" --without nonsense --render >/dev/null 2>&1
 check "an unknown setting is a usage error" test $? = 2
 "$SCRIPT" --profile nonsense --render >/dev/null 2>&1
@@ -70,7 +83,7 @@ cat >"$work/bin/kubectl" <<'STANDIN'
 args="$*"
 [ -n "${FAIL:-}" ] && [[ "$args" == *"$FAIL"* ]] && exit 1
 case "$args" in
-  *"apply -f -"*) cat >/dev/null ;;
+  *"apply "*"-f -"*) cat >/dev/null ;;
   *uid_map*) echo "${UID_MAP:-0 131072 65536}" ;;
 esac
 exit 0
@@ -91,5 +104,15 @@ expect "a failed Testcontainers goal fails" 1 "FAIL=goals.sh testcontainers"
 expect "a failed build goal fails" 1 "FAIL=goals.sh build"
 expect "a cluster that does not come up fails" 1 "FAIL=goals.sh kind"
 expect "a pod in the node's user namespace fails" 2 "UID_MAP=0 0 4294967295"
+
+level() { # <name> <status> <env...>
+  local name="$1" want="$2" got=0
+  shift 2
+  env PATH="$work/bin:$PATH" "$@" "$SCRIPT" --pod-security baseline >"$work/out" 2>&1 || got=$?
+  if [ "$got" = "$want" ]; then pass "$name"; else fail "$name" "exit $got, not $want: $(tail -n 5 "$work/out")"; fi
+}
+level "a Pod Security level that admits the pod exits 0" 0 FAIL=
+level "a Pod Security level that refuses the pod exits 1" 1 "FAIL=apply --dry-run=server"
+level "a namespace that takes no level is a prerequisite" 2 "FAIL=label namespace"
 
 [ "$failures" = 0 ] || exit 1

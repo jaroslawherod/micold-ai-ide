@@ -14,4 +14,4 @@ ENGINE_CONF=/opt/proof/gvisor.conf
 BUILD_ARGS=""
 INNER_SYS=0
 CAPS="SETUID, SETGID, DAC_OVERRIDE"  # a setuid helper opens another user's uid_map
-SETTINGS="privilege-escalation capabilities seccomp dac-override setuid-helpers"
+SETTINGS="privilege-escalation capabilities seccomp dac-override setuid-helpers net-tun fuse allow-suid net-raw packet-socket-write"

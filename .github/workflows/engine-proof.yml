@@ -2,13 +2,14 @@
 # handlers docs/development/worker-container-engine.md names, and scripts/engine-proof on it. One job;
 # its legs run one after another.
 #   gh workflow run engine-proof.yml [-f legs="runc gvisor-podman"]
+# A leg is profile, profile:setting-removed or profile@pod-security-level.
 name: Engine proof
 
 on:
   workflow_dispatch:
     inputs:
       legs:
-        description: "Legs to run (profile, or profile:setting-removed); empty runs all"
+        description: "Legs to run (profile, profile:setting-removed or profile@level); empty runs all"
         required: false
         default: ""
 
@@ -27,7 +28,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the node
         run: |
-          sudo modprobe -a overlay br_netfilter nf_tables ip_tables ip6_tables iptable_nat ip6table_nat tun fuse
+          # No module is loaded by hand: those that can be unloaded are, so the run shows whether
+          # a node needs a step for them. The three listings say what was there and what came back.
+          modules="overlay br_netfilter nf_tables ip_tables ip6_tables iptable_nat ip6table_nat tun fuse"
+          echo "MODULES=$modules" >>"$GITHUB_ENV"
+          for m in $modules; do sudo modprobe -r "$m" 2>/dev/null || echo "module $m: cannot be unloaded"; done
+          for m in $modules; do
+            [ -d "/sys/module/$m" ] && echo "module $m: present before k3s" || echo "module $m: absent before k3s"
+          done
+          sysctl fs.inotify.max_user_watches fs.inotify.max_user_instances
           sudo sysctl -w fs.inotify.max_user_watches=524288 fs.inotify.max_user_instances=512
           # Ubuntu refuses user namespaces to an unconfined unprivileged process otherwise.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -83,22 +92,39 @@ jobs:
             handler engine-nocgroup both false
             handler engine-notun notun true
             handler engine-nofuse nofuse true
-            cat <<TOML
+            gvisor() { # <handler> <spec>
+              cat <<TOML
 
-          [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runsc]
+          [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.$1]
             runtime_type = "io.containerd.runsc.v1"
-            base_runtime_spec = "/etc/containerd/both.json"
-            [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runsc.options]
+            base_runtime_spec = "/etc/containerd/$2.json"
+            [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.$1.options]
               TypeUrl = "io.containerd.runsc.v1.options"
-              ConfigPath = "/etc/containerd/runsc.toml"
+              ConfigPath = "/etc/containerd/$1.toml"
           TOML
+            }
+            gvisor runsc both
+            gvisor runsc-notun notun
+            gvisor runsc-nofuse nofuse
+            for f in allow-suid net-raw packet-socket-write; do gvisor "runsc-no-$f" both; done
           } | sudo tee /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.tmpl >/dev/null
-          printf '[runsc_config]\n  allow-suid = "true"\n  net-raw = "true"\n  allow-packet-socket-write = "true"\n' |
-            sudo tee /etc/containerd/runsc.toml >/dev/null
+          runsc_toml() { # <handler> <flag left out>
+            printf '[runsc_config]\n'
+            for f in allow-suid net-raw allow-packet-socket-write; do
+              [ "$f" = "$2" ] || printf '  %s = "true"\n' "$f"
+            done
+          }
+          for h in runsc runsc-notun runsc-nofuse; do runsc_toml | sudo tee "/etc/containerd/$h.toml" >/dev/null; done
+          for f in allow-suid net-raw packet-socket-write; do
+            runsc_toml "" "$([ "$f" = packet-socket-write ] && echo allow-packet-socket-write || echo "$f")" |
+              sudo tee "/etc/containerd/runsc-no-$f.toml" >/dev/null
+          done
           sudo systemctl restart k3s
           until kubectl get node -o name 2>/dev/null | grep -q .; do sleep 2; done
           kubectl wait --for=condition=Ready node --all --timeout=180s
-          for c in engine:engine engine-nocgroup:engine-nocgroup engine-notun:engine-notun engine-nofuse:engine-nofuse gvisor:runsc; do
+          for c in engine:engine engine-nocgroup:engine-nocgroup engine-notun:engine-notun engine-nofuse:engine-nofuse gvisor:runsc gvisor-notun:runsc-notun gvisor-nofuse:runsc-nofuse \
+            gvisor-no-allow-suid:runsc-no-allow-suid gvisor-no-net-raw:runsc-no-net-raw \
+            gvisor-no-packet-socket-write:runsc-no-packet-socket-write; do
             printf 'apiVersion: node.k8s.io/v1\nkind: RuntimeClass\nmetadata: {name: %s}\nhandler: %s\n' "${c%:*}" "${c#*:}" |
               kubectl apply -f -
           done
@@ -116,30 +142,38 @@ jobs:
           if [ -z "$LEGS" ]; then
             LEGS="runc"
             for s in $(sed -n 's/^SETTINGS="\(.*\)"$/\1/p' scripts/engine-proof/profiles/runc.sh); do LEGS="$LEGS runc:$s"; done
-            LEGS="$LEGS runc:node-userns gvisor-podman gvisor-podman:privilege-escalation gvisor-podman:capabilities gvisor-podman-hostnet gvisor-docker"
+            LEGS="$LEGS runc:node-userns runc:node-inotify gvisor-podman gvisor-podman-hostnet"
+            for s in $(sed -n 's/^SETTINGS="\(.*\)"$/\1/p' scripts/engine-proof/profiles/gvisor-podman.sh); do
+              LEGS="$LEGS gvisor-podman-hostnet:$s"
+            done
+            LEGS="$LEGS gvisor-docker gvisor-docker:read-only-root"
+            for p in runc gvisor-podman-hostnet; do LEGS="$LEGS $p@baseline $p@restricted"; done
           fi
           set -o pipefail
           : >/tmp/results
           baseline=0
           for leg in $LEGS; do
-            profile="${leg%%:*}"
-            without=""
-            [ "$leg" = "$profile" ] || without="${leg#*:}"
+            profile="${leg%%[:@]*}"
             args=(--profile "$profile")
-            [ -z "$without" ] || args+=(--without "$without")
-            # Not a setting of the pod: the node's own restriction, set back after the leg.
-            if [ "$without" = node-userns ]; then
-              args=(--profile "$profile")
-              sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
-            fi
+            case "$leg" in
+              # Not settings of the pod: the node's own, set back after the leg.
+              *:node-userns) sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1 ;;
+              *:node-inotify) sudo sysctl -w fs.inotify.max_user_watches=8192 fs.inotify.max_user_instances=128 ;;
+              *:*) args+=(--without "${leg#*:}") ;;
+              *@*) args+=(--pod-security "${leg#*@}") ;;
+            esac
             echo "::group::$leg"
             rc=0
             scripts/engine-proof/engine-proof.sh "${args[@]}" 2>&1 | tee /tmp/leg.log || rc=$?
             echo "::endgroup::"
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 >/dev/null
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 \
+              fs.inotify.max_user_watches=524288 fs.inotify.max_user_instances=512 >/dev/null
             echo "$leg (exit $rc): $(grep '^== RESULT' /tmp/leg.log | tail -n 1)" | tee -a /tmp/results
             [ "$leg" != runc ] || baseline=$rc
           done
           cat /tmp/results
+          for m in $MODULES; do
+            [ -d "/sys/module/$m" ] && echo "module $m: present after the legs" || echo "module $m: absent after the legs"
+          done
           # A removal or another runtime that does not work is a finding; runc itself has to work.
           exit "$baseline"

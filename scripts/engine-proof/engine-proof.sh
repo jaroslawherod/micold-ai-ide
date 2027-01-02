@@ -8,6 +8,8 @@
 #   engine-proof.sh --without SETTING  one setting removed
 #   engine-proof.sh --goals "..."      only these of the profile's goals
 #   engine-proof.sh --render           print the pod and stop
+#   engine-proof.sh --pod-security L   only ask the API server whether a namespace that enforces the
+#                                      Pod Security level L admits the pod; exit 1 when it refuses
 #
 # ENGINE_IMAGE names the experiment image (Dockerfile beside this script, target podman or docker).
 # ENGINE_PROOF_KEEP=1 keeps the namespace. Exit: 0 every goal, 1 a goal failed, 2 usage or a
@@ -21,6 +23,7 @@ profile=runc
 without=""
 goals=""
 render_only=0
+pod_security=""
 
 usage() {
   sed -n '2,/^$/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}" >&2
@@ -33,6 +36,7 @@ while [ $# -gt 0 ]; do
     --without) without="${2:?}"; shift ;;
     --goals) goals="${2:?}"; shift ;;
     --render) render_only=1 ;;
+    --pod-security) pod_security="${2:?}"; shift ;;
     *) usage ;;
   esac
   shift
@@ -54,8 +58,10 @@ case "$without" in
   seccomp) SECCOMP=RuntimeDefault ;;
   apparmor) APPARMOR=RuntimeDefault ;;
   writable-cgroups) RUNTIME_CLASS=engine-nocgroup ;;
-  net-tun) RUNTIME_CLASS=engine-notun ;;
-  fuse) RUNTIME_CLASS=engine-nofuse ;;
+  net-tun) RUNTIME_CLASS=$RUNTIME_CLASS-notun ;;
+  fuse) RUNTIME_CLASS=$RUNTIME_CLASS-nofuse ;;
+  allow-suid | net-raw | packet-socket-write) RUNTIME_CLASS=$RUNTIME_CLASS-no-$without ;;
+  read-only-root) ROOTFS_READONLY=true ;;
   sys-bind) ENGINE_CONF=/dev/null ;;
   inner-sys) INNER_SYS=0 ;;
   dac-override) CAPS="SETUID, SETGID" ;;
@@ -195,6 +201,16 @@ report() {
 command -v kubectl >/dev/null || { echo "engine-proof: kubectl is not on the PATH" >&2; exit 2; }
 kubectl version >/dev/null 2>&1 || { echo "engine-proof: no cluster answers the current context" >&2; exit 2; }
 trap cleanup EXIT
+
+if [ -n "$pod_security" ]; then
+  note "profile=$profile pod-security=$pod_security"
+  cleanup
+  kubectl create namespace "$namespace" >/dev/null || finish 2 "no namespace"
+  kubectl label namespace "$namespace" "pod-security.kubernetes.io/enforce=$pod_security" >/dev/null ||
+    finish 2 "the namespace did not take the level"
+  render | k apply --dry-run=server -f - 2>&1 && finish 0 "$pod_security admits the pod"
+  finish 1 "$pod_security refuses the pod"
+fi
 
 note "profile=$profile without=${without:-nothing} goals=$goals"
 start_pod

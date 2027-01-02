@@ -10,4 +10,4 @@ STORAGE=""
 ENGINE_CONF=""
 BUILD_ARGS=""
 DOCKER_TMPFS=6Gi           # overlay needs a tmpfs under it in gVisor
-SETTINGS=""
+SETTINGS="read-only-root"   # this profile runs with a writable one
