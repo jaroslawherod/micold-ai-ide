@@ -645,6 +645,7 @@ has "$tmp/after" "tier=app" && pass "a run after a killed holder proceeds" || fa
 # #2838: fixed daemons are gone. The coordinator's local memory stays 8Gi; MICOLD_LOCAL_DAEMONS is refused for `up` whatever its
 # value, before any change; `down` and `reset` do not read it.
 grep -q 'coordinator: {cpu: {requests: 500m, limits: 500m}, memory: {requests: 8Gi, limits: 8Gi}}' "$ROOT/deploy/environments/local/micold.yaml" && pass "local coordinator memory is 8Gi" || fail "local coordinator memory is not 8Gi"
+grep -q 'worker: {cpu: {requests: "1", limits: "4"}, memory: {requests: 2Gi, limits: 2Gi}}' "$ROOT/deploy/environments/local/micold.yaml" && pass "local worker requests 1 CPU and may use 4" || fail "local worker does not request 1 CPU with a limit of 4"
 grep -qx '    maxInstances: 8' "$ROOT/deploy/environments/local/micold.yaml" && pass "local stack has 8 places" || fail "local stack does not have 8 places"
 grep -qE '^  (count|mode|storage|enroll):' "$ROOT/deploy/environments/local/micold.yaml" && fail "the overlay names a fixed-daemon value" || pass "the overlay runs no fixed daemon"
 for v in 0 1 3 9 02 -1 two 1.5; do
