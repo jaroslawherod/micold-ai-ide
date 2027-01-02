@@ -14,7 +14,7 @@ use micold_core::fleet::registry::Forgotten;
 use micold_core::fleet::store::UnitStore;
 use micold_core::platform::client_api::attach::prompt_image;
 use micold_core::platform::client_api::commands::CommandTracker;
-use micold_core::platform::client_api::content::{self, Transcriber};
+use micold_core::platform::client_api::content::{self, Transcriber, TranscriptWindow};
 use micold_core::platform::client_api::messages::{
     AgentRow, ChangeKind, ClientPermissionMode, ContentEntry, Daemon, DaemonDetail, DaemonStatus,
     ErrorCode, InterruptedTask, Location, LocationStatus, NewSessionKind, PendingConfirmation,
@@ -163,15 +163,6 @@ pub(crate) fn unsupported() -> ApiError {
 
 /// The answer to `open_terminal`: the `terminal_opened` body, and the stream it opened.
 pub type OpenedTerminal = (ServerBody, TerminalHandle);
-
-/// Which entries `open_transcript` asks for (#3522): see `content::window`.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct TranscriptWindow {
-    /// Only the newest main-agent entries; all when absent.
-    pub tail: Option<u32>,
-    /// With `tail`, also every entry from this `seq` on.
-    pub from: Option<u64>,
-}
 
 /// The answer to `open_transcript` and the handle that keeps its relay running.
 pub type OpenedTranscript = (ServerBody, TranscriptHandle);

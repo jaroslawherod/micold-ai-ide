@@ -19,6 +19,7 @@ use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use micold_core::platform::area_files::{AreaFilesAnswer, AreaFilesAsk};
 use micold_core::platform::client_api::classify::{classify, Access, KINDS};
+use micold_core::platform::client_api::content::TranscriptWindow;
 use micold_core::platform::client_api::log::Since;
 use micold_core::platform::client_api::messages::{
     Change, ClientRequest, ErrorCode, ProposalAnswer, RequestBody, ServerBody, ServerMessage,
@@ -41,7 +42,7 @@ use super::feed::{Feed, Subscribed, Subscription, BACKLOG, POLL};
 use crate::access::authz;
 use crate::access::enroll_api;
 use crate::access::user_ops::wire_role;
-use crate::fleet::directory::{ApiError, CreateOptions, LinkDirectory, TranscriptWindow};
+use crate::fleet::directory::{ApiError, CreateOptions, LinkDirectory};
 use crate::fleet::provisioned_store::{MadeFor, ProvisionedRow};
 use crate::platform::approval_consent::ApprovalConsent;
 use crate::platform::runtime::Services;

@@ -336,6 +336,15 @@ fn block(block: &ContentBlock, raw: bool) -> Option<(EntryKind, (String, Option<
     }
 }
 
+/// Which entries `open_transcript` asks for (#3522): see [`window`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TranscriptWindow {
+    /// Only the newest main-agent entries; all when absent.
+    pub tail: Option<u32>,
+    /// With `tail`, also every entry from this `seq` on.
+    pub from: Option<u64>,
+}
+
 /// The newest `tail` main-agent entries of `entries`, and everything from `from` on, with what
 /// was left out (#3522). `tail` absent: all of them. The cut moves back so that no subagent entry
 /// is kept without the call that started it, and no tool result without its call.
