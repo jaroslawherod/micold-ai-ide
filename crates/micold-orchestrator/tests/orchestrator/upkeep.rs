@@ -937,6 +937,10 @@ async fn the_daemons_of_a_coordinator_stay_while_it_exists() {
     .await;
     let away = "ALTER TABLE coordinator_runtime RENAME TO away";
     run_sql(&dir, away).await;
+    // A rename moves no count, so rows read since the last write would still answer (#3513).
+    let moved = "UPDATE table_versions SET version = version + 1 \
+                 WHERE table_name = 'coordinator_runtime'";
+    run_sql(&dir, moved).await;
     rig.later(SETTLE_SECS);
     let all = ["edge", "mine", "prov-c", "prov-w"];
     rig.stays_listed(&all).await;
