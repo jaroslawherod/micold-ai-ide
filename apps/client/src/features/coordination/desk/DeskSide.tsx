@@ -10,7 +10,7 @@ import { DESK_SIDE_MAX_WIDTH, DESK_SIDE_MIN_WIDTH, DESK_SIDE_WIDTH } from "../..
 import { spacing } from "../../../theme/tokens.generated";
 import { ResizeHandle } from "../../platform/shell/ResizeHandle";
 
-export function DeskSide({ maxWidth, children }: { maxWidth: number; children: ReactNode }) {
+export function DeskSide({ maxWidth, label, children }: { maxWidth: number; label: string; children: ReactNode }) {
   const t = useT();
   const { colors } = useTheme();
   const width = usePreferences((s) => s.sideWidth);
@@ -39,7 +39,7 @@ export function DeskSide({ maxWidth, children }: { maxWidth: number; children: R
         }}
         onReset={() => choose(DESK_SIDE_WIDTH)}
       />
-      <ScrollView testID="desk-side" role="region" accessibilityLabel={t("desk.side")} tabIndex={0} contentContainerStyle={{ gap: spacing.lg, padding: spacing.md }}>
+      <ScrollView testID="desk-side" role="region" accessibilityLabel={label} tabIndex={0} contentContainerStyle={{ gap: spacing.lg, padding: spacing.md }}>
         {children}
       </ScrollView>
     </View>

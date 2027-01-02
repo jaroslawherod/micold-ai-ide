@@ -32,7 +32,7 @@ it("showing the column closes the view it takes over from, so hiding it again is
   preferences.setState({ sideHidden: true });
   await desk();
   await press("desk-menu");
-  await press("desk-open-queue");
+  await press("desk-open-needs");
   expect(view()).toBeTruthy();
   await press("desk-side-toggle");
   await press("desk-side-toggle");
@@ -41,7 +41,7 @@ it("showing the column closes the view it takes over from, so hiding it again is
 });
 
 it("a tab leaves a view that the address names and the column shows instead", async () => {
-  await desk({ view: "queue" });
+  await desk({ view: "needs" });
   expect(view()).toBeNull();
   await press("coordinator-tab-chat");
   await press("desk-side-toggle");
@@ -50,10 +50,10 @@ it("a tab leaves a view that the address names and the column shows instead", as
 
 it("showing the column drops a view under an open worker, and keeps the worker", async () => {
   preferences.setState({ sideHidden: true });
-  const { mock, id } = await desk({ view: "queue" });
+  const { mock, id } = await desk({ view: "needs" });
   await push(mock, { type: "child", value: childRow(id, "u1") });
   // A worker opened over the view, so there is an entry behind it, as after a reload's Back and Forward.
-  await act(async () => routerCalls.push({ pathname: "/coordinator", params: { id, view: "queue", worker: "u1" } }));
+  await act(async () => routerCalls.push({ pathname: "/coordinator", params: { id, view: "needs", worker: "u1" } }));
   expect(screen.getByTestId("child-transcript")).toBeTruthy();
   await press("desk-side-toggle");
   expect(screen.getByTestId("child-transcript")).toBeTruthy();

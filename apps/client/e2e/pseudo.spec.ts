@@ -195,12 +195,12 @@ test("the pseudo-locale transforms the composer, the terminal frame and the Chan
   await page.getByTestId("composer-input").focus();
   await expect(page.getByTestId("composer-hint")).toBeVisible();
   await expect(page.getByTestId("composer-hint")).not.toHaveText(/^Enter to send/);
-  await expect(page.getByTestId("effort-chip")).not.toContainText("Effort");
-  await expect(page.getByTestId("composer-attach")).not.toHaveText("Attach");
-  // #2344 FR-010: the model chip's label is localised like the effort chip's.
-  await expect(page.getByTestId("model-chip")).toBeVisible();
-  await expect(page.getByTestId("model-chip")).not.toContainText("Default");
-  await page.getByTestId("effort-chip").click();
+  await expect(page.getByTestId("composer-attach")).not.toHaveAccessibleName("Attach pictures");
+  // #2344 FR-010: the indicator's words are localised.
+  await expect(page.getByTestId("composer-menu")).toBeVisible();
+  await expect(page.getByTestId("composer-menu")).not.toContainText("Default");
+  await page.getByTestId("composer-menu").click();
+  await page.getByTestId("composer-menu-effort").click();
   const items = await page.getByRole("menuitem").allTextContents();
   expect(items.length).toBeGreaterThan(0);
   expect(items.filter((t) => /^(Default|Low|Medium|High|Extra high|Max)$/.test(t))).toEqual([]);

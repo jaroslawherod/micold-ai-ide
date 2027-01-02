@@ -683,6 +683,23 @@ grep -q "webPort=$web" "$tmp/fresh" && pass "a web port other than 8731 is passe
 run_stack "$tmp/defports" MICOLD_LOCAL_API_PORT=8730 MICOLD_LOCAL_WEB_PORT=8731 MICOLD_LOCAL_DATA_DIR="$tmp/dp-data" STUB_CLUSTERS=micold-local STUB_MOUNTS="/var/micold-local=$tmp/dp-data" 
 all "the default web port passes no webPort" 'grep -q "^helmfile .*tier=app" "$tmp/defports"' '! grep -q "webPort" "$tmp/defports"'
 
+# #3530: an HTTPS address in front of the web client. Unset, nothing of it appears; anything but an https origin is refused.
+public=https://myhost.example.net
+run_stack "$tmp/public" MICOLD_LOCAL_PUBLIC_URL="$public/" MICOLD_LOCAL_DATA_DIR="$tmp/pub-data"
+all "the public URL builds a same-origin client, reaches the helmfile and is in the sign-in link" \
+  'has "$tmp/public" "EXPO_PUBLIC_ORCHESTRATOR_URL=same-origin "' \
+  'grep -q -- "--state-values-set publicOrigin=$public\( \|$\)" < <(grep "^helmfile .*tier=app" "$tmp/public")' \
+  'has "$tmp/public.out" "web client    $public/?link=stub-link-token"'
+all "without it no build, release value or link mentions it" '! has "$tmp/fresh" same-origin' '! has "$tmp/fresh" publicOrigin' \
+  'has "$tmp/fresh.out" "web client    http://127.0.0.1:$web/?link=stub-link-token"'
+n=0
+for bad in http://myhost.example.net https://myhost.example.net/app 'https://*.example.net' '*' https:// https://a.example,https://b.example; do
+  n=$((n + 1))
+  run_fg "$tmp/badurl$n" MICOLD_LOCAL_PUBLIC_URL="$bad" MICOLD_LOCAL_DATA_DIR="$tmp/bad-data" && rc=0 || rc=$?
+  all "the public URL '$bad' is refused before anything runs" '[ "$rc" = 2 ]' 'has "$tmp/badurl$n.out" "MICOLD_LOCAL_PUBLIC_URL"' \
+    '! has "$tmp/badurl$n" "kind "' '[ ! -e "$tmp/bad-data" ]'
+done
+
 # A missing tool: named, nothing created.
 for t in kind helmfile openssl; do
   if [ -e "$tmp/bin/$t" ]; then mv "$tmp/bin/$t" "$tmp/bin/$t.off"; else rm -f "$base/$t"; fi

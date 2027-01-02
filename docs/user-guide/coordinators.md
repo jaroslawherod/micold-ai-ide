@@ -22,8 +22,12 @@ the daemon already has). Then check it under **Settings › Projects**:
 3. Optionally choose model and effort for the coordinator and for its **Workers**.
 4. Press **Create**.
 
-The desk has **Chat**, **Board** and **Workers**, and beside them **Needs you**, the workers and the
-**Queue**. On a narrow screen these are in the coordinator's **⋮** menu.
+The desk has **Chat**, **Board** and **Workers**, and beside them **Needs you**, which holds only what waits for
+you. All the workers are in **Workers**; the queue is the board's **To do** column and **Queue** in the
+coordinator's **⋮** menu. On a narrow screen **Needs you** is in that menu too.
+
+Open a worker and the side column shows the **Steps** of its task and its **Recent actions** instead. On a narrow
+screen, press **Steps and recent actions** above the worker's session.
 
 ## Tell it what you want
 
@@ -33,6 +37,8 @@ Write in **Chat**, as to a colleague. Say what the result must be, and what is o
 - "Report that the export times out as an issue, then fix it."
 - "Do the database change first; the page comes after it."
 - "Put the export task on hold."
+
+The chat has the same [message box](sessions.md#the-message-box) as a session: model, effort, mode and attachments.
 
 It makes a **task** for each piece of work: a project, a title and a brief. A new task waits in **To do**
 until the coordinator starts it. Each running task has its own **worker**, with its own pod and branch.

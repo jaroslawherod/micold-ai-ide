@@ -1,4 +1,4 @@
-import { onFileDrop, pickFiles } from "../../src/platform/files";
+import { onFileDrop, onFilePaste, pickFiles } from "../../src/platform/files";
 
 const file = (name: string, bytes: number[]) => ({ name, arrayBuffer: async () => new Uint8Array(bytes).buffer });
 
@@ -24,14 +24,14 @@ describe("files", () => {
     expect(Array.from(a.bytes)).toEqual([1, 2]);
   });
 
-  it("pickFiles resolves empty when reading fails", async () => {
+  it("pickFiles marks a file it cannot read, so that it is refused by name (#3520)", async () => {
     const input = stubPicker();
     const picked = pickFiles();
     Object.defineProperty(input, "files", {
       value: [{ name: "x", arrayBuffer: () => Promise.reject(new Error("no")) }],
     });
     input.onchange?.(new Event("change"));
-    expect(await picked).toEqual([]);
+    expect(await picked).toEqual([{ name: "x", bytes: new Uint8Array(), unreadable: true }]);
   });
 
   it("onFileDrop reads dropped files and detaches", async () => {
@@ -58,5 +58,60 @@ describe("files", () => {
 
   it("onFileDrop attaches nothing to a non-DOM node", () => {
     expect(() => onFileDrop({}, jest.fn())()).not.toThrow();
+  });
+
+  it("onFileDrop says when files are over the node, not when they move between its children (#3526)", () => {
+    const node = document.createElement("div");
+    const child = node.appendChild(document.createElement("p"));
+    const seen = jest.fn();
+    const detach = onFileDrop(node, jest.fn(), seen);
+    const drag = (type: string, more: object = {}) => {
+      const e = new Event(type, { bubbles: true, cancelable: true });
+      Object.assign(e, { dataTransfer: { types: ["Files"] }, ...more });
+      node.dispatchEvent(e);
+      return e;
+    };
+    expect(drag("dragover").defaultPrevented).toBe(true);
+    drag("dragleave", { relatedTarget: child });
+    expect(seen.mock.calls).toEqual([[true]]);
+    drag("dragleave", { relatedTarget: null });
+    expect(seen).toHaveBeenLastCalledWith(false);
+    detach();
+  });
+
+  describe("onFilePaste (#3526)", () => {
+    const paste = (target: Element, files: unknown[], text = "") => {
+      const e = new Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(e, "clipboardData", { value: { files, getData: () => text } });
+      target.dispatchEvent(e);
+      return e;
+    };
+    const chat = () => {
+      const node = document.createElement("div");
+      const box = node.appendChild(document.createElement("div"));
+      const prompt = box.appendChild(document.createElement("textarea"));
+      const other = node.appendChild(document.createElement("textarea"));
+      const got = jest.fn();
+      const detach = onFilePaste(node, box, got);
+      return { node, prompt, other, got, detach };
+    };
+
+    it("attaches pasted files, also one a file manager names as text", async () => {
+      const { prompt, node, got, detach } = chat();
+      expect(paste(prompt, [file("a.png", [1])]).defaultPrevented).toBe(true);
+      expect(paste(node, [file("b.png", [2])], "/home/u/b.png").defaultPrevented).toBe(true);
+      await new Promise((r) => setTimeout(r));
+      expect(got.mock.calls.map(([files]) => files[0].name)).toEqual(["a.png", "b.png"]);
+      detach();
+      expect(paste(prompt, [file("c.png", [3])]).defaultPrevented).toBe(false);
+    });
+
+    it("leaves text alone: plain text, text with a picture of it, and another field's paste", () => {
+      const { prompt, other, got } = chat();
+      expect(paste(prompt, [], "hello").defaultPrevented).toBe(false);
+      expect(paste(prompt, [file("image.png", [1])], "cells of a table").defaultPrevented).toBe(false);
+      expect(paste(other, [file("a.png", [1])]).defaultPrevented).toBe(false);
+      expect(got).not.toHaveBeenCalled();
+    });
   });
 });

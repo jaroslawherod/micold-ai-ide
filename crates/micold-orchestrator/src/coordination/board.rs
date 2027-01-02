@@ -1532,7 +1532,7 @@ pub fn report_answer(
 /// `list_queue`. None for a unit without an open item.
 pub fn task_state(env: &QueueEnv<'_>, unit: &str) -> Result<Option<Value>, CoordinatorCallError> {
     let units = env.units.units().map_err(internal)?;
-    let board = env.queue.board(&units).map_err(internal)?;
+    let board = env.queue.board_unkept(&units).map_err(internal)?;
     let of_unit = |t: &&StoredTask| t.is_open() && t.unit.as_deref() == Some(unit);
     Ok(board.tasks.iter().find(of_unit).map(|task| {
         let row = task_value(task, &board);

@@ -25,6 +25,12 @@ const press = (id: string) => act(async () => fireEvent.press(screen.getByTestId
 const key = (k: string, mods: { ctrlKey?: boolean; metaKey?: boolean } = {}) =>
   act(async () => fireEvent(editor(), "keyPress", { nativeEvent: { key: k, ...mods }, preventDefault: () => undefined }));
 
+/** Opens the large editor from the indicator's menu (#3521). */
+async function expand() {
+  await press("composer-menu");
+  await press("composer-menu-expand");
+}
+
 describe("large editor", () => {
   beforeEach(() => localeStore.getState().setLocale("en"));
 
@@ -32,7 +38,7 @@ describe("large editor", () => {
     await open();
     await act(async () => fireEvent.changeText(screen.getByLabelText("Prompt"), "first line"));
     expect(screen.queryByTestId("large-editor-input")).toBeNull();
-    await press("composer-expand");
+    await expand();
     expect(editor().props.value).toBe("first line");
     await edit("first line\nsecond line");
     expect(prompt()).toBe("first line");
@@ -44,7 +50,7 @@ describe("large editor", () => {
   it("Cancel drops the copy and leaves the draft as it was", async () => {
     await open();
     await act(async () => fireEvent.changeText(screen.getByLabelText("Prompt"), "keep me"));
-    await press("composer-expand");
+    await expand();
     await edit("changed");
     await press("large-editor-cancel");
     expect(screen.queryByTestId("large-editor-input")).toBeNull();
@@ -53,17 +59,17 @@ describe("large editor", () => {
 
   it("Ctrl+Enter and Cmd+Enter are Done, Escape is Cancel, a plain Enter is neither", async () => {
     await open();
-    await press("composer-expand");
+    await expand();
     await edit("a");
     await key("Enter");
     expect(screen.queryByTestId("large-editor-input")).not.toBeNull();
     await key("Enter", { ctrlKey: true });
     expect(prompt()).toBe("a");
-    await press("composer-expand");
+    await expand();
     await edit("b");
     await key("Enter", { metaKey: true });
     expect(prompt()).toBe("b");
-    await press("composer-expand");
+    await expand();
     await edit("c");
     // Escape goes through the overlay stack (2174 FR-009), not the field.
     await pressEscape();
@@ -78,7 +84,7 @@ describe("large editor", () => {
       for (let i = 0; i < 5; i++) await Promise.resolve();
     });
     expect(screen.getAllByTestId("composer-picture")).toHaveLength(1);
-    await press("composer-expand");
+    await expand();
     await edit("with a picture");
     await press("large-editor-done");
     expect(screen.getAllByTestId("composer-picture")).toHaveLength(1);
@@ -87,13 +93,14 @@ describe("large editor", () => {
 
   it("is off while the composer cannot send", async () => {
     await open(false);
-    expect(screen.getByTestId("composer-expand")).toBeDisabled();
+    await press("composer-menu");
+    expect(screen.getByTestId("composer-menu-expand")).toBeDisabled();
   });
 
   it("speaks Polish", async () => {
     await open();
     await act(async () => localeStore.getState().setLocale("pl"));
-    await press("composer-expand");
+    await expand();
     expect(screen.getByText("Gotowe")).toBeTruthy();
     expect(screen.getByText("Anuluj")).toBeTruthy();
   });

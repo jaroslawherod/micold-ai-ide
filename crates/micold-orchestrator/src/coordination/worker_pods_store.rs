@@ -5,6 +5,7 @@
 //! expects. Both take the tenant's board lock, as the removal of a coordinator and the deletion of
 //! a project do, so none of them judges what another is changing.
 
+use crate::platform::store::Reading;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -148,8 +149,9 @@ impl SqlWorkerPodStore {
     /// Every row, oldest first.
     pub fn list(&self) -> Result<Vec<WorkerRecord>, StoreError> {
         self.db.run(async {
-            let mut conn = self.db.pool().acquire().await?;
-            rows_in(&mut conn, &self.tenant()).await
+            let mut tx = self.db.begin_read().await?;
+            let mut read = Reading::cached(&self.db, &mut tx).await?;
+            rows_in(&mut read, &self.tenant()).await
         })
     }
 
@@ -335,8 +337,9 @@ impl SqlWorkerPodStore {
         conn: &mut AnyConnection,
         cluster: &Cluster,
     ) -> Result<Book, sqlx::Error> {
-        let workers = rows_in(conn, &self.tenant()).await?;
-        let coordinators = runtime_rows_in(conn, &self.tenant()).await?;
+        let read = &mut Reading::fresh(&self.db, &mut *conn);
+        let workers = rows_in(read, &self.tenant()).await?;
+        let coordinators = runtime_rows_in(read, &self.tenant()).await?;
         book_from(
             conn,
             &self.db,
@@ -482,18 +485,17 @@ fn placed(state: &ProvisionState) -> bool {
 
 /// Every row of `tenant`, oldest first, in the caller's transaction.
 pub(super) async fn rows_in(
-    conn: &mut AnyConnection,
+    read: &mut Reading<'_>,
     tenant: &str,
 ) -> Result<Vec<WorkerRecord>, sqlx::Error> {
-    sqlx::query(&format!(
+    let sql = format!(
         "SELECT {COLUMNS} FROM worker_pods WHERE tenant_id = $1 ORDER BY created_at, unit_id"
-    ))
-    .bind(tenant.to_owned())
-    .fetch_all(conn)
-    .await?
-    .iter()
-    .map(decode)
-    .collect()
+    );
+    read.rows(&sql, &[tenant])
+        .await?
+        .iter()
+        .map(decode)
+        .collect()
 }
 
 /// Carry out `write` in the caller's transaction: `false` when the stored row is in another state

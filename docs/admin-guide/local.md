@@ -39,6 +39,32 @@ Coordinator and worker pods have no shell to log in from. Give them a long-lived
 `claude setup-token`, save it in `~/.local/share/micold/local-stack/secrets/claude-token` (mode 600) and run
 `mise run local-stack` again.
 
+## Use it through an HTTPS address
+
+To open the web client from another device, put a private HTTPS reverse proxy on this computer in front of
+`http://127.0.0.1:8731` (the proxy must pass WebSocket upgrades), and name its address when you start:
+
+```sh
+MICOLD_LOCAL_PUBLIC_URL=https://myhost.example.net mise run local-stack
+```
+
+Give only the scheme, host and port: `https`, no path. Then:
+
+- The web server forwards `/api/ws` and `/auth` to the orchestrator, so the browser needs that one address only.
+- The orchestrator allows that origin, beside the loopback ones it already allowed. No other origin.
+- `http://127.0.0.1:8731` still works. The API stays on loopback.
+
+Set the variable on every start; a start without it removes the access. For a sign-in link with the public address:
+
+```sh
+MICOLD_LOCAL_PUBLIC_URL=https://myhost.example.net mise run local-stack-link
+```
+
+**Who can sign in.** Anyone who can reach the address and holds an unused sign-in link becomes the owner: they
+can run agents with your tokens. A link works once, for ten minutes. Keep the proxy on a private network (a VPN,
+for example), never on the open internet, and do not share a link or paste it where it is logged. A signed-in
+browser stays signed in until you sign out.
+
 ## Check it is healthy
 
 ```sh
@@ -62,6 +88,7 @@ Other options:
 
 - `MICOLD_LOCAL_EPHEMERAL=1`: the command stays running and deletes the cluster on Ctrl+C.
 - `MICOLD_LOCAL_API_PORT`, `MICOLD_LOCAL_WEB_PORT`: other ports (run `local-stack-down` first).
+- `MICOLD_LOCAL_PUBLIC_URL`: [an HTTPS address](#use-it-through-an-https-address).
 
 ## Network limits for agents
 

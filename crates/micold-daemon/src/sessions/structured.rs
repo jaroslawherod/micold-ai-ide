@@ -1092,6 +1092,11 @@ impl StructuredSession {
         }
     }
 
+    /// Whether a message to this CLI can carry pictures (#3520).
+    pub fn carries_pictures(&self) -> bool {
+        self.backend.carries_pictures()
+    }
+
     /// The place of `turn`'s message in the order of the writes. Taken in the lock section that
     /// decided the message, and dropped once it was written or its failure was handled.
     pub fn will_write(&self, turn: TurnId) -> WritePlace<TurnId> {

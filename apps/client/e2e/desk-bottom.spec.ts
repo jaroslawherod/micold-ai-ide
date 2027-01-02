@@ -3,7 +3,7 @@
 // specs/3030-desk-bottom/plan.md. The mock holds two daemons and thirteen waiting sessions.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { menuHasFocus, openAllSessions, openDeskPart, pushChange, queueControl, startInLocale } from "./helpers";
+import { menuHasFocus, openAllSessions, openDeskPart, pushChange, queueControl, startInLocale, pickFromComposerMenu } from "./helpers";
 
 const TWO = "/?mock-coordinators=alpha,beta";
 const WIDE = { width: 1440, height: 900 };
@@ -109,50 +109,29 @@ for (const size of [WIDE, PHONE])
 
     test("E2 attach, commands, mode, effort, model, expand and send work by pointer, each within two presses", async ({ page }) => {
       await desk(page);
-      const small = phone(page);
       const row = page.getByTestId("composer-actions");
       await expect(page.getByTestId("composer-box").getByTestId("composer-actions")).toBeVisible();
-      await expect(row.getByRole("button")).toHaveCount(small ? 3 : 7);
+      await expect(row.getByRole("button")).toHaveCount(4);
       await expect(field(page)).toHaveAttribute("placeholder", "Tell alpha what to do next…");
-      // One line: the chips and Send have the same middle.
+      // One line: the indicator and Send have the same middle.
       const middle = async (id: string) => box(page.getByTestId(id)).then((at) => at.y + at.height / 2);
-      expect(Math.abs((await middle("composer-send")) - (await middle("model-chip")))).toBeLessThanOrEqual(1);
-      const press = async (id: string) => {
-        if (small) await page.getByTestId("composer-menu").click();
-        await page.getByTestId(small ? `composer-menu-${id}` : `composer-${id}`).click();
-      };
+      expect(Math.abs((await middle("composer-send")) - (await middle("composer-menu")))).toBeLessThanOrEqual(1);
       const chooser = page.waitForEvent("filechooser");
-      await press("attach");
+      await page.getByTestId("composer-attach").click();
       await (await chooser).setFiles(picture);
       await expect(page.getByTestId("composer-notes").getByTestId("composer-picture")).toHaveCount(1);
       await page.getByRole("button", { name: "Remove a.png" }).click();
       await expect(page.getByTestId("composer-picture")).toHaveCount(0);
-      await press("commands");
+      await page.getByTestId("composer-commands").click();
       await expect(page.getByTestId("composer-notes").getByTestId("command-palette")).toBeVisible();
       await field(page).fill("");
-      if (small) {
-        await page.getByTestId("composer-menu").click();
-        await page.getByTestId("composer-menu-mode").click();
-        await page.getByTestId("composer-menu-mode-plan").click();
-        await page.getByTestId("composer-menu").click();
-        await expect(page.getByTestId("composer-menu-mode")).toContainText("Mode: Plan");
-        await page.getByTestId("composer-menu-effort").click();
-        await page.getByTestId("composer-menu-effort-high").click();
-        await page.getByTestId("composer-menu").click();
-        await expect(page.getByTestId("composer-menu-effort")).toContainText("Effort: High");
-        await page.keyboard.press("Escape");
-      } else {
-        for (const [chip, value, name] of [["mode", "plan", "Mode: Plan"], ["effort", "high", "Effort: High"]] as const) {
-          await page.getByTestId(`${chip}-chip`).click();
-          await page.getByTestId(`${chip}-chip-${value}`).click();
-          await expect(page.getByTestId(`${chip}-chip`)).toHaveAccessibleName(name);
-        }
+      const indicator = page.getByTestId("composer-menu");
+      await expect(indicator).toHaveText("Default");
+      for (const [kind, value, name] of [["mode", "plan", "Mode: Plan"], ["effort", "high", "Effort: High"], ["model", "opus", "Model: Opus"]] as const) {
+        await pickFromComposerMenu(page, kind, value);
+        await expect(indicator).toHaveAccessibleName(new RegExp(name));
       }
-      await expect(page.getByTestId("model-chip")).toHaveText(small ? "Default" : "Model: Default");
-      await page.getByTestId("model-chip").click();
-      await page.getByTestId("model-chip-opus").click();
-      await expect(page.getByTestId("model-chip")).toHaveAccessibleName("Model: Opus");
-      await press("expand");
+      await pickFromComposerMenu(page, "expand");
       await page.getByTestId("large-editor").getByRole("textbox").fill("from the editor");
       await page.getByTestId("large-editor-done").click();
       await expect(field(page)).toHaveValue("from the editor");
@@ -166,7 +145,6 @@ for (const size of [WIDE, PHONE])
       // Safari leaves buttons out of the Tab order unless the user turns it on.
       const tab = browserName === "webkit" ? "Alt+Tab" : "Tab";
       await desk(page);
-      const small = phone(page);
       const to = async (id: string) => {
         await field(page).focus();
         for (let i = 0; i < 10 && !(await page.getByTestId(id).evaluate((n) => n === document.activeElement || n.contains(document.activeElement))); i += 1) await page.keyboard.press(tab);
@@ -178,9 +156,8 @@ for (const size of [WIDE, PHONE])
         await page.keyboard.press("Enter");
       };
       const press = async (id: string) => {
-        await to(small ? "composer-menu" : `composer-${id}`);
+        await to(`composer-${id}`);
         await page.keyboard.press("Enter");
-        if (small) await item(`composer-menu-${id}`);
       };
       const chooser = page.waitForEvent("filechooser");
       await press("attach");
@@ -190,25 +167,17 @@ for (const size of [WIDE, PHONE])
       await expect(page.getByTestId("command-palette")).toBeVisible();
       await field(page).focus();
       await page.keyboard.press("Backspace");
-      for (const [kind, value, name] of [["mode", "plan", "Mode: Plan"], ["effort", "high", "Effort: High"]] as const) {
-        await to(small ? "composer-menu" : `${kind}-chip`);
-        await page.keyboard.press("Enter");
-        if (small) await item(`composer-menu-${kind}`);
-        await item(small ? `composer-menu-${kind}-${value}` : `${kind}-chip-${value}`);
-        if (small) {
-          // The keyboard is back on "+", which says the new choice.
-          await expect(page.getByTestId("composer-menu")).toBeFocused();
-          await page.keyboard.press("Enter");
-          await expect(page.getByTestId(`composer-menu-${kind}`)).toContainText(name);
-          await page.keyboard.press("Escape");
-          await expect(page.getByTestId("composer-menu")).toBeFocused();
-        } else await expect(page.getByTestId(`${kind}-chip`)).toHaveAccessibleName(name);
+      const indicator = page.getByTestId("composer-menu");
+      for (const [kind, value, name] of [["mode", "plan", "Mode: Plan"], ["effort", "high", "Effort: High"], ["model", "opus", "Model: Opus"]] as const) {
+        await press("menu");
+        await item(`composer-menu-${kind}`);
+        await item(`composer-menu-${kind}-${value}`);
+        // The keyboard is back on the indicator, which says the new choice.
+        await expect(indicator).toBeFocused();
+        await expect(indicator).toHaveAccessibleName(new RegExp(name));
       }
-      await to("model-chip");
-      await page.keyboard.press("Enter");
-      await item("model-chip-opus");
-      await expect(page.getByTestId("model-chip")).toHaveAccessibleName("Model: Opus");
-      await press("expand");
+      await press("menu");
+      await item("composer-menu-expand");
       await expect(page.getByTestId("large-editor")).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("large-editor")).toHaveCount(0);
@@ -430,9 +399,9 @@ for (const locale of ["en", "pl"])
       }
     }, `/?mock-coordinators=${encodeURIComponent(long)},beta`);
     await push(page, "session", { id: "d1-p1-l1-s1", locationId: "d1-p1-l1", name: "session 1", kind: "structured", state: "working", model: "claude-a-model-with-a-very-long-name-20991231" });
-    await expect(page.getByTestId("model-chip")).toHaveAccessibleName(/very-long-name/);
+    await expect(page.getByTestId("composer-menu")).toHaveAccessibleName(/very-long-name/);
     const inside = await box(page.getByTestId("composer-box"));
-    for (const id of ["composer-menu", "model-chip", "composer-send"]) {
+    for (const id of ["composer-attach", "composer-commands", "composer-menu", "composer-send"]) {
       const at = await box(page.getByTestId(id));
       expect(at.x, id).toBeGreaterThanOrEqual(inside.x);
       expect(at.x + at.width, id).toBeLessThanOrEqual(inside.x + inside.width);
@@ -454,16 +423,13 @@ test("E11 a half-written message keeps its text and focus when the box changes f
   await page.keyboard.type("half a messge");
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("ArrowLeft");
-  await expect(page.getByTestId("mode-chip")).toBeVisible();
   // Less the list beside it: the narrow form.
   await page.setViewportSize({ width: 760, height: 900 });
   await expect(page.getByTestId("composer-menu")).toBeVisible();
-  await expect(page.getByTestId("mode-chip")).toHaveCount(0);
   await expect(field(page)).toBeFocused();
   await page.keyboard.type("a");
   await expect(field(page)).toHaveValue("half a message");
   await page.setViewportSize(WIDE);
-  await expect(page.getByTestId("mode-chip")).toBeVisible();
   await expect(field(page)).toBeFocused();
   await expect(field(page)).toHaveValue("half a message");
 });
@@ -629,29 +595,30 @@ for (const size of [{ width: 844, height: 390 }, { width: 667, height: 375 }, { 
     await line();
   });
 
-test("E15 Commands opened from its chip leaves neither its tip nor its focus ring, as the chip is off then", async ({ page }) => {
+test("E15 Commands opened from its button leaves neither its tip nor its focus ring, as the button is off then", async ({ page }) => {
   await page.setViewportSize(WIDE);
   await desk(page);
   const chip = page.getByTestId("composer-commands");
   await page.getByTestId("composer-attach").focus();
   await chip.focus();
   await expect(page.getByTestId("tooltip")).toHaveText("Slash commands");
-  await expect(chip).toHaveCSS("outline-style", "solid");
+  // An icon button draws its ring on the element around it.
+  const ringed = () => chip.evaluate((n) => [n, n.parentElement, n.parentElement?.parentElement].some((e) => !!e && getComputedStyle(e).outlineStyle === "solid"));
+  await expect.poll(ringed).toBe(true);
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("command-palette")).toBeVisible();
   await expect(chip).toBeDisabled();
   await field(page).click();
   await page.mouse.move(700, 300);
   await expect(page.getByTestId("tooltip")).toHaveCount(0);
-  await expect(chip).not.toHaveCSS("outline-style", "solid");
+  await expect.poll(ringed).toBe(false);
 });
 
-test("the seven controls show in the row at 1280x800, with the list and the right column", async ({ page }) => {
+test("the row is whole at 1280x800, with the list and the right column", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await desk(page);
   await expect(page.getByTestId("desk-side")).toBeVisible();
-  await expect(page.getByTestId("composer-menu")).toHaveCount(0);
-  await expect(page.getByTestId("composer-actions").getByRole("button")).toHaveCount(7);
+  await expect(page.getByTestId("composer-actions").getByRole("button")).toHaveCount(4);
 });
 
 // #3001 in #3030's message box (ledger D17).
@@ -702,9 +669,13 @@ for (const size of [WIDE, { width: 1280, height: 800 }, { width: 1024, height: 7
     await page.setViewportSize(size);
     await desk(page);
     const boxed = page.getByTestId("composer-box");
-    const model = page.getByTestId("model-chip");
+    const model = page.getByTestId("composer-menu");
     const control = page.getByTestId("composer-actions").locator('[data-testid="turn-stop"], [data-testid="turn-stopping"]');
-    const chips = async () => Promise.all((await page.getByTestId("composer-actions").getByRole("button").all()).slice(0, phone(page) ? 1 : 4).map(box));
+    // The icon buttons, and the indicator's place: a long name makes it narrower beside Stop.
+    const chips = async () => {
+      const [attach, commands, indicator] = await Promise.all((await page.getByTestId("composer-actions").getByRole("button").all()).slice(0, 3).map(box));
+      return [attach, commands, { x: indicator!.x, y: indicator!.y, height: indicator!.height }];
+    };
     await whole(boxed);
     if (name) {
       await push(page, "session", { id: "d1-p1-l1-s1", locationId: "d1-p1-l1", name: "session 1", kind: "structured", state: "working", model: name });

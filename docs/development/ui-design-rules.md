@@ -210,9 +210,11 @@ Colours are roles from the theme (`useTheme().colors`), never hex values outside
 ### Composer
 - **R-COMP-1** One box at the foot of the session's pane and as wide as it, with nothing below: `surfaceContainerLow`, 1 px
   `outlineVariant` (`primary` while the field has the focus), `shape.large`. The box is the field's outline (R-INPUT-1). Under the field one row of
-  controls: Attach, Commands, Mode, Effort, Model as chips, then the large editor and Send; Stop (tonal) before these
-  while a turn runs. Below `COMPOSER_ROW_MIN` of the box's
-  own width the row is `+`, Model and Send. Send is the one primary, and round: the one exception to R-SHAPE-1 and R-BTN-1. What
+  controls, the same at every width (#3521): Attach and Commands as icon buttons, then the indicator, a chip naming the
+  model, a permission mode that is not Default and the plan's usage, then Stop while a turn runs (its word from
+  `COMPOSER_ROW_MIN` of the box's own width, else its icon) and Send. The indicator's menu has the model, effort and
+  mode, the large editor and the usage figures. No other control sits at the input.
+  Send is the one primary, and round: the one exception to R-SHAPE-1 and R-BTN-1. What
   the composer has to say is above the box.
 
 ### Transcript cards
@@ -233,6 +235,9 @@ The main screen (#2989) has the one persistent right column of the app. Its widt
   focusable region that scrolls alone; its sections are a `heading` with an optional count badge, then cards or rows.
   A control in the top bar hides and shows it, remembered in the browser; the board and the Workers view, which
   fill the pane, start without it and share a choice of their own. Hidden, the full layout serves what it held as compact does: the needs-you count and the menu's views.
+- **What the column holds** depends on what the centre shows (#3524). On a coordinator (Chat, Board, Workers): only
+  what needs the user, and "Nothing is waiting for you." otherwise. On a worker: its steps and its recent actions,
+  and the top bar counts what waits. Without a column, one row over the worker's session opens both as a view.
 - **Its width** is the user's: the column's start edge drags it, and Left and Right step it, between
   `DESK_SIDE_MIN_WIDTH` (280) and `DESK_SIDE_MAX_WIDTH` (720), never leaving the chat less than `DESK_MIN_PANE`.
   It is remembered in the browser. Enter or a double click on the edge, or the menu's reset, goes back to 340.

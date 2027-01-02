@@ -1,6 +1,7 @@
 //! Which steps of each task's flow ran, and what became of the reports of its pull requests (#3061,
 //! migration 0053). A row counts only for the flow that the task has now.
 
+use crate::platform::store::Reading;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -131,14 +132,10 @@ impl SqlTaskStepsStore {
     /// How far each task is with the steps of its present start, as the board shows it.
     pub fn short(&self) -> Result<BTreeMap<String, TaskStepsRow>, StoreError> {
         self.db.run(async {
-            let rows = sqlx::query(
-                "SELECT s.task_id, s.began, s.changes, s.short FROM task_steps s \
+            let sql = "SELECT s.task_id, s.began, s.changes, s.short FROM task_steps s \
                  JOIN task_flows f ON f.tenant_id = s.tenant_id AND f.task_id = s.task_id \
-                 AND f.digest = s.digest WHERE s.tenant_id = $1",
-            )
-            .bind(self.tenant.as_str().to_owned())
-            .fetch_all(self.db.pool())
-            .await?;
+                 AND f.digest = s.digest WHERE s.tenant_id = $1";
+            let rows = self.db.select_cached(sql, &[self.tenant.as_str()]).await?;
             let short = rows.iter().map(|row| {
                 let short: ShortSteps = serde_json::from_str(&row.try_get::<String, _>("short")?)
                     .map_err(|e| sqlx::Error::Decode(e.into()))?;
@@ -160,7 +157,11 @@ impl SqlTaskStepsStore {
     pub(super) fn accepted(&self, task: &str, pr: &PrKey) -> Result<Option<String>, StoreError> {
         let all = self.db.run(async {
             let mut conn = self.db.pool().acquire().await?;
-            reports_in(&mut conn, self.tenant.as_str()).await
+            reports_in(
+                &mut Reading::fresh(&self.db, &mut conn),
+                self.tenant.as_str(),
+            )
+            .await
         })?;
         let of = all.get(task).and_then(|of| of.get(pr));
         Ok(of
@@ -234,19 +235,14 @@ impl SqlTaskStepsStore {
 
 /// What became of the reports of the present start of each task.
 pub(super) async fn reports_in(
-    conn: &mut AnyConnection,
+    read: &mut Reading<'_>,
     tenant: &str,
 ) -> Result<StepReports, sqlx::Error> {
     let mut all = StepReports::new();
-    for row in &sqlx::query(
-        "SELECT r.task_id, r.repository, r.number, r.accepted_commit, r.accepted_at, \
+    let sql = "SELECT r.task_id, r.repository, r.number, r.accepted_commit, r.accepted_at, \
          r.refused_commit, r.missing, r.refused_at FROM step_reports r JOIN task_flows f ON f.tenant_id = r.tenant_id \
-         AND f.task_id = r.task_id AND f.digest = r.digest WHERE r.tenant_id = $1",
-    )
-    .bind(tenant.to_owned())
-    .fetch_all(&mut *conn)
-    .await?
-    {
+         AND f.task_id = r.task_id AND f.digest = r.digest WHERE r.tenant_id = $1";
+    for row in read.rows(sql, &[tenant]).await?.iter() {
         let commit: Option<String> = row.try_get("refused_commit")?;
         let missing: Option<String> = row.try_get("missing")?;
         let at: Option<i64> = row.try_get("refused_at")?;
@@ -321,26 +317,23 @@ pub(super) async fn write_reports_in(
 /// When GitHub last said of a pull request of a unit that it is merged or closed, Unix milliseconds: by unit
 /// and pull request, the monitors included that only watch or that ended.
 pub(super) async fn over_in(
-    conn: &mut AnyConnection,
+    read: &mut Reading<'_>,
     tenant: &str,
 ) -> Result<BTreeMap<(String, PrKey), i64>, sqlx::Error> {
-    sqlx::query(
-        "SELECT u.unit_id, m.repository, m.number, MAX(m.facts_at) AS read_at \
+    let sql = "SELECT u.unit_id, m.repository, m.number, MAX(m.facts_at) AS read_at \
          FROM pr_monitor_units u JOIN pr_monitors m \
          ON m.tenant_id = u.tenant_id AND m.id = u.monitor_id \
          WHERE u.tenant_id = $1 AND m.state IN ('merged', 'closed') \
-         GROUP BY u.unit_id, m.repository, m.number",
-    )
-    .bind(tenant.to_owned())
-    .fetch_all(&mut *conn)
-    .await?
-    .iter()
-    .map(|row| {
-        let number = u64::try_from(row.try_get::<i64, _>("number")?).unwrap_or(0);
-        let key = (row.try_get("repository")?, number);
-        Ok(((row.try_get("unit_id")?, key), row.try_get("read_at")?))
-    })
-    .collect()
+         GROUP BY u.unit_id, m.repository, m.number";
+    read.rows(sql, &[tenant])
+        .await?
+        .iter()
+        .map(|row| {
+            let number = u64::try_from(row.try_get::<i64, _>("number")?).unwrap_or(0);
+            let key = (row.try_get("repository")?, number);
+            Ok(((row.try_get("unit_id")?, key), row.try_get("read_at")?))
+        })
+        .collect()
 }
 
 /// Forgets what an earlier start of `task` did and reported, in the caller's transaction. Steps with

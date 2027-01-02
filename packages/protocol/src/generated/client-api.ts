@@ -5675,6 +5675,10 @@ export interface AgentRow {
  */
 export interface ContentEntry {
   /**
+   * The names of the pictures sent with a user message (#3520); empty on every other entry.
+   */
+  attachments?: string[];
+  /**
    * The agent's CLI exited mid-turn (a turn outcome with no `result`): every subagent run it
    * started, a background one included, ended with it (#2198 FR-010).
    */

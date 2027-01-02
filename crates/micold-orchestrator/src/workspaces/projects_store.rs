@@ -185,8 +185,8 @@ impl SqlProjectStore {
     /// Every project, in identity order.
     pub fn list(&self) -> Result<Vec<ProjectRow>, StoreError> {
         self.db.run(async {
-            let pool = self.db.pool();
-            let rows = sqlx::query(
+            let tenant = self.tenant();
+            let rows = self.db.select_cached(
                 "SELECT r.identity, r.name, coalesce(h.url, r.repository_url) AS repository_url, \
                  coalesce(h.default_branch, r.default_branch) AS default_branch, \
                  r.git_author_name, r.git_author_email, r.env_allowlist, r.jira_settings, r.issue_tracker, r.default_prompt, m.token_id \
@@ -196,39 +196,32 @@ impl SqlProjectStore {
                  LEFT JOIN project_repositories h \
                  ON h.tenant_id = r.tenant_id AND h.project = r.identity AND h.harness = TRUE \
                  WHERE r.tenant_id = $1 ORDER BY r.identity",
-            )
-            .bind(self.tenant())
-            .fetch_all(pool)
-            .await?;
-            let placements = sqlx::query(
+                &[&tenant],
+            ).await?;
+            let placements = self.db.select_cached(
                 "SELECT identity, daemon_id, path FROM project_placements WHERE tenant_id = $1 \
                  ORDER BY identity, daemon_id, path",
-            )
-            .bind(self.tenant())
-            .fetch_all(pool)
-            .await?;
-            let repositories = sqlx::query(&format!(
+                &[&tenant],
+            ).await?;
+            let repositories = self.db.select_cached(&format!(
                 "SELECT project, {REPOSITORY_COLUMNS} FROM project_repositories \
                  WHERE tenant_id = $1 ORDER BY project, added_seq"
-            ))
-            .bind(self.tenant())
-            .fetch_all(pool)
-            .await?;
+            ), &[&tenant]).await?;
             let mut out = Vec::with_capacity(rows.len());
-            for row in &rows {
+            for row in rows.iter() {
                 let identity: String = row.try_get("identity")?;
                 let author: (Option<String>, Option<String>) = (
                     row.try_get("git_author_name")?,
                     row.try_get("git_author_email")?,
                 );
                 let mut placed = Vec::new();
-                for p in &placements {
+                for p in placements.iter() {
                     if p.try_get::<String, _>("identity")? == identity {
                         placed.push((p.try_get("daemon_id")?, p.try_get("path")?));
                     }
                 }
                 let mut repos = Vec::new();
-                for r in &repositories {
+                for r in repositories.iter() {
                     if r.try_get::<String, _>("project")? == identity {
                         repos.push(repository_of(r)?);
                     }
