@@ -67,7 +67,7 @@ for setting in ${without//,/ }; do
     inner-sys) INNER_SYS=0 ;;
     dac-override) CAPS="SETUID, SETGID" ;;
     setuid-helpers) HELPERS_PATH="" ;;
-esac
+  esac
 done
 image="${ENGINE_IMAGE:-docker.io/library/engine-proof:$ENGINE}"
 
