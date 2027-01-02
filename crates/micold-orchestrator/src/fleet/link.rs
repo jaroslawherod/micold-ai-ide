@@ -788,6 +788,7 @@ where
     }
     let mut timer = tokio::time::interval(CHECK_INTERVAL);
     timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut asked = shared.link_checks();
     let mut open = true;
     let mut expired = false;
     let mut nonce = 0_u64;
@@ -979,7 +980,7 @@ where
                 // The daemon stopped reading (or the socket failed): the link is lost.
                 end(&mut open);
             }
-            _ = timer.tick() => {
+            () = check_due(&mut timer, asked.as_mut()) => {
                 let action = shared.update(|registry| registry.tick(link, shared.now()));
                 match action {
                     LinkAction::Stale => return Ok(()),
@@ -1020,6 +1021,25 @@ where
 
 /// Send `daemon`, whose silent link answers again, the upstreams it could not be sent meanwhile:
 /// those kept ahead of starts with no location order (#3186), then the owed location orders.
+/// The next check of a link: on `timer`, or as soon as `asked` changes.
+async fn check_due(
+    timer: &mut tokio::time::Interval,
+    asked: Option<&mut tokio::sync::watch::Receiver<()>>,
+) {
+    let asked = async {
+        if let Some(asked) = asked {
+            if asked.changed().await.is_ok() {
+                return;
+            }
+        }
+        std::future::pending().await
+    };
+    tokio::select! {
+        _ = timer.tick() => {}
+        () = asked => {}
+    }
+}
+
 async fn resend_upstreams(shared: Arc<Shared>, daemon: String) {
     let services = shared.services().cloned();
     super::directory::InProcess::new(Arc::clone(&shared))
