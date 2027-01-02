@@ -52,6 +52,24 @@ crate) builds and runs only the test targets and modules that reach those files 
 What a pull request no longer runs: a test that depends on a changed test module in a way the plan does not
 see (for example a path built from parts). The nightly runs everything.
 
+#### Measured (#3509)
+
+Successful pull-request runs from 2027-01-01 16:08 UTC (#3495 merged) to 2027-01-02, `build + test (ubuntu-latest)`
+job time:
+
+| Runs | Tests run | Count | Job time, median (range) |
+|---|---|---|---|
+| every test | about 10,400 | 13 | 41 min (36 to 53) |
+| only `micold-core` narrowed | about 5,450 | 5 | 45 min (36 to 51) |
+| `micold-core` and `micold-orchestrator` narrowed | 27 and 33 | 2 | 4.5 min (both) |
+
+Skipping `micold-core` tests alone saved no job time that shows above the spread between runs: in three full runs
+their durations summed to 200 to 339 s, against 6,700 to 8,800 s for `micold-orchestrator` and 570 to 618 s for
+`micold-daemon` (summed over test threads, not wall time). The saving comes when `micold-orchestrator` is narrowed.
+
+The one nightly of the period (run 53241509130) passed `build + test`; its failed job was `mutants on the diff`. No
+failure that the narrowed selection let through was found.
+
 ### What narrows the selection
 
 Every doubt still selects everything. A comment line in Rust names nothing. Each narrowing gives up something (#3205):
