@@ -4627,7 +4627,7 @@ impl InProcess {
         *last = next;
         // Trimmed on the way out: `last` stays whole, as it stands in for a read that fails.
         let mut out = last.clone();
-        micold_core::platform::client_api::history::trim_history(&mut out);
+        micold_core::coordination::feed_history::trim_history(&mut out);
         out
     }
 }

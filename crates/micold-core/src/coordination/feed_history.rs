@@ -6,7 +6,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::coordination::pr_monitor::PrState;
 
-use super::messages::{ChildRow, ChildState, PrRow, Snapshot, TaskPhase, TaskRow, WorkerPodState};
+use crate::platform::client_api::messages::{
+    ChildRow, ChildState, PrRow, Snapshot, TaskPhase, TaskRow, WorkerPodState,
+};
 
 /// The finished items kept of each kind: workers and pull requests per coordinator, ended tasks per
 /// project.
