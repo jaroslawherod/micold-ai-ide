@@ -494,7 +494,7 @@ pub(super) async fn rows_in(
     read.rows(&sql, &[tenant])
         .await?
         .iter()
-        .map(decode)
+        .map(|row| decode(row))
         .collect()
 }
 

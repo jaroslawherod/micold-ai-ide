@@ -1,7 +1,7 @@
 //! The settings of coordinators and tasks and the links of tasks to pull requests (#3247, migration
 //! 0054). A value is one row; a link is only ever added.
 
-use crate::platform::store::Reading;
+use crate::platform::store::{Keyed, Reading};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -133,8 +133,18 @@ pub(crate) async fn task_rows_in(
     read: &mut Reading<'_>,
     tenant: &str,
 ) -> Result<RowsById, sqlx::Error> {
-    let sql = "SELECT task, setting, value FROM task_settings WHERE tenant_id = $1";
-    triples(read, sql, tenant).await.map(by_id)
+    let query = Keyed {
+        select: "SELECT task, setting, value FROM task_settings WHERE tenant_id = $1",
+        key: "task",
+        column: "task",
+        group: "",
+        order: &["task", "setting"],
+    };
+    let rows = read.keyed(&query, &[tenant]).await?;
+    let texts = rows
+        .iter()
+        .map(|row| Ok((row.try_get(0)?, row.try_get(1)?, row.try_get(2)?)));
+    texts.collect::<Result<Vec<_>, sqlx::Error>>().map(by_id)
 }
 
 /// The rows of `sql`, three texts each.
@@ -155,9 +165,15 @@ pub(crate) async fn task_prs_in(
     read: &mut Reading<'_>,
     tenant: &str,
 ) -> Result<BTreeMap<String, BTreeSet<String>>, sqlx::Error> {
-    let sql = "SELECT task, pr FROM task_prs WHERE tenant_id = $1";
+    let query = Keyed {
+        select: "SELECT task, pr FROM task_prs WHERE tenant_id = $1",
+        key: "task",
+        column: "task",
+        group: "",
+        order: &[],
+    };
     let mut by_task: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for row in read.rows(sql, &[tenant]).await?.iter() {
+    for row in read.keyed(&query, &[tenant]).await?.iter() {
         let task = row.try_get(0)?;
         by_task.entry(task).or_default().insert(row.try_get(1)?);
     }

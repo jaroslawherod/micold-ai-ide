@@ -1,7 +1,7 @@
 //! Which steps of each task's flow ran, and what became of the reports of its pull requests (#3061,
 //! migration 0053). A row counts only for the flow that the task has now.
 
-use crate::platform::store::Reading;
+use crate::platform::store::{Keyed, Reading};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -135,7 +135,17 @@ impl SqlTaskStepsStore {
             let sql = "SELECT s.task_id, s.began, s.changes, s.short FROM task_steps s \
                  JOIN task_flows f ON f.tenant_id = s.tenant_id AND f.task_id = s.task_id \
                  AND f.digest = s.digest WHERE s.tenant_id = $1";
-            let rows = self.db.select_cached(sql, &[self.tenant.as_str()]).await?;
+            let query = Keyed {
+                select: sql,
+                key: "s.task_id",
+                column: "task_id",
+                group: "",
+                order: &[],
+            };
+            let rows = self
+                .db
+                .select_keyed(&query, &[self.tenant.as_str()])
+                .await?;
             let short = rows.iter().map(|row| {
                 let short: ShortSteps = serde_json::from_str(&row.try_get::<String, _>("short")?)
                     .map_err(|e| sqlx::Error::Decode(e.into()))?;
@@ -242,7 +252,14 @@ pub(super) async fn reports_in(
     let sql = "SELECT r.task_id, r.repository, r.number, r.accepted_commit, r.accepted_at, \
          r.refused_commit, r.missing, r.refused_at FROM step_reports r JOIN task_flows f ON f.tenant_id = r.tenant_id \
          AND f.task_id = r.task_id AND f.digest = r.digest WHERE r.tenant_id = $1";
-    for row in read.rows(sql, &[tenant]).await?.iter() {
+    let query = Keyed {
+        select: sql,
+        key: "r.task_id",
+        column: "task_id",
+        group: "",
+        order: &["task_id", "repository", "number"],
+    };
+    for row in read.keyed(&query, &[tenant]).await?.iter() {
         let commit: Option<String> = row.try_get("refused_commit")?;
         let missing: Option<String> = row.try_get("missing")?;
         let at: Option<i64> = row.try_get("refused_at")?;
@@ -320,12 +337,18 @@ pub(super) async fn over_in(
     read: &mut Reading<'_>,
     tenant: &str,
 ) -> Result<BTreeMap<(String, PrKey), i64>, sqlx::Error> {
-    let sql = "SELECT u.unit_id, m.repository, m.number, MAX(m.facts_at) AS read_at \
+    let sql = "SELECT u.unit_id, m.repository, m.number, MAX(m.facts_at) AS read_at, u.monitor_id \
          FROM pr_monitor_units u JOIN pr_monitors m \
          ON m.tenant_id = u.tenant_id AND m.id = u.monitor_id \
-         WHERE u.tenant_id = $1 AND m.state IN ('merged', 'closed') \
-         GROUP BY u.unit_id, m.repository, m.number";
-    read.rows(sql, &[tenant])
+         WHERE u.tenant_id = $1 AND m.state IN ('merged', 'closed')";
+    let query = Keyed {
+        select: sql,
+        key: "u.monitor_id",
+        column: "monitor_id",
+        group: "GROUP BY u.unit_id, m.repository, m.number, u.monitor_id",
+        order: &["read_at"],
+    };
+    read.keyed(&query, &[tenant])
         .await?
         .iter()
         .map(|row| {

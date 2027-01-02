@@ -9,7 +9,8 @@ import { spacing } from "../../theme/tokens.generated";
 export function Mark({ icon, text, tone = "muted", testID }: { icon: string; text: string; tone?: "muted" | "danger"; testID?: string }) {
   const { colors } = useTheme();
   return (
-    <View testID={testID} style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
+    // It gives way inside a row: a long line wraps in its card, not past it (#3496).
+    <View testID={testID} style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs, flexShrink: 1, maxWidth: "100%" }}>
       <AppIcon name={icon} size={16} color={tone === "danger" ? colors.error : colors.onSurfaceVariant} />
       <View style={{ flexShrink: 1 }}>
         <AppText role="caption" tone={tone}>

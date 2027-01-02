@@ -160,6 +160,7 @@ export const screens: Screen[] = [
     steps: async (page) => {
       await openDeskPart(page, "kanban");
       await pushChange(page, boardTask("a", "todo", 0, { title: "Add the export" }));
+      await tid(page, "task-menu-a").click();
       await tid(page, "task-settings-a").click();
       await tid(page, "task-settings-dialog").waitFor();
     },

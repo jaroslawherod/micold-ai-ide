@@ -2,7 +2,7 @@
 //! `queue_tasks` rows and the per-tenant `capacity_versions` counter. Phases and marks are written
 //! by the board alone (`db/board.rs`, #2814), which bumps the row's `version` with them.
 
-use crate::platform::store::Reading;
+use crate::platform::store::{Keyed, Reading};
 use std::collections::BTreeSet;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, RwLock};
@@ -516,13 +516,17 @@ impl SqlQueueStore {
         let mut tx = self.db.begin_read().await?;
         let mut read = Reading::cached(&self.db, &mut tx).await?;
         let mut blocks = self.blocks_in(&mut read).await?;
-        let sql = format!(
-            "SELECT {COLUMNS} FROM queue_tasks WHERE tenant_id = $1{filter} \
-             ORDER BY coordinator_id, position, created_at, id"
-        );
+        let sql = format!("SELECT {COLUMNS} FROM queue_tasks WHERE tenant_id = $1{filter}");
+        let query = Keyed {
+            select: &sql,
+            key: "id",
+            column: "id",
+            group: "",
+            order: &["coordinator_id", "position", "created_at", "id"],
+        };
         let tenant = self.tenant();
         let binds: Vec<&str> = std::iter::once(tenant.as_str()).chain(bind).collect();
-        read.rows(&sql, &binds)
+        read.keyed(&query, &binds)
             .await?
             .iter()
             .map(|row| {

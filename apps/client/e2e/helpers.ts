@@ -300,6 +300,7 @@ export async function taskAction(page: Page, id: string, name: string): Promise<
 export async function enterTaskAction(page: Page, id: string, name: string): Promise<void> {
   await page.getByTestId(`task-menu-${id}`).focus();
   await page.keyboard.press("Enter");
+  await menuHasFocus(page.getByTestId(`task-${name}-${id}`));
   await page.getByTestId(`task-${name}-${id}`).focus();
   await page.keyboard.press("Enter");
 }

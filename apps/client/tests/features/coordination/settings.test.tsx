@@ -265,7 +265,10 @@ describe("a task's settings", () => {
   const ISSUE = { repository: "acme-org/app", number: 7 };
   const choice = (value: string) => screen.getByTestId(`task-setting-approval-${value}`);
   const chosen = () => ["default", "required", "not_required"].find((v) => choice(v).props.accessibilityState.checked);
-  const open = (task: string) => press(`task-settings-${task}`);
+  const open = async (task: string) => {
+    await press(`task-menu-${task}`);
+    await press(`task-settings-${task}`);
+  };
   const save = (mock: Mock, task: string, value: "required" | "not_required", tasks: string[] = []) =>
     act(async () => void (await mock.api.orchestrator.setTaskSetting(task, { setting: "approval", value }, { projects: [PROJECT], tasks })));
 
@@ -285,7 +288,7 @@ describe("a task's settings", () => {
     await act(async () => void (await mock.api.orchestrator.setCoordinatorSetting(id, { setting: "approval", value: "not_required" }, confirm)));
   };
 
-  it("opens from the card's Settings button, also for a queued task, and closes again", async () => {
+  it("opens from the card's menu, also for a queued task, and closes again", async () => {
     await board();
     expect(screen.queryByTestId("task-settings-dialog")).toBeNull();
     await open("a");
@@ -311,6 +314,7 @@ describe("a task's settings", () => {
     const { mock, id } = await board();
     await push(mock, { type: "task", value: taskRow(id, "c", { phase: "done", merged_without_approval: true }) });
     await act(async () => void fireEvent.press(screen.getByLabelText("Show Done")));
+    await press("task-menu-c");
     expect(screen.queryByTestId("task-settings-c")).toBeNull();
     expect(screen.getByTestId("task-unapproved-c")).toHaveTextContent(en["board.mergedWithoutApproval"], { exact: false });
   });

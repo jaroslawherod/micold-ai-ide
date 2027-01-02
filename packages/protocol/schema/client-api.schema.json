@@ -11386,6 +11386,10 @@
     "ProjectBoard": {
       "description": "The board of a registry project (#2814 FR-012, FR-054): what holds in it now. Keyed by\n`project`. The items are the `Task` rows; nothing here counts them.",
       "properties": {
+        "auto_start_default": {
+          "description": "The global default of `rules.auto_start`: what holds once the project's own value is taken back (#3546).",
+          "type": "boolean"
+        },
         "global_cap": {
           "description": "The most items in PLAN and IMPLEMENT over all projects.",
           "format": "uint32",

@@ -48,9 +48,9 @@ export function useReviewTask({ task, unit, onOpen }: ReviewTaskButtonProps) {
 
 export type ReviewTaskAction = NonNullable<ReturnType<typeof useReviewTask>>;
 
-export const ReviewTaskIcon = (action: ReviewTaskAction) => <IconAction icon="file-compare" {...action} />;
+export const ReviewTaskIcon = (action: ReviewTaskAction & { compact?: boolean }) => <IconAction icon="file-compare" {...action} />;
 
-export function ReviewTaskButton(props: ReviewTaskButtonProps) {
+export function ReviewTaskButton({ compact, ...props }: ReviewTaskButtonProps & { compact?: boolean }) {
   const action = useReviewTask(props);
-  return action ? <ReviewTaskIcon {...action} /> : null;
+  return action ? <ReviewTaskIcon {...action} compact={compact} /> : null;
 }

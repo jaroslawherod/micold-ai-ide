@@ -174,6 +174,22 @@ describe("Overview triage board", () => {
     expect(newSession).toHaveBeenCalled();
   });
 
+  it("does not ask a viewer to add or start what they cannot (#3547)", async () => {
+    const mock = createMockApi();
+    const snap = await mock.api.orchestrator.getSnapshot();
+    let shown = { ...snap, sessions: [] as typeof snap.sessions };
+    mock.api.orchestrator.getSnapshot = async () => shown;
+    mock.control.setRole("viewer");
+    await board(mock);
+    expect(screen.getByText("Sessions show here once one is started.")).toBeTruthy();
+    expect(screen.queryByText("Start a session to follow it here.")).toBeNull();
+    await screen.unmount();
+    shown = { ...shown, locations: [] };
+    await board(mock);
+    expect(screen.getByText("Worktrees and sessions show here once a project is added.")).toBeTruthy();
+    expect(screen.queryByText(/^Add a project/)).toBeNull();
+  });
+
   it("notes an offline daemon's sessions, left out of the counts", async () => {
     const mock = createMockApi();
     const snap = await mock.api.orchestrator.getSnapshot();

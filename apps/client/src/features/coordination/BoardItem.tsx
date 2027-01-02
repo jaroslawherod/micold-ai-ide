@@ -3,20 +3,18 @@
 // TODO can be moved and cancelled by who may change things, and one that its dependency blocks can be
 // freed of it. One in REVIEW/SHIP is decided about in a dialog (US4); only an owner approves. No item is
 // moved between columns by hand.
-import React, { useState } from "react";
+import React, { useRef } from "react";
 import { useOpenTokenUse } from "../sessions/tokenUse/open";
 import { Linking, useWindowDimensions, View } from "react-native";
-import type { ChildRow, TaskPlan, TaskRow } from "@micold/protocol";
+import type { ChildRow, TaskRow } from "@micold/protocol";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useCallerRole, useMayChange } from "../../platform/api/useMayChange";
-import { AppButton } from "../../ui/AppButton";
 import { AppCard } from "../../ui/AppCard";
 import { TextLink } from "../../ui/TextLink";
-import { AppDialog, AppDialogScroll } from "../../ui/AppDialog";
 import { AppLoading } from "../../ui/AppLoading";
 import { AppText } from "../../ui/AppText";
 import { CutText } from "../../ui";
-import { OverflowMenu, type OverflowMenuItem } from "../../ui/OverflowMenu";
+import { OverflowMenu, type OverflowMenuItem, type OverflowMenuNote } from "../../ui/OverflowMenu";
 import { RelativeTime } from "../../ui/RelativeTime";
 import type { MessageId } from "../../i18n/catalog";
 import { useT } from "../../i18n/IntlProvider";
@@ -54,20 +52,25 @@ export interface BoardItemProps {
   onRunFirst(task: TaskRow): void;
   /** Opens the settings of one task (#3247, FR-018), a dialog the pane holds: a card is drawn anew in another column. */
   onSettings(task: string): void;
+  /** Opens its recorded plan, a dialog the pane holds too. */
+  onPlan(task: TaskRow): void;
   /** Opens the list of its steps (#3061). */
   onSteps(task: string): void;
   /** The restart of its worker that is on its way or was refused (#2904). */
   restart?: WorkerRestart;
   onRestart(task: TaskRow): void;
+  /** The card's menu opened or closed: the board keeps the card where it is meanwhile (#3414). */
+  onMenu(task: string, open: boolean): void;
+  /** The column the task has gone to while its menu is open. */
+  movedTo?: string;
 }
 
-export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst, onSteps, onSettings, restart, onRestart }: BoardItemProps) {
+export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst, onPlan, onSteps, onSettings, restart, onRestart, onMenu, movedTo }: BoardItemProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const mayChange = useMayChange();
   const isOwner = useCallerRole() === "owner";
   const { busy, failure, run } = useRequest();
-  const [plan, setPlan] = useState<TaskPlan | null>(null);
   const snapshot = useSnapshot((s) => s.snapshot);
   const id = task.id;
   const phone = useWindowDimensions().width < BREAKPOINT;
@@ -110,11 +113,13 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
   const items: OverflowMenuItem[] = [];
   const action = (name: "plan" | "open" | "restart" | "up" | "down" | "cancel" | "dependency" | "approve" | "changes" | "reject" | "withdraw" | "retry" | "hold" | "resume" | "first" | "unfirst", label: MessageId, disabled: boolean, onPress: () => void, destructive = false) =>
     items.push({ id: `task-${name}-${id}`, label: t(label), disabled: busy || disabled, destructive, onPress });
-  if (task.plan) action("plan", "board.plan", false, () => run(() => orchestrator.getTaskPlan(id), setPlan));
+  if (task.plan) action("plan", "board.plan", false, () => onPlan(task));
   if (task.steps) items.push({ id: `task-steps-${id}`, label: t("board.steps.menu"), onPress: () => onSteps(id) });
   if (child?.session) items.push({ id: `task-open-${id}`, label: t("board.worker"), onPress: () => onOpenChild(child) });
   if (mayChange && mayRestart(task)) action("restart", "board.restart.short", restarting, () => onRestart(task));
   items.push({ id: `task-tokens-${id}`, label: t("tokenUse.menu"), onPress: () => openTokenUse({ kind: "task", id }) });
+  // Its own settings (#3247): an entry of the menu, no control on the card (#3519).
+  if (!isEnded(task)) items.push({ id: `task-settings-${id}`, label: t("settings.open"), onPress: () => onSettings(id) });
   if (mayChange && own) {
     if (task.phase === "todo") {
       action("up", "board.up", moves.up === undefined, () => move(moves.up));
@@ -138,6 +143,19 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
     if (!(task.first?.place === 1 && !task.first.lacks)) action("first", "board.first.run.short", false, () => onRunFirst(task));
     if (task.first) action("unfirst", "board.first.clear.short", false, () => run(() => orchestrator.clearTaskFirst(id), () => {}));
   }
+  // A card that moved under its open menu keeps the entries in their places (#3414): one that is no
+  // longer offered is disabled, so that no other slides under the pointer, and a note under them says
+  // where the card went.
+  const opened = useRef(items);
+  if (movedTo === undefined) opened.current = items;
+  const shown: (OverflowMenuItem | OverflowMenuNote)[] =
+    movedTo === undefined
+      ? items
+      : [
+          ...opened.current.map((was) => items.find((now) => now.id === was.id) ?? { ...was, disabled: true }),
+          ...items.filter((now) => !opened.current.some((was) => was.id === now.id)),
+          { id: `task-menu-${id}-note`, note: t("board.cardMoved", { column: movedTo }), divider: true, wraps: true },
+        ];
   return (
     <AppCard testID={`task-${id}`} label={task.title} padding="sm" gap="xs">
       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.xs }}>
@@ -150,7 +168,9 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
             </AppText>
           )}
         </View>
-        {items.length > 0 ? <OverflowMenu label={t("board.actions", { title: task.title })} items={items} compact={!phone} testID={`task-menu-${id}`} /> : null}
+        {/* The card's icons, in one small row (#3519). */}
+        <ReviewTaskButton task={id} compact={!phone} />
+        {items.length > 0 ? <OverflowMenu label={t("board.actions", { title: task.title })} items={shown} compact={!phone} testID={`task-menu-${id}`} onOpenChange={(open) => onMenu(id, open)} /> : null}
       </View>
       {isEnded(task) ? (
         <AppText role="labelMedium" testID={`task-ending-${id}`}>
@@ -240,25 +260,16 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
       {task.parked ? <Mark testID={`task-parked-${id}`} icon="sleep" text={t("board.parked")} /> : null}
       {task.fast_path ? <Mark testID={`task-fast-path-${id}`} icon="fast-forward" text={t("board.fastPath")} /> : null}
       {task.plan?.post_error ? <Mark testID={`task-plan-unposted-${id}`} icon="comment-alert-outline" text={t("board.planNotPosted")} /> : null}
-      {prs.map((p, at) => (
+      {prs.map((p) => (
         <View key={p.key} style={{ gap: spacing.xs, alignItems: "flex-start", maxWidth: "100%" }}>
           {manyRepositories ? (
             <CutText role="caption" tone="muted" testID={`task-pr-repo-${id}-${p.number}`}>
               {p.repository}
             </CutText>
           ) : null}
-          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.xs, maxWidth: "100%" }}>
-            <PrChip short="state" label={projectLabel(p.project, snapshot?.projects)} repository={p.repository} number={p.number} pr={p} testID={`task-pr-${id}-${p.number}`} />
-            {at === prs.length - 1 ? <ReviewTaskButton task={id} /> : null}
-          </View>
+          <PrChip short="state" label={projectLabel(p.project, snapshot?.projects)} repository={p.repository} number={p.number} pr={p} testID={`task-pr-${id}-${p.number}`} />
         </View>
       ))}
-      {prs.length === 0 ? <ReviewTaskButton task={id} /> : null}
-      {isEnded(task) ? null : (
-        <View style={{ alignItems: "flex-start" }}>
-          <AppButton label={t("settings.open")} accessibilityLabel={t("task.settings.openFor", { title: task.title })} onPress={() => onSettings(task.id)} testID={`task-settings-${id}`} />
-        </View>
-      )}
       {mayChange && own && approvable && noApproval ? (
         <AppText role="caption" tone="muted" testID={`task-approve-why-${id}`}>
           {t(noApproval)}
@@ -269,19 +280,6 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
           {t(failure)}
         </AppText>
       ) : null}
-      <AppDialog
-        visible={plan !== null}
-        onDismiss={() => setPlan(null)}
-        title={t("board.planOf", { title: task.title })}
-        testID="task-plan-dialog"
-        actions={<AppButton label={t("board.close")} onPress={() => setPlan(null)} />}
-      >
-        <AppDialogScroll tabStop maxHeight={420}>
-          <AppText selectable testID="task-plan-body">
-            {plan?.body}
-          </AppText>
-        </AppDialogScroll>
-      </AppDialog>
     </AppCard>
   );
 }
