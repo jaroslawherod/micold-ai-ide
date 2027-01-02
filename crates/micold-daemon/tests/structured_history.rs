@@ -281,7 +281,9 @@ async fn a_large_history_arrives_in_several_messages_under_the_limit() {
     // #3522: every part but the last says another follows.
     assert_eq!(
         got.iter().map(|m| m.more).collect::<Vec<_>>(),
-        (0..got.len()).map(|i| i + 1 < got.len()).collect::<Vec<_>>()
+        (0..got.len())
+            .map(|i| i + 1 < got.len())
+            .collect::<Vec<_>>()
     );
     assert!(got.iter().all(|m| encoded(id, m) < MESSAGE_LIMIT));
     let events: Vec<SequencedEvent> = got.iter().flat_map(|m| m.events.clone()).collect();

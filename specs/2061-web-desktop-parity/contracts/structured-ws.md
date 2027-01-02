@@ -69,6 +69,24 @@ JSON, snake_case, `type`-tagged. Each example round-trips in `client_api::messag
   compaction and reset markers, unknown event types) carries none. A `control_response` line that
   failed to parse is left out like a parsed one.
 
+## The newest entries first (#3522)
+
+```json
+{"id":2,"type":"open_transcript","daemon":"d1","project":"p1","session":"s9","tail":200,"from":41}
+{"id":2,"type":"transcript_opened","session":"s9","entries":[],"earlier":{"entries":2800,"tool_calls":900,"subagents":3,"usage":{"input_tokens":1200,"output_tokens":300,"cost_usd":0.5},"sent":[]}}
+```
+
+- `tail` asks for the newest `tail` entries of the main agent, with the subagent entries among them;
+  `from` adds every entry from that `seq` on. Without `tail`, all entries are sent.
+- The cut moves back so that no subagent entry comes without the call that started it, and no tool
+  result without its call. `seq` numbers are those of the whole transcript.
+- `earlier` is absent when nothing was left out. `entries` counts the main agent's entries left out;
+  `tool_calls`, `subagents` and `usage` add to a view's totals; `sent` holds the user's own messages,
+  for the input history.
+- A client gets older entries by opening again with a larger `tail`.
+- A daemon sends a long history in several `StructuredEvents` messages, each but the last with
+  `more: true`; the orchestrator answers once it has them all.
+
 ## Permission prompts and effort (#2061 M3c)
 
 ```json

@@ -2041,7 +2041,7 @@ pub enum DaemonMsg {
         live: bool,
         /// Further messages of the same history follow this one (#3522). Absent from an older
         /// daemon, and `false` on the last part and on every live event.
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[serde(default)]
         more: bool,
     },
     /// The answer to a [`ClientMsg::ReadStructuredEvents`] the daemon cannot serve (#1732 R9).

@@ -121,7 +121,7 @@ describe("a long transcript (#2249)", () => {
     const opened = (kept: number): TranscriptEvent => ({ type: "opened", entries: all.slice(-kept), earlier: { entries: TOTAL - kept, tool_calls: 0, subagents: 0 } });
     await opens[0]!.send(opened(200));
     const earlier = () => screen.getByRole("button", { name: /^Show earlier entries/ });
-    expect(earlier()).toHaveTextContent(String(TOTAL - 200));
+    expect(earlier()).toHaveTextContent(/2,800/);
     const before = screen.getAllByTestId("transcript-entry").length;
     await act(async () => fireEvent.press(earlier()));
     await act(async () => fireEvent.press(earlier()));
@@ -130,6 +130,6 @@ describe("a long transcript (#2249)", () => {
     expect(screen.getAllByTestId("transcript-entry")).toHaveLength(before);
     await opens[1]!.send(opened(400));
     expect(screen.getAllByTestId("transcript-entry").length).toBe(2 * before);
-    expect(earlier()).toHaveTextContent(String(TOTAL - 400));
+    expect(earlier()).toHaveTextContent(/2,600/);
   });
 });
