@@ -233,6 +233,9 @@ The main screen (#2989) has the one persistent right column of the app. Its widt
   focusable region that scrolls alone; its sections are a `heading` with an optional count badge, then cards or rows.
   A control in the top bar hides and shows it, remembered in the browser; the board and the Workers view, which
   fill the pane, start without it and share a choice of their own. Hidden, the full layout serves what it held as compact does: the needs-you count and the menu's views.
+- **What the column holds** depends on what the centre shows (#3524). On a coordinator (Chat, Board, Workers): only
+  what needs the user, and "Nothing is waiting for you." otherwise. On a worker: its steps and its recent actions,
+  and the top bar counts what waits. Without a column, one row over the worker's session opens both as a view.
 - **Its width** is the user's: the column's start edge drags it, and Left and Right step it, between
   `DESK_SIDE_MIN_WIDTH` (280) and `DESK_SIDE_MAX_WIDTH` (720), never leaving the chat less than `DESK_MIN_PANE`.
   It is remembered in the browser. Enter or a double click on the edge, or the menu's reset, goes back to 340.

@@ -83,7 +83,7 @@ it("switching changes the header and chat together, a draft does not cross over,
   expect(named("alpha")).toBeTruthy();
 });
 
-it("switching changes Needs you, Workers and Queue with the coordinator", async () => {
+it("switching changes Needs you with the coordinator", async () => {
   const { mock, ids } = await withCoordinators("alpha", "beta");
   await openDesk(mock, { id: ids.alpha! });
   for (const [name, n] of [["alpha", "1"], ["beta", "2"]] as const) {
@@ -95,18 +95,17 @@ it("switching changes Needs you, Workers and Queue with the coordinator", async 
       { type: "task", value: taskRow(id, `t${n}`, { title: `queued ${name}` }) },
     );
   }
-  const shows = (n: "1" | "2", queued: string) => {
+  const shows = (n: "1" | "2") => {
     const other = n === "1" ? "2" : "1";
     expect(screen.getByTestId(`question-q${n}`)).toBeTruthy();
     expect(screen.queryByTestId(`question-q${other}`)).toBeNull();
-    expect(screen.getByTestId(`desk-worker-u${n}`)).toBeTruthy();
-    expect(screen.queryByTestId(`desk-worker-u${other}`)).toBeNull();
-    expect(within(screen.getByTestId("desk-queue")).getByText(`queued ${queued}`)).toBeTruthy();
-    expect(within(screen.getByTestId("desk-queue")).queryByText(`queued ${queued === "alpha" ? "beta" : "alpha"}`)).toBeNull();
+    // Nothing informational is at the side: no worker, no queue (#3524).
+    expect(screen.queryByTestId(`desk-worker-u${n}`)).toBeNull();
+    expect(screen.queryByTestId("desk-queue")).toBeNull();
   };
-  shows("1", "alpha");
+  shows("1");
   await press("coordinator-row-beta");
-  shows("2", "beta");
+  shows("2");
 });
 
 // 3069 US5, FR-202, FR-203: the right column can be hidden, and starts hidden on the board.

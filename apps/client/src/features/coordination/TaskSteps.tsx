@@ -155,10 +155,8 @@ function Action({ action, t, children }: { action: ActionView; t: Translator["t"
   );
 }
 
-/** The steps of the task `task`, open until it is dismissed, whichever column the task moves to. */
-export function StepsDialog({ task: id, onDismiss }: { task: string; onDismiss(): void }) {
-  const i18n = useTranslator();
-  const { t } = i18n;
+/** The task `task` and every step of its flow, read on show and again when its row says that it changed. */
+function useTaskSteps(id: string) {
   const { orchestrator } = useApi();
   const snapshot = useSnapshot((s) => s.snapshot);
   const task = snapshot?.tasks?.find((one) => one.id === id);
@@ -169,44 +167,83 @@ export function StepsDialog({ task: id, onDismiss }: { task: string; onDismiss()
   useEffect(() => {
     if (known) reload();
   }, [known, version, reload]);
-  const view = known ? read.value?.steps : undefined;
+  return { task, prs, read, known, view: known ? read.value?.steps : undefined };
+}
+
+interface StepsBodyProps {
+  steps: ReturnType<typeof useTaskSteps>;
+  i18n: Translator;
+  /** What holds the list: a dialog scrolls it, a column already scrolls. */
+  frame(list: React.ReactNode): React.ReactNode;
+}
+
+/** The list of steps, or why there is none; `i18n` is passed since a dialog renders outside the intl provider. */
+function StepsBody({ steps: { prs, read, known, view }, i18n, frame }: StepsBodyProps) {
+  const { t } = i18n;
   const all = view?.actions.flatMap((a) => a.steps) ?? [];
   const named = new Set(all.flatMap((s) => s.commits.map((c) => c.repository))).size > 1;
   const heads = newestHeads(prs);
   const nameOf = (step: string) => all.find((s) => s.id === step)?.name ?? step;
   const summary = view ? flowSummary(t, view) : null;
   return (
-    <AppDialog visible onDismiss={onDismiss} title={t("board.steps.of", { title: task?.title ?? "" })} testID="task-steps-dialog" actions={<AppButton label={t("board.close")} onPress={onDismiss} />}>
+    <>
       {known && read.failure ? (
-        <AppBanner tone="error" testID="task-steps-failed" text={t("board.steps.unread", { reason: t(read.failure) })} action={{ label: t("board.steps.retry"), onPress: reload, disabled: read.loading }} />
+        <AppBanner tone="error" testID="task-steps-failed" text={t("board.steps.unread", { reason: t(read.failure) })} action={{ label: t("board.steps.retry"), onPress: read.reload, disabled: read.loading }} />
       ) : null}
       {!known ? <EmptyState testID="task-steps-unknown" icon="help-circle-outline" title={t("board.steps.unknown")} text={t("board.steps.unknownText")} /> : null}
       {known && !view && !read.failure ? <AppLoading testID="task-steps-loading" label={t("board.steps.loading")} /> : null}
-      {view ? (
-        <AppDialogScroll tabStop maxHeight={420} testID="task-steps-list">
-          <View style={{ gap: spacing.lg }}>
-            {summary ? (
-              <AppText role="caption" tone="muted" testID="task-steps-flow">
-                {summary}
-              </AppText>
-            ) : null}
-            {byColumn(view.actions).map(({ column, actions }, at) => (
-              <View key={at} style={{ gap: spacing.md }}>
-                <AppText role="bodyStrong" tone="muted" heading level={2}>
-                  {COLUMN_KEY[column] ? t(COLUMN_KEY[column]) : column}
+      {view
+        ? frame(
+            <View style={{ gap: spacing.lg }}>
+              {summary ? (
+                <AppText role="caption" tone="muted" testID="task-steps-flow">
+                  {summary}
                 </AppText>
-                {actions.map((action) => (
-                  <Action key={action.action} action={action} t={t}>
-                    {action.steps.map((step) => (
-                      <Step key={step.id} step={step} leftOutAbove={action.state.kind === "left_out"} heads={heads} named={named} nameOf={nameOf} i18n={i18n} />
-                    ))}
-                  </Action>
-                ))}
-              </View>
-            ))}
-          </View>
-        </AppDialogScroll>
-      ) : null}
+              ) : null}
+              {byColumn(view.actions).map(({ column, actions }, at) => (
+                <View key={at} style={{ gap: spacing.md }}>
+                  <AppText role="bodyStrong" tone="muted" heading level={2}>
+                    {COLUMN_KEY[column] ? t(COLUMN_KEY[column]) : column}
+                  </AppText>
+                  {actions.map((action) => (
+                    <Action key={action.action} action={action} t={t}>
+                      {action.steps.map((step) => (
+                        <Step key={step.id} step={step} leftOutAbove={action.state.kind === "left_out"} heads={heads} named={named} nameOf={nameOf} i18n={i18n} />
+                      ))}
+                    </Action>
+                  ))}
+                </View>
+              ))}
+            </View>,
+          )
+        : null}
+    </>
+  );
+}
+
+/** The steps of the task `task`, open until it is dismissed, whichever column the task moves to. */
+export function StepsDialog({ task: id, onDismiss }: { task: string; onDismiss(): void }) {
+  const i18n = useTranslator();
+  const { t } = i18n;
+  const steps = useTaskSteps(id);
+  return (
+    <AppDialog visible onDismiss={onDismiss} title={t("board.steps.of", { title: steps.task?.title ?? "" })} testID="task-steps-dialog" actions={<AppButton label={t("board.close")} onPress={onDismiss} />}>
+      <StepsBody
+        steps={steps}
+        i18n={i18n}
+        frame={(list) => (
+          <AppDialogScroll tabStop maxHeight={420} testID="task-steps-list">
+            {list}
+          </AppDialogScroll>
+        )}
+      />
     </AppDialog>
   );
+}
+
+/** The same steps in place, for a worker's column. */
+export function TaskStepsList({ task: id }: { task: string }) {
+  const i18n = useTranslator();
+  const steps = useTaskSteps(id);
+  return <StepsBody steps={steps} i18n={i18n} frame={(list) => <View testID="task-steps-list">{list}</View>} />;
 }

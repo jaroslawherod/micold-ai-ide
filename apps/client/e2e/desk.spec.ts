@@ -29,6 +29,9 @@ const answeredFirst = (page: Page, answer = "next") =>
       (button as HTMLElement).click();
     }, answer);
 
+/** A worker whose pod only the user can decide about: the one kind the coordinator's column lists (#3524). */
+const KEPT = { pod: { state: "kept", without_pod: { since: 1_700_000_000 } } };
+
 test.describe("wide", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -130,7 +133,10 @@ test.describe("wide", () => {
     await worker(page, "u1", { state: "ready_for_review" });
     await task(page, "t1", { unit: "u1", phase: "implement", title: "Session header" });
     await task(page, "t2");
-    await expect(page.getByTestId("desk-queue-t2")).toContainText("task t2");
+    // Neither is at the side: it holds what needs the user, here a worker whose pod only they can decide about.
+    await expect(page.getByTestId("desk-side")).not.toContainText("task t2");
+    await expect(page.getByTestId("desk-worker-u1")).toHaveCount(0);
+    await worker(page, "u1", { state: "ready_for_review", ...KEPT });
     await page.getByTestId("desk-worker-u1").click();
     await expect(page.getByTestId("child-transcript")).toBeVisible();
     await expect(page.getByTestId("worker-title")).toHaveText("Session header");
@@ -158,7 +164,7 @@ test.describe("wide", () => {
     await expect(side).toBeVisible();
     // Not `scrollTo`: react-native-web puts its own on the node.
     await side.evaluate((n) => void (n.scrollTop = n.scrollHeight));
-    await expect(page.getByTestId("desk-queue")).toBeInViewport();
+    expect(await side.evaluate((n) => n.scrollTop)).toBeGreaterThan(0);
     await expect(page.getByLabel("Prompt")).toBeInViewport();
     expect(await page.evaluate(() => document.scrollingElement!.scrollTop)).toBe(0);
   });
@@ -250,12 +256,16 @@ test.describe("wide", () => {
     await task(page, "t2", { position: 2 });
     await page.getByTestId("coordinator-tab-kanban").click();
     await expect(page.getByTestId("coordinator-board")).toBeVisible();
-    // The board starts without the right column (3069 FR-202), which has the queue.
-    await page.getByTestId("desk-side-toggle").click();
     await (await taskAction(page, "t1", "down")).click();
+    await page.getByTestId("desk-menu").click();
+    await page.getByTestId("desk-open-queue").click();
     await expect(page.getByTestId(/^desk-queue-t\d$/).first()).toContainText("task t2");
+    await page.getByTestId("desk-view-back").click();
     await (await taskAction(page, "t1", "cancel")).click();
+    await page.getByTestId("desk-menu").click();
+    await page.getByTestId("desk-open-queue").click();
     await expect(page.getByTestId("desk-queue-t1")).toHaveCount(0);
+    await page.getByTestId("desk-view-back").click();
     await page.getByTestId("coordinator-tab-children").click();
     await expect(page.getByTestId("coordinator-children")).toBeVisible();
     await page.getByTestId("desk-menu").click();
@@ -500,7 +510,7 @@ test.describe("what an opened drawer, view or worker keeps", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await signInToDesk(page, TWO);
     await expect(page).toHaveURL(/id=coord-1/);
-    await worker(page, "u1");
+    await worker(page, "u1", KEPT);
     await type(page, "a long goal");
     const entries = await page.evaluate(() => window.history.length);
     await page.getByTestId("coordinator-row-alpha").click();
@@ -540,12 +550,16 @@ test.describe("what an opened drawer, view or worker keeps", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await signInToDesk(page, TWO);
     await ask(page, "q1", { options: ["main"], user_only: true });
-    await worker(page, "u1");
+    await worker(page, "u1", KEPT);
     await page.getByTestId("question-own-q1").click();
     const answer = page.getByTestId("question-q1").getByRole("textbox", { name: "Your answer" });
     await answer.fill("my answer");
     await page.getByTestId("desk-worker-u1").click();
     await expect(page.getByTestId("child-transcript")).toBeVisible();
+    // A worker's column holds its steps and actions; the answer is there again one level up.
+    await expect(page.getByTestId("desk-steps")).toBeVisible();
+    await expect(page.getByTestId("desk-actions")).toBeVisible();
+    await page.getByTestId("child-back").click();
     await expect(answer).toHaveValue("my answer");
   });
 });
