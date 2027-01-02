@@ -1,6 +1,6 @@
 // The transcript stream's pure merge (#2061 T051, contracts/structured-ws.md): history on open,
 // live entries in `seq` order with repeats dropped, and a clean start on reset and reconnect.
-import type { ContentEntry, PermissionPrompt } from "@micold/protocol";
+import type { ContentEntry, PermissionPrompt, SessionCommand, TranscriptEvent } from "@micold/protocol";
 import { initialTranscript, onTranscriptEvent, reopenTranscript } from "../../../../src/features/sessions/transcript/stream";
 
 const entry = (seq: number, text = `e${seq}`): ContentEntry => ({ seq, role: "assistant", kind: "text", text });
@@ -10,7 +10,7 @@ const held = (s: { prompts: { prompt: PermissionPrompt; resolution: string | nul
 
 describe("transcript stream", () => {
   it("starts opening and empty", () => {
-    expect(initialTranscript()).toEqual({ entries: [], connection: "opening", refused: null, early: [], prompts: [], earlyPrompts: [], earlyResolutions: [], models: [], resolvedModel: undefined, earlyModels: null, input: null, stream: null, earlyInputs: [] });
+    expect(initialTranscript()).toEqual({ entries: [], connection: "opening", refused: null, early: [], prompts: [], earlyPrompts: [], earlyResolutions: [], models: [], resolvedModel: undefined, earlyModels: null, input: null, stream: null, earlyInputs: [], commands: null, earlyCommands: null });
   });
 
   it("takes the history on open, then appends live entries by seq", () => {
@@ -121,5 +121,33 @@ describe("transcript stream", () => {
     let s = onTranscriptEvent(initialTranscript(), { type: "models", models: [{ value: "haiku" }], resolvedModel: "claude-haiku-5-5" }).state;
     s = onTranscriptEvent(s, { type: "opened", entries: [], models: [{ value: "opus" }], resolvedModel: "claude-opus-5-5" }).state;
     expect([s.models, s.resolvedModel]).toEqual([[{ value: "haiku" }], "claude-haiku-5-5"]);
+  });
+});
+
+describe("the session's command list (#2351)", () => {
+  const list = (name: string): SessionCommand[] => [{ name, kind: "skill" }];
+  const push = (seq: number, name: string): TranscriptEvent => ({ type: "commands", seq, commands: list(name) });
+  const open = (commands?: { seq: number; name: string }): TranscriptEvent => ({ type: "opened", entries: [], ...(commands ? { commands: list(commands.name), commandsSeq: commands.seq } : {}) });
+  const run = (...events: TranscriptEvent[]) => events.reduce((s, e) => onTranscriptEvent(s, e).state, initialTranscript());
+
+  it("takes the open's list, and null without one", () => {
+    expect(run(open({ seq: 3, name: "a" })).commands).toEqual({ seq: 3, list: list("a") });
+    expect(run(open()).commands).toBeNull();
+  });
+  it("takes a push only when it is newer", () => {
+    expect(run(open(), push(2, "b")).commands).toEqual({ seq: 2, list: list("b") });
+    expect(run(open({ seq: 3, name: "a" }), push(3, "b"), push(2, "c")).commands).toEqual({ seq: 3, list: list("a") });
+  });
+  it("holds the newest push that comes before the open", () => {
+    expect(run(push(5, "b"), push(4, "c"), open({ seq: 3, name: "a" })).commands).toEqual({ seq: 5, list: list("b") });
+    expect(run(push(2, "b"), open({ seq: 3, name: "a" })).commands).toEqual({ seq: 3, list: list("a") });
+    expect(run(push(2, "b"), open()).commands).toEqual({ seq: 2, list: list("b") });
+  });
+  it("is kept over a reset and a disconnect, and replaced by the next open whatever its seq", () => {
+    for (const lost of [{ type: "reset" }, { type: "disconnected" }] as const) {
+      const held = run(open({ seq: 9, name: "a" }), lost);
+      expect(held.commands).toEqual({ seq: 9, list: list("a") });
+      expect(onTranscriptEvent(reopenTranscript(held), open({ seq: 1, name: "b" })).state.commands).toEqual({ seq: 1, list: list("b") });
+    }
   });
 });

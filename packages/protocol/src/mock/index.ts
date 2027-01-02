@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/checks/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type CoordinatorChoicesWire, type QuestionRow, type ProposalOutcome, type RoomAnswer, type WorkerChangeRow, type WorkerProposal, type WorkerSettingRow, type WorkerSettingsView, type ImplementationRules, type TaskRow, type FirstLacks, type FirstRoom, type RoomKind, type Taker, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PermissionResolution, type PendingConfirmation, type SessionInputView, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerPodView, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult, type TaskSteps, type ProjectFlow, type CoordinatorRow, type CoordinatorSettingsRow, type SettingCoordinator, type SettingInForce, type TaskSettingRow, type Approval, type ApprovalChange, type ApprovalConfirmation, type ApprovalPreview } from "../api";
+import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type CoordinatorChoicesWire, type QuestionRow, type ProposalOutcome, type RoomAnswer, type WorkerChangeRow, type WorkerProposal, type WorkerSettingRow, type WorkerSettingsView, type ImplementationRules, type TaskRow, type FirstLacks, type FirstRoom, type RoomKind, type Taker, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PermissionResolution, type PendingConfirmation, type SessionCommand, type SessionInputView, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerPodView, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult, type TaskSteps, type ProjectFlow, type CoordinatorRow, type CoordinatorSettingsRow, type SettingCoordinator, type SettingInForce, type TaskSettingRow, type Approval, type ApprovalChange, type ApprovalConfirmation, type ApprovalPreview } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Session, Snapshot } from "../types";
 import type { DecidedHead, ClaudeStateReport, MemorySnapshot, RepositoryView } from "../generated/client-api";
@@ -107,6 +107,9 @@ export interface MockControl {
   setMemory(daemon: DaemonId, memory: MemorySnapshot | null): void;
   /** Marks a session "lost to OOM" and/or "waiting for memory", as a daemon restart after an OOM kill does (#2383); the feed upserts it. */
   setSessionMemoryState(session: SessionId, state: { lostToOom?: boolean; waitingForMemory?: boolean }): void;
+  /** A session reports its command list (#2351): the next transcript open carries it and the open ones
+   * get it pushed. `null`: it has reported none, as from an older orchestrator (nothing is pushed). */
+  reportCommands(session: SessionId, commands: SessionCommand[] | null): void;
   /** Gives a session a long existing history of `LONG_TRANSCRIPT_ENTRIES` entries (prompts, replies, tool calls and results) that ends with the reply "Echo: long history" and a finished turn, as a session opened long after it ran has (#2249). */
   seedLongTranscript(session: SessionId): void;
   /** Makes the diff of `src/app.ts` `lines` added lines long, in hunks of 500 (#2370). */
@@ -808,6 +811,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
   };
   /** A message the agent received, and its answer. */
   const echoed = (id: SessionId, text: string) => [addEntry(id, "user", "text", text), addEntry(id, "assistant", "text", `Echo: ${text}`)];
+  /** Each session's reported command list and the event `seq` it came from (#2351); absent: none. */
+  const commandLists = new Map<SessionId, { seq: number; list: SessionCommand[] }>();
+  let commandsSeq = 0;
   const tell = (id: SessionId, e: TranscriptEvent) => {
     for (const cb of [...(followers.get(id) ?? [])]) cb(e);
   };
@@ -1134,9 +1140,13 @@ export function createMockApi(): { api: Api; control: MockControl } {
           if (entries.length) deliver({ type: "entries", entries });
         };
         followers.set(ref.session, new Set([...(followers.get(ref.session) ?? []), follower]));
+        const commandsOf = (id: SessionId) => {
+          const held = commandLists.get(id);
+          return held ? { commands: held.list, commandsSeq: held.seq } : {};
+        };
         queueMicrotask(() => {
           if (!snap.sessions.some((s) => s.id === ref.session)) follower({ type: "refused", code: "not_found" });
-          else follower({ type: "opened", entries: shownContent(transcriptOf(ref.session), raw).map(([, e]) => e), prompts: prompts.get(ref.session) ?? [], stream, ...(inputs.has(ref.session) ? { input: inputs.get(ref.session)! } : {}) });
+          else follower({ ...commandsOf(ref.session), type: "opened", entries: shownContent(transcriptOf(ref.session), raw).map(([, e]) => e), prompts: prompts.get(ref.session) ?? [], stream, ...(inputs.has(ref.session) ? { input: inputs.get(ref.session)! } : {}) });
         });
         return {
           close: () => followers.get(ref.session)?.delete(follower),
@@ -2636,6 +2646,15 @@ export function createMockApi(): { api: Api; control: MockControl } {
       addEntry(session, "assistant", "tool_call", 'Read {"file_path":"/big.log"}', "toolu_mock_edge_cut");
       const cut = addEntry(session, "user", "tool_result", "first lines of the log", "toolu_mock_edge_cut");
       cut.truncated = true;
+    },
+    reportCommands: (session, commands) => {
+      if (!commands) {
+        commandLists.delete(session);
+        return;
+      }
+      commandsSeq += 1;
+      commandLists.set(session, { seq: commandsSeq, list: commands });
+      tell(session, { type: "commands", seq: commandsSeq, commands });
     },
     seedLongTranscript: (session) => {
       addEntry(session, "user", "text", "Start the long job");

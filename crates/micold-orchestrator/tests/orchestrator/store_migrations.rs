@@ -959,7 +959,7 @@ fn the_approval_set_migration_marks_the_projects_that_merge_without_approval() {
         };
         let before = migration_names(dialect)
             .iter()
-            .position(|n| n.starts_with("0060_"))
+            .position(|n| n.starts_with("0062_"))
             .unwrap();
         target
             .run_migrations(migration_dir(dialect, before, &[]).path())

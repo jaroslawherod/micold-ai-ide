@@ -5,8 +5,10 @@
 #
 #   MICOLD_LOCAL_API_PORT   the orchestrator's /api/ws port (8730)
 #   MICOLD_LOCAL_WEB_PORT   the web client's port (8731)
+#   MICOLD_LOCAL_PUBLIC_URL an https address that a proxy on this computer forwards to the web port (#3530, unset)
 #
-# The cluster publishes both on the host's loopback only; nothing is reachable from another machine. A port in use
+# The cluster publishes both on the host's loopback only; nothing is reachable from another machine unless the owner puts a
+# proxy in front of the web port. A port in use
 # before the cluster needs it is refused, naming the port and its holder (local-stack-kind.sh).
 
 set -euo pipefail

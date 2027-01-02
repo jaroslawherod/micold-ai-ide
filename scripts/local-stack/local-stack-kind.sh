@@ -21,6 +21,8 @@
 #
 #   MICOLD_LOCAL_API_PORT     the API's loopback port (8730)
 #   MICOLD_LOCAL_WEB_PORT     the web client's loopback port (8731)
+#   MICOLD_LOCAL_PUBLIC_URL   an https://host[:port] that a proxy on this computer forwards to the web port (#3530, unset):
+#                             the web server then forwards the API, and that origin is allowed beside the loopback ones
 #   MICOLD_LOCAL_DATA_DIR     the host data directory (${XDG_DATA_HOME:-$HOME/.local/share}/micold/local-stack)
 #   MICOLD_LOCAL_FAKES=1      a stand-in `claude` and a fake GitHub for the provisioned daemons (tests only, #2115)
 #   MICOLD_LOCAL_EPHEMERAL=1  stay, and on Ctrl+C or TERM dump the database and delete the cluster (the data directory stays)
@@ -54,6 +56,14 @@ esac
 # Fixed daemons are gone (#2838): MICOLD_LOCAL_DAEMONS is refused, so a script that still sets it is told why.
 if [ "$CMD" = up ] && [ -n "${MICOLD_LOCAL_DAEMONS:-}" ]; then
   say "MICOLD_LOCAL_DAEMONS is not supported: daemons are provisioned pods, added through the client (#2838)" >&2
+  exit 2
+fi
+
+# #3530: one exact https origin, and nothing else, so that no other can be allowed by it.
+PUBLIC_URL="${MICOLD_LOCAL_PUBLIC_URL:-}"
+PUBLIC_URL="${PUBLIC_URL%/}"
+if [ "$CMD" = up ] && [ -n "${MICOLD_LOCAL_PUBLIC_URL:-}" ] && ! [[ "$PUBLIC_URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$ ]]; then
+  say "MICOLD_LOCAL_PUBLIC_URL=$MICOLD_LOCAL_PUBLIC_URL is not an address like https://myhost.example.net or https://myhost.example.net:8443 (no path)" >&2
   exit 2
 fi
 
@@ -466,7 +476,10 @@ e2e_image orchestrator micold-orchestrator:local "$CONTAINER_RT" build -f "$ROOT
 e2e_image daemon micold-daemon:local "$CONTAINER_RT" build -f "$ROOT/packaging/orchestrator/Dockerfile" --target daemon -t micold-daemon:local "$ROOT" 9>&-
 # #2190: every binary the daemon starts (git, gh, claude) is in the image the sidecars run.
 MICOLD_SMOKE_DAEMON_IMAGE=micold-daemon:local "$ROOT/scripts/checks/image-smoke.sh" 9>&-
-"$CONTAINER_RT" build -f "$ROOT/packaging/web/Dockerfile" --build-arg "EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:$API_PORT/api/ws" -t micold-web:local "$ROOT" 9>&-
+# With a public URL the client calls whatever address served it, so that the loopback page keeps working too (#3530).
+web_api="ws://127.0.0.1:$API_PORT/api/ws"
+[ -z "$PUBLIC_URL" ] || web_api=same-origin
+"$CONTAINER_RT" build -f "$ROOT/packaging/web/Dockerfile" --build-arg "EXPO_PUBLIC_ORCHESTRATOR_URL=$web_api" -t micold-web:local "$ROOT" 9>&-
 # load_images <name>...: `kind load` each micold-<name>:local.
 load_images() {
   local name node_images img
@@ -493,6 +506,7 @@ KC=(kubectl --context "$CONTEXT")
 STATE=(--state-values-set "secretsDir=$SECRETS" ${POLICY[@]+"${POLICY[@]}"})
 # The overlay allows the origins of port 8731; another web port has to be allowed too.
 [ "$WEB_PORT" = 8731 ] || STATE+=(--state-values-set "webPort=$WEB_PORT")
+[ -z "$PUBLIC_URL" ] || STATE+=(--state-values-set "publicOrigin=$PUBLIC_URL")
 # MICOLD_LOCAL_FAKES=1: a stand-in `claude` and a fake GitHub (#2126) for the provisioned daemons (tests only, #2115):
 # REST, GraphQL and git over HTTP as Service fake-github:8080, which deploy/environments/local/fakes.yaml points the
 # orchestrator and the daemons at. Up before the release, so the first clone finds it.
@@ -611,11 +625,12 @@ for _ in 1 2 3 4 5; do
   link=""; sleep 2
 done
 say "orchestrator ws://127.0.0.1:$API_PORT/api/ws"
+web_url="${PUBLIC_URL:-http://127.0.0.1:$WEB_PORT}"
 say "data          $DATA"
 if [ -n "$link" ]; then
-  say "web client    http://127.0.0.1:$WEB_PORT/?link=$link  (open this to sign in: one-time, ten minutes; mise run local-stack-link prints another)"
+  say "web client    $web_url/?link=$link  (open this to sign in: one-time, ten minutes; mise run local-stack-link prints another)"
 else
-  say "web client    http://127.0.0.1:$WEB_PORT  (no sign-in link could be made; run mise run local-stack-link when the orchestrator pod is ready)"
+  say "web client    $web_url  (no sign-in link could be made; run mise run local-stack-link when the orchestrator pod is ready)"
 fi
 # #3015 (FR-015): whether daemon pods are really restricted. A failed check is told, and does not fail the start.
 MICOLD_LOCAL_DATA_DIR="$DATA" "$ROOT/scripts/local-stack/local-stack-policy.sh" 9>&- || true

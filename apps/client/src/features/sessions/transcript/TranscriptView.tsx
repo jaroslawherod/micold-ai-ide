@@ -42,6 +42,7 @@ import { commandRuns } from "./queue";
 import { firstCallIds, inputSummary, oneLine, parseQuestions, toolCards, toolName, type ToolCardData, type TranscriptItem } from "./toolCards";
 import { RUN_MARK, runStatus } from "./runStatus";
 import { activityOf, usageOf } from "./usage";
+import { publishEntries, withdrawEntries } from "./followed";
 import { initialTranscript, onTranscriptEvent, reopenTranscript, type TranscriptState } from "./stream";
 import { DocsLink } from "../../../ui/DocsLink";
 import { CLAUDE_SETUP_DOCS_URL } from "../../../platform/docs";
@@ -434,6 +435,9 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
     };
   }, [orchestrator, daemon, project, sessionId, showRaw]);
   useEffect(() => setPages(place.current?.pages ?? 1), [daemon, project, sessionId]);
+  // What is followed is shared, for a worker's recent actions beside it (#3524).
+  useEffect(() => publishEntries(sessionId, state.connection, state.entries), [sessionId, state.connection, state.entries]);
+  useEffect(() => () => withdrawEntries(sessionId), [sessionId]);
 
   const answerable = connected && state.connection === "live";
   const mayChange = useMayChange();
@@ -593,7 +597,7 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
         </View>
       ) : null}
       </View>
-      <QueueCard key={sessionId} daemon={daemon} sessionId={sessionId} input={state.input} enabled={answerable} commandRuns={handed && commandRuns(main, asked)} asked={asked} opened={opened} tight={tight || low} low={low && !tight} onEditing={setQueueEditing} giveWay={giveWay} onWantsHeight={setQueueWants} onLeastHeight={setQueueLeast} room={spare - (noticed ? noticeLeast + gap : 0)} focusComposer={focusComposer} reopen={() => reopen.current()} />
+      <QueueCard key={sessionId} daemon={daemon} sessionId={sessionId} input={state.input} enabled={answerable} commandRuns={handed && commandRuns(main, asked)} asked={asked} opened={opened} tight={tight || low} low={low && !tight} onEditing={setQueueEditing} giveWay={giveWay} onWantsHeight={setQueueWants} onLeastHeight={setQueueLeast} room={spare - (noticed ? noticeLeast + gap : 0)} focusComposer={focusComposer} reopen={() => reopen.current()} commands={state.commands?.list ?? null} />
       {noticed ? (
         <ScrollView testID="turn-notice" onContentSizeChange={(_, h) => setNoticeHeight(h)} style={{ flexGrow: 0, flexShrink: 0, height: noticeLeast || undefined }}>
           <TurnNotice turn={turn} brief={low || (phone && waiting)} coordinator={coordinator !== undefined} />
@@ -602,7 +606,7 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
       {/* What the composer says above its box can be taller than the pane: it then scrolls, and the
           transcript gives up its least height for it (#3030 FR-005). The queue's list gives way before it. */}
       <WhenMayChange>
-        <Composer daemon={daemon} sessionId={sessionId} model={model} models={state.models} resolvedModel={state.resolvedModel} provider={provider} effort={effort} permissionMode={permissionMode} autoUnavailable={autoUnavailable} enabled={connected && state.connection !== "closed"} connected={connected} entries={state.entries} onSend={bottom.follow} coordinator={coordinator} onNotes={setNotes} room={room} turn={turn} fieldRef={composer} />
+        <Composer daemon={daemon} sessionId={sessionId} model={model} models={state.models} resolvedModel={state.resolvedModel} provider={provider} effort={effort} permissionMode={permissionMode} autoUnavailable={autoUnavailable} enabled={connected && state.connection !== "closed"} connected={connected} entries={state.entries} onSend={bottom.follow} coordinator={coordinator} onNotes={setNotes} room={room} turn={turn} commands={state.commands?.list ?? null} fieldRef={composer} />
       </WhenMayChange>
     </View>
   );

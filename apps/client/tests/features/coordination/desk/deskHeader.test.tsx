@@ -98,7 +98,7 @@ it("names each token use after its scope and sets the coordinator's actions apar
   expect(screen.getByTestId("coordinator-token-use")).toHaveTextContent(/Coordinator token use/);
   expect(screen.getByTestId("coordinator-remove")).toHaveTextContent(/Remove coordinator/);
   expect(screen.queryByText("Rename worktree")).toBeNull();
-  expect(screen.getByTestId("desk-open-state-divider")).toBeTruthy();
+  expect(screen.getByTestId("desk-open-queue-divider")).toBeTruthy();
 });
 
 it("a viewer's menu only reads", async () => {
@@ -136,7 +136,8 @@ it("the Workers tab counts a worker's repositories and folds the finished", asyn
 it("a tab leaves the open worker", async () => {
   const { mock, id } = await desk();
   await push(mock, { type: "child", value: childRow(id, "u1") }, { type: "task", value: taskRow(id, "t1") });
-  await press("desk-worker-u1");
+  await press("coordinator-tab-children");
+  await press("child-row-u1");
   await press("coordinator-tab-kanban");
   expect(screen.queryByTestId("child-transcript")).toBeNull();
   expect(screen.getByTestId("coordinator-board")).toBeTruthy();

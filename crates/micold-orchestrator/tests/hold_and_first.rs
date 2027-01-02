@@ -22,6 +22,7 @@ mod support;
 mod ws_support;
 
 use std::net::SocketAddr;
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -42,6 +43,7 @@ use micold_orchestrator::coordination::queue_store::{SqlQueueStore, StoredTask};
 use micold_orchestrator::coordination::units_store::SqlUnitStore;
 use micold_orchestrator::platform::store::StoreHandle;
 use serde_json::{json, Value};
+use tokio::sync::{Semaphore, SemaphorePermit};
 
 use linked_daemon::Daemon;
 use structured::fake_stream_cli;
@@ -68,6 +70,17 @@ fn github() -> SocketAddr {
     })
 }
 
+/// A place for one rig. A rig is an orchestrator, a daemon and their worker processes, and libtest
+/// starts its tests by its own thread count, whatever CPUs the process may use: eight rigs on a pod
+/// with 2 CPUs took more than 30 s to start one task (#3284). So a test waits here, before any of its
+/// deadlines runs. Two per CPU: most of a rig's life is waiting.
+async fn room() -> SemaphorePermit<'static> {
+    static ROOM: OnceLock<Semaphore> = OnceLock::new();
+    let cpus = || std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
+    let room = ROOM.get_or_init(|| Semaphore::new(2 * cpus()));
+    room.acquire().await.expect("never closed")
+}
+
 /// One project with one coordinator, on one daemon with room.
 struct Rig {
     api: Api,
@@ -80,6 +93,8 @@ struct Rig {
     /// [`until`] reads every 100 ms, and an open builds a runtime and a pool and checks every
     /// migration, which starved the rigs of the other tests of CPU (#3420).
     db: OnceLock<Arc<StoreHandle>>,
+    /// This rig's [`room`]. Last, so that it is freed after the rest is gone.
+    room: SemaphorePermit<'static>,
 }
 
 /// A worker's process and the child of its turn, as they recorded themselves.
@@ -112,6 +127,7 @@ fn runs(pid: i32) -> bool {
 
 impl Rig {
     async fn start() -> Self {
+        let room = room().await;
         fake_stream_cli();
         github();
         let home = tempfile::tempdir().unwrap();
@@ -149,6 +165,7 @@ impl Rig {
             home,
             pull,
             db: OnceLock::new(),
+            room,
         };
         rig.coordinator("api", SESSION).await;
         rig
@@ -212,6 +229,7 @@ impl Rig {
             daemon,
             home,
             pull,
+            room,
             ..
         } = self;
         let state = Arc::clone(&daemon.state);
@@ -225,6 +243,7 @@ impl Rig {
             home,
             pull,
             db: OnceLock::new(),
+            room,
         }
     }
 

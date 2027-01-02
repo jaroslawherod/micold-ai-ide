@@ -1,7 +1,7 @@
 // #2061 T232: the slash-command palette in the composer (fallback list, plan.md *M6b design*).
 import React from "react";
 import { act, fireEvent, screen } from "@testing-library/react-native";
-import { daemonId, sessionId } from "@micold/protocol";
+import { daemonId, sessionId, type SessionCommand } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { Composer } from "../../../../src/features/sessions/transcript/Composer";
 import { localeStore } from "../../../../src/i18n/localeStore";
@@ -14,15 +14,24 @@ const settle = () =>
     for (let i = 0; i < 5; i++) await Promise.resolve();
   });
 
-async function open() {
+const SESSION: SessionCommand[] = [
+  { name: "speckit-autopilot", kind: "skill", description: "Run a feature end to end" },
+  { name: "review", kind: "skill" },
+  { name: "review", kind: "custom" },
+  { name: "doctor", kind: "built_in", terminal_only: "cli" },
+];
+
+async function open(commands: SessionCommand[] | null = null) {
   const mock = createMockApi();
   const sent: string[] = [];
   mock.api.orchestrator.sendPrompt = async (_ref, text) => {
     sent.push(text);
   };
-  const { view } = renderWithApi(<Composer daemon={daemonId("d1")} sessionId={sessionId("s1")} enabled connected />, mock);
+  const { view, rerender } = renderWithApi(<Composer daemon={daemonId("d1")} sessionId={sessionId("s1")} enabled connected commands={commands} />, mock);
   await view;
-  return sent;
+  return Object.defineProperty(sent, "report", {
+    value: (next: SessionCommand[]) => act(async () => rerender(<Composer daemon={daemonId("d1")} sessionId={sessionId("s1")} enabled connected commands={next} />)),
+  }) as string[] & { report(next: SessionCommand[]): Promise<void> };
 }
 const type = (text: string) => act(async () => fireEvent.changeText(screen.getByLabelText("Prompt"), text));
 const key = (k: string, ctrl = false) =>
@@ -158,5 +167,30 @@ describe("command palette", () => {
     expect(screen.getByText("Żadne polecenie nie pasuje. Tekst zostanie wysłany bez zmian.")).toBeTruthy();
     await act(async () => fireEvent.changeText(screen.getByLabelText("Polecenie"), "/mcp"));
     expect(screen.getByText("wymaga terminala")).toBeTruthy();
+  });
+
+  it("lists the session's own commands with kind and description, both of one name (#2351)", async () => {
+    await open(SESSION);
+    await type("/");
+    expect(rows()).toEqual(["review", "speckit-autopilot", "review", "doctor"]);
+    expect(screen.getByText("Run a feature end to end")).toBeTruthy();
+    expect(screen.getAllByText("skill")).toHaveLength(2);
+    expect(screen.getByText("custom command")).toBeTruthy();
+    expect(screen.getByText("built-in")).toBeTruthy();
+    expect(screen.getByText("Claude Code runs this command only in its terminal.")).toBeTruthy();
+    await type("/spe");
+    await key("Enter");
+    expect(screen.getByLabelText("Prompt").props.value).toBe("/speckit-autopilot ");
+  });
+
+  it("keeps the highlight on its row when the list changes, else takes the first (#2351)", async () => {
+    const composer = await open(SESSION);
+    const selected = () => screen.getAllByTestId(/^command-row-/).findIndex((r) => r.props.accessibilityState.selected);
+    await type("/");
+    await key("ArrowDown");
+    await composer.report([{ name: "aaa", kind: "skill" }, ...SESSION]);
+    expect(rows()[selected()]).toBe("speckit-autopilot");
+    await composer.report([{ name: "aaa", kind: "skill" }, { name: "bbb", kind: "skill" }]);
+    expect(selected()).toBe(0);
   });
 });

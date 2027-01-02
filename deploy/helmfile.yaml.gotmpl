@@ -256,9 +256,15 @@ releases:
       {{- if $fakes }}
       - environments/local/fakes.yaml
       {{- end }}
-      {{- with $v | get "webPort" "" }}
-      # A list replaces the overlay's: the web port's origins, and the ones of local/micold.yaml's Expo dev server.
-      - orchestrator: {allowOrigins: ["http://127.0.0.1:{{ . }}", "http://localhost:{{ . }}", "http://127.0.0.1:8081", "http://localhost:8081"]}
+      {{- $public := $v | get "publicOrigin" "" }}
+      {{- if or $public ($v | get "webPort" "") }}
+      {{- $port := $v | get "webPort" 8731 }}
+      # A list replaces the overlay's: the web port's origins, the ones of local/micold.yaml's Expo dev server, and the
+      # owner's public address (#3530).
+      - orchestrator: {allowOrigins: ["http://127.0.0.1:{{ $port }}", "http://localhost:{{ $port }}", "http://127.0.0.1:8081", "http://localhost:8081"{{ if $public }}, "{{ $public }}"{{ end }}]}
+      {{- end }}
+      {{- if $public }}
+      - web: {proxyApi: true}
       {{- end }}
       {{- with $v | get "relinkSeconds" "" }}
       - provisioner: {crd: {relinkSeconds: {{ . }}}}

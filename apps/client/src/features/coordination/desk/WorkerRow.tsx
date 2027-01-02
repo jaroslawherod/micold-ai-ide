@@ -1,46 +1,27 @@
-// The coordinator's workers in short (#2989 FR-010): title, state and pull requests, those needing the user
-// first, finished ones folded. A row opens the worker's session.
-import React, { useState } from "react";
+// A worker that waits for the user, in short (#2989 FR-010, #3524): title, state and pull requests. A row opens
+// the worker's session. All the workers are in the Workers view (ChildrenPane.tsx).
+import React from "react";
 import { View } from "react-native";
 import type { ChildRow, ChildState } from "@micold/protocol";
 import { useT } from "../../../i18n/IntlProvider";
 import { spacing } from "../../../theme/tokens.generated";
-import { AppButton, AppListRow, EmptyState, StateMark } from "../../../ui";
+import { AppListRow, StateMark } from "../../../ui";
 import { useSnapshot } from "../../platform/sidebar/SnapshotProvider";
-import { childShown, isFinished, sortChildren } from "../child";
+import { childShown, sortChildren } from "../child";
 import { projectLabel } from "../coordinatorCauseKey";
 import { findPr, PrChip } from "../PrChip";
 import { isUsers } from "../worker";
 import { workerTitle } from "./derive";
-import { Section } from "./Section";
 import { ReviewTaskButton, reviewTarget } from "../../review/ReviewTaskButton";
 import { WorkerTokenMenu } from "../WorkerTokenMenu";
 
-export function WorkerList({ coordinator, onOpen }: { coordinator: string; onOpen(unit: string): void }) {
-  const t = useT();
+/** The coordinator's workers whose pod only the user can decide about: the ones no question stands for. */
+export function useUsersWorkers(coordinator: string): ChildRow[] {
   const children = useSnapshot((s) => s.snapshot?.children);
-  const [unfolded, setUnfolded] = useState(false);
-  const sorted = sortChildren(children ?? [], coordinator);
-  const finished = sorted.filter(isFinished).length;
-  const shown = unfolded ? sorted : sorted.filter((c) => !isFinished(c));
-  return (
-    <Section title={t("coordinator.page.children")} testID="desk-workers">
-      {sorted.length === 0 ? (
-        <EmptyState testID="desk-workers-empty" icon="account-group-outline" title={t("child.childrenEmpty")} text={t("child.childrenEmptyHint")} />
-      ) : null}
-      {shown.map((c) => (
-        <Worker key={c.unit} worker={c} onOpen={() => onOpen(c.unit)} />
-      ))}
-      {finished > 0 ? (
-        <View style={{ alignItems: "flex-start" }}>
-          <AppButton testID="desk-workers-finished" label={`${t("child.finished", { count: finished })} · ${t(unfolded ? "child.hideFinished" : "child.showFinished")}`} onPress={() => setUnfolded((v) => !v)} />
-        </View>
-      ) : null}
-    </Section>
-  );
+  return sortChildren(children ?? [], coordinator).filter((c) => isUsers(c.pod));
 }
 
-function Worker({ worker: c, onOpen }: { worker: ChildRow; onOpen(): void }) {
+export function WorkerRow({ worker: c, onOpen }: { worker: ChildRow; onOpen(): void }) {
   const t = useT();
   const tasks = useSnapshot((s) => s.snapshot?.tasks);
   const projects = useSnapshot((s) => s.snapshot?.projects);

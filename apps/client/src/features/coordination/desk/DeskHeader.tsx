@@ -23,6 +23,8 @@ export interface DeskBarInput {
   coordinator: CoordinatorView;
   /** The worker shown in the centre. */
   worker?: ChildRow;
+  /** The worker's steps and actions are over its session: back leads to the session. */
+  activity?: boolean;
   /** The title of the view shown in the chat's place. */
   view?: string;
   /** The view is "Needs you", whose own heading counts what waits. */
@@ -44,7 +46,7 @@ export interface DeskBarInput {
 }
 
 /** Publishes the desk's part; the desk alone does, whatever it shows. */
-export function useDeskBar({ coordinator: c, worker, view, onNeeds = false, phone = false, onBack, tab, onTab, onSettings, onOpenNeeds, side, menu }: DeskBarInput): void {
+export function useDeskBar({ coordinator: c, worker, view, activity = false, onNeeds = false, phone = false, onBack, tab, onTab, onSettings, onOpenNeeds, side, menu }: DeskBarInput): void {
   const t = useT();
   const projects = useSnapshot((s) => s.snapshot?.projects);
   const tasks = useSnapshot((s) => s.snapshot?.tasks);
@@ -56,7 +58,7 @@ export function useDeskBar({ coordinator: c, worker, view, onNeeds = false, phon
   const below: BarPart | null = worker
     ? {
         subject: worker.unit,
-        back: { label: t("child.backTo", { name: c.name }), testID: "child-back", onPress: onBack },
+        back: { label: activity ? t("desk.activity.back") : t("child.backTo", { name: c.name }), testID: "child-back", onPress: onBack },
         identity: { title: workerTitle(worker, tasks, projects), titleTestID: "worker-title" },
       }
     : view !== undefined

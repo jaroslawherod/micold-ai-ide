@@ -1888,6 +1888,61 @@ mod tests {
         }
     }
 
+    /// The rows that one round of the periodic reads asks of the database.
+    fn round(coordination: &CoordinationService) -> usize {
+        let before = coordination.queue.rows_fetched();
+        let units = coordination.units.units().unwrap();
+        coordination.queue.board(&units).unwrap();
+        coordination.queue.list(None).unwrap();
+        coordination.prs.open().unwrap();
+        coordination.prs.links().unwrap();
+        coordination.coordinator_runtime.live().unwrap();
+        coordination.queue.rows_fetched() - before
+    }
+
+    /// #3513: what did not change is not read again, however many tasks are finished.
+    #[test]
+    fn an_unchanged_board_is_read_without_its_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let coordination = alone(dir.path());
+        let mut cold = Vec::new();
+        for finished in [10, 190] {
+            for i in 0..finished {
+                let task = enqueue(&coordination, &format!("task {finished} {i}"));
+                let args = json!({ "task": task }).to_string();
+                serve(
+                    &coordination.queue_env(),
+                    "c1",
+                    &["p".to_owned()],
+                    &|p| Some(p.to_owned()),
+                    &|_| vec!["repo".to_owned()],
+                    "cancel_task",
+                    &args,
+                )
+                .unwrap();
+            }
+            cold.push(round(&coordination));
+            assert_eq!(round(&coordination), 0, "after {finished} more tasks");
+        }
+        assert!(
+            cold[1] > cold[0] + 150,
+            "the rounds read the tasks: {cold:?}"
+        );
+        println!("rows fetched by one round after a change: {cold:?}");
+    }
+
+    /// #3513: a change is read by the very next look.
+    #[test]
+    fn a_changed_task_is_read_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let coordination = alone(dir.path());
+        enqueue(&coordination, "one");
+        assert_eq!(coordination.queue.list(None).unwrap().len(), 1);
+        enqueue(&coordination, "two");
+        assert_eq!(coordination.queue.list(None).unwrap().len(), 2);
+        assert_eq!(coordination.queue.board(&[]).unwrap().tasks.len(), 2);
+    }
+
     /// #3060 FR-013: the branches of a task's starts, and what is none.
     #[test]
     fn a_branch_names_the_attempt_and_which_start_of_it() {

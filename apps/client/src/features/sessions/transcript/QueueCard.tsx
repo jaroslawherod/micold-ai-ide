@@ -6,7 +6,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ScrollView, type ScrollViewInstance, useWindowDimensions, View } from "react-native";
 import { useTheme } from "react-native-paper";
-import type { DaemonId, HandedView, QueuedView, SessionId, SessionInputView } from "@micold/protocol";
+import type { SessionCommand, DaemonId, HandedView, QueuedView, SessionId, SessionInputView } from "@micold/protocol";
 import { useApi } from "../../../platform/api/ApiProvider";
 import { errorKeyOf } from "../../../platform/api/errors";
 import { useMayChange } from "../../../platform/api/useMayChange";
@@ -66,9 +66,11 @@ export interface QueueCardProps {
   focusComposer(): void;
   /** Opens the transcript again: its first input shows what a change without an answer came to. */
   reopen(): void;
+  /** The session's own command list (#2351), for the edit of a waiting message. */
+  commands?: readonly SessionCommand[] | null;
 }
 
-export function QueueCard({ daemon, sessionId, input, enabled, commandRuns, asked, opened, tight = false, low = false, onEditing, giveWay = false, onWantsHeight, onLeastHeight, room = Infinity, focusComposer, reopen }: QueueCardProps) {
+export function QueueCard({ daemon, sessionId, input, enabled, commandRuns, asked, opened, tight = false, low = false, onEditing, giveWay = false, onWantsHeight, onLeastHeight, room = Infinity, focusComposer, reopen, commands = null }: QueueCardProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const mayChange = useMayChange();
@@ -300,7 +302,7 @@ export function QueueCard({ daemon, sessionId, input, enabled, commandRuns, aske
   const list = useRef<ScrollViewInstance>(null);
   const form = edit ? (
     <View key="edit" onLayout={(e) => list.current?.scrollTo({ y: e.nativeEvent.layout.y, animated: false })}>
-      <QueuedEdit edit={edit} enabled={enabled && input !== null} onChange={setEdit} onSave={save} onClose={closeEdit} />
+      <QueuedEdit edit={edit} enabled={enabled && input !== null} onChange={setEdit} onSave={save} onClose={closeEdit} commands={commands} />
     </View>
   ) : null;
   const blocked = take ? t("queue.takeBackBusy") : drafting ? t("queue.takeBackBlocked") : undefined;

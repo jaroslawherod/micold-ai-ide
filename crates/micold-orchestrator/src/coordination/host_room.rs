@@ -4,6 +4,7 @@
 //! look made just before it, gives it; every other one reads the last look to judge what is kept.
 
 use super::capacity_offers_store::SqlOfferStore;
+use crate::platform::store::Reading;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -17,7 +18,6 @@ use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
 use micold_core::fleet::facts::DaemonFacts;
-use sqlx::AnyConnection;
 
 use super::board_sessions::STOP_SECS;
 use super::board_store::Reads;
@@ -184,7 +184,7 @@ impl SqlQueueStore {
     /// workers' pods; none before the first.
     pub(super) async fn rooms_in(
         &self,
-        conn: &mut AnyConnection,
+        read: &mut Reading<'_>,
         tasks: &[StoredTask],
         items: &[Item],
         reads: Reads<'_>,
@@ -196,12 +196,12 @@ impl SqlQueueStore {
             return Ok(None);
         };
         let tenant = self.tenant();
-        let rows = rows_in(&mut *conn, &tenant).await?;
-        let coordinators = runtime_rows_in(&mut *conn, &tenant).await?;
+        let rows = rows_in(&mut *read, &tenant).await?;
+        let coordinators = runtime_rows_in(&mut *read, &tenant).await?;
         let unread = Cluster::default();
         let cluster = look.cluster.as_ref().unwrap_or(&unread);
         let book = book_from(
-            &mut *conn,
+            read.conn(),
             &self.db,
             &self.tenant,
             &rows,

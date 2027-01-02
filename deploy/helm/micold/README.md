@@ -112,6 +112,7 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `web.enabled` | `false` | renders nothing when false |
 | `web.image.repository` / `tag` / `pullPolicy` | `ghcr.io/jaroslawherod/micold-web` / `appVersion` / `IfNotPresent` | |
 | `web.containerPort` / `web.service.port` | `8080` / `80` | |
+| `web.proxyApi` | `false` | the web server forwards `/api/ws` and `/auth/*` to the API relay, for a web image built for `same-origin`; needs `orchestrator.api.nodePort` |
 | `web.service.nodePort` | `0` | not `0`: the web Service is a `NodePort` on this node port; refused with `networkPolicy.enabled` |
 | `daemons.image` | `""` | the image of provisioned daemons (`packaging/orchestrator/Dockerfile --target daemon`: a shell and git); empty uses the orchestrator image, which has neither. A `daemonTemplates` entry's `image` overrides it. With `provisioner.backend=pod` the image of the template named by `provisioner.crd.template`, else this one, is given to the orchestrator as `MICOLD_PROVISION_POD_IMAGE` |
 | `daemons.env` | `[]` | extra environment of each provisioned daemon's container (tests only); a template's own `env` replaces it |

@@ -2,7 +2,7 @@
 // Pure: the history on open replaces what is held (a new relay numbers from 1 again), live entries
 // append in `seq` order with repeats dropped, and a reset asks the view to open again. Permission
 // prompts (#2061 T057) are held with their resolution once one arrives; the open's list replaces them.
-import type { ApiErrorCode, ContentEntry, PermissionPrompt, PermissionResolution, ReportedModel, SessionInputView, TranscriptEvent } from "@micold/protocol";
+import type { ApiErrorCode, ContentEntry, PermissionPrompt, PermissionResolution, ReportedModel, SessionCommand, SessionInputView, TranscriptEvent } from "@micold/protocol";
 
 /** A permission prompt as shown: pending while `resolution` is null. */
 export interface HeldPrompt {
@@ -37,7 +37,21 @@ export interface TranscriptState {
   stream: number | null;
   /** The newest push of each number that arrived before the history. */
   earlyInputs: { stream: number; input: SessionInputView }[];
+  /** The session's own command list (#2351); null while it has reported none, and the menu shows its
+   * fixed list. Kept over a reset and a disconnect. */
+  commands: CommandsAt | null;
+  /** The newest command push that arrived before the history. */
+  earlyCommands: CommandsAt | null;
 }
+
+/** A command list and the daemon event `seq` it was built from, which orders one against another. */
+export interface CommandsAt {
+  seq: number;
+  list: SessionCommand[];
+}
+
+/** `next` when it is newer than what is held. */
+const newer = (held: CommandsAt | null, next: CommandsAt | null): CommandsAt | null => (next && (!held || next.seq > held.seq) ? next : held);
 
 /** What an open without an input says: the agent does not run and nothing waits. */
 export const NO_INPUT: SessionInputView = { turn: { phase: "not_running" }, hold: false, queue: [] };
@@ -49,7 +63,7 @@ export interface TranscriptStep {
 }
 
 export function initialTranscript(): TranscriptState {
-  return { entries: [], connection: "opening", refused: null, early: [], prompts: [], earlyPrompts: [], earlyResolutions: [], models: [], resolvedModel: undefined, earlyModels: null, input: null, stream: null, earlyInputs: [] };
+  return { entries: [], connection: "opening", refused: null, early: [], prompts: [], earlyPrompts: [], earlyResolutions: [], models: [], resolvedModel: undefined, earlyModels: null, input: null, stream: null, earlyInputs: [], commands: null, earlyCommands: null };
 }
 
 /** At most this many live entries are held while the history is awaited. */
@@ -115,7 +129,17 @@ export function onTranscriptEvent(state: TranscriptState, event: TranscriptEvent
         input: state.earlyInputs.find((e) => e.stream === event.stream)?.input ?? event.input ?? NO_INPUT,
         stream: event.stream ?? null,
         earlyInputs: [],
+        // The open's own list replaces what is held, whatever its `seq`: a restarted daemon numbers anew.
+        commands: newer(event.commands && event.commandsSeq !== undefined ? { seq: event.commandsSeq, list: event.commands } : null, state.earlyCommands),
+        earlyCommands: null,
       });
+    case "commands": {
+      const push = { seq: event.seq, list: event.commands };
+      if (state.connection === "opening") return step({ ...state, earlyCommands: newer(state.earlyCommands, push) });
+      if (state.connection !== "live") return step(state);
+      const commands = newer(state.commands, push);
+      return step(commands === state.commands ? state : { ...state, commands });
+    }
     case "input": {
       const push = { stream: event.stream, input: event.input };
       if (state.connection === "opening") return step({ ...state, earlyInputs: [...state.earlyInputs.filter((e) => e.stream !== push.stream), push].slice(-MAX_EARLY_INPUTS) });
@@ -144,7 +168,7 @@ export function onTranscriptEvent(state: TranscriptState, event: TranscriptEvent
       if (state.connection !== "live") return step(state);
       return step({ ...state, entries: merge(state.entries, event.entries) });
     case "reset":
-      return step(initialTranscript(), true);
+      return step({ ...initialTranscript(), commands: state.commands }, true);
     case "refused":
       return step({ ...state, connection: "refused", refused: event.reason === undefined ? { code: event.code } : { code: event.code, reason: event.reason }, early: [] });
     case "closed":
@@ -156,5 +180,5 @@ export function onTranscriptEvent(state: TranscriptState, event: TranscriptEvent
 
 /** Open again after a loss; the entries stay shown until the history replaces them. */
 export function reopenTranscript(state: TranscriptState): TranscriptState {
-  return { ...state, connection: "opening", refused: null, early: [], earlyPrompts: [], earlyResolutions: [], earlyModels: null, stream: null, earlyInputs: [] };
+  return { ...state, connection: "opening", refused: null, early: [], earlyPrompts: [], earlyResolutions: [], earlyModels: null, stream: null, earlyInputs: [], earlyCommands: null };
 }
