@@ -104,4 +104,32 @@ describe("a long transcript (#2249)", () => {
     await act(async () => fireEvent.press(screen.getByTestId("transcript-jump")));
     expect(screen.queryByTestId("transcript-jump")).toBeNull();
   });
+
+  it("asks for the newest entries and fetches older ones only when they are wanted (#3522)", async () => {
+    const mock = createMockApi();
+    const opens: { tail: number | undefined; send(e: TranscriptEvent): Promise<void> }[] = [];
+    mock.api.orchestrator.openTranscript = (_ref, options) => {
+      const listeners = new Set<(e: TranscriptEvent) => void>();
+      opens.push({ tail: options?.tail, send: (e) => act(async () => [...listeners].forEach((cb) => cb(e))) });
+      return { close: () => {}, onEvent: (cb) => (listeners.add(cb), () => listeners.delete(cb)) };
+    };
+    const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} />, mock);
+    await view;
+    await act(async () => {});
+    expect(opens.map((o) => o.tail)).toEqual([200]);
+    const all = history(TOTAL);
+    const opened = (kept: number): TranscriptEvent => ({ type: "opened", entries: all.slice(-kept), earlier: { entries: TOTAL - kept, tool_calls: 0, subagents: 0 } });
+    await opens[0]!.send(opened(200));
+    const earlier = () => screen.getByRole("button", { name: /^Show earlier entries/ });
+    expect(earlier()).toHaveTextContent(String(TOTAL - 200));
+    const before = screen.getAllByTestId("transcript-entry").length;
+    await act(async () => fireEvent.press(earlier()));
+    await act(async () => fireEvent.press(earlier()));
+    // One open for the two presses; what is shown stays until the answer.
+    expect(opens.map((o) => o.tail)).toEqual([200, 400]);
+    expect(screen.getAllByTestId("transcript-entry")).toHaveLength(before);
+    await opens[1]!.send(opened(400));
+    expect(screen.getAllByTestId("transcript-entry").length).toBe(2 * before);
+    expect(earlier()).toHaveTextContent(String(TOTAL - 400));
+  });
 });

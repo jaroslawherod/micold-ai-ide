@@ -3,7 +3,9 @@
 //! unless `raw` asks for them (#2061 T266); deltas never; nothing here carries terminal bytes
 //! (FR-006).
 
-use super::messages::{ContentEntry, EntryKind, Role, TurnUsage};
+use std::collections::{HashMap, HashSet};
+
+use super::messages::{ContentEntry, EarlierEntries, EntryKind, Role, TurnUsage};
 use crate::sessions::structured::{ContentBlock, SequencedEvent, StructuredEvent, Usage};
 
 /// The `error` of an assistant message Claude Code writes when it is not signed in (#943 R9).
@@ -334,6 +336,90 @@ fn block(block: &ContentBlock, raw: bool) -> Option<(EntryKind, (String, Option<
     }
 }
 
+/// The newest `tail` main-agent entries of `entries`, and everything from `from` on, with what
+/// was left out (#3522). `tail` absent: all of them. The cut moves back so that no subagent entry
+/// is kept without the call that started it, and no tool result without its call.
+pub fn window(
+    mut entries: Vec<ContentEntry>,
+    tail: Option<u32>,
+    from: Option<u64>,
+) -> (Vec<ContentEntry>, Option<EarlierEntries>) {
+    let Some(tail) = tail else {
+        return (entries, None);
+    };
+    let main = |e: &ContentEntry| e.parent_tool_use_id.is_none();
+    let mut start = entries
+        .iter()
+        .enumerate()
+        .rev()
+        .filter(|(_, e)| main(e))
+        .nth((tail.max(1) - 1) as usize)
+        .map_or(0, |(i, _)| i);
+    if let Some(from) = from {
+        start = start.min(entries.partition_point(|e| e.seq < from));
+    }
+    let mut calls: HashMap<&str, usize> = HashMap::new();
+    for (i, e) in entries.iter().enumerate() {
+        if let (EntryKind::ToolCall, Some(id)) = (e.kind, &e.tool_use_id) {
+            calls.entry(id).or_insert(i);
+        }
+    }
+    let mut i = entries.len();
+    while i > start {
+        i -= 1;
+        let e = &entries[i];
+        let result = (e.kind == EntryKind::ToolResult).then_some(e.tool_use_id.as_ref());
+        for id in [e.parent_tool_use_id.as_ref(), result.flatten()]
+            .into_iter()
+            .flatten()
+        {
+            if let Some(&call) = calls.get(id.as_str()) {
+                start = start.min(call);
+            }
+        }
+    }
+    if start == 0 {
+        return (entries, None);
+    }
+    let kept = entries.split_off(start);
+    (kept, Some(summary(entries)))
+}
+
+/// What `left_out` holds that a view of the entries after it still shows or uses.
+fn summary(left_out: Vec<ContentEntry>) -> EarlierEntries {
+    let mut out = EarlierEntries::default();
+    let mut calls = HashSet::new();
+    let mut usage: Option<TurnUsage> = None;
+    for e in left_out {
+        if e.parent_tool_use_id.is_none() {
+            out.entries += 1;
+        }
+        if let (EntryKind::ToolCall, Some(id)) = (e.kind, &e.tool_use_id) {
+            let name = e.text.split(' ').next();
+            if calls.insert(id.clone()) && matches!(name, Some("Task" | "Agent")) {
+                out.subagents += 1;
+            }
+        }
+        if let Some(turn) = &e.usage {
+            let sum = usage.get_or_insert(TurnUsage {
+                input_tokens: Some(0),
+                output_tokens: Some(0),
+                cost_usd: None,
+            });
+            sum.input_tokens = Some(sum.input_tokens.unwrap_or(0) + turn.input_tokens.unwrap_or(0));
+            sum.output_tokens =
+                Some(sum.output_tokens.unwrap_or(0) + turn.output_tokens.unwrap_or(0));
+            sum.cost_usd = turn.cost_usd.or(sum.cost_usd);
+        }
+        if e.role == Role::User && e.kind == EntryKind::Text && e.parent_tool_use_id.is_none() {
+            out.sent.push(e);
+        }
+    }
+    out.tool_calls = calls.len() as u64;
+    out.usage = usage;
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -344,6 +430,83 @@ mod tests {
 
     fn at(seq: u64, event: StructuredEvent) -> SequencedEvent {
         SequencedEvent { seq, event }
+    }
+
+    fn entry(seq: u64, role: Role, kind: EntryKind, text: &str) -> ContentEntry {
+        ContentEntry::new(seq, role, kind, text.to_owned())
+    }
+
+    fn tool(mut e: ContentEntry, id: &str, parent: Option<&str>) -> ContentEntry {
+        e.tool_use_id = Some(id.to_owned());
+        e.parent_tool_use_id = parent.map(str::to_owned);
+        e
+    }
+
+    fn seqs_of(entries: &[ContentEntry]) -> Vec<u64> {
+        entries.iter().map(|e| e.seq).collect()
+    }
+
+    /// #3522: a question, a subagent with one call of its own, its result, and an answer.
+    fn long() -> Vec<ContentEntry> {
+        let mut done = entry(6, Role::System, EntryKind::Status, "Done.");
+        done.usage = Some(TurnUsage {
+            input_tokens: Some(3),
+            output_tokens: Some(2),
+            cost_usd: Some(0.5),
+        });
+        let call = |seq, text| entry(seq, Role::Assistant, EntryKind::ToolCall, text);
+        let result = |seq| entry(seq, Role::System, EntryKind::ToolResult, "ok");
+        vec![
+            entry(1, Role::User, EntryKind::Text, "go"),
+            tool(call(2, "Task {}"), "t1", None),
+            tool(call(3, "Bash {}"), "b1", Some("t1")),
+            tool(result(4), "b1", Some("t1")),
+            tool(result(5), "t1", None),
+            done,
+            entry(7, Role::Assistant, EntryKind::Text, "answer"),
+        ]
+    }
+
+    #[test]
+    fn without_a_tail_the_window_is_everything() {
+        let (kept, earlier) = window(long(), None, None);
+        assert_eq!((kept.len(), earlier), (7, None));
+        let (kept, earlier) = window(long(), Some(100), None);
+        assert_eq!((kept.len(), earlier), (7, None));
+    }
+
+    #[test]
+    fn the_window_says_what_it_left_out() {
+        let (kept, earlier) = window(long(), Some(2), None);
+        assert_eq!(seqs_of(&kept), [6, 7]);
+        let earlier = earlier.expect("entries were left out");
+        assert_eq!(
+            (earlier.entries, earlier.tool_calls, earlier.subagents),
+            (3, 2, 1)
+        );
+        assert_eq!(earlier.usage, None);
+        assert_eq!(seqs_of(&earlier.sent), [1]);
+        let (_, earlier) = window(long(), Some(1), None);
+        let usage = earlier.expect("left out").usage.expect("a turn's usage");
+        assert_eq!(
+            (usage.input_tokens, usage.output_tokens, usage.cost_usd),
+            (Some(3), Some(2), Some(0.5))
+        );
+    }
+
+    #[test]
+    fn the_cut_keeps_a_result_with_its_call_and_its_subagent() {
+        // The third newest main entry is the subagent's result: its call comes along.
+        let (kept, _) = window(long(), Some(3), None);
+        assert_eq!(seqs_of(&kept), [2, 3, 4, 5, 6, 7]);
+    }
+
+    #[test]
+    fn from_widens_the_window() {
+        let (kept, _) = window(long(), Some(1), Some(6));
+        assert_eq!(seqs_of(&kept), [6, 7]);
+        let (kept, _) = window(long(), Some(1), Some(4));
+        assert_eq!(seqs_of(&kept), [2, 3, 4, 5, 6, 7]);
     }
 
     /// #2740: every kind of notice is a system status entry that does not end the turn.

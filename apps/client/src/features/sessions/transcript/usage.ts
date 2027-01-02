@@ -1,6 +1,6 @@
 // What a structured session used so far (#2061 T059): the tokens of its finished turns summed, and the
 // cost the agent last reported (the agent reports the session's running total).
-import type { ContentEntry } from "@micold/protocol";
+import type { ContentEntry, TurnUsage } from "@micold/protocol";
 import { spawnTree, type SpawnRun } from "./spawnTree";
 
 export interface SessionUsage {
@@ -10,13 +10,14 @@ export interface SessionUsage {
   costUsd?: number;
 }
 
-/** The usage of `entries`, or `null` when no turn reported any. */
-export function usageOf(entries: readonly ContentEntry[]): SessionUsage | null {
+/** The usage of `entries`, after `before` of the entries left out (#3522), or `null` when no turn
+ * reported any. */
+export function usageOf(entries: readonly ContentEntry[], before?: TurnUsage | null): SessionUsage | null {
   let found = false;
   let inputTokens = 0;
   let outputTokens = 0;
   let costUsd: number | undefined;
-  for (const { usage } of entries) {
+  for (const usage of [before, ...entries.map((e) => e.usage)]) {
     if (!usage) continue;
     found = true;
     inputTokens += usage.input_tokens ?? 0;

@@ -14,7 +14,7 @@ use micold_core::fleet::registry::Forgotten;
 use micold_core::fleet::store::UnitStore;
 use micold_core::platform::client_api::attach::prompt_image;
 use micold_core::platform::client_api::commands::CommandTracker;
-use micold_core::platform::client_api::content::Transcriber;
+use micold_core::platform::client_api::content::{self, Transcriber};
 use micold_core::platform::client_api::messages::{
     AgentRow, ChangeKind, ClientPermissionMode, ContentEntry, Daemon, DaemonDetail, DaemonStatus,
     ErrorCode, InterruptedTask, Location, LocationStatus, NewSessionKind, PendingConfirmation,
@@ -163,6 +163,15 @@ pub(crate) fn unsupported() -> ApiError {
 
 /// The answer to `open_terminal`: the `terminal_opened` body, and the stream it opened.
 pub type OpenedTerminal = (ServerBody, TerminalHandle);
+
+/// Which entries `open_transcript` asks for (#3522): see `content::window`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TranscriptWindow {
+    /// Only the newest main-agent entries; all when absent.
+    pub tail: Option<u32>,
+    /// With `tail`, also every entry from this `seq` on.
+    pub from: Option<u64>,
+}
 
 /// The answer to `open_transcript` and the handle that keeps its relay running.
 pub type OpenedTranscript = (ServerBody, TranscriptHandle);
@@ -346,9 +355,10 @@ pub trait LinkDirectory: Send + Sync {
         project: &'a str,
         session: &'a str,
         raw: bool,
+        window: TranscriptWindow,
         sink: mpsc::Sender<ServerMessage>,
     ) -> BoxFuture<'a, Result<OpenedTranscript, ApiError>> {
-        let _ = (daemon, project, session, raw, sink);
+        let _ = (daemon, project, session, raw, window, sink);
         async { Err(unsupported()) }.boxed()
     }
     /// Deliver a prompt to a structured session (#2061 M3a).
@@ -2544,6 +2554,7 @@ impl InProcess {
         project: &str,
         session: &str,
         raw: bool,
+        window: TranscriptWindow,
         sink: mpsc::Sender<ServerMessage>,
     ) -> Result<OpenedTranscript, ApiError> {
         let not_found = || ApiError::new(ErrorCode::NotFound, format!("no session {session}"));
@@ -2571,12 +2582,20 @@ impl InProcess {
                 follow: true,
             })
             .map_err(missing)?;
-        let history = within(
+        // The history may come in parts, oldest first: the newest is in the last (#3522).
+        let mut history = Vec::new();
+        within(
             LIST_DEADLINE,
             answer(&mut conversation, |msg| match msg {
                 DaemonMsg::StructuredEvents {
-                    session: s, events, ..
-                } if s == id => Some(Ok(events)),
+                    session: s,
+                    events,
+                    more,
+                    ..
+                } if s == id => {
+                    history.extend(events);
+                    (!more).then_some(Ok(()))
+                }
                 msg @ (DaemonMsg::PermissionRequested { .. }
                 | DaemonMsg::PermissionResolved { .. }
                 | DaemonMsg::StructuredInput { .. }) => {
@@ -2595,6 +2614,7 @@ impl InProcess {
         .await??;
         let mut cursor = transcript::Cursor::new(raw);
         let entries = cursor.next(&history).unwrap_or_default();
+        let (entries, earlier) = content::window(entries, window.tail, window.from);
         // The session's own command list as the opening history gives it; the relay pushes a
         // later one (#2351 research R4).
         let mut commands = CommandTracker::default();
@@ -2631,6 +2651,7 @@ impl InProcess {
             resolved_model: model_state.resolved,
             stream,
             input,
+            earlier,
         };
         Ok((opened, handle))
     }
@@ -4910,9 +4931,11 @@ impl LinkDirectory for InProcess {
         project: &'a str,
         session: &'a str,
         raw: bool,
+        window: TranscriptWindow,
         sink: mpsc::Sender<ServerMessage>,
     ) -> BoxFuture<'a, Result<OpenedTranscript, ApiError>> {
-        self.transcript(daemon, project, session, raw, sink).boxed()
+        self.transcript(daemon, project, session, raw, window, sink)
+            .boxed()
     }
 
     fn send_prompt<'a>(

@@ -2,7 +2,7 @@
 // Pure: the history on open replaces what is held (a new relay numbers from 1 again), live entries
 // append in `seq` order with repeats dropped, and a reset asks the view to open again. Permission
 // prompts (#2061 T057) are held with their resolution once one arrives; the open's list replaces them.
-import type { ApiErrorCode, ContentEntry, PermissionPrompt, PermissionResolution, ReportedModel, SessionCommand, SessionInputView, TranscriptEvent } from "@micold/protocol";
+import type { ApiErrorCode, ContentEntry, EarlierEntries, PermissionPrompt, PermissionResolution, ReportedModel, SessionCommand, SessionInputView, TranscriptEvent } from "@micold/protocol";
 
 /** A permission prompt as shown: pending while `resolution` is null. */
 export interface HeldPrompt {
@@ -14,6 +14,8 @@ export type TranscriptConnection = "opening" | "live" | "disconnected" | "refuse
 
 export interface TranscriptState {
   entries: ContentEntry[];
+  /** What the open left out before `entries` (#3522); null when it left out nothing. */
+  earlier: EarlierEntries | null;
   connection: TranscriptConnection;
   /** The refusal, while `connection` is `refused`. */
   refused: { code: ApiErrorCode; reason?: string } | null;
@@ -63,7 +65,7 @@ export interface TranscriptStep {
 }
 
 export function initialTranscript(): TranscriptState {
-  return { entries: [], connection: "opening", refused: null, early: [], prompts: [], earlyPrompts: [], earlyResolutions: [], models: [], resolvedModel: undefined, earlyModels: null, input: null, stream: null, earlyInputs: [], commands: null, earlyCommands: null };
+  return { entries: [], earlier: null, connection: "opening", refused: null, early: [], prompts: [], earlyPrompts: [], earlyResolutions: [], models: [], resolvedModel: undefined, earlyModels: null, input: null, stream: null, earlyInputs: [], commands: null, earlyCommands: null };
 }
 
 /** At most this many live entries are held while the history is awaited. */
@@ -117,6 +119,7 @@ export function onTranscriptEvent(state: TranscriptState, event: TranscriptEvent
     case "opened":
       return step({
         entries: withEarly(merge([], event.entries), state.early),
+        earlier: event.earlier ?? null,
         connection: "live",
         refused: null,
         early: [],

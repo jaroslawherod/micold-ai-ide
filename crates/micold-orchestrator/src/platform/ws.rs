@@ -41,7 +41,7 @@ use super::feed::{Feed, Subscribed, Subscription, BACKLOG, POLL};
 use crate::access::authz;
 use crate::access::enroll_api;
 use crate::access::user_ops::wire_role;
-use crate::fleet::directory::{ApiError, CreateOptions, LinkDirectory};
+use crate::fleet::directory::{ApiError, CreateOptions, LinkDirectory, TranscriptWindow};
 use crate::fleet::provisioned_store::{MadeFor, ProvisionedRow};
 use crate::platform::approval_consent::ApprovalConsent;
 use crate::platform::runtime::Services;
@@ -1348,11 +1348,20 @@ impl Connection {
                 project,
                 session,
                 raw,
+                tail,
+                from,
             } => {
                 // The one it replaces keeps running until the new one opened.
                 let (opened, handle) = self
                     .directory
-                    .open_transcript(&daemon, &project, &session, raw, terminals.sink.clone())
+                    .open_transcript(
+                        &daemon,
+                        &project,
+                        &session,
+                        raw,
+                        TranscriptWindow { tail, from },
+                        terminals.sink.clone(),
+                    )
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 terminals.transcripts.insert(session, handle);

@@ -1,6 +1,6 @@
 // The orchestrator API boundary (#1735, contracts/orchestrator-api.md and transport.md). The app gets
 // an `Api` only from its `ApiProvider`; the mock and the real client (#1732, #1733) both implement it.
-import type { ChecksState, ClaudeMethod, ClaudeSignIn, ClaudeStateReport, ClaudeUnknownReason, ContentEntry, SessionCommand, ErrorCode, HandedView, PermissionChoice, ProjectTracker, PermissionPrompt, MemorySnapshot, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, QueuedView, ReviewDecision, SessionInputView, TakenMessage, TurnUsage, TurnView } from "./generated/client-api";
+import type { ChecksState, ClaudeMethod, ClaudeSignIn, ClaudeStateReport, ClaudeUnknownReason, ContentEntry, EarlierEntries, SessionCommand, ErrorCode, HandedView, PermissionChoice, ProjectTracker, PermissionPrompt, MemorySnapshot, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, QueuedView, ReviewDecision, SessionInputView, TakenMessage, TurnUsage, TurnView } from "./generated/client-api";
 import type { FailureRecord, FieldError, KindSettings, ProvisionedSummary, ProvisionerKind, Step } from "./generated/client-api";
 import type { MarkState, TokenRule, Period, Subject as TokenSubject, TokenUseView, AutoFix, DefaultModelRole, CoordinatorChoicesWire, ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskRow, BlockCause, BoardLimits, BoardRules, KanbanOverride, Phase, ProjectBoard, TaskBlock, TaskDecision, TaskDecisionRow, TaskHold, TaskFirst, FirstLacks, FirstRoom, FullRoom, RoomKind, Outside, Taker, TaskName, OrderedBy, DecidedHead, TaskPhase, AccessRefusal, FlowRefusal, FlowUnread, MissingItem, TokenReason, WaitCause, PrRow, PrState, CiState, CiReason, PrReview, RepositoryUnsaved, StartEnd, UnsavedWork, WorkerLoss, WorkerPodState, WorkerPodView, LastSizeView, PodSize, WithoutPod, ComingBack, Cited, EvidenceKind, ProposalAnswer, ProposalOutcome, ProposalState, RoomAnswer, RevertOutcome, WorkerChangeRow, WorkerProposal, WorkerSettingRow, WorkerSettingsView, AreaFile, StateFileWrite, ImplementationRules, StepsView, ProjectFlow, Approval, ApprovalChange, ApprovalConfirmation, ApprovalPreview, CoordinatorSettingsRow, CoordinatorSettingRow, TaskSettingRow, SettingCoordinator, SettingInForce, SettingSource, TaskSettingsRow } from "./generated/client-api";
 import type { AuthProvider, Change, ConnectionState, DaemonId, DefaultModels, DaemonStatus, LocationId, PermissionMode, ProjectId, SessionId, Snapshot } from "./types";
@@ -1066,7 +1066,7 @@ export type TranscriptEvent =
   /** The history so far and the prompts pending now; they replace whatever the view held. With them,
    * the session's own command list and the daemon event `seq` it was built from, when the session has
    * reported one (#2351, contracts/commands-ws.md). */
-  | { type: "opened"; entries: ContentEntry[]; prompts?: PermissionPrompt[]; models?: ReportedModel[]; resolvedModel?: string; stream?: number; input?: SessionInputView; commands?: SessionCommand[]; commandsSeq?: number }
+  | { type: "opened"; entries: ContentEntry[]; prompts?: PermissionPrompt[]; models?: ReportedModel[]; resolvedModel?: string; stream?: number; input?: SessionInputView; commands?: SessionCommand[]; commandsSeq?: number; earlier?: EarlierEntries }
   /** The session reported another command list (#2351): the whole list, and its `seq`. */
   | { type: "commands"; seq: number; commands: SessionCommand[] }
   /** The turn, the hold or the waiting messages changed (#3001): the whole new state. `stream` is the
@@ -1175,12 +1175,17 @@ export interface TerminalHandle {
   onOutput(cb: (event: TerminalEvent) => void): Unsubscribe;
 }
 
-export type { ChecksState, ClaudeMethod, ClaudeSignIn, ClaudeStateReport, ClaudeUnknownReason, ContentEntry, SessionCommand, HandedView, MemorySnapshot, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, QueuedView, ReviewDecision, SessionInputView, TakenMessage, TurnUsage, TurnView };
+export type { ChecksState, ClaudeMethod, ClaudeSignIn, ClaudeStateReport, ClaudeUnknownReason, ContentEntry, EarlierEntries, SessionCommand, HandedView, MemorySnapshot, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, QueuedView, ReviewDecision, SessionInputView, TakenMessage, TurnUsage, TurnView };
 
 /** What a transcript shows (#2061 T266). `raw`: also thinking and the CLI lines no other entry
  * shows (kinds `thinking` and `raw`); entries are numbered within what is shown. */
 export interface TranscriptOptions {
   raw?: boolean;
+  /** `openTranscript` only: answer with the newest `tail` entries of the main agent, and say what
+   * was left out in `opened.earlier`; absent, all of them (#3522). */
+  tail?: number;
+  /** With `tail`: also every entry from this `seq` on. */
+  from?: number;
 }
 
 /** Where a session lives: what `read_session` needs. */
