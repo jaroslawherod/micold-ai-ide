@@ -4847,6 +4847,9 @@ pub struct ProjectBoard {
     /// Whether an owner set `require_approval` for this project; else it is the global default (#3499).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub require_approval_set: bool,
+    /// The global default of `rules.auto_start`: what holds once the project's own value is taken back (#3546).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_start_default: bool,
     /// The coordinators whose own value goes before the project's (#3247, FR-020).
     #[serde(default, skip_serializing_if = "OverriddenBy::is_empty")]
     pub overridden_by: OverriddenBy,

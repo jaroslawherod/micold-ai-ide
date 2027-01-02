@@ -6183,6 +6183,10 @@ export interface Location {
  */
 export interface ProjectBoard {
   /**
+   * The global default of `rules.auto_start`: what holds once the project's own value is taken back (#3546).
+   */
+  auto_start_default?: boolean;
+  /**
    * The most items in PLAN and IMPLEMENT over all projects.
    */
   global_cap: number;

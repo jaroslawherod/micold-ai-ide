@@ -223,8 +223,7 @@ function Fields({ project, board, beginSave }: GroupProps) {
           <SwitchRow
             label={t("settings.project.kanban.autoStart")}
             caption={t(autoCaption)}
-            // With the choice taken back and not saved yet, the global default is not known here.
-            value={values[AUTO_START] === "default" ? board.own.rules?.auto_start == null && board.rules.auto_start : values[AUTO_START] === "yes"}
+            value={values[AUTO_START] === "default" ? (board.auto_start_default ?? false) : values[AUTO_START] === "yes"}
             onChange={(on) => set(AUTO_START, on ? "yes" : "no")}
             disabled={busy}
             testID={`kanban-${AUTO_START}-${project.identity}`}

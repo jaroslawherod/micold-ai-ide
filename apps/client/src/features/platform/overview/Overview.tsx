@@ -29,6 +29,7 @@ import type { LocationRowModel } from "../sidebar/store";
 import { useBarPart } from "../shell/barSlot";
 import { useSessionFilter } from "../sidebar/sidebarState";
 import { EmptyState } from "../../../ui";
+import { useMayChange } from "../../../platform/api/useMayChange";
 import { filterTriage, SESSION_FILTERS, sessionTotal, triage, type SessionFilter, type TriageGroup } from "./triage";
 
 const GROUP: Record<TriageGroup, MessageId> = {
@@ -65,6 +66,7 @@ export function Overview({
   onNewSession,
 }: OverviewProps) {
   const t = useT();
+  const mayChange = useMayChange();
   const snapshot = useSnapshot((s) => s.snapshot);
   const connection = useSnapshot((s) => s.connection);
   const [measured, setMeasured] = useState<number | null>(null);
@@ -122,7 +124,7 @@ export function Overview({
       ) : null}
       {empty && noDaemon ? <NoDaemonNotice t={t} state={noDaemon} /> : null}
       {empty && !noDaemon ? (
-        <EmptyState icon="source-branch" title={t(snapshot?.locations.length === 0 ? "overview.empty" : "overview.noSessions")} text={t(snapshot?.locations.length === 0 ? "overview.emptyHint" : "overview.noSessionsHint")}>
+        <EmptyState icon="source-branch" title={t(snapshot?.locations.length === 0 ? "overview.empty" : "overview.noSessions")} text={t(snapshot?.locations.length === 0 ? (mayChange ? "overview.emptyHint" : "overview.emptyHint.viewer") : mayChange ? "overview.noSessionsHint" : "overview.noSessionsHint.viewer")}>
           <WhenMayChange>
             <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: spacing.sm }}>
               <AppButton emphasis="tonal" onPress={() => onNewSession?.()} label={t("session.new.action")} />
