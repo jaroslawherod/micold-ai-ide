@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/checks/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type CoordinatorChoicesWire, type QuestionRow, type ProposalOutcome, type RoomAnswer, type WorkerChangeRow, type WorkerProposal, type WorkerSettingRow, type WorkerSettingsView, type ImplementationRules, type TaskRow, type FirstLacks, type FirstRoom, type RoomKind, type Taker, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PermissionResolution, type PendingConfirmation, type SessionCommand, type SessionInputView, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerPodView, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult, type TaskSteps, type ProjectFlow, type CoordinatorRow, type CoordinatorSettingsRow, type SettingCoordinator, type SettingInForce, type TaskSettingRow, type Approval, type ApprovalChange, type ApprovalConfirmation, type ApprovalPreview } from "../api";
+import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type EarlierEntries, type TranscriptOptions, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type CoordinatorChoicesWire, type QuestionRow, type ProposalOutcome, type RoomAnswer, type WorkerChangeRow, type WorkerProposal, type WorkerSettingRow, type WorkerSettingsView, type ImplementationRules, type TaskRow, type FirstLacks, type FirstRoom, type RoomKind, type Taker, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PermissionResolution, type PendingConfirmation, type SessionCommand, type SessionInputView, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerPodView, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult, type TaskSteps, type ProjectFlow, type CoordinatorRow, type CoordinatorSettingsRow, type SettingCoordinator, type SettingInForce, type TaskSettingRow, type Approval, type ApprovalChange, type ApprovalConfirmation, type ApprovalPreview } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Session, Snapshot } from "../types";
 import type { DecidedHead, ClaudeStateReport, MemorySnapshot, RepositoryView } from "../generated/client-api";
@@ -16,6 +16,43 @@ export const MOCK_PROVISION_STEP_MS = 200;
 const PROVISION_STEPS: ProvisionStep[] = ["create_secrets", "create_volume", "create_pod", "await_pod", "await_link", "version_check"];
 
 export const MOCK_SENTINEL = "__MICOLD_MOCK__";
+
+/** As the orchestrator's `content::window` (#3522): the newest `tail` main-agent entries and all
+ * from `from` on, no subagent entry or tool result without its call, and what was left out. */
+function windowOf(entries: ContentEntry[], options: TranscriptOptions | undefined): { entries: ContentEntry[]; earlier?: EarlierEntries } {
+  if (!options?.tail) return { entries };
+  const main = entries.filter((e) => !e.parent_tool_use_id);
+  const first = main[main.length - options.tail];
+  let start = first ? entries.indexOf(first) : 0;
+  const from = options.from;
+  if (from !== undefined) start = Math.min(start, entries.filter((e) => e.seq < from).length);
+  const calls = new Map<string, number>();
+  entries.forEach((e, i) => {
+    if (e.kind === "tool_call" && e.tool_use_id && !calls.has(e.tool_use_id)) calls.set(e.tool_use_id, i);
+  });
+  for (let i = entries.length - 1; i >= start; i--) {
+    const e = entries[i]!;
+    for (const id of [e.parent_tool_use_id, e.kind === "tool_result" ? e.tool_use_id : undefined]) {
+      const call = id ? calls.get(id) : undefined;
+      if (call !== undefined) start = Math.min(start, call);
+    }
+  }
+  if (start === 0) return { entries };
+  const left = entries.slice(0, start);
+  const seen = new Map(left.flatMap((e) => (e.kind === "tool_call" && e.tool_use_id ? [[e.tool_use_id, e.text.split(" ")[0]] as const] : [])));
+  const turns = left.flatMap((e) => (e.usage ? [e.usage] : []));
+  const usage = turns.length ? { input_tokens: turns.reduce((n, u) => n + (u.input_tokens ?? 0), 0), output_tokens: turns.reduce((n, u) => n + (u.output_tokens ?? 0), 0), cost_usd: turns.reduce<number | null>((c, u) => u.cost_usd ?? c, null) } : null;
+  return {
+    entries: entries.slice(start),
+    earlier: {
+      entries: left.filter((e) => !e.parent_tool_use_id).length,
+      tool_calls: seen.size,
+      subagents: [...seen.values()].filter((name) => name === "Task" || name === "Agent").length,
+      usage,
+      sent: left.filter((e) => e.role === "user" && e.kind === "text" && !e.parent_tool_use_id),
+    },
+  };
+}
 
 /** A repository's label as the orchestrator gives it (#2778, `repository_label`): the URL's last segment, `.git` dropped, lower case, `-2`, `-3` on a clash. */
 function mockRepositoryLabel(url: string, taken: readonly RepositoryEntry[]): string {
@@ -1155,7 +1192,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         };
         queueMicrotask(() => {
           if (!snap.sessions.some((s) => s.id === ref.session)) follower({ type: "refused", code: "not_found" });
-          else follower({ ...commandsOf(ref.session), type: "opened", entries: shownContent(transcriptOf(ref.session), raw).map(([, e]) => e), prompts: prompts.get(ref.session) ?? [], stream, ...(inputs.has(ref.session) ? { input: inputs.get(ref.session)! } : {}) });
+          else follower({ ...commandsOf(ref.session), type: "opened", ...windowOf(shownContent(transcriptOf(ref.session), raw).map(([, e]) => e), options), prompts: prompts.get(ref.session) ?? [], stream, ...(inputs.has(ref.session) ? { input: inputs.get(ref.session)! } : {}) });
         });
         return {
           close: () => followers.get(ref.session)?.delete(follower),

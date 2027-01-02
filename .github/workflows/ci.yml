@@ -113,8 +113,8 @@ jobs:
       # and with it the files that token use is read from (#3141, scripts/checks/token-use-smoke.sh).
       flow_images: ${{ steps.verdict.outputs.flow_images }}
       # #2826: the e2e jobs are planned by path (scripts/ci/ci-plan.sh, scripts/ci/ci-e2e-map.txt). `run_e2e` is true when the plan
-      # needs the e2e images (so any kind job); the others say which job families run. A push, the nightly, a dispatch and the
-      # `full-ci` and `run-e2e` labels select everything; `browsers` is chromium alone on a pull request.
+      # needs the e2e images (so any kind job); the others say which job families run. The nightly, a dispatch and the
+      # `full-ci` and `run-e2e` labels select everything; `browsers` is chromium alone on a pull request, all three on main (#3369).
       run_e2e: ${{ steps.verdict.outputs.run_e2e }}
       e2e_kube: ${{ steps.verdict.outputs.e2e_kube }}
       e2e_prod: ${{ steps.verdict.outputs.e2e_prod }}
@@ -1240,7 +1240,7 @@ jobs:
     # throwaway kind cluster, the chart installed with deploy/environments/e2e/micold.yaml and the `micold-e2e` suites run
     # against it by scripts/e2e/e2e-kind.sh, which deletes the cluster at exit. Gated like kube-chart.
     # #2473: the images come from the `e2e-images` job (loaded, MICOLD_E2E_PREBUILT=1): no shard compiles them.
-    # #2475/#2633: on every code pull request (not a documentation-only one), main and the nightly.
+    # #2475/#2633: by the paths a pull request or a push to main changes (#3369); the nightly runs every leg.
     # #2845: the legs are in scripts/ci/ci-kube-shards.json, one entry each with what it runs and why, and the plan's selection
     # of them is the matrix (scripts/ci/ci-plan-select.sh e2e-matrix): a leg that is not selected never starts. No leg compiles:
     # the suites come prebuilt with the images. scripts/tests/e2e-images.test.sh checks from that file that every suite and
@@ -1302,7 +1302,7 @@ jobs:
     # kind cluster, the chart installed with deploy/environments/prod/micold.yaml and random Secrets, the route checked through the
     # Gateway's NodePort (the images come from `e2e-images`, #2473), the secret scan, the config checksum rollout and a Secret rotation, by
     # scripts/e2e/e2e-kind-prod.sh. The sign-in, daemon and pod-delete flow is the `gateway` suite (#1740 T042,
-    # waiting for #1742). Gated like kube-e2e: every code pull request, always on main.
+    # waiting for #1742). Gated like kube-e2e: by the paths a pull request or a push to main changes.
     needs: [classify, e2e-images]
     if: >-
       ${{ !cancelled()

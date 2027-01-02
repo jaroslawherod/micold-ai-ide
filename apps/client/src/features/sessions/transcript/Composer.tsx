@@ -16,7 +16,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ScrollView, useWindowDimensions, View, type TextInputKeyPressEvent } from "react-native";
 import { useTheme } from "react-native-paper";
-import type { ContentEntry, DaemonId, PermissionMode, ReportedModel, SessionCommand, SessionId } from "@micold/protocol";
+import type { ContentEntry, DaemonId, EarlierEntries, PermissionMode, ReportedModel, SessionCommand, SessionId } from "@micold/protocol";
 import { useApi } from "../../../platform/api/ApiProvider";
 import { useT, useTranslator } from "../../../i18n/IntlProvider";
 import type { MessageId } from "../../../i18n/catalog";
@@ -87,6 +87,8 @@ export interface ComposerProps {
   connected: boolean;
   /** The session's transcript, which the input history is read from (2376). */
   entries?: readonly ContentEntry[];
+  /** What the open left out before `entries` (#3522). */
+  earlier?: EarlierEntries | null;
   /** The file picker; the browser's by default. */
   pickFiles?: () => Promise<PickedFile[]>;
   /** Called when a prompt is sent, before the orchestrator answers. */
@@ -132,7 +134,7 @@ function Shown({ of, onAppear, children }: { of: unknown; onAppear(node: Measura
 /** A session choice as an entry of the indicator's menu. */
 const entry = (id: string, icon: string, { label, value, options, onChange, repick, disabled }: SessionChoice) => ({ id, icon, label, disabled, choices: { value, options, onChange, repick } });
 
-export function Composer({ daemon, sessionId, model, models, resolvedModel, provider, effort, permissionMode, autoUnavailable, enabled, connected, entries = NO_ENTRIES, pickFiles = browserPick, onSend, coordinator, room, onNotes, turn = null, commands = null, fieldRef, chat, onDragging }: ComposerProps) {
+export function Composer({ daemon, sessionId, model, models, resolvedModel, provider, effort, permissionMode, autoUnavailable, enabled, connected, entries = NO_ENTRIES, earlier, pickFiles = browserPick, onSend, coordinator, room, onNotes, turn = null, commands = null, fieldRef, chat, onDragging }: ComposerProps) {
   const t = useT();
   const { locale } = useTranslator();
   const theme = useTheme<AppTheme>();
@@ -184,7 +186,8 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
     caret.current = next;
     setPlaced(next);
   };
-  const history = useInputHistory(entries);
+  const sentBefore = earlier?.sent;
+  const history = useInputHistory(useMemo(() => (sentBefore ? [...sentBefore, ...entries] : entries), [sentBefore, entries]));
   // What the notes said last: brought into view, also when their area changes height a moment later.
   const latest = useRef<Measurable | null>(null);
   const bringUp = useCallback((node: Measurable | null) => {
@@ -389,7 +392,7 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
   const expand = () => setEditing(true);
   const plan = planUsage ? planReading(t, locale, planUsage) : null;
   const used = plan ? worstOf(plan.windows) : null;
-  const usage = usageOf(entries);
+  const usage = usageOf(entries, earlier?.usage);
   const indicated = [modelChoice.text, mode.value === ROW_DEFAULT_MODE ? null : mode.text, used ? t("composer.planShort", { percent: used.percent }) : null].filter((x) => x !== null).join(" · ");
   const figures = [
     ...(plan?.windows.map((w) => w.line) ?? []),

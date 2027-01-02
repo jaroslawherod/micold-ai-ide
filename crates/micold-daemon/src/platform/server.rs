@@ -1495,11 +1495,10 @@ where
                                 let (omitted, history, _live) = s.subscribe();
                                 (omitted, history)
                             });
-                            for (i, events) in
-                                crate::sessions::structured::history_messages(session, history)
-                                    .into_iter()
-                                    .enumerate()
-                            {
+                            let parts =
+                                crate::sessions::structured::history_messages(session, history);
+                            let count = parts.len();
+                            for (i, events) in parts.into_iter().enumerate() {
                                 state.send(
                                     id,
                                     DaemonMsg::StructuredEvents {
@@ -1507,6 +1506,7 @@ where
                                         omitted: if i == 0 { omitted } else { 0 },
                                         events,
                                         live: false,
+                                        more: i + 1 < count,
                                     },
                                 );
                             }
@@ -4275,12 +4275,13 @@ async fn stream_events(
     events: std::sync::Arc<crate::sessions::structured::EventStream>,
     tx: tokio::sync::mpsc::UnboundedSender<Frame<DaemonMsg>>,
 ) {
-    let send = |omitted, events, live| {
+    let send = |omitted, events, live, more| {
         tx.send(Frame::Control(DaemonMsg::StructuredEvents {
             session,
             omitted,
             events,
             live,
+            more,
         }))
         .is_ok()
     };
@@ -4288,8 +4289,10 @@ async fn stream_events(
         let (omitted, history, mut live) = events.subscribe();
         let mut last = history.last().map(|e| e.seq);
         let messages = crate::sessions::structured::history_messages(session, history);
+        let count = messages.len();
         for (i, events) in messages.into_iter().enumerate() {
-            if !send(if i == 0 { omitted } else { 0 }, events, false) {
+            let omitted = if i == 0 { omitted } else { 0 };
+            if !send(omitted, events, false, i + 1 < count) {
                 return;
             }
         }
@@ -4310,6 +4313,7 @@ async fn stream_events(
                 0,
                 vec![crate::sessions::structured::on_wire(session, event)],
                 true,
+                false,
             ) {
                 return;
             }

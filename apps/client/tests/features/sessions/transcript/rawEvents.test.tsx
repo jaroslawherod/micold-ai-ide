@@ -48,10 +48,10 @@ describe("raw events in the transcript", () => {
     const { mock, opens, send } = scripted();
     await show(mock);
     expect(screen.getByRole("switch", { name: "Raw events" }).props.value).toBe(false);
-    expect(opens).toEqual([{ raw: false }]);
+    expect(opens).toEqual([{ raw: false, tail: 200 }]);
     await send({ type: "opened", entries: [e(1, "text", "hi")] });
     await flip(true);
-    expect(opens).toEqual([{ raw: false }, { raw: true }]);
+    expect(opens).toEqual([{ raw: false, tail: 200 }, { raw: true, tail: 200 }]);
     await send({ type: "opened", entries: [e(1, "raw", '{"type":"system","subtype":"init"}', "system"), e(2, "thinking", "pondering"), e(3, "text", "hi")] });
     expect(screen.getByText("pondering")).toBeTruthy();
     expect(screen.getByText(/Thinking/)).toBeTruthy();
@@ -61,7 +61,7 @@ describe("raw events in the transcript", () => {
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "Show details" })));
     expect(screen.getByText('{"type":"system","subtype":"init"}')).toBeTruthy();
     await flip(false);
-    expect(opens).toEqual([{ raw: false }, { raw: true }, { raw: false }]);
+    expect(opens).toEqual([{ raw: false, tail: 200 }, { raw: true, tail: 200 }, { raw: false, tail: 200 }]);
     await send({ type: "opened", entries: [e(1, "text", "hi")] });
     expect(screen.queryByText("pondering")).toBeNull();
   });

@@ -82,6 +82,7 @@ async fn it_returns_the_history_while_a_window_holds_the_project() {
         omitted,
         events,
         live,
+        more: _,
     } = answer(&mut reader).await
     else {
         panic!("expected the history")

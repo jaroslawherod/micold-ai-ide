@@ -107,6 +107,7 @@ fn encoded(session: SessionId, m: &Message) -> usize {
         omitted: m.omitted,
         events: m.events.clone(),
         live: m.live,
+        more: false,
     })
     .expect("encodes")
     .len()
@@ -277,6 +278,13 @@ async fn a_large_history_arrives_in_several_messages_under_the_limit() {
 
     assert!(got.len() >= 2, "several messages: {}", got.len());
     assert!(got.iter().all(|m| !m.live));
+    // #3522: every part but the last says another follows.
+    assert_eq!(
+        got.iter().map(|m| m.more).collect::<Vec<_>>(),
+        (0..got.len())
+            .map(|i| i + 1 < got.len())
+            .collect::<Vec<_>>()
+    );
     assert!(got.iter().all(|m| encoded(id, m) < MESSAGE_LIMIT));
     let events: Vec<SequencedEvent> = got.iter().flat_map(|m| m.events.clone()).collect();
     assert_eq!(seqs(&events), vec![0, 1, 2, 3]);
