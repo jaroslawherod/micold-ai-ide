@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/checks/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type EarlierEntries, type TranscriptOptions, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type CoordinatorChoicesWire, type QuestionRow, type ProposalOutcome, type RoomAnswer, type WorkerChangeRow, type WorkerProposal, type WorkerSettingRow, type WorkerSettingsView, type ImplementationRules, type TaskRow, type FirstLacks, type FirstRoom, type RoomKind, type Taker, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PermissionResolution, type PendingConfirmation, type SessionCommand, type SessionInputView, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerPodView, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult, type TaskSteps, type ProjectFlow, type CoordinatorRow, type CoordinatorSettingsRow, type SettingCoordinator, type SettingInForce, type TaskSettingRow, type Approval, type ApprovalChange, type ApprovalConfirmation, type ApprovalPreview } from "../api";
+import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type EarlierEntries, type TranscriptOptions, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type CoordinatorChoicesWire, type QuestionRow, type ProposalOutcome, type RoomAnswer, type WorkerChangeRow, type WorkerProposal, type WorkerSettingRow, type WorkerSettingsView, type ImplementationRules, type TaskRow, type FirstLacks, type FirstRoom, type RoomKind, type Taker, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PermissionResolution, type PendingConfirmation, type SessionCommand, type SessionInputView, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type PrRow, type WorkerPodView, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult, type TaskSteps, type ProjectFlow, type CoordinatorRow, type CoordinatorSettingsRow, type SettingCoordinator, type SettingInForce, type TaskSettingRow, type Approval, type ApprovalChange, type ApprovalConfirmation, type ApprovalPreview } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Session, Snapshot } from "../types";
 import type { DecidedHead, ClaudeStateReport, MemorySnapshot, RepositoryView } from "../generated/client-api";
@@ -68,7 +68,7 @@ function repositoryToWire(r: RepositoryEntry): RepositoryView {
   return { id: r.id, label: r.label, harness: r.harness, ...(r.url ? { url: r.url } : {}), ...(r.defaultBranch ? { default_branch: r.defaultBranch } : {}) };
 }
 
-type ChangeInput = Change extends infer C ? (C extends Change ? Omit<C, "seq"> : never) : never;
+export type ChangeInput = Change extends infer C ? (C extends Change ? Omit<C, "seq"> : never) : never;
 
 export type SignInOutcome = "signedIn" | AuthFailureReason;
 
@@ -161,6 +161,8 @@ export interface MockControl {
   seedToolEdgeCases(session: SessionId): void;
   /** Adds a child whose worker waits for room for a larger pod, with its last size known (#3079). */
   seedWaitingWorker(unit: string): void;
+  /** Adds `count` finished workers to `coord-1`, each with its done task and merged pull request (#3549). */
+  seedHistory(count: number): void;
   /** Sets what `proposalRoom` answers for a proposal (#3079); `unavailable` fails the request. Unset, it is `unknown`. */
   setProposalRoom(proposal: string, answer: RoomAnswer | "not_a_larger_size" | "unavailable"): void;
   /** Adds prompts to a session's transcript as another window sends them, with no reply (2376). */
@@ -2674,6 +2676,19 @@ export function createMockApi(): { api: Api; control: MockControl } {
       const pod: WorkerPodView = { state: "unreachable", cause: "worker.pod.waiting_for_room", last_size: { stage: "waits", size, waits_for: larger, can_choose: true } };
       const child: ChildRow = { unit, coordinator: "coord-1", project: "remote:github.com/acme-org/app", pod, state: "working", workspace: [], prs: [], ready_to_close: false, last_activity: 0 };
       pushBatch([{ kind: "upsert", entity: { type: "child", value: child } }]);
+    },
+    seedHistory: (count) => {
+      const project = "remote:github.com/acme-org/app";
+      const changes: ChangeInput[] = [];
+      for (let i = 1; i <= count; i++) {
+        const unit = `history-${i}`;
+        const number = 10_000 + i;
+        const child: ChildRow = { unit, coordinator: "coord-1", project, state: "done", workspace: ["app"], prs: [{ repository: "app", number }], ready_to_close: false, last_activity: i };
+        const task: TaskRow = { id: `task-${unit}`, unit, coordinator: "coord-1", project, title: `Finished item ${i}`, phase: "done", phase_since: i, position: i, holds_slot: false };
+        const pr: PrRow = { key: `${project}/app#${number}`, coordinator: "coord-1", project, repository: "app", number, state: "merged", ci: "passing", review: "none", units: [unit] };
+        changes.push({ kind: "upsert", entity: { type: "child", value: child } }, { kind: "upsert", entity: { type: "task", value: task } }, { kind: "upsert", entity: { type: "pr", value: pr } });
+      }
+      pushBatch(changes);
     },
     seedLargeDiff: (lines) => {
       largeDiffLines = lines;

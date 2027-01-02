@@ -23,6 +23,7 @@ import { DecisionDialog, type DecisionAsk } from "./DecisionDialog";
 import { RunFirstDialog } from "./RunFirstDialog";
 import { TaskSettings } from "./settings/TaskSettings";
 import { StepsDialog } from "./TaskSteps";
+import { useOlder } from "./useOlder";
 import { useWorkerRestarts, type WorkerRestarts } from "./useWorkerRestarts";
 
 export interface BoardPaneProps {
@@ -121,6 +122,10 @@ function ProjectBoardView({ project, coordinator, onOpenChild, onDecide, onRunFi
   const board = snapshot?.projectBoards?.find((b) => b.project === project);
   const cap = reachedCap(snapshot, board);
   const approval = approvalFor(snapshot, coordinator, project);
+  // A project's ended tasks are of any coordinator.
+  const everyone = (snapshot?.coordinators ?? []).map((c) => c.id);
+  const ended = useOlder(columns.find((c) => c.id === "done")!.items, board?.older_done ?? 0, everyone, `board-${project}-done-older`);
+  const countOf = (c: BoardColumnView) => (c.id === "done" ? ended.total : c.count);
   const id = `board-${project}`;
   const column = (c: BoardColumnView) => {
     const title = t(PHASE_KEY[c.id]);
@@ -130,7 +135,7 @@ function ProjectBoardView({ project, coordinator, onOpenChild, onDecide, onRunFi
         testID={`${id}-${c.id}`}
         title={title}
         label={t("board.columnOf", { phase: title, project: name })}
-        count={c.count}
+        count={countOf(c)}
         limit={c.limit}
         paused={c.paused}
         released={c.released}
@@ -140,13 +145,14 @@ function ProjectBoardView({ project, coordinator, onOpenChild, onDecide, onRunFi
         foldable={c.id === "done" && !phone}
         wide={phone}
       >
-        {itemsOf(c).map((task) => (
+        {(c.id === "done" ? itemsOf(c).slice(0, ended.shown.length) : itemsOf(c)).map((task) => (
           <BoardItem key={task.id} task={task} coordinator={coordinator} onOpenChild={onOpenChild} onDecide={onDecide} onRunFirst={onRunFirst} onPlan={onPlan} onSteps={onSteps} onMenu={onMenu} movedTo={moved?.task.id === task.id ? t(PHASE_KEY[moved.column]) : undefined} onSettings={onSettings} restart={restarts.of(task.id)} onRestart={restarts.restart} />
         ))}
+        {c.id === "done" ? ended.control : null}
       </BoardColumn>
     );
   };
-  const counts = (c: BoardColumnView) => (c.limit === undefined ? t("board.count", { count: c.count }) : t("board.countOfLimit", { count: c.count, limit: c.limit }));
+  const counts = (c: BoardColumnView) => (c.limit === undefined ? t("board.count", { count: countOf(c) }) : t("board.countOfLimit", { count: countOf(c), limit: c.limit }));
   return (
     <View testID={id} style={{ gap: spacing.sm }}>
       <View testID={`${id}-header`} style={HEADER}>
@@ -170,7 +176,7 @@ function ProjectBoardView({ project, coordinator, onOpenChild, onDecide, onRunFi
           {t("board.capReached", cap)}
         </AppText>
       ) : null}
-      {columns.every((c) => c.items.length === 0) ? (
+      {columns.every((c) => c.items.length === 0) && ended.total === 0 ? (
         <EmptyState testID={`${id}-empty`} icon="clipboard-text-outline" title={t("board.empty")} text={t(mayChange ? "board.emptyHint" : "board.emptyHint.viewer")} />
       ) : null}
       {phone ? (

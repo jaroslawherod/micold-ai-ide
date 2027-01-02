@@ -37,11 +37,12 @@ export function ItemArea({ coordinator, onOpenAll, onOpenBoard }: { coordinator:
   const shown = [...cards.items.slice(0, 1), ...cards.kept];
   if (shown.length === 0) return null;
   // Behind a waiting card the kept one can be out of view, so who answered first is also said above.
-  const first = count > 0 ? cards.kept[0] : undefined;
+  const waits = cards.items.length > 0;
+  const first = waits ? cards.kept[0] : undefined;
   return (
     // It gives way before the chat does (Desk.tsx), so that the composer stays in view.
     <View style={{ flexShrink: 1000, minHeight: DESK_ITEM_MIN_HEIGHT, gap: spacing.xs, paddingHorizontal: spacing.md, paddingTop: spacing.xs }}>
-      {count > 0 ? (
+      {waits ? (
         <View style={{ alignItems: "flex-start" }}>
           <AppButton
             testID="needs-you-position"

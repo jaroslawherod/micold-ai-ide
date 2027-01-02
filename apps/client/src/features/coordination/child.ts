@@ -13,7 +13,7 @@ import type {
 } from "@micold/protocol";
 import type { StateTone } from "../../ui/StateMark";
 import { overdueItems } from "./board";
-import { isOffered } from "./worker";
+import { isOffered, isUsers } from "./worker";
 
 /** Children the user must act on come first. */
 const NEEDS_USER: ReadonlySet<ChildState> = new Set<ChildState>([
@@ -119,12 +119,18 @@ export function questionsToNotify(
   return waiting.filter((q) => !seen.has(q.request_id));
 }
 
-/** How much waits for the user, by coordinator id (the sidebar badge): questions, and items overdue in review (#2814 FR-046). */
+/** The coordinator's workers whose pod only the user can decide about: the ones no question stands for. */
+export const usersWorkers = (children: readonly ChildRow[] | undefined, coordinator: string): ChildRow[] =>
+  sortChildren(children ?? [], coordinator).filter((c) => isUsers(c.pod));
+
+/** How much waits for the user, by coordinator id (the sidebar badge): questions, items overdue in review
+ * (#2814 FR-046) and workers whose pod only the user can decide about (#3540). */
 export function needsYouCounts(
-  snapshot: Pick<Snapshot, "questions" | "coordinators" | "tasks"> | null | undefined,
+  snapshot: Pick<Snapshot, "questions" | "coordinators" | "tasks" | "children"> | null | undefined,
 ): Map<string, number> {
   const out = new Map<string, number>();
-  for (const q of [...needsYouQuestions(snapshot), ...overdueItems(snapshot)])
+  const workers = (snapshot?.children ?? []).filter((c) => isUsers(c.pod));
+  for (const q of [...needsYouQuestions(snapshot), ...overdueItems(snapshot), ...workers])
     out.set(q.coordinator, (out.get(q.coordinator) ?? 0) + 1);
   return out;
 }

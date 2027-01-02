@@ -7,19 +7,13 @@ import { useT } from "../../../i18n/IntlProvider";
 import { spacing } from "../../../theme/tokens.generated";
 import { AppListRow, StateMark } from "../../../ui";
 import { useSnapshot } from "../../platform/sidebar/SnapshotProvider";
-import { childShown, sortChildren } from "../child";
+import { childShown } from "../child";
 import { projectLabel } from "../coordinatorCauseKey";
 import { findPr, PrChip } from "../PrChip";
 import { isUsers } from "../worker";
 import { workerTitle } from "./derive";
 import { ReviewTaskButton, reviewTarget } from "../../review/ReviewTaskButton";
 import { WorkerTokenMenu } from "../WorkerTokenMenu";
-
-/** The coordinator's workers whose pod only the user can decide about: the ones no question stands for. */
-export function useUsersWorkers(coordinator: string): ChildRow[] {
-  const children = useSnapshot((s) => s.snapshot?.children);
-  return sortChildren(children ?? [], coordinator).filter((c) => isUsers(c.pod));
-}
 
 export function WorkerRow({ worker: c, onOpen }: { worker: ChildRow; onOpen(): void }) {
   const t = useT();

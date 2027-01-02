@@ -6,14 +6,17 @@ import {
   applyChanges,
   userProjects,
   type Api,
+  type ChildRow,
   type ConnectionState,
   type Daemon,
   type DaemonStatus,
   type Location,
   type Project,
+  type PrRow,
   type RowKey,
   type Session,
   type Snapshot,
+  type TaskRow,
 } from "@micold/protocol";
 import type { MessageId } from "../../../i18n/catalog";
 import { errorKeyOf } from "../../../platform/api/errors";
@@ -34,12 +37,43 @@ export interface SnapshotState {
   start(): () => void;
   /** Asks for the first snapshot again after a failure; nothing once there is one, or while it is asked for. */
   reload(): void;
+  /** The coordinators whose older finished items are loaded into `snapshot` (#3549). */
+  loadedOlder: ReadonlySet<string>;
+  /** Reads what the feed leaves out of these coordinators' finished workers, tasks and pull requests; rejects on failure. */
+  loadOlder(coordinators: readonly string[]): Promise<void>;
+}
+
+/** What was read on request, beside what the feed carries. */
+interface History {
+  children: ChildRow[];
+  tasks: TaskRow[];
+  prs: PrRow[];
+}
+
+/** The feed's rows, then the read ones it does not carry. The feed's row of an item wins. */
+function withHistory(feed: Snapshot, history: History): Snapshot {
+  if (!history.children.length && !history.tasks.length && !history.prs.length) return feed;
+  // A removed coordinator takes what was read of it along.
+  const known = new Set((feed.coordinators ?? []).map((c) => c.id));
+  const add = <T extends { coordinator: string }>(rows: T[] | undefined, read: T[], id: (row: T) => string): T[] => {
+    const held = new Set((rows ?? []).map(id));
+    return [...(rows ?? []), ...read.filter((r) => known.has(r.coordinator) && !held.has(id(r)))];
+  };
+  return {
+    ...feed,
+    children: add(feed.children, history.children, (c) => c.unit),
+    tasks: add(feed.tasks, history.tasks, (t) => t.id),
+    prs: add(feed.prs, history.prs, (p) => p.key),
+  };
 }
 
 export function createSnapshotStore(api: Api, now: () => number = Date.now): StoreApi<SnapshotState> {
   const { orchestrator } = api;
   /** `start`'s load, while started. */
   let ask: (() => void) | undefined;
+  /** What the feed says, without what was read on request. */
+  let feed: Snapshot | null = null;
+  const history: History = { children: [], tasks: [], prs: [] };
   return createStore<SnapshotState>()((set, get) => ({
     snapshot: null,
     connection: orchestrator.connection.get(),
@@ -47,6 +81,22 @@ export function createSnapshotStore(api: Api, now: () => number = Date.now): Sto
     failure: null,
     loading: false,
     updatedAt: null,
+    loadedOlder: new Set<string>(),
+    async loadOlder(coordinators) {
+      const wanted = coordinators.filter((c) => !get().loadedOlder.has(c));
+      const read = await Promise.all(
+        wanted.map((c) => Promise.all([orchestrator.listChildren(c), orchestrator.listQueue(c), orchestrator.listPrs(c)])),
+      );
+      // Another list may have read one of them meanwhile.
+      const done = get().loadedOlder;
+      read.forEach(([children, tasks, prs], at) => {
+        if (done.has(wanted[at]!)) return;
+        history.children.push(...children);
+        history.tasks.push(...tasks);
+        history.prs.push(...prs);
+      });
+      set({ loadedOlder: new Set([...done, ...wanted]), ...(feed ? { snapshot: withHistory(feed, history) } : {}) });
+    },
     reload() {
       if (!get().snapshot && !get().loading) ask?.();
     },
@@ -62,10 +112,12 @@ export function createSnapshotStore(api: Api, now: () => number = Date.now): Sto
         orchestrator.getSnapshot().then(
           (first) => {
             if (stopped || get().snapshot) return;
-            set({ snapshot: first, failed: false, failure: null, loading: false, updatedAt: now() });
+            feed = first;
+            set({ snapshot: withHistory(feed, history), failed: false, failure: null, loading: false, updatedAt: now() });
             unsubscribeFeed = orchestrator.subscribe(first.seq, (batch) => {
-              const current = get().snapshot;
-              if (current) set({ snapshot: applyChanges(current, batch), updatedAt: now() });
+              if (!feed) return;
+              feed = applyChanges(feed, batch);
+              set({ snapshot: withHistory(feed, history), updatedAt: now() });
             });
           },
           (err: unknown) => {
@@ -80,7 +132,9 @@ export function createSnapshotStore(api: Api, now: () => number = Date.now): Sto
       });
       // A snapshot the orchestrator sent in place of a resume it could not serve replaces ours.
       const unsubscribeSnapshot = orchestrator.onSnapshot((next) => {
-        if (!stopped) set({ snapshot: next, failed: false, failure: null, loading: false, updatedAt: now() });
+        if (stopped) return;
+        feed = next;
+        set({ snapshot: withHistory(next, history), failed: false, failure: null, loading: false, updatedAt: now() });
       });
       ask = load;
       load();

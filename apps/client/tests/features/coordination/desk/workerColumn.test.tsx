@@ -148,3 +148,24 @@ it("offers the activity view from its row alone, not from a phone's menu", async
   expect(screen.getByTestId("desk-open-needs")).toBeTruthy();
   expect(screen.queryByTestId("desk-open-activity")).toBeNull();
 });
+
+// #3540: a kept worker is counted where the list shows it.
+const kept = (id: string) => childRow(id, "u1", { state: "done", pod: { state: "kept", without_pod: { since: 1 } } });
+
+it("counts a kept worker in the Needs you heading and the coordinator's row", async () => {
+  const { mock, id } = await desk();
+  await push(mock, { type: "child", value: kept(id) });
+  expect(side().getByTestId("needs-you-count")).toHaveTextContent("1");
+  expect(screen.getByTestId("coordinator-row-badge-alpha")).toHaveTextContent("1");
+});
+
+it("counts a kept worker in the top bar with the side column hidden, and leads to it", async () => {
+  preferences.setState({ sideHidden: true });
+  const { mock, id } = await desk();
+  await push(mock, { type: "child", value: kept(id) });
+  expect(screen.getByTestId("desk-needs-badge")).toHaveAccessibleName(/1/);
+  await press("desk-needs-badge");
+  expect(screen.getByTestId("needs-you-count")).toHaveTextContent("1");
+  await press("desk-worker-u1");
+  expect(screen.getByTestId("child-transcript")).toBeTruthy();
+});
