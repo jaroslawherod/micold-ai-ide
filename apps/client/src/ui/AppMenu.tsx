@@ -9,7 +9,7 @@ import { sansFamily } from "../platform/fonts";
 import { shape, spacing, typeScale } from "../theme/tokens.generated";
 import { AppIcon } from "./AppIcon";
 import { AppText } from "./AppText";
-import { floatingShadow } from "./floating";
+import { FIXED, floatingShadow } from "./floating";
 
 export interface AppMenuItem {
   key: string;
@@ -30,6 +30,8 @@ export interface AppMenuItem {
   onPress(): void;
   /** A line to read, not to press: `label` as secondary text. */
   note?: boolean;
+  /** A note that takes the menu's width and does not widen it, announced when it appears (#3414). */
+  wraps?: boolean;
 }
 
 export interface AppMenuProps {
@@ -56,6 +58,7 @@ export function AppMenu({ anchor, items, onDismiss, placement = "under" }: AppMe
       onDismiss={onDismiss}
       anchor={anchor}
       anchorPosition={placement === "under" ? "bottom" : undefined}
+      style={FIXED}
       contentStyle={[
         { backgroundColor: extraColors.surfaceContainerLow, borderColor: colors.outlineVariant, borderWidth: 1, borderRadius: shape.medium, paddingVertical: spacing.xs },
         floatingShadow(theme, 2),
@@ -69,8 +72,8 @@ export function AppMenu({ anchor, items, onDismiss, placement = "under" }: AppMe
           return (
             <Fragment key={item.key}>
               {line}
-              <View testID={item.testID} style={{ paddingHorizontal: spacing.md, paddingVertical: spacing.xs }}>
-                <AppText role="caption" tone="muted">
+              <View testID={item.testID} style={[{ paddingHorizontal: spacing.md, paddingVertical: spacing.xs }, item.wraps ? { width: 0, minWidth: "100%" } : null]}>
+                <AppText role="caption" tone="muted" live={item.wraps ?? false}>
                   {item.label}
                 </AppText>
               </View>

@@ -5,9 +5,9 @@ import React from "react";
 import { View } from "react-native";
 import { ActivityIndicator, Text, TouchableRipple, useTheme } from "react-native-paper";
 import { sansFamilyForWeight } from "../platform/fonts";
-import { shape, spacing, typeScale } from "../theme/tokens.generated";
+import { shape, spacing, state, typeScale } from "../theme/tokens.generated";
 import { AppIcon } from "./AppIcon";
-import { hoverFill } from "./AppListRow";
+import { hoverFill, stateLayer } from "./AppListRow";
 
 export type Emphasis = "primary" | "tonal" | "text" | "destructive";
 
@@ -68,7 +68,8 @@ export function AppButton({ label, onPress, emphasis = "text", icon, iconTestID,
         minHeight: height,
         borderRadius: shape.medium,
         justifyContent: "center",
-        backgroundColor: disabled ? (filled ? colors.surfaceDisabled : "transparent") : hovered && filled && !inert ? hoverFill(rest, ink) : rest,
+        // A text button has no fill of its own: the ink's state layer lies over what is under it (#3454).
+        backgroundColor: disabled ? (filled ? colors.surfaceDisabled : "transparent") : !hovered || inert ? rest : filled ? hoverFill(rest, ink) : stateLayer(ink, state.opacity.hover),
         borderWidth: selected && !filled ? 1 : 0,
         borderColor: colors.primary,
       })}

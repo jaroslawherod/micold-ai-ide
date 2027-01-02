@@ -10,6 +10,7 @@ import { IntlProvider } from "../src/i18n/IntlProvider";
 import { useIsRtl } from "../src/platform/direction";
 import { loadBundledFonts } from "../src/platform/fonts";
 import { usePreferences } from "../src/platform/preferences";
+import { useThemedScrollbars } from "../src/platform/scrollbars";
 import { buildTheme } from "../src/theme/buildTheme";
 import { useColorScheme } from "../src/theme/useColorScheme";
 
@@ -19,6 +20,7 @@ export default function RootLayout() {
   const chosen = usePreferences((s) => s.theme);
   const scheme = chosen === "system" ? system : chosen;
   const theme = useMemo(() => buildTheme(scheme), [scheme]);
+  useThemedScrollbars(theme.colors.outline, scheme);
   // Live: false while the static export renders and hydrates (no document), then follows `dir`/`lang`.
   const rtl = useIsRtl();
   useEffect(() => {

@@ -114,3 +114,12 @@ it("offers a worker's token use in its row's menu, on a phone too", async () => 
   await press("child-tokens-u1");
   expect(routerCalls.push).toHaveBeenCalledWith({ pathname: "/token-use", params: { of: "task", id: "t1" } });
 });
+
+it("does not ask a viewer with no workers to write to the coordinator (#3547)", async () => {
+  const { mock, ids } = await withCoordinators("alpha");
+  window.localStorage.setItem(coordinatorTabKey(ids.alpha!), "children");
+  mock.control.setRole("viewer");
+  await openDesk(mock, { id: ids.alpha! });
+  expect(screen.getByTestId("children-empty")).toHaveTextContent(/Workers show here once the coordinator starts them\./);
+  expect(screen.getByTestId("children-empty")).not.toHaveTextContent(/Give the coordinator/);
+});

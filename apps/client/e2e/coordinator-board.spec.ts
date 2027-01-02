@@ -4,7 +4,7 @@
 // the moves of TODO by keyboard, the plan, a phone, a viewer, a second window, limits from Settings.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { BOARD_PROJECT, boardColumn, boardTask, createCoordinator, enterTaskAction, openAllSessions, openDeskPart, openSettings, provisionMock, pushChange, seedBoard, signInToDesk, taskAction } from "./helpers";
+import { BOARD_PROJECT, boardColumn, boardTask, createCoordinator, enterTaskAction, menuHasFocus, openAllSessions, openDeskPart, openSettings, provisionMock, pushChange, seedBoard, signInToDesk, taskAction } from "./helpers";
 
 /** Signs in and creates the coordinator; `kanban` opens its Kanban tab (the page opens on Chat, #2890). */
 async function open(page: Page, kanban = true): Promise<void> {
@@ -190,7 +190,7 @@ test("a viewer sees the board and no action", async ({ page }) => {
   // A viewer's menu has what only reads (#3141), and nothing that changes.
   await expect(await taskAction(page, "t1", "tokens")).toBeVisible();
   const offered = await page.getByRole("menuitem").evaluateAll((items) => items.map((i) => i.getAttribute("data-testid")));
-  const reads = ["task-plan-t1", "task-open-t1", "task-tokens-t1"];
+  const reads = ["task-plan-t1", "task-open-t1", "task-tokens-t1", "task-settings-t1"];
   expect(offered.filter((id) => !reads.includes(id!))).toEqual([]);
   expect(offered).toContain("task-tokens-t1");
 });
@@ -273,5 +273,84 @@ for (const [name, width] of [["wide", 1280], ["phone", 390]] as const) {
     await page.goBack();
     await expect(page.getByTestId("child-transcript")).toHaveCount(0);
     await expect(link).toBeVisible();
+  });
+}
+
+test("a long on-hold reason stays inside its card", async ({ page }) => {
+  await open(page);
+  const long = `Rename ${"every_caller_of_the_old_name_".repeat(4)} and then update the guide and the changelog`;
+  await pushChange(page, boardTask("b", "todo", 0, { title: long, holds_slot: false }));
+  await pushChange(page, boardTask("c", "plan", 0, { hold: { by: { kind: "coordinator" }, since: 1_700_000_000, for_task: "b", stopping: false }, holds_slot: false }));
+  // The narrowest columns the board draws.
+  for (const width of [1000, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    if (width < 600) {
+      await openDeskPart(page, "kanban");
+      await page.getByRole("radio", { name: /^Plan/ }).click();
+    }
+    const card = (await page.getByTestId("task-c").boundingBox())!;
+    const line = (await page.getByTestId("task-hold-mark-c").boundingBox())!;
+    expect(line.x).toBeGreaterThanOrEqual(card.x);
+    expect(line.x + line.width).toBeLessThanOrEqual(card.x + card.width);
+    expect(await page.getByTestId("task-c").evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
+  }
+});
+
+test("opening and closing a menu never widens a phone's page (#3439)", async ({ page }) => {
+  await open(page);
+  await pushChange(page, boardTask("a", "todo", 0));
+  await page.setViewportSize({ width: 390, height: 844 });
+  // The widest the page is in any frame from here on.
+  await page.evaluate(() => {
+    const w = globalThis as unknown as { __widest: number };
+    const frame = () => {
+      w.__widest = Math.max(w.__widest, document.documentElement.scrollWidth);
+      requestAnimationFrame(frame);
+    };
+    w.__widest = 0;
+    frame();
+  });
+  const widest = () => page.evaluate(() => (globalThis as unknown as { __widest: number }).__widest);
+  for (const button of ["desk-menu", "task-menu-a"]) {
+    if (button === "task-menu-a") await openDeskPart(page, "kanban");
+    await page.getByTestId(button).click();
+    const item = page.getByRole("menuitem").first();
+    await expect(item).toBeVisible();
+    await menuHasFocus(item);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menuitem")).toHaveCount(0);
+    expect(await widest(), button).toBe(390);
+  }
+});
+
+// #3414: a task moves while its card's menu is open.
+for (const [name, width] of [["wide", 1280], ["phone", 390]] as const) {
+  test(`a card's open menu stays when the task changes column, and says so, ${name}`, async ({ page }) => {
+    await open(page);
+    await page.setViewportSize({ width, height: 844 });
+    await openDeskPart(page, "kanban");
+    await pushChange(page, boardTask("a", "todo", 0));
+    await page.getByTestId("task-menu-a").click();
+    const cancel = page.getByTestId("task-cancel-a");
+    await menuHasFocus(cancel);
+    // Fully open: an entry is 40 px high once the menu has grown to its size.
+    await expect.poll(async () => (await cancel.boundingBox())!.height).toBe(40);
+    await expect.poll(async () => (await cancel.boundingBox())!.width).toBeGreaterThanOrEqual(112);
+    const at = (await cancel.boundingBox())!;
+    await pushChange(page, boardTask("a", "implement", 0, { title: "task a" }));
+    await expect(page.getByTestId("task-menu-a-note")).toContainText("The card moved to Implement");
+    // No longer offered: disabled, in its place.
+    await expect(cancel).toBeDisabled();
+    // The menu keeps its size and place: the note wraps to its width.
+    expect(await cancel.boundingBox()).toEqual(at);
+    const menu = (await page.getByTestId("task-menu-a-note").boundingBox())!;
+    expect(menu.x + menu.width).toBeLessThanOrEqual(width);
+    // A phone draws the shown column alone.
+    if (width >= 600) await expect(count(page, "implement")).toHaveText("1/2");
+    // An entry that still holds does what it says, and the card then moves.
+    await page.getByTestId("task-hold-a").click();
+    await expect(page.getByTestId("task-hold-a")).toHaveCount(0);
+    if (width < 600) await page.getByRole("radio", { name: /^Implement/ }).click();
+    await expect(page.getByTestId(boardColumn("implement")).getByTestId("task-a")).toBeVisible();
   });
 }
