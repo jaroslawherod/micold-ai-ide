@@ -274,6 +274,8 @@ impl CoordinationService {
             let settings = settings_row(record.id.as_str(), &record.projects, &loaded);
             out.push(
                 micold_core::platform::client_api::messages::CoordinatorView {
+                    older_workers: 0,
+                    older_prs: 0,
                     id: record.id.to_string(),
                     name: record.name.clone(),
                     projects: record.projects.clone(),

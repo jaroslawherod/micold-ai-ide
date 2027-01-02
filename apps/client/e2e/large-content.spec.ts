@@ -3,11 +3,11 @@
 // whole and rendered again for every change of any session, and so was a 300 KB message. The counts
 // are what a regression would move by an order of magnitude; the times leave a slow runner room.
 import { expect, test, type Page } from "@playwright/test";
-import { signIn } from "./helpers";
+import { createCoordinator, signIn, signInToDesk } from "./helpers";
 
 const SESSION = "d1-p1-l1-s1";
 
-type Mock = Record<"seedLargeDiff" | "seedLargeMessage" | "setSessionMemoryState", (...args: unknown[]) => void>;
+type Mock = Record<"seedLargeDiff" | "seedLargeMessage" | "setSessionMemoryState" | "seedHistory", (...args: unknown[]) => void>;
 
 const mock = (page: Page, hook: keyof Mock, ...args: unknown[]) =>
   page.evaluate(([h, a]) => (globalThis as unknown as { __micoldMock: Mock }).__micoldMock[h as keyof Mock](...(a as unknown[])), [hook, args] as const);
@@ -112,4 +112,19 @@ test("reading back up a large message, the text stays put as parts above are mou
   expect(worst.moved).toBeLessThan(20);
   // The browser's own anchoring is off only while a part is being mounted.
   expect(await scroll.evaluate((s) => s.style.overflowAnchor)).toBe("");
+});
+
+// #3549: a long history is shown a page at a time. With 500 finished workers the view held 19 000
+// elements once they were shown.
+test("500 finished workers and merged pull requests mount a page of each", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signInToDesk(page);
+  await createCoordinator(page, "history");
+  await mock(page, "seedHistory", 500);
+  await page.getByTestId("coordinator-tab-children").click();
+  await page.getByTestId("children-finished-toggle").click();
+  await expect(page.getByTestId("child-line-history-500")).toBeVisible();
+  await expect(page.getByTestId("child-line-history-1")).toHaveCount(0);
+  expect(await elements(page)).toBeLessThan(3_000);
+  await expect(page.getByTestId("children-older")).toContainText("480");
 });

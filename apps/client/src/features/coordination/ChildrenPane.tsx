@@ -18,6 +18,7 @@ import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 import { childShown, isFinished, shownChoice, sortChildren } from "./child";
 import { effortLabel, modelLabel } from "../sessions/transcript/sessionChoices";
 import { projectLabel } from "./coordinatorCauseKey";
+import { useOlder } from "./useOlder";
 import { KeptPod, WorkerPodState } from "./WorkerPod";
 import { isOffered } from "./worker";
 import { PrChip, PrsList, findPr } from "./PrChip";
@@ -43,6 +44,8 @@ export function ChildrenPane({ coordinator, onOpenChild, onOpenQuestion }: Child
   const sorted = sortChildren(snapshot?.children ?? [], coordinator);
   const live = sorted.filter((c) => !isFinished(c));
   const finished = sorted.filter(isFinished);
+  const olderWorkers = snapshot?.coordinators?.find((c) => c.id === coordinator)?.older_workers ?? 0;
+  const done = useOlder(finished, olderWorkers, [coordinator], "children-older");
   const columns: AppTableColumn[] = [
     { id: "task", label: t("child.table.task"), flex: 3 },
     { id: "state", label: t("child.table.state"), flex: 2 },
@@ -132,17 +135,18 @@ export function ChildrenPane({ coordinator, onOpenChild, onOpenQuestion }: Child
       <AppText role="heading" heading level={2}>
         {t("coordinator.page.children")}
       </AppText>
-      {sorted.length === 0 ? (
+      {sorted.length === 0 && done.total === 0 ? (
         <EmptyState testID="children-empty" icon="account-group-outline" title={t("child.childrenEmpty")} text={t(mayChange ? "child.childrenEmptyHint" : "child.childrenEmptyHint.viewer")} />
       ) : (
-        <AppTable testID="children-list" stackBelow={WORKERS_TABLE_MIN_WIDTH} label={t("coordinator.page.children")} columns={columns} rows={[...live, ...(showFinished ? finished : [])].map(row)} />
+        <AppTable testID="children-list" stackBelow={WORKERS_TABLE_MIN_WIDTH} label={t("coordinator.page.children")} columns={columns} rows={[...live, ...(showFinished ? done.shown : [])].map(row)} />
       )}
-      {finished.length > 0 ? (
+      {showFinished ? done.control : null}
+      {done.total > 0 ? (
         <View style={{ alignSelf: "flex-start" }}>
           <AppButton
             compact
             testID="children-finished-toggle"
-            label={`${t("child.finished", { count: finished.length })} · ${t(showFinished ? "child.hideFinished" : "child.showFinished")}`}
+            label={`${t("child.finished", { count: done.total })} · ${t(showFinished ? "child.hideFinished" : "child.showFinished")}`}
             onPress={() => setShowFinished((v) => !v)}
           />
         </View>

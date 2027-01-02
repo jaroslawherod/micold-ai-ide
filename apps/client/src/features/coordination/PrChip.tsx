@@ -10,6 +10,7 @@ import { spacing } from "../../theme/tokens.generated";
 import { AppChip, AppText, CutText } from "../../ui";
 import { ReviewTaskButton } from "../review/ReviewTaskButton";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
+import { useOlder } from "./useOlder";
 import { prLabel } from "./child";
 import { projectLabel } from "./coordinatorCauseKey";
 
@@ -95,8 +96,12 @@ export function PrsList({ coordinator }: { coordinator: string }) {
   const t = useT();
   const prs = useSnapshot((s) => s.snapshot?.prs);
   const projects = useSnapshot((s) => s.snapshot?.projects);
-  const mine = (prs ?? []).filter((p) => p.coordinator === coordinator);
-  if (mine.length === 0) return null;
+  const olderPrs = useSnapshot((s) => s.snapshot?.coordinators?.find((c) => c.id === coordinator)?.older_prs ?? 0);
+  const all = (prs ?? []).filter((p) => p.coordinator === coordinator);
+  // The open ones, all of them; of the merged and closed, the recent ones.
+  const over = useOlder(all.filter((p) => p.state !== "open").sort((a, b) => b.number - a.number), olderPrs, [coordinator], "prs-older");
+  const mine = [...all.filter((p) => p.state === "open"), ...over.shown];
+  if (mine.length === 0 && over.total === 0) return null;
   return (
     <View testID="coordinator-prs" style={{ gap: spacing.xs }}>
       <AppText role="bodyStrong" accessibilityRole="header" level={3}>
@@ -131,6 +136,7 @@ export function PrsList({ coordinator }: { coordinator: string }) {
           ) : null}
         </View>
       ))}
+      {over.control}
     </View>
   );
 }
