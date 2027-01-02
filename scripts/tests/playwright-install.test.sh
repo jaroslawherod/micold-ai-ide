@@ -58,21 +58,27 @@ PLAYWRIGHT_APT_CONF_DIR="$dir/missing" PLAYWRIGHT_DEB_CACHE="$dir/debs" PLAYWRIG
 check "a broken cache does not fail the install" "$rc" 0
 
 # Every CI job that installs a browser takes its system packages from the cache, not from the mirror
-# (#3368: the desk's row; #3411: client e2e real). `client-e2e` saves that cache on main; the others restore it.
+# (#3368: the desk's row; #3411: client e2e real; #3518: the site build). `client-e2e` saves that cache on
+# main; the others restore it.
 jobs="$(awk '/^jobs:/ { on = 1; next } on && /^  [A-Za-z0-9_-]+:$/ { job = substr($1, 1, length($1) - 1); next }
   on && !/^ *#/ && /playwright-install\.sh / { print job }' .github/workflows/ci.yml | sort -u)"
-job_text() { awk -v head="  $1:" '$0 == head { on = 1; next } on && /^  [A-Za-z0-9_-]+:$/ { exit } on' .github/workflows/ci.yml; }
+job_text() { awk -v head="  $1:" '$0 == head { on = 1; next } on && /^  [A-Za-z0-9_-]+:$/ { exit } on' "${2:-.github/workflows/ci.yml}"; }
 # The restore step's <field>, with the matrix browser read as chromium.
 restore_field() { sed -n '/actions\/cache\/restore@/,/run:/ s/^ *'"$1"': //p' <<<"$2" | sed 's/\${{ matrix\.browser }}/chromium/'; }
 web="$(job_text client-e2e)"
 check "the browser-installing jobs are found" "$(grep -cx -e client-e2e -e client-e2e-real -e kube-prod-e2e <<<"$jobs")" 3
-for job in $jobs; do
-  text="$(job_text "$job")"
+check_job() { # <job> <its text>
+  local job="$1" text="$2" field want
   for field in path key restore-keys; do
     want="$(restore_field "$field" "$web")"
     check "$job restores the package cache: $field" "$(restore_field "$field" "$text")" "${want:-a value in client-e2e}"
   done
   check "$job's install uses the package cache" "$(grep -c 'PLAYWRIGHT_DEB_CACHE: /home/runner/.cache/apt-debs$' <<<"$text")" 1
-done
+}
+for job in $jobs; do check_job "$job" "$(job_text "$job")"; done
+site="$(job_text build .github/workflows/pages.yml)"
+check_job "pages build" "$site"
+check "the site build installs its browser through the script" "$(grep -c '^ *scripts/ci/playwright-install\.sh chromium$' <<<"$site")" 1
+check "no workflow installs a browser around the script" "$(grep -h '^[^#]*playwright install' .github/workflows/*.yml | grep -vc 'PLAYWRIGHT_INSTALL_CMD:')" 0
 
 exit "$failures"
