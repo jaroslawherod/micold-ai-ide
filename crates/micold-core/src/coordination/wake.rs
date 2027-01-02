@@ -266,9 +266,11 @@ pub struct Line {
 /// Every message of one coordinator with its state, as its store lists them.
 type Messages = [(StoredMessage, MessageState)];
 
-/// The messages in the coordinator's own inbox.
+/// The messages in the coordinator's own inbox that can wake it: an open question that it
+/// acknowledged stays listed, and wakes it no more.
 fn in_inbox(all: &Messages) -> impl Iterator<Item = &(StoredMessage, MessageState)> {
-    all.iter().filter(|(m, s)| listed(m, s, None))
+    all.iter()
+        .filter(|(m, s)| s.acked_at.is_none() && listed(m, s, None))
 }
 
 /// Whether `m` is old enough at `now` to wake its coordinator (FR-003 to FR-005).

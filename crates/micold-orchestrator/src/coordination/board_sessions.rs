@@ -10,7 +10,7 @@ use std::sync::{Mutex, PoisonError};
 
 use micold_core::coordination::board::{host_order, BlockCause, Ending, ItemState, Phase};
 use micold_core::coordination::coordinator::SessionPicks;
-use micold_core::coordination::message::MessageKind;
+use micold_core::coordination::message::{MessageKind, MessageState, StatePatch, StoredMessage};
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
@@ -178,9 +178,10 @@ fn held<'a>(board: &'a Loaded, units: &'a [StoredUnit], rows: &'a [WorkerRecord]
         .collect()
 }
 
-/// Whether the parked worker of `h` has an answer to read that came after it was parked (#2899):
-/// it is resumed for that turn and parked again once idle. An answer it was resumed for and did not
-/// acknowledge is older than the next park, so it resumes nothing again.
+/// Whether the parked worker of `h` has an answer to read (#2899): it is resumed for that turn and
+/// parked again once idle. One that came after the park counts, and one from before it that no resume
+/// was for (#3552). [`shown`] marks the latter, so an answer that is not acknowledged resumes nothing
+/// again.
 fn owes_answer(
     env: &QueueEnv<'_>,
     board: &Loaded,
@@ -196,14 +197,36 @@ fn owes_answer(
         .messages
         .list(&h.task.task.coordinator)
         .map_err(internal)?;
-    Ok(all.iter().any(|(m, s)| {
+    let owed = unread_answers(&all, h.session)
+        .any(|(m, s)| m.created_at >= parked_at || s.listed_at.is_none());
+    Ok(owed)
+}
+
+/// The answers, and the user's feedback, that `session` did not acknowledge.
+fn unread_answers<'a>(
+    all: &'a [(StoredMessage, MessageState)],
+    session: &'a str,
+) -> impl Iterator<Item = &'a (StoredMessage, MessageState)> {
+    all.iter().filter(move |(m, s)| {
         let feedback = m.message.kind == MessageKind::Event
             && m.message.event_type.as_deref() == Some(super::board::FEEDBACK_EVENT);
         (m.message.kind == MessageKind::Answer || feedback)
-            && m.message.to_session.as_deref() == Some(h.session)
-            && m.created_at >= parked_at
+            && m.message.to_session.as_deref() == Some(session)
             && s.acked_at.is_none()
-    }))
+    })
+}
+
+/// Marks what the resumed worker of `session` was told to read.
+fn shown(env: &QueueEnv<'_>, coordinator: &str, session: &str) -> Result<(), CoordinatorCallError> {
+    let all = env.messages.list(coordinator).map_err(internal)?;
+    let told: Vec<String> = unread_answers(&all, session)
+        .map(|(m, _)| m.id.clone())
+        .collect();
+    let patch = StatePatch {
+        listed_at: Some(env.now),
+        ..Default::default()
+    };
+    env.messages.mark(&told, &patch).map_err(internal)
 }
 
 /// Asks for the pod of the worker of `row`, which has an answer to read (#2899) and has none (#2968): its
@@ -988,6 +1011,9 @@ fn bring_back(
         }
         // The words were typed, so the unit is unparked whatever comes of the event: at worst it gets
         // one more line.
+        if let Err(error) = shown(queue, &h.task.task.coordinator, h.session) {
+            tracing::warn!(task, error = %error.message, "board: a read answer was not marked");
+        }
         if let Err(error) = super::go_on::resumed(queue, h.session) {
             tracing::warn!(task, error = %error.message, "board: a go-on event was not marked");
         }
