@@ -312,6 +312,14 @@ pub enum RequestBody {
         /// Also the entries left out by default: thinking and the CLI's other lines (#2061 T266).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         raw: bool,
+        /// Answer with only the newest `tail` entries of the main agent (and the subagent entries
+        /// among them); `transcript_opened.earlier` says what was left out. Absent: all (#3522).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tail: Option<u32>,
+        /// With `tail`: also every entry from this `seq` on, as a client that already holds
+        /// them asks.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<u64>,
     },
     /// Stop following a transcript this socket opened. No reply on success.
     CloseTranscript {
@@ -2743,6 +2751,9 @@ pub enum ServerBody {
         /// is an agent that is not running and nothing that waits.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         input: Option<super::session_input::SessionInputView>,
+        /// What `open_transcript.tail` left out before `entries`; absent when nothing was.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        earlier: Option<EarlierEntries>,
     },
     /// A followed session's turn, hold or queue changed, unsolicited: the whole new state (#3001).
     SessionInput {
@@ -5727,6 +5738,26 @@ impl std::fmt::Debug for PromptImage {
             .finish()
     }
 }
+
+/// The entries before those a `transcript_opened` carries, as far as a view of the newest ones
+/// needs them (#3522).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct EarlierEntries {
+    /// How many entries of the main agent were left out.
+    pub entries: u64,
+    /// The distinct tool calls among all entries left out.
+    pub tool_calls: u64,
+    /// The subagent runs among them.
+    pub subagents: u64,
+    /// What their turns used: the tokens summed, and the last cost reported.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<TurnUsage>,
+    /// The messages the user sent among them, oldest first, for the input history.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sent: Vec<ContentEntry>,
+}
+
+impl Eq for EarlierEntries {}
 
 /// What a finished turn used (#2061 M3d), as far as the agent reported it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

@@ -25,7 +25,7 @@ use tokio::runtime::{Builder, Handle, Runtime};
 
 mod reading;
 
-pub(crate) use reading::Reading;
+pub(crate) use reading::{Keyed, Reading};
 
 /// The reasons `AuthStore` refusals carry (`StoreError::Refused`), so a test pins one by name and a
 /// rewording changes it in one place.

@@ -218,6 +218,7 @@ fn structured_events_round_trip_with_every_event_variant() {
                     event: event.clone(),
                 }],
                 live,
+                more: false,
             };
             json_roundtrip(&msg);
         }

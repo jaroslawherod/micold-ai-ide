@@ -432,7 +432,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
         this.dropTranscript(replaced);
         emitTo(replaced.listeners, { type: "disconnected" });
       }
-      this.transcriptRequests.set(this.send({ type: "open_transcript", daemon: ref.daemon, project: ref.project, session: ref.session, ...rawOption(options) }), stream);
+      this.transcriptRequests.set(this.send({ type: "open_transcript", daemon: ref.daemon, project: ref.project, session: ref.session, ...rawOption(options), ...windowOption(options) }), stream);
     } else {
       queueMicrotask(() => emitTo(stream.listeners, { type: "disconnected" }));
     }
@@ -1626,6 +1626,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
           ...(message.models?.length ? { models: message.models.map(reportedModel) } : {}),
           ...(message.resolved_model ? { resolvedModel: message.resolved_model } : {}),
           ...(message.stream ? { stream: message.stream } : {}),
+          ...(message.earlier ? { earlier: message.earlier } : {}),
           ...(message.input ? { input: message.input } : {}),
           ...(message.commands && typeof message.commands_seq === "number" ? { commands: message.commands, commandsSeq: message.commands_seq } : {}),
         });
@@ -1881,6 +1882,12 @@ function saveResult(reply: Wire.ServerMessage): ProvisionSaveResult {
     default:
       throw new ApiError("internal");
   }
+}
+
+/** `open_transcript`'s window fields, absent when the whole transcript is asked for (#3522). */
+function windowOption(options: TranscriptOptions | undefined): { tail?: number; from?: number } {
+  if (!options?.tail) return {};
+  return { tail: options.tail, ...(options.from ? { from: options.from } : {}) };
 }
 
 function rawOption(options: TranscriptOptions | undefined): { raw?: true } {

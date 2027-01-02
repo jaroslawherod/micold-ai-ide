@@ -19,6 +19,7 @@ use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use micold_core::platform::area_files::{AreaFilesAnswer, AreaFilesAsk};
 use micold_core::platform::client_api::classify::{classify, Access, KINDS};
+use micold_core::platform::client_api::content::TranscriptWindow;
 use micold_core::platform::client_api::log::Since;
 use micold_core::platform::client_api::messages::{
     Change, ClientRequest, ErrorCode, ProposalAnswer, RequestBody, ServerBody, ServerMessage,
@@ -1348,11 +1349,20 @@ impl Connection {
                 project,
                 session,
                 raw,
+                tail,
+                from,
             } => {
                 // The one it replaces keeps running until the new one opened.
                 let (opened, handle) = self
                     .directory
-                    .open_transcript(&daemon, &project, &session, raw, terminals.sink.clone())
+                    .open_transcript(
+                        &daemon,
+                        &project,
+                        &session,
+                        raw,
+                        TranscriptWindow { tail, from },
+                        terminals.sink.clone(),
+                    )
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 terminals.transcripts.insert(session, handle);

@@ -5,7 +5,7 @@
 #   scripts/ci/release-e2e-gate.sh jobs     print the names of the jobs it requires
 #
 # The e2e jobs (every shard of scripts/ci/ci-kube-shards.json, network policy, compose, the web client in each browser)
-# all run on main, the nightly and on demand, not on every pull request. This reuses a green run of the same SHA
+# all run on the nightly and on demand; a pull request and a push to main (#3369) run those their paths need. This reuses a green run of the same SHA
 # (the push to main, the nightly or an earlier dispatch). When no run of the SHA has all of them
 # green and none is red, it dispatches ci.yml on $REF and waits for it (E2E_WAIT_MINUTES, default
 # 90). A red e2e job on the SHA blocks the release and is not retried: fix it and release again.

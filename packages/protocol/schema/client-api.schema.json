@@ -2516,6 +2516,15 @@
               "description": "The daemon's id.",
               "type": "string"
             },
+            "from": {
+              "description": "With `tail`: also every entry from this `seq` on, as a client that already holds\nthem asks.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "project": {
               "description": "The project's id.",
               "type": "string"
@@ -2527,6 +2536,15 @@
             "session": {
               "description": "The session's id.",
               "type": "string"
+            },
+            "tail": {
+              "description": "Answer with only the newest `tail` entries of the main agent (and the subagent entries\namong them); `transcript_opened.earlier` says what was left out. Absent: all (#3522).",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
             },
             "type": {
               "const": "open_transcript",
@@ -7331,6 +7349,53 @@
         "done_on",
         "still_occurs",
         "compare"
+      ],
+      "type": "object"
+    },
+    "EarlierEntries": {
+      "description": "The entries before those a `transcript_opened` carries, as far as a view of the newest ones\nneeds them (#3522).",
+      "properties": {
+        "entries": {
+          "description": "How many entries of the main agent were left out.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sent": {
+          "description": "The messages the user sent among them, oldest first, for the input history.",
+          "items": {
+            "$ref": "#/definitions/ContentEntry"
+          },
+          "type": "array"
+        },
+        "subagents": {
+          "description": "The subagent runs among them.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tool_calls": {
+          "description": "The distinct tool calls among all entries left out.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "usage": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TurnUsage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What their turns used: the tokens summed, and the last cost reported."
+        }
+      },
+      "required": [
+        "entries",
+        "tool_calls",
+        "subagents"
       ],
       "type": "object"
     },
@@ -14566,6 +14631,17 @@
                 "integer",
                 "null"
               ]
+            },
+            "earlier": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/EarlierEntries"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What `open_transcript.tail` left out before `entries`; absent when nothing was."
             },
             "entries": {
               "description": "Its entries, oldest first.",

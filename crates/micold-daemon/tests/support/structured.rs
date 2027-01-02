@@ -1113,6 +1113,7 @@ pub struct Message {
     pub omitted: u64,
     pub events: Vec<micold_core::sessions::structured::SequencedEvent>,
     pub live: bool,
+    pub more: bool,
     pub at: Instant,
 }
 
@@ -1137,12 +1138,14 @@ pub async fn messages_until(
                 omitted,
                 events,
                 live,
+                more,
             })))) => {
                 assert_eq!(session, id, "only the viewed session's events");
                 got.push(Message {
                     omitted,
                     events,
                     live,
+                    more,
                     at: Instant::now(),
                 });
             }

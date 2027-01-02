@@ -381,6 +381,11 @@ export type ClientRequest1 =
        */
       daemon: string;
       /**
+       * With `tail`: also every entry from this `seq` on, as a client that already holds
+       * them asks.
+       */
+      from?: number | null;
+      /**
        * The project's id.
        */
       project: string;
@@ -392,6 +397,11 @@ export type ClientRequest1 =
        * The session's id.
        */
       session: string;
+      /**
+       * Answer with only the newest `tail` entries of the main agent (and the subagent entries
+       * among them); `transcript_opened.earlier` says what was left out. Absent: all (#3522).
+       */
+      tail?: number | null;
       type: "open_transcript";
     }
   | {
@@ -2592,6 +2602,10 @@ export type ServerMessage1 =
        * `transcript_commands` (#2351).
        */
       commands_seq?: number | null;
+      /**
+       * What `open_transcript.tail` left out before `entries`; absent when nothing was.
+       */
+      earlier?: EarlierEntries | null;
       /**
        * Its entries, oldest first.
        */
@@ -7458,6 +7472,32 @@ export interface SessionCommand {
    * Why it needs the terminal; absent for a command that can be sent.
    */
   terminal_only?: TerminalReason | null;
+}
+/**
+ * The entries before those a `transcript_opened` carries, as far as a view of the newest ones
+ * needs them (#3522).
+ */
+export interface EarlierEntries {
+  /**
+   * How many entries of the main agent were left out.
+   */
+  entries: number;
+  /**
+   * The messages the user sent among them, oldest first, for the input history.
+   */
+  sent?: ContentEntry[];
+  /**
+   * The subagent runs among them.
+   */
+  subagents: number;
+  /**
+   * The distinct tool calls among all entries left out.
+   */
+  tool_calls: number;
+  /**
+   * What their turns used: the tokens summed, and the last cost reported.
+   */
+  usage?: TurnUsage | null;
 }
 /**
  * What a structured session's windows show of its input.

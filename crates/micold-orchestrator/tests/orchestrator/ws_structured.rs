@@ -203,6 +203,53 @@ async fn a_prompt_to_a_session_no_process_hosts_resumes_it() {
     assert!(delivered.is_ok(), "the resumed CLI never got the prompt");
 }
 
+/// #3522: a history the daemon sends in several messages is answered whole, and `tail` answers
+/// with its newest entries, saying what was left out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_history_opens_on_its_newest_entries() {
+    let dir = tempfile::tempdir().unwrap();
+    fake_stream_cli();
+    let structured = structured_session(SessionLocation::Default);
+    let sid = structured.id;
+    let id = sid.to_string();
+    let api = Api::start().await;
+    let daemon = api
+        .daemon("d1", catalog(dir.path(), vec![structured]))
+        .await;
+    stream_script(dir.path(), "");
+    daemon
+        .state
+        .start_session(sid, LaunchMode::Fresh)
+        .expect("starts");
+    let stream = daemon.state.event_stream(sid).expect("a stream");
+    // Together past half the frame limit: two daemon messages at least.
+    for n in 0..4 {
+        stream.push(StructuredEvent::Unreadable {
+            text: format!("line {n}{}", " ".repeat(3 * 1024 * 1024)),
+        });
+    }
+
+    let mut ws = api.client().await;
+    let (project, _) = project_and_root(&mut ws).await;
+    let numbers = |entries: &Value| -> Vec<String> {
+        texts(entries)
+            .iter()
+            .map(|t| t.trim_end().to_owned())
+            .collect()
+    };
+    let opened = ws
+        .ask(json!({"id":1,"type":"open_transcript","daemon":"d1","project":project,"session":id,"tail":2}))
+        .await;
+    assert_eq!(numbers(&opened["entries"]), ["line 2", "line 3"]);
+    assert_eq!(opened["earlier"]["entries"], 2);
+
+    let wider = ws
+        .ask(json!({"id":2,"type":"open_transcript","daemon":"d1","project":project,"session":id,"tail":2,"from":2}))
+        .await;
+    assert_eq!(numbers(&wider["entries"]), ["line 1", "line 2", "line 3"]);
+    assert_eq!(wider["earlier"]["entries"], 1);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_transcript_is_reset_when_its_follower_lags_past_the_live_buffer() {
     // Opened by default: the reset carries no `raw` (#2061 T266).

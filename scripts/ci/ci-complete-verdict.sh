@@ -21,7 +21,7 @@
 # whose tests ran green it may not be skipped.
 # E2E jobs (#2826): `e2e-images` (the images the kind jobs load), `kube-e2e`, `kube-prod-e2e`, `kube-policy` and
 # `compose-example` run when the plan selects them (scripts/ci/ci-plan.sh, scripts/ci/ci-e2e-map.txt):
-# a pull request runs the ones its changed paths map to, a push to main, the nightly, a dispatch and the
+# a pull request and a push to main (#3369) run the ones their changed paths map to, the nightly, a dispatch and the
 # `run-e2e` label run all of them. A skip of a job the plan selects is BLOCKED, and so is any skip when the plan
 # is missing or unusable (a doubt selects everything). A skip of a job the plan does not select is fine, and the
 # verdict names those; so is a documentation-only change.

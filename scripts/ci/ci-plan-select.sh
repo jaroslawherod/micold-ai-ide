@@ -23,8 +23,8 @@
 #                                       breakages, or on a doubt, and 0 when it is false (#2852)
 #   ci-plan-select.sh fast-lane         exit 0 when this run is a draft pull request's fast lane (#2849): $DRAFT is `true` and
 #                                       neither a full-ci ($FORCE_FULL_CI) nor a run-e2e ($CI_PLAN_E2E_FULL) label is on it
-#   ci-plan-select.sh browsers          the browsers of the web client e2e matrix, as a JSON array: chromium on a pull request
-#                                       (the plan's), all three when the plan is full or unusable
+#   ci-plan-select.sh browsers          the browsers of the web client e2e matrix, as a JSON array: chromium on a pull request,
+#                                       all three on a push to main (the plan's) and when the plan is full or unusable
 #   ci-plan-select.sh summary           the plan as markdown, with the reason for each skip
 #
 # One rule, as in ci-plan.sh: every doubt selects everything. An empty, unparsable or malformed plan,
@@ -187,7 +187,7 @@ case "${1:-}" in
          (if (.shell | length) == 0 then "- Skipped: shell suites (no script, or crate a suite names, changed)."
           else "- Shell suites: " + (.shell | length | tostring) end),
          (if .kube then empty else "- Skipped: the chart job (no kube path changed)." end),
-         (if .e2e.full then "- e2e: every job, every browser (main, the nightly, a dispatch or a label)."
+         (if .e2e.full then "- e2e: every job, every browser (the nightly, a dispatch or a label)."
           else
             "- e2e browsers: " + (.e2e.browsers | list),
             (if .e2e.images then "- e2e images are built; kube-e2e shards: " + (.e2e.kube | list) + (if .e2e.breakage == false then "" else " (with the seeded chart breakages)" end) + "; prod `\(.e2e.prod)`, policy `\(.e2e.policy)`, compose `\(.e2e.compose)`, local stack `\(.e2e.local)`." else "- Skipped: the e2e images and every kind job (no path selects one)." end)
