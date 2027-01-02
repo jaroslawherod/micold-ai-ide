@@ -340,8 +340,8 @@ export interface TranscriptViewProps {
 
 const NO_AGENTS: readonly AgentRow[] = [];
 
-/** How many of the newest main-flow entries are drawn, and how many more one press of "Show earlier
- * entries" adds (#2249): drawing the whole history made opening a long transcript take seconds. */
+/** How many of the newest main-flow entries are asked for and drawn, and how many more one press of
+ * "Show earlier entries" adds (#2249, #3522): all of a long history took seconds to arrive and draw. */
 export const ENTRY_PAGE = 200;
 
 /** The transcript's least height above a tall composer, in px. `tight` under other content (the
@@ -380,6 +380,8 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
   const composer = useRef<{ focus(): void } | null>(null);
   const focusComposer = () => composer.current?.focus();
   const reopen = useRef(() => {});
+  /** Opens again with older entries, once the drawn ones start at the oldest held (#3522). */
+  const fetchEarlier = useRef<(tail: number) => void>(() => {});
   const [queueWants, setQueueWants] = useState(0);
   const [queueLeast, setQueueLeast] = useState(0);
   const [queueEditing, setQueueEditing] = useState(false);
@@ -432,28 +434,47 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
     let current = initialTranscript();
     let handle: ReturnType<typeof orchestrator.openTranscript> | null = null;
     let off: (() => void) | null = null;
+    // The open under way asks for older entries than are held.
+    let widening = false;
     const apply = (next: TranscriptState) => {
       current = next;
       setState(next);
     };
-    const open = () => {
+    // `from`: the oldest entry that has to be there again, so that a reader keeps their place.
+    const open = (from = current.entries[0]?.seq ?? place.current?.from ?? undefined, tail = (place.current?.pages ?? 1) * ENTRY_PAGE) => {
       off?.();
       handle?.close();
-      const h = orchestrator.openTranscript({ daemon, project, session: sessionId }, { raw: showRaw });
+      const h = orchestrator.openTranscript({ daemon, project, session: sessionId }, { raw: showRaw, tail, ...(from ? { from } : {}) });
       handle = h;
       off = h.onEvent((event) => {
         if (handle !== h) return;
+        const held = current.entries[0]?.seq;
         const step = onTranscriptEvent(current, event);
+        if (event.type === "opened" && widening) {
+          widening = false;
+          // The window takes one more page of what has now arrived.
+          const main = spawnTree(step.state.entries).main;
+          const at = main.findIndex((e) => e.seq === anchor.current);
+          anchor.current = at < 0 ? null : (main[Math.max(0, at - ENTRY_PAGE)]?.seq ?? null);
+          setPages((p) => p + 1);
+        }
         apply(step.state);
         if (event.type === "opened") setOpened(nextOpen());
-        if (step.reopen) open();
+        if (step.reopen) open(held);
       });
     };
     apply(initialTranscript());
     // The raw toggle renumbers the entries: the window is found again from the newest, as wide as it was.
     anchor.current = place.current?.from ?? null;
     open();
+    fetchEarlier.current = (tail) => {
+      if (widening || current.connection !== "live") return;
+      widening = true;
+      // The state stays as it is: what is shown is replaced when the older entries arrive.
+      open(undefined, tail);
+    };
     reopen.current = () => {
+      widening = false;
       apply(reopenTranscript(current));
       open();
     };
@@ -489,7 +510,7 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
   const low = height !== undefined && height < TRANSCRIPT_LOW_HEIGHT + (overdue ? TURN_OVERDUE_HEIGHT : waiting ? QUEUE_FOLDED_HEIGHT : 0);
   const wants = queueWants + (tight && overdue ? TURN_OVERDUE_HEIGHT : 0);
   useEffect(() => onWantsHeight?.(wants), [onWantsHeight, wants]);
-  const fresh = state.connection === "live" && state.entries.filter((e) => e.kind === "text" && e.role === "user").length <= 1;
+  const fresh = state.connection === "live" && !state.earlier && state.entries.filter((e) => e.kind === "text" && e.role === "user").length <= 1;
   useEffect(() => {
     onFresh?.(fresh);
     return () => onFresh?.(false);
@@ -534,7 +555,9 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
   const found = main.findIndex((e) => e.seq === anchor.current);
   const hidden = found < 0 ? Math.max(0, main.length - pages * ENTRY_PAGE) : found;
   const shownMain = hidden > 0 ? main.slice(hidden) : main;
+  const earlier = state.earlier?.entries ?? 0;
   const showEarlier = () => {
+    if (hidden === 0) return fetchEarlier.current(main.length + ENTRY_PAGE);
     anchor.current = main[Math.max(0, hidden - ENTRY_PAGE)]?.seq ?? null;
     setPages((p) => p + 1);
   };
@@ -576,9 +599,9 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
   const loose = state.prompts.filter((h) => !h.prompt.tool_use_id || !drawn.has(h.prompt.tool_use_id));
   // The run's part of the top bar (3069 FR-006, FR-023): the state, the figures and the details.
   const status = runStatus({ connected, connection: state.connection, pendingPrompts: state.prompts.filter((h) => h.resolution === null).length, working: sessionState === "working" });
-  const usage = usageOf(state.entries);
+  const usage = usageOf(state.entries, state.earlier?.usage);
   const activity = activityOf(state.entries);
-  const toolCalls = t("usage.toolCalls", { count: activity.toolCalls });
+  const toolCalls = t("usage.toolCalls", { count: activity.toolCalls + (state.earlier?.tool_calls ?? 0) });
   const cost = usage?.costUsd === undefined ? null : t("usage.cost", { cost: usage.costUsd });
   useBarPart("run", {
     subject: sessionId,
@@ -586,7 +609,7 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
     figures: [cost, toolCalls].filter((x) => x !== null).join(" · "),
     details: (
       <RunDetails
-        usage={[usage ? t("usage.tokens", { input: usage.inputTokens, output: usage.outputTokens }) : null, cost, toolCalls, t("usage.subagents", { count: activity.subagents })].filter((x) => x !== null).join(" · ")}
+        usage={[usage ? t("usage.tokens", { input: usage.inputTokens, output: usage.outputTokens }) : null, cost, toolCalls, t("usage.subagents", { count: activity.subagents + (state.earlier?.subagents ?? 0) })].filter((x) => x !== null).join(" · ")}
         rawLabel={t("transcript.rawEvents")}
         showRaw={showRaw}
         onShowRaw={setShowRaw}
@@ -607,9 +630,9 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
         testID="transcript-scroll"
         focusable role="log" accessibilityLabel={t("transcript.label")} style={{ flex: 1 }} contentContainerStyle={{ ...COLUMN, flexGrow: 1, gap: spacing.md }}>
         <SubagentList agents={agents} runs={tree.roots} />
-        {hidden > 0 ? (
+        {hidden + earlier > 0 ? (
           <View style={{ alignSelf: "center" }}>
-            <AppButton testID="transcript-earlier" label={t("transcript.earlier", { count: hidden })} onPress={showEarlier} />
+            <AppButton testID="transcript-earlier" label={t("transcript.earlier", { count: hidden + earlier })} onPress={showEarlier} />
           </View>
         ) : null}
         {flow(shownMain, false)}
@@ -642,7 +665,7 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
       {/* What the composer says above its box can be taller than the pane: it then scrolls, and the
           transcript gives up its least height for it (#3030 FR-005). The queue's list gives way before it. */}
       <WhenMayChange>
-        <Composer daemon={daemon} sessionId={sessionId} model={model} models={state.models} resolvedModel={state.resolvedModel} provider={provider} effort={effort} permissionMode={permissionMode} autoUnavailable={autoUnavailable} enabled={connected && state.connection !== "closed"} connected={connected} entries={state.entries} onSend={bottom.follow} coordinator={coordinator} onNotes={setNotes} room={room} turn={turn} commands={state.commands?.list ?? null} fieldRef={composer} chat={chat} onDragging={setDragging} />
+        <Composer daemon={daemon} sessionId={sessionId} model={model} models={state.models} resolvedModel={state.resolvedModel} provider={provider} effort={effort} permissionMode={permissionMode} autoUnavailable={autoUnavailable} enabled={connected && state.connection !== "closed"} connected={connected} entries={state.entries} earlier={state.earlier} onSend={bottom.follow} coordinator={coordinator} onNotes={setNotes} room={room} turn={turn} commands={state.commands?.list ?? null} fieldRef={composer} chat={chat} onDragging={setDragging} />
       </WhenMayChange>
       {dragging ? <DropTarget /> : null}
     </View>
