@@ -4,7 +4,8 @@
 import React, { useState } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 import type { ChildRow, SettingInForce, TaskRow } from "@micold/protocol";
-import { useChangingState } from "../../platform/api/useMayChange";
+import { useChangingState, useMayChange } from "../../platform/api/useMayChange";
+import { EmptyState } from "../../ui/EmptyState";
 import { BoardColumn } from "./BoardColumn";
 import { AppText } from "../../ui/AppText";
 import { IconAction } from "../../ui/IconAction";
@@ -93,6 +94,7 @@ interface ProjectBoardViewProps extends Pick<BoardPaneProps, "coordinator" | "on
 
 function ProjectBoardView({ project, coordinator, onOpenChild, onDecide, onRunFirst, onSteps, onSettings, restarts, lead }: ProjectBoardViewProps) {
   const t = useT();
+  const mayChange = useMayChange();
   const snapshot = useSnapshot((s) => s.snapshot);
   const phone = useWindowDimensions().width < 600;
   const [shown, setShown] = useState<ColumnId>("todo");
@@ -151,9 +153,7 @@ function ProjectBoardView({ project, coordinator, onOpenChild, onDecide, onRunFi
         </AppText>
       ) : null}
       {columns.every((c) => c.items.length === 0) ? (
-        <AppText role="caption" tone="muted" testID={`${id}-empty`}>
-          {t("board.empty")}
-        </AppText>
+        <EmptyState testID={`${id}-empty`} icon="clipboard-text-outline" title={t("board.empty")} text={t(mayChange ? "board.emptyHint" : "board.emptyHint.viewer")} />
       ) : null}
       {phone ? (
         <>
