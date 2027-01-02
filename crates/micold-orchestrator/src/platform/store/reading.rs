@@ -91,8 +91,14 @@ pub(crate) struct Reading<'a> {
     versions: Option<HashMap<String, i64>>,
 }
 
-/// Rows in the order of the columns `order`, each a number or a text.
-fn sort(rows: &mut [Arc<AnyRow>], order: &[&str]) {
+/// Rows in the order of the columns `order`, each a number or a text. A column the rows lack is an
+/// error: they would come in an order nobody asked for.
+fn sort(rows: &mut [Arc<AnyRow>], order: &[&str]) -> Result<(), sqlx::Error> {
+    if let Some(first) = rows.first() {
+        for column in order {
+            first.try_column(*column)?;
+        }
+    }
     let value = |row: &AnyRow, column: &str| match row.try_get::<Option<i64>, _>(column) {
         Ok(number) => (number, None),
         Err(_) => (
@@ -101,6 +107,7 @@ fn sort(rows: &mut [Arc<AnyRow>], order: &[&str]) {
         ),
     };
     rows.sort_by_cached_key(|row| order.iter().map(|c| value(row, c)).collect::<Vec<_>>());
+    Ok(())
 }
 
 impl<'a> Reading<'a> {
@@ -167,7 +174,7 @@ impl<'a> Reading<'a> {
             .and_then(|v| tables.iter().map(|t| v.get(*t).copied()).collect());
         let Some(at) = at else {
             let mut rows = self.fetch(&whole, binds).await?;
-            sort(&mut rows, order);
+            sort(&mut rows, order)?;
             return Ok(Arc::new(rows));
         };
         let name = (
@@ -234,7 +241,7 @@ impl<'a> Reading<'a> {
                     held.by_key.entry(of).or_default().push(row);
                 }
                 let mut rows: Vec<_> = held.by_key.values().flatten().cloned().collect();
-                sort(&mut rows, order);
+                sort(&mut rows, order)?;
                 held.rows = Arc::new(rows);
             }
             held.at = at;
@@ -274,7 +281,7 @@ impl<'a> Reading<'a> {
             .fetch_one(&mut *self.conn)
             .await?;
         let mut rows = self.fetch(sql, binds).await?;
-        sort(&mut rows, order);
+        sort(&mut rows, order)?;
         let mut by_key: HashMap<String, Vec<Arc<AnyRow>>> = HashMap::new();
         for row in &rows {
             let of = row.try_get::<String, _>(column)?;

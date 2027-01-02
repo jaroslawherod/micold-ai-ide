@@ -269,7 +269,8 @@ impl UnitStore for SqlUnitStore {
     }
 
     fn units(&self) -> Result<Vec<StoredUnit>, UnitError> {
-        let sql = format!("SELECT {COLUMNS}, {PARKING} FROM units WHERE tenant_id = $1");
+        let sql =
+            format!("SELECT {COLUMNS}, {PARKING}, created_at FROM units WHERE tenant_id = $1");
         let query = Keyed {
             select: &sql,
             key: "id",
@@ -396,6 +397,30 @@ mod tests {
             })
             .unwrap();
         row.0
+    }
+
+    /// #3513: the kept rows are ordered in Rust, as the database ordered them: by their age.
+    #[test]
+    fn units_are_listed_oldest_first_whatever_their_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store(dir.path());
+        let ids: Vec<UnitId> = (0..8)
+            .map(|i| store.start_unit(new(&format!("w{i}"))).unwrap().record.id)
+            .collect();
+        for (age, id) in ids.iter().rev().enumerate() {
+            let sql = format!("UPDATE units SET created_at = {age} WHERE id = '{id}'");
+            let written = store
+                .db
+                .block_on(sqlx::query(&sql).execute(store.db.pool()));
+            written.unwrap().unwrap();
+        }
+        let listed: Vec<UnitId> = store
+            .units()
+            .unwrap()
+            .into_iter()
+            .map(|u| u.record.id)
+            .collect();
+        assert_eq!(listed, ids.into_iter().rev().collect::<Vec<_>>());
     }
 
     #[test]
