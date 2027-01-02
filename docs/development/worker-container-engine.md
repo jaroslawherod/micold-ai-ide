@@ -68,6 +68,9 @@ pod's root, which has no `DAC_OVERRIDE`: `newuidmap: open of uid_map failed: Per
 
 ### The two kind workarounds
 
+The node provides nothing for `/sys`. kind runs podman directly, in the agent's container: no remote
+podman is involved.
+
 - The pod's `/sys` is read-only and locked, so the kernel refuses a new writable sysfs. `containers.conf`
   binds the pod's `/sys` into the containers (`sys.conf`).
 - The inner cluster needs the same, and one more: the pod has 65,536 IDs and the agent's own is one of
@@ -91,7 +94,7 @@ With writable cgroups the agent can create cgroups under its own; the pod's limi
 ### Resources
 
 One run of all goals, the agent container's cgroup: 3.0 GiB memory peak with page cache (0.5 GiB
-anonymous), 66 CPU-seconds, 2.5 GB of images and volumes under `~/.local/share/containers`.
+anonymous), 66 to 86 CPU-seconds in two runs, 2.5 GB of images and volumes under `~/.local/share/containers`.
 
 ## gVisor
 
