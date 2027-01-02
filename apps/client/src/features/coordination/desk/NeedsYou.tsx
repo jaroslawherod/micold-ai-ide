@@ -4,7 +4,7 @@
 // answered first, until its request is taken or the user lets it go.
 import React, { useMemo } from "react";
 import { View } from "react-native";
-import type { QuestionRow, TaskRow } from "@micold/protocol";
+import type { ChildRow, QuestionRow, TaskRow } from "@micold/protocol";
 import { useT } from "../../../i18n/IntlProvider";
 import { useDraft } from "../../../platform/drafts";
 import { useApi } from "../../../platform/api/ApiProvider";
@@ -20,7 +20,7 @@ import { QuestionCard } from "../QuestionCard";
 import { useItemText } from "../useItemText";
 import { needsYouItems, workerTitle, type WaitingItem } from "./derive";
 import { Section } from "./Section";
-import { useUsersWorkers, WorkerRow } from "./WorkerRow";
+import { WorkerRow } from "./WorkerRow";
 
 /** The question to bring into view; a new object for each request. */
 export interface QuestionFocus {
@@ -35,6 +35,7 @@ export interface WaitingCards {
   /** The answered questions this window still holds; not counted. */
   kept: WaitingItem[];
   gone: QuestionRow[];
+  workers: ChildRow[];
   count: number;
   /** Keeps a question that is no longer waiting; `now`: as the answer to it has it. */
   hold(now: QuestionRow): void;
@@ -52,7 +53,7 @@ export function useWaitingCards(coordinator: string): WaitingCards {
   // Outside the component: a held card outlives a hidden column, the Board and a view (3069).
   const [held, setHeld] = useDraft(`held:${coordinator}`, NONE);
   return useMemo(() => {
-    const { items, gone, count } = needsYouItems(snapshot, coordinator);
+    const { items, workers, gone, count } = needsYouItems(snapshot, coordinator);
     // A proposal can be over without an answer (#2996), and then leave the feed: what the user pressed on stays.
     // So can a question for the go-ahead (#3072), whose row then no longer says what it was about.
     const over = (q: QuestionRow) => q.status === "answered" || (!!(q.proposal || q.go_ahead) && q.status === "dismissed");
@@ -62,6 +63,7 @@ export function useWaitingCards(coordinator: string): WaitingCards {
       items,
       kept: kept.map((question) => ({ kind: "question" as const, id: question.request_id, question })),
       gone,
+      workers,
       count,
       hold: (q) => setHeld((h) => new Map([...h, [q.request_id, q]])),
       release: (id) =>
@@ -99,10 +101,9 @@ function Question({ question: q, cards, focus }: { question: QuestionRow; cards:
 export function NeedsYou({ coordinator, focus, onOpenBoard, onOpenWorker }: { coordinator: string; focus?: QuestionFocus; onOpenBoard(): void; onOpenWorker(unit: string): void }) {
   const t = useT();
   const cards = useWaitingCards(coordinator);
-  const workers = useUsersWorkers(coordinator);
   return (
     <Section title={t("coordinator.page.needsYou")} count={cards.count} countTestID="needs-you-count" testID="coordinator-needs-you">
-      {cards.items.length + cards.kept.length + cards.gone.length + workers.length === 0 ? (
+      {cards.items.length + cards.kept.length + cards.gone.length + cards.workers.length === 0 ? (
         <AppText tone="muted" testID="needs-you-empty">
           {t("coordinator.page.needsYouEmpty")}
         </AppText>
@@ -114,7 +115,7 @@ export function NeedsYou({ coordinator, focus, onOpenBoard, onOpenWorker }: { co
       {cards.gone.map((q) => (
         <Question key={q.request_id} question={q} cards={cards} focus={focus} />
       ))}
-      {workers.map((w) => (
+      {cards.workers.map((w) => (
         <WorkerRow key={w.unit} worker={w} onOpen={() => onOpenWorker(w.unit)} />
       ))}
       <AllowNotifications />
