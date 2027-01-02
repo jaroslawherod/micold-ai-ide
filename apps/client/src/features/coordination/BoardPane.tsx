@@ -3,15 +3,17 @@
 // behind a selector with the counts. The feed carries every change: nothing here reads on a timer.
 import React, { useState } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
-import type { ChildRow, TaskRow } from "@micold/protocol";
+import type { ChildRow, SettingInForce, TaskRow } from "@micold/protocol";
 import { useChangingState } from "../../platform/api/useMayChange";
 import { BoardColumn } from "./BoardColumn";
 import { AppText } from "../../ui/AppText";
+import { IconAction } from "../../ui/IconAction";
+import type { MessageId } from "../../i18n/catalog";
 import { ChoiceGroup } from "../../ui/ChoiceGroup";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
-import { approvalFor, approvalSource, boardOf, boardProjects, PHASE_KEY, reachedCap, type BoardColumnView, type ColumnId } from "./board";
+import { approvalFor, boardOf, boardProjects, PHASE_KEY, reachedCap, type BoardColumnView, type ColumnId } from "./board";
 import { BoardItem } from "./BoardItem";
 import { Mark } from "./Mark";
 import { projectLabel } from "./coordinatorCauseKey";
@@ -35,6 +37,15 @@ interface Deciding {
   ask: DecisionAsk;
 }
 
+/** The header's line: one row where it fits, wrapped on a phone. */
+const HEADER = { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: spacing.md, rowGap: spacing.xs } as const;
+
+/** The short words beside the mark for where "without approval" comes from; the project where none is named. */
+const BOARD_SOURCE: Partial<Record<SettingInForce["source"]["level"], MessageId>> = {
+  coordinator: "board.source.coordinator",
+  installation: "board.source.installation",
+};
+
 export function BoardPane({ coordinator, projects, onOpenChild, onCoordinatorSettings }: BoardPaneProps) {
   const t = useT();
   const snapshot = useSnapshot((s) => s.snapshot);
@@ -44,16 +55,22 @@ export function BoardPane({ coordinator, projects, onOpenChild, onCoordinatorSet
   const [stepsOf, setStepsOf] = useState<string | null>(null);
   const [settingsOf, setSettingsOf] = useState<string | null>(null);
   const restarts = useWorkerRestarts();
+  const shownProjects = boardProjects(snapshot, coordinator, projects);
+  const title = (
+    <View style={{ flexDirection: "row", alignItems: "center" }}>
+      <AppText role="heading" level={2}>
+        {t("board.title")}
+      </AppText>
+      {/* The explanation: on hover and focus, and kept by a press for touch. */}
+      <IconAction icon="information-outline" label={t("board.hint")} tipOnPress onPress={() => {}} testID="board-about" />
+    </View>
+  );
   return (
     <View testID="coordinator-board" role="region" accessibilityLabel={t("board.title")} style={{ gap: spacing.md }}>
-      <View style={{ gap: spacing.xs }}>
-        <AppText role="heading" level={2}>
-          {t("board.title")}
-        </AppText>
-        <AppText role="caption" tone="muted">{t("board.hint")}</AppText>
-      </View>
-      {boardProjects(snapshot, coordinator, projects).map((project) => (
-        <ProjectBoardView key={project} project={project} coordinator={coordinator} onOpenChild={onOpenChild} onDecide={(task, ask) => setDeciding({ task, ask })} onRunFirst={setFirst} onSteps={setStepsOf} onSettings={setSettingsOf} restarts={restarts} />
+      {/* With one project the title shares its line; else it has its own, so no project reads as part of it. */}
+      {shownProjects.length !== 1 ? <View style={HEADER}>{title}</View> : null}
+      {shownProjects.map((project) => (
+        <ProjectBoardView key={project} lead={shownProjects.length === 1 ? title : null} project={project} coordinator={coordinator} onOpenChild={onOpenChild} onDecide={(task, ask) => setDeciding({ task, ask })} onRunFirst={setFirst} onSteps={setStepsOf} onSettings={setSettingsOf} restarts={restarts} />
       ))}
       {deciding ? <DecisionDialog task={deciding.task} ask={deciding.ask} onDismiss={() => setDeciding(null)} /> : null}
       {first ? <RunFirstDialog task={first} onDismiss={() => setFirst(null)} /> : null}
@@ -70,9 +87,11 @@ interface ProjectBoardViewProps extends Pick<BoardPaneProps, "coordinator" | "on
   onSettings(task: string): void;
   onSteps(task: string): void;
   restarts: WorkerRestarts;
+  /** What leads the project's header line: the board's title, on the first project's. */
+  lead: React.ReactNode;
 }
 
-function ProjectBoardView({ project, coordinator, onOpenChild, onDecide, onRunFirst, onSteps, onSettings, restarts }: ProjectBoardViewProps) {
+function ProjectBoardView({ project, coordinator, onOpenChild, onDecide, onRunFirst, onSteps, onSettings, restarts, lead }: ProjectBoardViewProps) {
   const t = useT();
   const snapshot = useSnapshot((s) => s.snapshot);
   const phone = useWindowDimensions().width < 600;
@@ -110,17 +129,22 @@ function ProjectBoardView({ project, coordinator, onOpenChild, onDecide, onRunFi
   const counts = (c: BoardColumnView) => (c.limit === undefined ? t("board.count", { count: c.count }) : t("board.countOfLimit", { count: c.count, limit: c.limit }));
   return (
     <View testID={id} style={{ gap: spacing.sm }}>
-      <AppText role="bodyStrong" accessibilityRole="header" level={3}>
-        {name}
-      </AppText>
-      {board && approval.in_force === "not_required" ? (
-        <View>
-          <Mark testID={`${id}-unapproved`} icon="shield-off-outline" text={t("board.mergesWithoutApproval")} />
-          <AppText role="caption" tone="muted" testID={`${id}-unapproved-source`}>
-            {approvalSource(t, approval)}
+      <View testID={`${id}-header`} style={HEADER}>
+        {lead}
+        <View style={{ flexShrink: 1, minWidth: 0 }}>
+          <AppText role="bodyStrong" accessibilityRole="header" level={3}>
+            {name}
           </AppText>
         </View>
-      ) : null}
+        {board && approval.in_force === "not_required" ? (
+          <View style={HEADER}>
+            <Mark testID={`${id}-unapproved`} icon="shield-off-outline" text={t("board.mergesWithoutApproval")} />
+            <AppText role="caption" tone="muted" testID={`${id}-unapproved-source`}>
+              {t(BOARD_SOURCE[approval.source.level] ?? "board.source.project")}
+            </AppText>
+          </View>
+        ) : null}
+      </View>
       {cap ? (
         <AppText role="caption" tone="muted" testID={`${id}-cap`}>
           {t("board.capReached", cap)}

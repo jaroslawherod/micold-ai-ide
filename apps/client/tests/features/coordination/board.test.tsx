@@ -965,7 +965,7 @@ describe("the approval in force for a task (#3247 FR-016)", () => {
     const { projects, tasks } = await mock.api.orchestrator.previewApproval({ kind: "coordinator", coordinator: id, value: change.value });
     await act(async () => void (await mock.api.orchestrator.setCoordinatorSetting(id, change, { projects, tasks })));
     expect(screen.getByTestId(`${BOARD}-unapproved`)).toHaveTextContent(/Merges without approval$/);
-    expect(screen.getByTestId(`${BOARD}-unapproved-source`)).toHaveTextContent(en["coordinatorSettings.source.inheritedCoordinator"]);
+    expect(screen.getByTestId(`${BOARD}-unapproved-source`)).toHaveTextContent(en["board.source.coordinator"]);
     await push(task("a", "ci", 0, inForce("not_required")), task("b", "ci", 1, inForce("required")));
     expect(screen.queryByTestId("task-approval-a")).toBeNull();
     expect(screen.getByTestId("task-approval-b")).toHaveTextContent(/Needs approval\. Inherited from the coordinator\.$/);

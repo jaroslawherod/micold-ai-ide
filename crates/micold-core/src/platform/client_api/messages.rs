@@ -4844,6 +4844,9 @@ pub struct ProjectBoard {
     /// Whether a merge needs the owner's approval (FR-049). The project's own value: a
     /// coordinator or a task may say otherwise.
     pub require_approval: bool,
+    /// Whether an owner set `require_approval` for this project; else it is the global default (#3499).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub require_approval_set: bool,
     /// The coordinators whose own value goes before the project's (#3247, FR-020).
     #[serde(default, skip_serializing_if = "OverriddenBy::is_empty")]
     pub overridden_by: OverriddenBy,
