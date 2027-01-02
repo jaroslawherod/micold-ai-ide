@@ -2,7 +2,7 @@
 //! transaction reads the decisions, changes them with the items they are about, and stores the ones
 //! that changed, so that a move and the end of its approval are never apart (FR-042).
 
-use crate::platform::store::Reading;
+use crate::platform::store::{Keyed, Reading};
 use std::collections::BTreeSet;
 
 use micold_core::coordination::board::{
@@ -382,13 +382,19 @@ impl SqlQueueStore {
         &self,
         read: &mut Reading<'_>,
     ) -> Result<Vec<StoredDecision>, sqlx::Error> {
-        let sql = "SELECT id, task_id, kind, by_user, by_name, note, heads, decided_at, void_at, \
+        let query = Keyed {
+            select: "SELECT id, task_id, kind, by_user, by_name, note, heads, decided_at, void_at, \
              void_cause, merging_at, merging_pr, finished_at, error, approval_source FROM task_decisions \
-             WHERE tenant_id = $1 ORDER BY decided_at, id";
-        read.rows(sql, &[&self.tenant()])
+             WHERE tenant_id = $1",
+            key: "task_id",
+            column: "task_id",
+            group: "",
+            order: &["decided_at", "id"],
+        };
+        read.keyed(&query, &[&self.tenant()])
             .await?
             .iter()
-            .map(StoredDecision::decode)
+            .map(|row| StoredDecision::decode(row))
             .collect()
     }
 

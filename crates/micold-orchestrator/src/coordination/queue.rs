@@ -1925,11 +1925,67 @@ mod tests {
             cold.push(round(&coordination));
             assert_eq!(round(&coordination), 0, "after {finished} more tasks");
         }
-        assert!(
-            cold[1] > cold[0] + 150,
-            "the rounds read the tasks: {cold:?}"
-        );
-        println!("rows fetched by one round after a change: {cold:?}");
+        // The counter does count: a change is read, and it alone.
+        assert!(cold[1] > 0 && cold[1] < 10, "after a change: {cold:?}");
+        assert_eq!(coordination.queue.list(None).unwrap().len(), 200);
+    }
+
+    fn cancel(coordination: &CoordinationService, task: &str) {
+        let args = json!({ "task": task }).to_string();
+        serve(
+            &coordination.queue_env(),
+            "c1",
+            &["p".to_owned()],
+            &|p| Some(p.to_owned()),
+            &|_| vec!["repo".to_owned()],
+            "cancel_task",
+            &args,
+        )
+        .unwrap();
+    }
+
+    /// #3513: after a change the rows that changed are read, not those of the finished tasks.
+    #[test]
+    fn a_change_reads_no_more_when_more_tasks_are_finished() {
+        let dir = tempfile::tempdir().unwrap();
+        let coordination = alone(dir.path());
+        let mut after_change = Vec::new();
+        for finished in [10, 190] {
+            for i in 0..finished {
+                let task = enqueue(&coordination, &format!("task {finished} {i}"));
+                cancel(&coordination, &task);
+            }
+            round(&coordination);
+            let task = enqueue(&coordination, "one more");
+            after_change.push(round(&coordination));
+            cancel(&coordination, &task);
+            after_change.push(round(&coordination));
+        }
+        assert_eq!(after_change[..2], after_change[2..], "{after_change:?}");
+    }
+
+    /// #3513: what is kept is what the database holds, after rows came, changed and went.
+    #[test]
+    fn a_kept_board_equals_one_read_anew() {
+        let dir = tempfile::tempdir().unwrap();
+        let coordination = alone(dir.path());
+        let same = || {
+            let units = coordination.units.units().unwrap();
+            let kept = coordination.queue.board(&units).unwrap();
+            let anew = coordination.queue.board_unkept(&units).unwrap();
+            assert_eq!(format!("{:?}", kept.tasks), format!("{:?}", anew.tasks));
+            assert_eq!(format!("{:?}", kept.board), format!("{:?}", anew.board));
+        };
+        let tasks: Vec<String> = (0..5)
+            .map(|i| enqueue(&coordination, &format!("{i}")))
+            .collect();
+        same();
+        cancel(&coordination, &tasks[1]);
+        same();
+        enqueue(&coordination, "late");
+        same();
+        cancel(&coordination, &tasks[3]);
+        same();
     }
 
     /// #3513: a change is read by the very next look.
