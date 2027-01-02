@@ -2,6 +2,7 @@
 //! daemon a unit runs on is a plain text column: no foreign key, so it outlives the daemon's
 //! registry row (FR-007).
 
+use crate::platform::store::Keyed;
 use std::future::Future;
 use std::sync::Arc;
 
@@ -94,7 +95,7 @@ impl SqlUnitStore {
         }))
     }
 
-    fn decode_all(&self, rows: &[AnyRow]) -> Result<Vec<StoredUnit>, UnitError> {
+    fn decode_all(&self, rows: &[std::sync::Arc<AnyRow>]) -> Result<Vec<StoredUnit>, UnitError> {
         let mut units = Vec::new();
         for row in rows {
             if let Some(unit) = self.decode(row).map_err(|e| self.unit_error(&e))? {
@@ -268,10 +269,15 @@ impl UnitStore for SqlUnitStore {
     }
 
     fn units(&self) -> Result<Vec<StoredUnit>, UnitError> {
-        let sql = format!(
-            "SELECT {COLUMNS}, {PARKING} FROM units WHERE tenant_id = $1 ORDER BY created_at, id"
-        );
-        let rows = self.run(self.db.select_cached(&sql, &[&self.tenant()]))?;
+        let sql = format!("SELECT {COLUMNS}, {PARKING} FROM units WHERE tenant_id = $1");
+        let query = Keyed {
+            select: &sql,
+            key: "id",
+            column: "id",
+            group: "",
+            order: &["created_at", "id"],
+        };
+        let rows = self.run(self.db.select_keyed(&query, &[&self.tenant()]))?;
         self.decode_all(&rows)
     }
 

@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::platform::store::Reading;
+use crate::platform::store::{Keyed, Reading};
 use micold_core::access::audit::NewAuditEntry;
 use micold_core::coordination::board::{
     absorb, answer_resumes, asks_for_pod, lacks_pod_only, merged_without_approval, needs_worker,
@@ -1307,8 +1307,14 @@ impl SqlQueueStore {
         &self,
         read: &mut Reading<'_>,
     ) -> Result<BTreeMap<(String, BlockCause), i64>, sqlx::Error> {
-        let sql = "SELECT task_id, cause, since FROM task_blocks WHERE tenant_id = $1";
-        read.rows(sql, &[&self.tenant()])
+        let query = Keyed {
+            select: "SELECT task_id, cause, since FROM task_blocks WHERE tenant_id = $1",
+            key: "task_id",
+            column: "task_id",
+            group: "",
+            order: &[],
+        };
+        read.keyed(&query, &[&self.tenant()])
             .await?
             .iter()
             .map(|row| {
@@ -1414,12 +1420,16 @@ impl SqlQueueStore {
         for (task, cause) in block_since.keys() {
             blocks.entry(task.clone()).or_default().insert(*cause);
         }
-        let sql = format!(
-            "SELECT {COLUMNS} FROM queue_tasks WHERE tenant_id = $1 \
-             ORDER BY coordinator_id, position, created_at, id"
-        );
+        let sql = format!("SELECT {COLUMNS} FROM queue_tasks WHERE tenant_id = $1");
+        let query = Keyed {
+            select: &sql,
+            key: "id",
+            column: "id",
+            group: "",
+            order: &["coordinator_id", "position", "created_at", "id"],
+        };
         let mut tasks = Vec::new();
-        for row in read.rows(&sql, &[&self.tenant()]).await?.iter() {
+        for row in read.keyed(&query, &[&self.tenant()]).await?.iter() {
             let id: String = row.try_get("id")?;
             let marks = blocks.remove(&id).unwrap_or_default();
             tasks.push(Self::decode(row, marks)?);
@@ -1435,11 +1445,17 @@ impl SqlQueueStore {
             t.settings = read;
         }
         let prs = super::settings_store::task_prs_in(&mut *read, &self.tenant()).await?;
-        let (limits, overrides) = self.limits_in(&mut *read).await?;
+        let (limits, overrides) = self.limits_in(&mut *read, &tasks).await?;
         let mut plans = BTreeMap::new();
-        let sql = "SELECT task_id, plan_version, recorded_at, posted_version, post_error \
-             FROM task_plans WHERE tenant_id = $1";
-        for row in read.rows(sql, &[&self.tenant()]).await?.iter() {
+        let query = Keyed {
+            select: "SELECT task_id, plan_version, recorded_at, posted_version, post_error \
+             FROM task_plans WHERE tenant_id = $1",
+            key: "task_id",
+            column: "task_id",
+            group: "",
+            order: &[],
+        };
+        for row in read.keyed(&query, &[&self.tenant()]).await?.iter() {
             let (version, posted): (i64, i64) =
                 (row.try_get("plan_version")?, row.try_get("posted_version")?);
             plans.insert(
@@ -1587,6 +1603,7 @@ impl SqlQueueStore {
     async fn limits_in(
         &self,
         read: &mut Reading<'_>,
+        tasks: &[StoredTask],
     ) -> Result<
         (
             BTreeMap<String, micold_core::coordination::board::Limits>,
@@ -1605,10 +1622,8 @@ impl SqlQueueStore {
             ));
         }
         // A task may outlive its project's row: its board has the defaults.
-        let sql = "SELECT DISTINCT project FROM queue_tasks WHERE tenant_id = $1";
-        for row in read.rows(sql, &[&self.tenant()]).await?.iter() {
-            projects.push((row.try_get("project")?, None));
-        }
+        let of_tasks: BTreeSet<&str> = tasks.iter().map(|t| t.task.project.as_str()).collect();
+        projects.extend(of_tasks.into_iter().map(|p| (p.to_owned(), None)));
         for (identity, stored) in projects {
             let own = stored
                 .and_then(|text| serde_json::from_str::<KanbanOverride>(&text).ok())
@@ -1687,14 +1702,21 @@ impl SqlQueueStore {
         let mut watched: BTreeMap<String, BTreeMap<PrKey, bool>> = BTreeMap::new();
         // By unit and repository, the one with the highest number.
         let mut reports: BTreeMap<String, BTreeMap<String, (u64, PrReport)>> = BTreeMap::new();
-        let sql =
+        let query = Keyed {
+            select:
             "SELECT u.unit_id, m.repository, m.number, m.state, m.ci, m.ci_reason, m.facts_at, \
              m.head_sha, m.check_details, m.checks_at, m.changes_review, m.mergeable, \
              m.merge_state, m.draft, m.review_required, m.base, m.checks_unfinished, \
-             u.only_monitored FROM pr_monitor_units u JOIN pr_monitors m \
+             u.only_monitored, u.monitor_id, m.created_at, m.version FROM pr_monitor_units u JOIN pr_monitors m \
              ON m.tenant_id = u.tenant_id AND m.id = u.monitor_id \
-             WHERE u.tenant_id = $1 ORDER BY m.created_at, m.version";
-        for row in read.rows(sql, &[&tenant]).await?.iter() {
+             WHERE u.tenant_id = $1",
+            key: "u.monitor_id",
+            column: "monitor_id",
+            group: "",
+            order: &["created_at", "version"],
+        };
+
+        for row in read.keyed(&query, &[&tenant]).await?.iter() {
             let (state, ci): (String, String) = (row.try_get("state")?, row.try_get("ci")?);
             let reason: Option<String> = row.try_get("ci_reason")?;
             let details = crate::coordination::pr_monitors_store::details_of(row)?;
@@ -1757,9 +1779,15 @@ impl SqlQueueStore {
                 .insert((pr.repository.clone(), pr.number), pr);
         }
         // Only a task with a flow has a hand-off (#3060).
-        let sql = "SELECT task_id FROM task_flows WHERE tenant_id = $1";
+        let query = Keyed {
+            select: "SELECT task_id FROM task_flows WHERE tenant_id = $1",
+            key: "task_id",
+            column: "task_id",
+            group: "",
+            order: &[],
+        };
         let with_flow: BTreeSet<String> = read
-            .rows(sql, &[&tenant])
+            .keyed(&query, &[&tenant])
             .await?
             .iter()
             .map(|row| row.try_get(0))
