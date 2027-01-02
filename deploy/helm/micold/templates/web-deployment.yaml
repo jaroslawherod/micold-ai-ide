@@ -30,6 +30,14 @@ spec:
           ports:
             - name: http
               containerPort: {{ .Values.web.containerPort }}
+          {{- if .Values.web.proxyApi }}
+          {{- if not .Values.orchestrator.api.nodePort }}
+          {{- fail "web.proxyApi needs orchestrator.api.nodePort" }}
+          {{- end }}
+          env:
+            - name: MICOLD_WEB_API_UPSTREAM
+              value: "{{ include "micold.fullname" . }}-orchestrator-relay:{{ .Values.orchestrator.api.port }}"
+          {{- end }}
           securityContext:
             {{- include "micold.containerSecurityContext" . | nindent 12 }}
           volumeMounts:

@@ -7,7 +7,7 @@
 # Runs `micold-daemon orchestrator auth local-link` inside the orchestrator pod,
 # against the pod's own store (Postgres, named by --config).
 #   MICOLD_LOCAL_CONTEXT (kind-micold-local)  MICOLD_LOCAL_NAMESPACE (micold)  MICOLD_LOCAL_RELEASE (micold)
-#   MICOLD_LOCAL_WEB_PORT (8731), for --url.
+#   MICOLD_LOCAL_WEB_PORT (8731), for --url; MICOLD_LOCAL_PUBLIC_URL (#3530), when set, is the address instead.
 
 set -euo pipefail
 want_url=0
@@ -21,4 +21,5 @@ token="$(kubectl --context "$ctx" -n "$ns" exec "deployment/$release-orchestrato
   /micold-daemon orchestrator auth local-link --data-dir /var/lib/micold --config /etc/micold/daemon.toml)"
 token="$(printf '%s' "$token" | tr -d '[:space:]')"
 [ -n "$token" ] || { echo "local-stack-link: auth local-link printed no token" >&2; exit 1; }
-if [ "$want_url" = 1 ]; then printf 'http://127.0.0.1:%s/?link=%s\n' "$web_port" "$token"; else printf '%s\n' "$token"; fi
+url="${MICOLD_LOCAL_PUBLIC_URL:-http://127.0.0.1:$web_port}"
+if [ "$want_url" = 1 ]; then printf '%s/?link=%s\n' "${url%/}" "$token"; else printf '%s\n' "$token"; fi

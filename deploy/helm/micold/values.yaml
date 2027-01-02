@@ -409,6 +409,9 @@ web:
     port: 80
     # Not 0: the Service is of type NodePort, on this port of the node. Not with networkPolicy.enabled.
     nodePort: 0
+  # true: the web server forwards /api/ws and /auth/* to the orchestrator's relay Service, for a client built for
+  # `same-origin` (the local stack behind an HTTPS address, #3530). Needs orchestrator.api.nodePort.
+  proxyApi: false
 
 # Requests and limits for the orchestrator container.
 resources: {}
