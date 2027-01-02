@@ -1190,7 +1190,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "read_inbox",
         description: "Read the messages not yet acknowledged, oldest first: answers and events \
-            for a worker; questions, dones, events and notices for a coordinator. A question stays \
+            for a worker; questions, dones, events and notices for a coordinator. A worker's question stays \
             listed until it is answered, also once acknowledged. A coordinator's \
             event that needs no action can come late and together with others. Pass ack with \
             the ids you handled.",

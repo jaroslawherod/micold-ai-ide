@@ -117,7 +117,7 @@ fn a_question_is_answered_once_and_the_first_answer_wins() {
     );
     assert_eq!(refusal(&mismatch).0, "request_mismatch", "{mismatch}");
 
-    // The coordinator reads it once: acknowledged, it is not listed again.
+    // Acknowledged and not answered, it stays listed (#3552).
     let inbox = coordinator.tools.call("read_inbox", json!({}));
     assert_no_daemon_names("read_inbox", &inbox);
     let listed = questions(&inbox);
@@ -125,7 +125,7 @@ fn a_question_is_answered_once_and_the_first_answer_wins() {
     let acked = coordinator
         .tools
         .call("read_inbox", json!({"ack": ids(&listed)}));
-    assert!(questions(&acked).is_empty(), "{acked}");
+    assert_eq!(ids(&questions(&acked)), ids(&listed), "{acked}");
 
     // Escalated, the user answers over the client API; the coordinator's answer is then refused,
     // naming who answered first and what.

@@ -396,16 +396,19 @@ pub fn listed(m: &StoredMessage, s: &MessageState, reader: Option<&str>) -> bool
         && s.asker_gone_at.is_none()
         && s.withdrawn_at.is_none()
         && match m.message.kind {
-            // An open question blocks its task, acknowledged or not (#3552).
+            // A worker's open question blocks its task, acknowledged or not (#3552). One of the
+            // runtime, which has a type, is the user's: it is stored acknowledged to keep it out.
             MessageKind::Question => {
-                reader.is_none() && question_status(s) == QuestionStatus::Pending
+                reader.is_none()
+                    && question_status(s) == QuestionStatus::Pending
+                    && (m.message.event_type.is_none() || s.acked_at.is_none())
             }
             _ => s.acked_at.is_none(),
         }
 }
 
 /// The inbox of `reader` (`None` = the coordinator's session) over one coordinator's `messages`.
-/// A question is listed while it is open, also once acknowledged; every other kind is listed until
+/// A worker's question is listed while it is open, also once acknowledged; every other kind is listed until
 /// acknowledged (contracts/mcp-tools.md, `read_inbox`). A message whose `asker_gone_at` is set is not
 /// delivered, and neither is a withdrawn one (#3230).
 pub fn inbox(messages: &[(StoredMessage, MessageState)], reader: Option<&str>) -> Inbox {
@@ -769,6 +772,12 @@ mod tests {
         };
         store.patch(&q.id, &gone).unwrap();
         assert!(open().is_empty());
+
+        let mut users = question("w1", "r3");
+        users.event_type = Some("worker_setting".to_owned());
+        let users = new(store.insert(users, 4).unwrap());
+        store.patch(&users.id, &acked).unwrap();
+        assert!(open().is_empty(), "the user's alone");
     }
 
     #[test]
