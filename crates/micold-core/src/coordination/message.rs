@@ -762,7 +762,7 @@ mod tests {
         store
             .claim_answer(&r.id, &AnsweredBy::Coordinator, "a")
             .unwrap();
-        assert_eq!(open(), [q.id.clone()]);
+        assert_eq!(open(), std::slice::from_ref(&q.id));
         let gone = StatePatch {
             asker_gone_at: Some(3),
             ..Default::default()
