@@ -28,6 +28,8 @@ export interface AppMenuItem {
   checked?: boolean;
   testID?: string;
   onPress(): void;
+  /** A line to read, not to press: `label` as secondary text. */
+  note?: boolean;
 }
 
 export interface AppMenuProps {
@@ -62,9 +64,21 @@ export function AppMenu({ anchor, items, onDismiss, placement = "under" }: AppMe
       {items.map((item) => {
         const ink = item.disabled ? colors.onSurfaceDisabled : item.destructive ? colors.error : colors.onSurface;
         const why = item.disabled ? item.disabledReason : undefined;
+        const line = item.divider ? <View testID={item.testID ? `${item.testID}-divider` : undefined} style={{ height: 1, marginVertical: spacing.xs, backgroundColor: colors.outlineVariant }} /> : null;
+        if (item.note)
+          return (
+            <Fragment key={item.key}>
+              {line}
+              <View testID={item.testID} style={{ paddingHorizontal: spacing.md, paddingVertical: spacing.xs }}>
+                <AppText role="caption" tone="muted">
+                  {item.label}
+                </AppText>
+              </View>
+            </Fragment>
+          );
         return (
           <Fragment key={item.key}>
-            {item.divider ? <View testID={item.testID ? `${item.testID}-divider` : undefined} style={{ height: 1, marginVertical: spacing.xs, backgroundColor: colors.outlineVariant }} /> : null}
+            {line}
             <Menu.Item
               testID={item.testID}
               title={item.label}

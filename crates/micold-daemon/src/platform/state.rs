@@ -12084,6 +12084,9 @@ impl DaemonState {
             None if message.is_blank() => return Err(UserMessageRefusal::Blank),
             None => return Err(UserMessageRefusal::NotRunning),
         };
+        if !message.images.is_empty() && !child.carries_pictures() {
+            return Err(UserMessageRefusal::NoPictures);
+        }
         let running = child.is_running();
         let mut delivery = {
             let mut queues = inner.queues.lock();

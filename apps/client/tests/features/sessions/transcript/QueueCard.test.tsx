@@ -180,12 +180,14 @@ describe("QueueCard", () => {
     const sent = jest.spyOn(s.mock.api.orchestrator, "sendPrompt");
     await press("Take back into the prompt: first");
     await act(async () => fireEvent.changeText(composer(), "typed"));
-    expect(disabled("Large editor")).toBe(true);
+    await act(async () => fireEvent.press(screen.getByTestId("composer-menu")));
+    expect(screen.getByTestId("composer-menu-expand")).toBeDisabled();
     await act(async () => fireEvent(composer(), "keyPress", { nativeEvent: { key: "Enter", ctrlKey: true } }));
     expect(sent).not.toHaveBeenCalled();
     await s.pending[0]!.resolve({ text: "first", images: [] });
     expect(composer().props.value).toBe("typed\n\nfirst");
-    expect(disabled("Large editor")).toBe(false);
+    await act(async () => fireEvent.press(screen.getByTestId("composer-menu")));
+    expect(screen.getByTestId("composer-menu-expand")).not.toBeDisabled();
   });
 
   it("removes a message after a confirmation", async () => {

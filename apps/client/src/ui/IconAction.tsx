@@ -3,7 +3,7 @@
 // keys of its `shortcut` after it. Disabled,
 // it is out of the tab order as any disabled button; hovering it still shows the tooltip, which then
 // says why (`disabledReason`).
-import React, { forwardRef } from "react";
+import React, { forwardRef, useEffect } from "react";
 import { Pressable, type View } from "react-native";
 import { IconButton, useTheme } from "react-native-paper";
 import { withShortcut, type ShortcutId } from "../platform/shortcuts";
@@ -56,6 +56,11 @@ export const IconAction = forwardRef<React.ComponentRef<typeof View>, IconAction
   const theme = useTheme();
   const rtl = useIsRtl();
   const ring = useFocusRing(theme.colors.primary, true);
+  // A browser tells no blur of a control that went off while it had the focus.
+  const { onBlur } = ring;
+  useEffect(() => {
+    if (disabled) onBlur();
+  }, [disabled]);
   // No translator here: an IconAction may render in a portal outside the IntlProvider (a menu in a dialog).
   const tip = disabled && disabledReason ? `${label} — ${disabledReason}` : withShortcut(label, shortcut);
   const target = compact ? COMPACT_TARGET : ICON_TARGET;
@@ -81,9 +86,10 @@ export const IconAction = forwardRef<React.ComponentRef<typeof View>, IconAction
     />
   );
   if (!disabled) return <Tooltip title={tip} press={tipOnPress}>{button}</Tooltip>;
-  // A disabled pressable takes no hover: a plain one around it does, for the tooltip.
+  // A disabled pressable takes no hover: a plain one around it does, for the tooltip. Its own key: a tip that showed
+  // while the button was on goes with it (#3521).
   return (
-    <Tooltip title={tip}>
+    <Tooltip key="off" title={tip}>
       <Pressable accessible={false} focusable={false}>
         {button}
       </Pressable>

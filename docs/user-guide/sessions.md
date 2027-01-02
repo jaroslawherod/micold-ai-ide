@@ -13,6 +13,28 @@ on a worktree shows its diff; comment on lines and **Send to session**. **Side b
 
 If a session reports `Not logged in`, or nothing comes online, ask your administrator.
 
+## The message box
+
+Under a session's transcript, and under a coordinator's chat, the message box has one row:
+
+- **Attach pictures** (the paperclip): PNG, JPEG, GIF or WebP, up to 3.75 MB each, 20 and 9 MB in one message.
+  You can also drag files onto the chat, or paste them with **Ctrl+V** (**Cmd+V** on macOS). Remove one before
+  sending with the cross on its name.
+- **Slash commands** (`/`).
+- The **indicator**: the model, the permission mode when it is not Default, and how much of your Claude plan is
+  used. Press it for:
+  - **Model**: Default, one of the agent's models, or **Other model…** to type a name.
+  - **Effort**: how long the model thinks, from Low to Max, or the agent's Default.
+  - **Mode**: what the agent may do without asking. **Bypass** asks you to confirm first.
+  - **Large editor**.
+  - Each plan window with when it resets, and this session's tokens and cost.
+- **Stop**, while the agent works, and **Send**.
+
+`/model` and `/effort` open those choices; with a name or level (`/effort high`) they pick it.
+
+A sent message lists the names of its pictures, also after a reload. A file that is not attached says why. An agent
+that takes no pictures refuses the message; remove them and send again.
+
 ## Interrupt the agent
 
 A message that cannot wait has **More actions → Interrupt and send now**. It cancels the running command, which may

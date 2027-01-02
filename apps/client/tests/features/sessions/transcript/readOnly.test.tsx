@@ -82,13 +82,13 @@ describe("a viewer's transcript view", () => {
     expect(screen.getByTestId("transcript-view")).toBeTruthy();
     expect(screen.queryByTestId("composer-input")).toBeNull();
     expect(screen.queryByLabelText("Prompt")).toBeNull();
-    for (const chip of ["model-chip", "effort-chip", "mode-chip", "composer-attach", "composer-menu"]) expect(screen.queryByTestId(chip)).toBeNull();
+    for (const chip of ["composer-attach", "composer-menu"]) expect(screen.queryByTestId(chip)).toBeNull();
   });
 
   it.each(CHANGERS)("keeps the composer for %s", async (role) => {
     await mount(transcript, mockAs(role));
     expect(screen.getByTestId("composer-input")).toBeTruthy();
-    expect(screen.getByTestId("model-chip")).toBeTruthy();
+    expect(screen.getByTestId("composer-menu")).toBeTruthy();
   });
 
   it("shows the composer when the viewer is raised to operator, and hides it again on a demotion, without a remount", async () => {
