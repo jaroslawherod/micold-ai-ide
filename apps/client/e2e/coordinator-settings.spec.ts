@@ -4,7 +4,7 @@
 // by the value is `crates/micold-orchestrator/tests/hold_and_first/settings_e2e.rs`.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addProject, boardTask, createCoordinator, openAllSessions, provisionMock, pushChange, signInToDesk, withCoordinatorSettings } from "./helpers";
+import { addProject, boardTask, createCoordinator, menuHasFocus, openAllSessions, provisionMock, pushChange, signInToDesk, withCoordinatorSettings } from "./helpers";
 
 const WIDE = { width: 1280, height: 900 };
 const PHONE = { width: 390, height: 844 };
@@ -121,6 +121,7 @@ test("a task's settings open and its approval is set with the keyboard in four p
   await pushChange(page, boardTask("a", "ci", 0));
   await press(page, page.getByTestId("coordinator-tab-kanban"));
   await press(page, page.getByTestId("task-menu-a"));
+  await menuHasFocus(page.getByTestId("task-settings-a"));
   await press(page, page.getByTestId("task-settings-a"));
   await expect(taskDialog(page)).toContainText("This task's settings: task a");
   await expect(taskOption(page, "default")).toBeChecked();
