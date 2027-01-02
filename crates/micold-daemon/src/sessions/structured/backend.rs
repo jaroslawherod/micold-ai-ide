@@ -77,6 +77,11 @@ pub trait StructuredBackend: Send + Sync {
         None
     }
 
+    /// Whether [`Self::encode_user_message`] carries pictures; `false` refuses a message with any.
+    fn carries_pictures(&self) -> bool {
+        true
+    }
+
     /// The line (newline included) that delivers `text` and `images` as one user message.
     /// `uuid` names it in the CLI's receipts, where the protocol has them (#3218).
     fn encode_user_message(&self, text: &str, images: &[ImageAttachment], uuid: Uuid) -> String;
@@ -179,5 +184,22 @@ pub fn backend_for(cli: AiCli, start: &BackendStart) -> Option<Arc<dyn Structure
             escape_leading_slash: true,
         }))),
         AiCli::Copilot | AiCli::Pi | AiCli::Codex | AiCli::OpenCode => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A message with pictures is refused for a CLI whose protocol would drop them (#3520).
+    #[test]
+    fn only_claude_carries_pictures() {
+        let start = BackendStart {
+            cwd: std::path::Path::new("/tmp"),
+            resume: None,
+        };
+        let carries = |cli| backend_for(cli, &start).map(|backend| backend.carries_pictures());
+        assert_eq!(carries(AiCli::ClaudeCode), Some(true));
+        assert_eq!(carries(AiCli::Antigravity), Some(false));
     }
 }

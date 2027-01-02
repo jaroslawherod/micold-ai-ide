@@ -105,7 +105,7 @@ export const screens: Screen[] = [
   { name: "session-transcript", query: "", steps: async (page, narrow) => { await mock(page, "seedToolRun", "d1-p1-l1-s1"); await openFirstSession(page, narrow); } },
   { name: "session-offline-banner", query: "", steps: async (page, narrow) => { await openFirstSession(page, narrow); await mock(page, "dropConnection"); await tid(page, "session-title").waitFor(); } },
   { name: "session-menu", query: "", steps: async (page, narrow) => { await openFirstSession(page, narrow); await tid(page, "session-menu").click(); } },
-  { name: "composer-menu", query: "", steps: async (page, narrow) => { await openFirstSession(page, narrow); await tid(page, narrow ? "composer-menu" : "mode-chip").click(); } },
+  { name: "composer-menu", query: "", steps: async (page, narrow) => { await openFirstSession(page, narrow); await tid(page, "composer-menu").click(); } },
   { name: "turn-queue", query: "", steps: async (page, narrow) => { await openQueue(page, narrow, BUSY, false); } },
   { name: "turn-overdue-held", query: "", steps: async (page, narrow) => { await openQueue(page, narrow, { ...BUSY, stop: "overdue" }, true); } },
   {
@@ -141,7 +141,7 @@ export const screens: Screen[] = [
       await tid(page, "permission-full-input").waitFor();
     },
   },
-  { name: "composer-chip-menu", query: "", steps: async (page, narrow) => { await openFirstSession(page, narrow); await tid(page, "model-chip").click(); } },
+  { name: "composer-chip-menu", query: "", steps: async (page, narrow) => { await openFirstSession(page, narrow); await tid(page, "composer-menu").click(); await tid(page, "composer-menu-model").click(); } },
   { name: "desk", query: "", desk: true, before: (page) => plan(page, 420), steps: async (page) => { await tid(page, "composer-box").waitFor(); } },
   { name: "desk-menu", query: "", desk: true, before: (page) => plan(page, 420), steps: async (page, narrow) => { await openNav(page, narrow); await tid(page, "desk-status-line").waitFor(); } },
   { name: "desk-status-warning", query: "", desk: true, before: (page) => plan(page, 850), steps: async (page, narrow) => { await openNav(page, narrow); await tid(page, "desk-status-line").click(); await tid(page, "desk-status-panel").waitFor(); } },

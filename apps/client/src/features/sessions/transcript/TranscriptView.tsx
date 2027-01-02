@@ -84,6 +84,38 @@ function Marker({ children, testID }: { children: string; testID?: string }) {
 }
 
 /** A text entry, a status line, or a muted note (thinking, a raw line collapsed behind a toggle). */
+/** Over the chat while files are dragged over it (#3526). It takes no pointer: the drop reaches the chat under it. */
+function DropTarget() {
+  const t = useT();
+  const theme = useTheme<AppTheme>();
+  return (
+    <View testID="drop-target" pointerEvents="none" style={{ position: "absolute", top: 0, bottom: 0, start: 0, end: 0, alignItems: "center", justifyContent: "center", gap: spacing.sm, borderWidth: 2, borderStyle: "dashed", borderColor: theme.colors.primary, borderRadius: shape.large, backgroundColor: theme.extraColors.surfaceContainer, opacity: 0.9 }}>
+      <AppIcon name="paperclip" size={ICON_SIZE} color={theme.colors.primary} />
+      <AppText role="heading">{t("attach.drop")}</AppText>
+    </View>
+  );
+}
+
+/** The pictures a message was sent with, by name (#3520): the history keeps no bytes of them. */
+function Attached({ names }: { names: readonly string[] }) {
+  const t = useT();
+  const { colors } = useTheme();
+  return (
+    <View testID="transcript-attachments" role="list" accessibilityLabel={t("transcript.attachments")} style={{ flexDirection: "row", flexWrap: "wrap", columnGap: spacing.sm, rowGap: spacing.xs }}>
+      {names.map((name, i) => (
+        <View key={`${i}-${name}`} role="listitem" style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs, maxWidth: "100%" }}>
+          <AppIcon name="paperclip" size={ICON_SIZE} color={colors.onSurfaceVariant} />
+          <View style={{ flexShrink: 1, minWidth: 0 }}>
+            <AppText role="caption" tone="muted" numberOfLines={1}>
+              {name}
+            </AppText>
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 function Entry({ entry }: { entry: ContentEntry }) {
   const t = useT();
   const { colors } = useTheme();
@@ -142,6 +174,7 @@ function Entry({ entry }: { entry: ContentEntry }) {
       ) : (
         <Markdown source={entry.text} final={entry.role !== "assistant"} />
       )}
+      {entry.attachments?.length ? <Attached names={entry.attachments} /> : null}
       {entry.sign_in_needed ? (
         // Prose, so at its width (3069 FR-201).
         <View testID="transcript-sign-in" style={{ maxWidth: COLUMN_WIDTH, gap: spacing.xs }}>
@@ -341,6 +374,9 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
   const [notes, setNotes] = useState(false);
   // The turn in progress and the waiting messages (#3001).
   const [opened, setOpened] = useState(0);
+  // Files are dropped on and pasted into the whole chat (#3526); while they are over it, it says so.
+  const chat = useRef<React.ComponentRef<typeof View>>(null);
+  const [dragging, setDragging] = useState(false);
   const composer = useRef<{ focus(): void } | null>(null);
   const focusComposer = () => composer.current?.focus();
   const reopen = useRef(() => {});
@@ -558,7 +594,7 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
     ),
   });
   return (
-    <View testID="transcript-view" onLayout={(e) => setHeight(e.nativeEvent.layout.height)} style={{ flex: 1, minHeight: 0, gap }}>
+    <View ref={chat} testID="transcript-view" onLayout={(e) => setHeight(e.nativeEvent.layout.height)} style={{ flex: 1, minHeight: 0, gap }}>
       {trouble ? <AppBanner tone="error" text={trouble} testID="transcript-banner" /> : null}
       <View testID="transcript-area" onLayout={(e) => setArea(e.nativeEvent.layout.height)} style={{ flex: 1, minHeight: areaLeast }}>
       <ScrollView
@@ -606,8 +642,9 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
       {/* What the composer says above its box can be taller than the pane: it then scrolls, and the
           transcript gives up its least height for it (#3030 FR-005). The queue's list gives way before it. */}
       <WhenMayChange>
-        <Composer daemon={daemon} sessionId={sessionId} model={model} models={state.models} resolvedModel={state.resolvedModel} provider={provider} effort={effort} permissionMode={permissionMode} autoUnavailable={autoUnavailable} enabled={connected && state.connection !== "closed"} connected={connected} entries={state.entries} onSend={bottom.follow} coordinator={coordinator} onNotes={setNotes} room={room} turn={turn} commands={state.commands?.list ?? null} fieldRef={composer} />
+        <Composer daemon={daemon} sessionId={sessionId} model={model} models={state.models} resolvedModel={state.resolvedModel} provider={provider} effort={effort} permissionMode={permissionMode} autoUnavailable={autoUnavailable} enabled={connected && state.connection !== "closed"} connected={connected} entries={state.entries} onSend={bottom.follow} coordinator={coordinator} onNotes={setNotes} room={room} turn={turn} commands={state.commands?.list ?? null} fieldRef={composer} chat={chat} onDragging={setDragging} />
       </WhenMayChange>
+      {dragging ? <DropTarget /> : null}
     </View>
   );
 }

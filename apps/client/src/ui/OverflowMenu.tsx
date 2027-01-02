@@ -6,6 +6,7 @@
 import React, { useEffect, useImperativeHandle, useState } from "react";
 import type { View } from "react-native";
 import { useMenuOverlay, type MenuHandle } from "./useMenuOverlay";
+import { AppChip } from "./AppChip";
 import { AppMenu } from "./AppMenu";
 import { IconAction } from "./IconAction";
 
@@ -36,10 +37,20 @@ export interface OverflowMenuChoiceItem extends Omit<OverflowMenuItem, "onPress"
   choices: OverflowMenuChoices;
 }
 
+/** A line to read under the items, such as a figure: nothing to press. */
+export interface OverflowMenuNote {
+  id: string;
+  note: string;
+  divider?: boolean;
+}
+
 export interface OverflowMenuProps {
   /** The button's accessible name and tooltip. */
   label: string;
-  items: readonly (OverflowMenuItem | OverflowMenuChoiceItem)[];
+  items: readonly (OverflowMenuItem | OverflowMenuChoiceItem | OverflowMenuNote)[];
+  /** The button is a chip saying this (#3521), with `chipIcon` before it; `label` stays its name and tooltip. */
+  chip?: string;
+  chipIcon?: string | undefined;
   /** The button's icon; "dots-vertical" unless the menu is the account's or the like. */
   icon?: string;
   /** False: the button is out of the tab order (see IconAction). */
@@ -52,10 +63,15 @@ export interface OverflowMenuProps {
   menu?: React.Ref<MenuHandle>;
 }
 
-export function OverflowMenu({ label, items, icon = "dots-vertical", tabbable = true, compact, disabled = false, testID, menu }: OverflowMenuProps) {
+export function OverflowMenu({ label, items, chip, chipIcon, icon = "dots-vertical", tabbable = true, compact, disabled = false, testID, menu }: OverflowMenuProps) {
   // The ref is Paper's button container; on the web the focusable pressable is inside it.
   const { open, setOpen, anchorRef: button } = useMenuOverlay<React.ComponentRef<typeof View>>(disabled);
-  const anchor = <IconAction ref={button} icon={icon} label={label} onPress={() => setOpen(true)} expanded={open} tabbable={tabbable} compact={compact} disabled={disabled} testID={testID} />;
+  const anchor =
+    chip === undefined ? (
+      <IconAction ref={button} icon={icon} label={label} onPress={() => setOpen(true)} expanded={open} tabbable={tabbable} compact={compact} disabled={disabled} testID={testID} />
+    ) : (
+      <AppChip ref={button} label={chip} accessibilityLabel={label} {...(chipIcon ? { icon: chipIcon } : {})} onPress={() => setOpen(true)} expanded={open} disabled={disabled} testID={testID} />
+    );
   const [choosing, setChoosing] = useState<string | null>(null);
   useImperativeHandle(
     menu,
@@ -106,7 +122,7 @@ export function OverflowMenu({ label, items, icon = "dots-vertical", tabbable = 
       key="items"
       onDismiss={close}
       anchor={anchor}
-      items={items.map((item) => ({
+      items={items.map((item) => "note" in item ? { key: item.id, testID: item.id, label: item.note, note: true, divider: item.divider ?? false, onPress: close } : ({
         key: item.id,
         testID: item.id,
         label: item.label,

@@ -12,6 +12,7 @@ import { COLUMN_WIDTH } from "../../../../src/theme/layout";
 import { localeStore } from "../../../../src/i18n/localeStore";
 import { enterSends } from "../../../../src/platform/composerKeys";
 import { WithBar } from "../../../support/bar";
+import { openChoice } from "../../../support/composer";
 import { renderWithApi } from "../../../support/renderWithApi";
 
 // Components run as native, where Enter is a new line; the web rule is the default under test.
@@ -180,6 +181,16 @@ describe("TranscriptView", () => {
   });
 
   // 2377 T012 (FR-014): the user's own message renders as markdown, inside the user bubble.
+  it("names the pictures a message was sent with, and nothing under one without (#3520)", async () => {
+    const api = scripted();
+    await show(api.mock);
+    await api.send({ type: "opened", entries: [{ ...e(1, "text", "Look at these", "user"), attachments: ["a.png", "b.jpg"] }, e(2, "text", "And this", "user")] });
+    const lists = screen.getAllByTestId("transcript-attachments");
+    expect(lists).toHaveLength(1);
+    expect(within(lists[0]!).getByText("a.png")).toBeTruthy();
+    expect(within(lists[0]!).getByText("b.jpg")).toBeTruthy();
+  });
+
   it("renders the user's own message as markdown", async () => {
     const { mock, send } = scripted();
     await show(mock);
@@ -669,14 +680,14 @@ describe("TranscriptView", () => {
     await send({ type: "opened", entries: [] });
     // The effort chip opens the levels (2174 FR-028).
     const pick = async (level: string) => {
-      await act(async () => fireEvent.press(screen.getByTestId("effort-chip")));
-      await act(async () => fireEvent.press(screen.getByText(level)));
+      await openChoice("effort");
+      await act(async () => fireEvent.press(screen.getByTestId(`composer-menu-effort-${level.toLowerCase()}`)));
       await settle();
     };
     await pick("Max");
     await pick("Default");
     expect(efforts).toEqual(["max", null]);
-    expect(screen.getByRole("button", { name: "Effort: High" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Effort: High( ·|$)/ })).toBeTruthy();
   });
 
   // #2296 FR-007 (T029-T031): a subagent run is a group line (type, entries, state); a prompt inside
@@ -748,6 +759,6 @@ describe("TranscriptView", () => {
     await send({ type: "opened", entries: [], prompts: [toolPrompt(7, "toolu_x")] });
     expect(screen.getByRole("button", { name: "Zezwól" })).toBeTruthy();
     expect(screen.getByText("Bash prosi o pozwolenie")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Wysiłek: Domyślny" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Wysiłek: Domyślny/ })).toBeTruthy();
   });
 });

@@ -21,6 +21,9 @@ pub enum UserMessageRefusal {
     TurnInProgress,
     /// The session is a terminal session: type into its terminal instead.
     NotStructured,
+    /// The message carries pictures and the session's CLI takes text only (#3520): sending it would
+    /// drop them without a word.
+    NoPictures,
     /// `/model`, with or without a name: the app's model picker handles it, never the CLI
     /// (#943 FR-018).
     ModelIsTheApps,
@@ -43,6 +46,7 @@ impl UserMessageRefusal {
             Self::NotRunning => "not_running",
             Self::TurnInProgress => "turn_in_progress",
             Self::NotStructured => "not_structured",
+            Self::NoPictures => "no_pictures",
             Self::ModelIsTheApps | Self::EffortIsTheApps | Self::ShortcutsIsTheApps => {
                 "app_handled"
             }
@@ -61,6 +65,9 @@ impl fmt::Display for UserMessageRefusal {
             }
             Self::NotStructured => {
                 "This is a terminal session: type into its terminal to send it a message"
+            }
+            Self::NoPictures => {
+                "This agent takes no pictures: remove them to send the message"
             }
             Self::ModelIsTheApps => {
                 "/model is handled by the app, not sent to Claude Code: choose the model in the session's view"

@@ -9,10 +9,10 @@ import { ApiError, daemonId, projectId, sessionId, type TranscriptEvent } from "
 import { createMockApi } from "@micold/protocol/mock";
 import { TranscriptView } from "../../../../src/features/sessions/transcript/TranscriptView";
 import { localeStore } from "../../../../src/i18n/localeStore";
-import { COMPOSER_ROW_MIN, TRANSCRIPT_LOW_HEIGHT } from "../../../../src/theme/layout";
+import { TRANSCRIPT_LOW_HEIGHT } from "../../../../src/theme/layout";
 import { enterSends } from "../../../../src/platform/composerKeys";
 import { isMac } from "../../../../src/platform/keyboard";
-import { boxWidth, focusPrompt, pickFromComposerMenu } from "../../../support/composer";
+import { boxWidth, focusPrompt, pickFromComposerMenu, openChoice } from "../../../support/composer";
 import { colors, shape } from "../../../../src/theme/tokens.generated";
 import { WithBar } from "../../../support/bar";
 import { renderWithApi } from "../../../support/renderWithApi";
@@ -55,18 +55,6 @@ describe("composer layout", () => {
 
   const buttons = () => within(screen.getByTestId("composer-actions")).getAllByRole("button").map((b) => b.props.testID);
 
-  it("shows Model, Mode, Effort and Attach as the same chip, and no + menu that repeats them, in a wide box (R-CHIP-1)", async () => {
-    await show();
-    const looks = ["model-chip", "mode-chip", "effort-chip", "composer-attach", "composer-commands"].map((id) => {
-      const { backgroundColor, borderRadius, minHeight, paddingHorizontal } = StyleSheet.flatten(screen.getByTestId(id).props.style);
-      return { backgroundColor, borderRadius, minHeight, paddingHorizontal };
-    });
-    expect(looks[0]).toMatchObject({ backgroundColor: colors.light.surfaceContainer, borderRadius: shape.small });
-    for (const look of looks) expect(look).toEqual(looks[0]);
-    expect(screen.queryByTestId("composer-menu")).toBeNull();
-    expect(screen.getByRole("button", { name: "Attach pictures" })).toHaveTextContent("Attach");
-  });
-
   it("marks the focused field on the box's edge", async () => {
     await show();
     const edge = () => StyleSheet.flatten(screen.getByTestId("composer-box").props.style).borderColor;
@@ -75,38 +63,38 @@ describe("composer layout", () => {
     expect(edge()).toBe(colors.light.outlineVariant);
   });
 
-  it("holds the field and, under it, one row with every control in one box (3030 FR-001, FR-002)", async () => {
-    await show("high");
-    await boxWidth(770);
-    expect(StyleSheet.flatten(screen.getByTestId("composer-box").props.style)).toMatchObject({ borderRadius: shape.large, backgroundColor: colors.light.surfaceContainerLow });
-    const box = within(screen.getByTestId("composer-box"));
-    expect(box.getByTestId("composer-input")).toBeTruthy();
-    expect(buttons()).toEqual(["composer-attach", "composer-commands", "mode-chip", "effort-chip", "model-chip", "composer-expand", "composer-send"]);
-    expect(screen.getByRole("button", { name: "Effort: High" })).toHaveTextContent("Effort: High");
-    expect(screen.getByTestId("composer-attach")).toHaveTextContent("Attach");
-    expect(screen.getByTestId("composer-commands")).toHaveTextContent("Commands");
-    expect(screen.queryByTestId("composer-menu")).toBeNull();
-  });
-
-  it("keeps +, the model and Send in a narrow box, and the rest in + (3030 FR-002, FR-003)", async () => {
+  it.each([360, 770])("holds the field and, under it, one row of attach, commands, the indicator and Send, %i px wide (#3521)", async (width) => {
     const { efforts } = await show("high");
-    await boxWidth(360);
-    expect(buttons()).toEqual(["composer-menu", "model-chip", "composer-send"]);
-    expect(screen.getByRole("button", { name: "Model: Default" })).toHaveTextContent(/^Default$/);
+    await boxWidth(width);
+    expect(StyleSheet.flatten(screen.getByTestId("composer-box").props.style)).toMatchObject({ borderRadius: shape.large, backgroundColor: colors.light.surfaceContainerLow });
+    expect(within(screen.getByTestId("composer-box")).getByTestId("composer-input")).toBeTruthy();
+    expect(buttons()).toEqual(["composer-attach", "composer-commands", "composer-menu", "composer-send"]);
+    // Icon buttons keep their names; the indicator names the choices and shows the model.
+    expect(screen.getByRole("button", { name: "Attach pictures" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Slash commands" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Model: Default · Effort: High · Mode: Default/ })).toHaveTextContent(/^Default/);
     await act(async () => fireEvent.press(screen.getByTestId("composer-menu")));
-    for (const [id, text] of [["attach", "Attach pictures"], ["commands", "Slash commands"], ["mode", "Mode: Default"], ["effort", "Effort: High"], ["expand", "Large editor"]] as const)
+    for (const [id, text] of [["model", "Model: Default"], ["effort", "Effort: High"], ["mode", "Mode: Default"], ["expand", "Large editor"]] as const)
       expect(screen.getByTestId(`composer-menu-${id}`)).toHaveTextContent(new RegExp(text));
     await act(async () => fireEvent.press(screen.getByTestId("composer-menu-effort")));
     await act(async () => fireEvent.press(screen.getByTestId("composer-menu-effort-max")));
     expect(efforts).toEqual(["max"]);
   });
 
-  it("has the row from the width in which it fits, by the box and not by the window (3030)", async () => {
-    await show();
-    await boxWidth(COMPOSER_ROW_MIN - 1);
-    expect(screen.queryByTestId("composer-menu")).toBeTruthy();
-    await boxWidth(COMPOSER_ROW_MIN);
-    expect(screen.queryByTestId("composer-menu")).toBeNull();
+  it("shows the plan's usage on the indicator, and its windows and the session's tokens in the menu (#3521)", async () => {
+    const { mock, emit } = await show();
+    await emit({ type: "entries", entries: [{ seq: 2, role: "assistant", kind: "status", text: "", turn_end: true, usage: { input_tokens: 1200, output_tokens: 34, cost_usd: 0.5 } }] });
+    mock.api.orchestrator.getPlanUsage = async () => ({ warnPercent: 80, windows: [{ key: "five_hour", name: "five_hour", usedTenths: 420 }], headline: 0, obtainedAt: 0 });
+    await screen.unmount();
+    const { view } = renderWithApi(<WithBar><TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} permissionMode="plan" /></WithBar>, mock);
+    await view;
+    await act(async () => {});
+    await emit({ type: "opened", entries: [{ seq: 1, role: "assistant", kind: "status", text: "", turn_end: true, usage: { input_tokens: 1200, output_tokens: 34, cost_usd: 0.5 } }] });
+    expect(screen.getByTestId("composer-menu")).toHaveTextContent("Default · Plan · plan 42%");
+    await act(async () => fireEvent.press(screen.getByTestId("composer-menu")));
+    expect(screen.getByTestId("composer-menu-usage-0")).toHaveTextContent(/Plan 5-hour: 42%/);
+    expect(screen.getByTestId("composer-menu-usage-1")).toHaveTextContent("1,200 input tokens, 34 output tokens");
+    expect(screen.getByTestId("composer-menu-usage-2")).toHaveTextContent("$0.50");
   });
 
   it("keeps the same field when the form changes (3030)", async () => {
@@ -118,10 +106,10 @@ describe("composer layout", () => {
     expect(screen.getByTestId("composer-input").props.value).toBe("half");
   });
 
-  it("opens the commands and the editor from + (3030)", async () => {
+  it("opens the commands from their button and the editor from the menu (#3521)", async () => {
     await show();
     await boxWidth(360);
-    await pickFromComposerMenu("composer-menu-commands");
+    await act(async () => fireEvent.press(screen.getByTestId("composer-commands")));
     expect(screen.getByTestId("composer-input").props.value).toBe("/");
     expect(within(screen.getByTestId("composer-notes")).getByTestId("command-palette")).toBeTruthy();
     await pickFromComposerMenu("composer-menu-expand");
@@ -252,9 +240,9 @@ describe("composer layout", () => {
     });
   });
 
-  it("changes the effort from the chip's menu", async () => {
+  it("changes the effort from the indicator's menu", async () => {
     const { efforts } = await show("high");
-    await act(async () => fireEvent.press(screen.getByTestId("effort-chip")));
+    await openChoice("effort");
     await act(async () => fireEvent.press(screen.getByText("Max")));
     expect(efforts).toEqual(["max"]);
   });
@@ -276,10 +264,10 @@ describe("composer layout", () => {
     expect(screen.queryByTestId("composer-hint")).toBeNull();
   });
 
-  it("shows the hint and the chip in Polish", async () => {
+  it("shows the hint and the indicator in Polish", async () => {
     localeStore.getState().setLocale("pl");
     await show();
     expect(screen.getByTestId("composer-hint")).toHaveTextContent("Enter wysyła, Alt+Enter dodaje nowy wiersz");
-    expect(screen.getByRole("button", { name: "Wysiłek: Domyślny" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Wysiłek: Domyślny/ })).toBeTruthy();
   });
 });

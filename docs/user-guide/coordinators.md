@@ -38,6 +38,8 @@ Write in **Chat**, as to a colleague. Say what the result must be, and what is o
 - "Do the database change first; the page comes after it."
 - "Put the export task on hold."
 
+The chat has the same [message box](sessions.md#the-message-box) as a session: model, effort, mode and attachments.
+
 It makes a **task** for each piece of work: a project, a title and a brief. A new task waits in **To do**
 until the coordinator starts it. Each running task has its own **worker**, with its own pod and branch.
 
@@ -75,6 +77,7 @@ A green pull request waits in **Review and ship**. In the card's **⋮** menu on
 A project (**Settings › Projects**) or a coordinator (**⋮ → This coordinator's settings**) can be set to merge
 without approval. The coordinator's **Approval before a merge** goes first; on **Default** each project's setting
 holds, and where nobody set one, approval is required. The view and the board say where the value comes from.
+A project's card in **Settings › Projects** says whether its value is the global default or set for the project.
 
 - Only an owner changes it, and only an owner adds a project to a coordinator set to **Not required**.
 - A change that lets merges go without approval asks you to confirm and lists what it reaches.

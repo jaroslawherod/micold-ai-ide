@@ -51,7 +51,7 @@ describe.each([
     const { prompts, models } = await show();
     await boxWidth(width);
     await submit("/model");
-    expect(screen.getByTestId("model-chip-opus")).toBeTruthy();
+    expect(screen.getByTestId("composer-menu-model-opus")).toBeTruthy();
     expect(draft()).toBe("");
     expect([prompts, models]).toEqual([[], []]);
   });
@@ -60,8 +60,7 @@ describe.each([
     const { prompts, efforts } = await show();
     await boxWidth(width);
     await submit("/effort ");
-    const id = width === 360 ? "composer-menu-effort" : "effort-chip";
-    expect(screen.getByTestId(`${id}-high`)).toBeTruthy();
+    expect(screen.getByTestId("composer-menu-effort-high")).toBeTruthy();
     expect(draft()).toBe("");
     expect([prompts, efforts]).toEqual([[], []]);
   });

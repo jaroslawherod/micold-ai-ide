@@ -17,3 +17,9 @@ export async function pickFromComposerMenu(item: string, choice?: string) {
 export async function focusPrompt() {
   await act(async () => fireEvent(screen.getByTestId("composer-input"), "focus"));
 }
+
+/** Opens the indicator's menu at one choice's options (#3521). */
+export async function openChoice(choice: "model" | "effort" | "mode") {
+  await act(async () => fireEvent.press(screen.getByTestId("composer-menu")));
+  await act(async () => fireEvent.press(screen.getByTestId(`composer-menu-${choice}`)));
+}

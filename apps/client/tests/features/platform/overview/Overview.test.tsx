@@ -167,6 +167,7 @@ describe("Overview triage board", () => {
     const { addProject, newSession } = await board(mock);
     expect(screen.getByTestId("session-filters")).toHaveTextContent(/All 0.*Needs you 0.*Errors 0.*Working 0.*Idle 0/);
     expect(screen.getByText("No sessions yet.")).toBeTruthy();
+    expect(screen.getByText("Start a session to follow it here.")).toBeTruthy();
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "Add project" })));
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "New session" })));
     expect(addProject).toHaveBeenCalled();
