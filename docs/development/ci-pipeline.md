@@ -61,15 +61,26 @@ Every doubt still selects everything. A comment line in Rust names nothing. Each
 | a file under a crate's `tests/` or `benches/` | that crate and the crates that name its path; no kind job for it | the dependents' tests, which do not compile it | a path built from parts that the plan cannot read: the nightly |
 | a script, doc or `packages/protocol` file that crates name | the readers: a test's crate alone, a source's crate and dependents | other crates' tests | a path a crate builds from parts without the file name: the nightly |
 | a documentation path | readers of its full path only | a reader that joins the file name | `documentation_is_not_read.rs`, the nightly |
-| `scripts/ci/ci-kind-checks.txt` | every kind shard | the Rust workspace, Firefox, WebKit, `prod`, `policy`, `compose`, `local` | the push to `main` (e2e), the nightly |
+| `scripts/ci/ci-kind-checks.txt` | every kind shard | the Rust workspace, Firefox, WebKit, `prod`, `policy`, `compose`, `local` | the nightly |
 
 ## E2E by changed path
 
 `scripts/ci/ci-e2e-map.txt` maps paths to the kind jobs (`core`, `provisioning`, `auth2`, ...), `prod`,
 `policy`, `compose`, `local` and the web client browsers. A pull request runs what its paths need, in
-Chromium. Main, the nightly, a dispatch, a release and the `run-e2e` label select everything (on `main`, a
-job that passed before is [reused](#reusing-a-green-result)).
+Chromium. A push to `main` runs what its paths need too, in Chromium, Firefox and WebKit, with every client
+spec (#3369). The nightly, a dispatch, a release and the `run-e2e` label select everything.
 [Declare a kind check](kube-e2e.md#declare-a-kind-check) explains how checks are split between jobs.
+
+### What a push to main gives up
+
+A push to `main` used to run every e2e job. Narrowed by path (#3369, about a quarter of its runner-minutes):
+
+- a break in a job the push's paths do not select is found by a later push that selects the job, or by the
+  nightly, up to a day later. A nightly that is already red can hide it;
+- a red e2e job is not run again by the next push unless that push's paths select it, so a green push does not
+  say the break is gone;
+- a release of such a commit dispatches a full run first: a job the push left out is missing to the release gate
+  (`scripts/ci/release-e2e-gate.sh`). Every e2e job must still be green on the release commit.
 
 ## Browser tests against a real orchestrator
 

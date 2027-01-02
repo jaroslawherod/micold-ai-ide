@@ -436,9 +436,22 @@ on_each_backend!(
     over_many_batches_parts_and_sources_sum_to_the_total,
 );
 
-/// The bound of SC-005 in a debug build. In a release build the page has 2 s. Measured on
-/// 2026-12-29: at most 0.44 s in a release build and 1.12 s in a debug build (ledger, D59).
-const SC005_DEBUG: std::time::Duration = std::time::Duration::from_secs(5);
+/// The bound of SC-005 in a debug build, as a multiple of [`reading`] the same history in the same
+/// run: a time limit in seconds failed on a busy machine (#3534). In a release build the page has 2 s.
+const SC005_DEBUG_FACTOR: u32 = 8;
+/// How often one view is asked in a debug build before it counts as too slow: a busy machine can
+/// stall one attempt.
+const SC005_DEBUG_ATTEMPTS: usize = 5;
+
+/// How long this machine takes, now, to read `times` day bodies as plain JSON. Not [`DayUse`]'s own
+/// parser: a slower one would slow the reference along with the view.
+fn reading(body: &str, times: usize) -> std::time::Duration {
+    let started = std::time::Instant::now();
+    for _ in 0..times {
+        std::hint::black_box(serde_json::from_str::<serde_json::Value>(body).unwrap());
+    }
+    started.elapsed()
+}
 
 /// A day of a session: `full` reaches the limits of a stored body (data-model.md *DayUse*),
 /// otherwise it is one of a few requests.
@@ -549,14 +562,10 @@ async fn a_history(
 }
 
 /// SC-005: a project with 500 tasks and a coordinator with 90 full days show within 2 s in a
-/// release build.
+/// release build, and within [`SC005_DEBUG_FACTOR`] times the reading of their days in a debug one.
 #[tokio::test(flavor = "multi_thread")]
 async fn sc005_a_view_of_a_large_history_is_shown_in_time() {
     let api = Api::start_with_tokens(fast(), |_, _| {}).await;
-    let bound = match cfg!(debug_assertions) {
-        true => SC005_DEBUG,
-        false => std::time::Duration::from_secs(2),
-    };
     read(api.orchestrator.dir.path(), |db| {
         db.block_on(async {
             sqlx::query("INSERT INTO coordinators (tenant_id, id) VALUES ('default','c1')")
@@ -573,17 +582,34 @@ async fn sc005_a_view_of_a_large_history_is_shown_in_time() {
     .await;
 
     let mut ws = api.client().await;
-    for (kind, id) in [("project", "p500"), ("coordinator", "c90")] {
+    for (kind, id, body, days) in [
+        ("project", "p500", view_day(false), 500 * 3),
+        ("coordinator", "c90", view_day(true), 90),
+    ] {
         for period in ["d90", "all"] {
             let asked = json!({"id": 1, "type": "get_token_use",
                 "subject": {"kind": kind, "id": id}, "period": period});
-            let started = std::time::Instant::now();
-            let said = ws.ask(asked).await;
-            let took = started.elapsed();
-            println!("SC-005 {kind} {period}: {took:?}");
-            assert_eq!(said["type"], "token_use", "{said}");
-            assert!(said["view"]["total"]["total"].as_u64() > Some(0), "{said}");
-            assert!(took < bound, "{kind} {period}: {took:?}");
+            let mut shown_in_time = false;
+            let mut attempts = Vec::new();
+            let allowed = match cfg!(debug_assertions) {
+                true => SC005_DEBUG_ATTEMPTS,
+                false => 1,
+            };
+            while !shown_in_time && attempts.len() < allowed {
+                let bound = match cfg!(debug_assertions) {
+                    true => reading(&body, days) * SC005_DEBUG_FACTOR,
+                    false => std::time::Duration::from_secs(2),
+                };
+                let started = std::time::Instant::now();
+                let said = ws.ask(asked.clone()).await;
+                let took = started.elapsed();
+                println!("SC-005 {kind} {period}: {took:?} of {bound:?}");
+                assert_eq!(said["type"], "token_use", "{said}");
+                assert!(said["view"]["total"]["total"].as_u64() > Some(0), "{said}");
+                shown_in_time = took < bound;
+                attempts.push((took, bound));
+            }
+            assert!(shown_in_time, "{kind} {period} (took, bound): {attempts:?}");
         }
     }
 }

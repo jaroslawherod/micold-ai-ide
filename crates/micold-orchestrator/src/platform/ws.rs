@@ -19,6 +19,7 @@ use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use micold_core::platform::area_files::{AreaFilesAnswer, AreaFilesAsk};
 use micold_core::platform::client_api::classify::{classify, Access, KINDS};
+use micold_core::platform::client_api::content::TranscriptWindow;
 use micold_core::platform::client_api::log::Since;
 use micold_core::platform::client_api::messages::{
     Change, ClientRequest, ErrorCode, ProposalAnswer, RequestBody, ServerBody, ServerMessage,
@@ -136,6 +137,13 @@ pub struct ApiOptions {
     pub pod_poll: Duration,
     /// How often the orchestrator looks after the daemons by itself (#3074); tests shorten it.
     pub upkeep_poll: Duration,
+    /// Each change checks every daemon's link at once, ahead of its next one: a test says so
+    /// when it moved the clock (#3508).
+    pub link_checks: Option<tokio::sync::watch::Receiver<()>>,
+    /// How long the PR poller waits between reads, else [`pr_watch::poll_interval`]; tests shorten it (#3508).
+    ///
+    /// [`pr_watch::poll_interval`]: crate::coordination::pr_watch::poll_interval
+    pub pr_poll: Option<Duration>,
     /// How long a daemon has to say what is unsaved on it (#2915 research R9); tests that hold the read back
     /// lengthen it.
     pub unsaved_wait: Option<Duration>,
@@ -165,6 +173,8 @@ impl Default for ApiOptions {
             facts: None,
             pod_poll: crate::coordination::coordinator_hooks::POLL,
             upkeep_poll: UPKEEP,
+            link_checks: None,
+            pr_poll: None,
             unsaved_wait: None,
             operations: None,
         }
@@ -1348,11 +1358,20 @@ impl Connection {
                 project,
                 session,
                 raw,
+                tail,
+                from,
             } => {
                 // The one it replaces keeps running until the new one opened.
                 let (opened, handle) = self
                     .directory
-                    .open_transcript(&daemon, &project, &session, raw, terminals.sink.clone())
+                    .open_transcript(
+                        &daemon,
+                        &project,
+                        &session,
+                        raw,
+                        TranscriptWindow { tail, from },
+                        terminals.sink.clone(),
+                    )
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 terminals.transcripts.insert(session, handle);

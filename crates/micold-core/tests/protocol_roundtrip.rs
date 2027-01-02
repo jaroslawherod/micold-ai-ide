@@ -1516,7 +1516,7 @@ fn the_minimum_compatible_version_stays_97() {
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
     assert_eq!(
         micold_core::platform::protocol::version::PROTOCOL_VERSION,
-        148
+        149
     );
 }
 
@@ -1616,6 +1616,7 @@ fn the_command_model_and_kind_events_round_trip_in_a_structured_events_frame() {
             })
             .collect(),
         live: true,
+        more: false,
     };
     json_roundtrip(&msg);
     postcard_roundtrip(&msg);

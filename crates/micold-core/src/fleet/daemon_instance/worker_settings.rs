@@ -551,6 +551,7 @@ mod tests {
             (&template(), None, 4000, 4000),
             (&template(), Some("2"), 2000, 2000),
             (&apart, None, 1000, 4000),
+            (&apart, Some("4"), 1000, 4000),
             (&apart, Some("500m"), 500, 500),
             (&apart, Some("8"), 1000, 8000),
         ] {

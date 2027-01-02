@@ -2,27 +2,31 @@
 // workers' summary and titles, and the queue.
 import type { ChildRow, Project, QuestionRow, Snapshot, TaskRow } from "@micold/protocol";
 import { overdueItems } from "../board";
-import { isFinished, needsYouQuestions, restsOnHold } from "../child";
+import { isFinished, needsYouQuestions, restsOnHold, usersWorkers } from "../child";
 import { projectLabel } from "../coordinatorCauseKey";
 import { isUsers } from "../worker";
 
 export type WaitingItem = { kind: "question"; id: string; question: QuestionRow } | { kind: "overdue"; id: string; task: TaskRow };
 
 export interface NeedsYouItems {
-  /** What the badge counts, in order: questions, then items overdue in review, each oldest first (FR-009). */
+  /** The cards, in order: questions, then items overdue in review, each oldest first (FR-009). */
   items: WaitingItem[];
+  /** Listed by their rows after the cards. */
+  workers: ChildRow[];
   /** Questions whose asker has stopped, oldest first; not counted. */
   gone: QuestionRow[];
+  /** What the badge counts: the items and the workers. */
   count: number;
 }
 
-export function needsYouItems(snapshot: Pick<Snapshot, "questions" | "coordinators" | "tasks"> | null | undefined, coordinator: string): NeedsYouItems {
+export function needsYouItems(snapshot: Pick<Snapshot, "questions" | "coordinators" | "tasks" | "children"> | null | undefined, coordinator: string): NeedsYouItems {
   const items: WaitingItem[] = [
     ...needsYouQuestions(snapshot, coordinator).map((question) => ({ kind: "question" as const, id: question.request_id, question })),
     ...overdueItems(snapshot, coordinator).map((task) => ({ kind: "overdue" as const, id: task.id, task })),
   ];
   const gone = (snapshot?.questions ?? []).filter((q) => q.coordinator === coordinator && q.status === "asker_gone").sort((a, b) => a.created_at - b.created_at);
-  return { items, gone, count: items.length };
+  const workers = usersWorkers(snapshot?.children, coordinator);
+  return { items, workers, gone, count: items.length + workers.length };
 }
 
 export interface QueuedTask {

@@ -122,6 +122,8 @@ pub struct Shared {
     hub: hub::Hub,
     /// Poked when the registry changes, so the client API's feed polls at once (research R8).
     changed: tokio::sync::Notify,
+    /// [`ws::ApiOptions::link_checks`], where the orchestrator was started with one.
+    link_checks: std::sync::OnceLock<tokio::sync::watch::Receiver<()>>,
     /// Asked at each TLS link handshake (#1730, FR-009); none set means the enrollment service's
     /// revocations (#1729), or [`NoRevocations`] without a CA.
     pub(crate) revocations: std::sync::OnceLock<Arc<dyn RevocationSource>>,
@@ -181,6 +183,7 @@ impl Shared {
             saves,
             hub: hub::Hub::default(),
             changed: tokio::sync::Notify::new(),
+            link_checks: std::sync::OnceLock::new(),
             revocations: std::sync::OnceLock::new(),
             enrollment: std::sync::OnceLock::new(),
             provisioning: std::sync::OnceLock::new(),
@@ -205,6 +208,11 @@ impl Shared {
     fn with_shutdown(mut self, shutdown: shutdown::Shutdown) -> Self {
         self.shutdown = shutdown;
         self
+    }
+
+    /// What says that a link is to be checked now, if anything does.
+    pub(crate) fn link_checks(&self) -> Option<tokio::sync::watch::Receiver<()>> {
+        self.link_checks.get().cloned()
     }
 
     /// The drain this orchestrator follows (#1742).
@@ -1975,7 +1983,8 @@ async fn serve_all(
             keeping.map(Arc::downgrade),
         )));
         // The shared PR poller (#2778 M6): its first cycle reconciles every open monitor once.
-        pr_watch::watch(Arc::downgrade(&shared), Arc::clone(coordination));
+        let every = api.as_ref().and_then(|api| api.options.pr_poll);
+        pr_watch::watch(Arc::downgrade(&shared), Arc::clone(coordination), every);
         // CI on the default branches (#2905).
         main_ci_watch::watch(Arc::downgrade(&shared), Arc::clone(coordination));
         // The task book is read back before any link is served (#2309, FR-006); the store blocks
@@ -2020,6 +2029,10 @@ async fn serve_all(
     let _flush_on_stop = services.as_ref().map(|_| FlushOnStop(Arc::clone(&shared)));
     // Served until this future ends.
     let mut _api = api.map(|api| {
+        // Set before any link is served.
+        if let Some(checks) = api.options.link_checks.clone() {
+            let _ = shared.link_checks.set(checks);
+        }
         let has_tokens = services.is_some();
         let (hooked, pod_poll) = (services.clone(), api.options.pod_poll);
         let directory = Arc::new(

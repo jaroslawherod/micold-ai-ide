@@ -95,6 +95,7 @@ mod flow_worker;
 mod hold;
 mod last_size;
 mod merged;
+mod pace;
 #[path = "project_flow.rs"]
 mod project_flow;
 #[path = "project_flow_e2e.rs"]
@@ -136,6 +137,9 @@ const TOKEN_USE_LOOK: Duration = micold_daemon::sessions::token_use::collector::
 
 /// How often the played listener and the provisioner look.
 const LOOK: Duration = Duration::from_millis(20);
+/// How long the orchestrator's PR poller waits between reads. A test moves the clock and then waits for what
+/// is due by it, which with the 20 s of production takes that long in real time (#3508).
+const PR_POLL: Duration = Duration::from_millis(500);
 /// How long what is unsaved may take to be read in a test that holds the read back ([`hold::SlowRead`]): longer
 /// than any test, so that it decides when that ends. Every other test has the bounds in use, as a read of a daemon
 /// that goes meanwhile ends by them alone.
@@ -254,6 +258,8 @@ struct PlayedListener {
     enrol: Duration,
     /// How long what is unsaved may take to be read, when not as long as usual.
     unsaved_wait: Option<Duration>,
+    /// Has the orchestrator check its links now, rather than at its next second (#3508).
+    link_checks: tokio::sync::watch::Sender<()>,
 }
 
 impl PlayedListener {
@@ -295,6 +301,7 @@ impl PlayedListener {
             minter: FakeMinter::new(),
             enrol,
             unsaved_wait,
+            link_checks: Default::default(),
         });
         let weak = Arc::downgrade(&listener);
         tokio::spawn(async move {
@@ -702,6 +709,8 @@ impl Stand {
         let options = ApiOptions {
             pod_poll: LOOK,
             upkeep_poll: LOOK,
+            link_checks: Some(listener.link_checks.subscribe()),
+            pr_poll: Some(PR_POLL),
             unsaved_wait: listener.unsaved_wait,
             // A client that waits for the clock to go on reads nothing meanwhile.
             idle: Duration::from_secs(600),
@@ -1929,6 +1938,8 @@ impl Stand {
         while left > 0 {
             let by = step.min(left);
             self.later(by);
+            // No step is long enough to find a link silent, so asking at once only sends the ping.
+            self.listener.link_checks.send_replace(());
             answer().await;
             (left, step) = (left - by, 8);
         }
@@ -1940,7 +1951,7 @@ impl Stand {
         until("the daemon is offline", async || {
             // Little enough that its coordinator is not replaced meanwhile.
             self.later(10);
-            // The link is looked at every second.
+            // A check of the link may pass first.
             for _ in 0..100 {
                 if !online(self, daemon).await {
                     return true;

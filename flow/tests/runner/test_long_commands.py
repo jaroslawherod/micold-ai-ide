@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from micold_flow import runner
+from micold_flow import process, runner
 
 from .stand import Stand, flow
 
@@ -128,6 +128,27 @@ class CutOff(unittest.TestCase):
         for by in [signal.SIGTERM, signal.SIGINT, signal.SIGHUP]:
             child = self.cut(self.hanging(), by)
             wait_for(lambda child=child: not alive(child))
+
+    def test_a_signal_while_the_command_is_being_started(self):
+        # The command can run before `Popen` has returned; a loaded host delivers the signal there.
+        stand = self.hanging()
+        child = stand.root / "child"
+        started = []
+
+        class Signalled(subprocess.Popen):
+            def __init__(self, *arguments, **named):
+                super().__init__(*arguments, **named)
+                started.append(self)
+                wait_for(lambda: child.exists() and child.read_text(encoding="utf-8").strip())
+                os.kill(os.getpid(), signal.SIGTERM)
+
+        with mock.patch.object(process.subprocess, "Popen", Signalled), self.assertRaises(process.Ended):
+            process.run("echo $$ > child; exec sleep 300", stand.root, dict(os.environ), "starting", 60, 0.3)
+        left = alive(started[0].pid)
+        if left:
+            started[0].kill()
+        started[0].wait()
+        self.assertFalse(left)
 
     def test_a_command_that_was_left_over_is_ended_by_the_next_call(self):
         stand = self.hanging()

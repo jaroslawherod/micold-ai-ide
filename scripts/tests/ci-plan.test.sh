@@ -305,7 +305,12 @@ done <<<"e2e-kind-listener.sh listener
 e2e-kind-coordinator.sh coordinator
 e2e-kind-units.sh units"
 ENVV="CI_PLAN_E2E_FULL=1" plan "the run-e2e label selects every e2e target" '.e2e.full and .e2e.browsers == ["chromium","firefox","webkit"] and .e2e.breakage and (.e2e.kube | length) == 9 and (.full | not)' crates/micold-daemon/src/platform/idle.rs
-ENVV="EVENT=push" plan "a push to main runs every e2e target in every browser" '.e2e.full and .e2e.images and .e2e.local and (.e2e.browsers | length) == 3' crates/tool/src/lib.rs
+# #3369: a push to main runs the e2e jobs its paths need, in all three browsers, with the chart breakages on: the release gate
+# reads a green `core` shard as a whole one, and a job the push leaves out is missing there, so it dispatches a full run.
+ENVV="EVENT=push" plan "a push to main that needs no e2e job selects none (#3369)" '(.e2e.full | not) and (.e2e.images | not) and .e2e.kube == []' crates/tool/src/lib.rs
+ENVV="EVENT=push" plan "a push to main plans e2e by path, in every browser (#3369)" '(.e2e.full | not) and .e2e.images and .e2e.kube == ["core"] and .e2e.breakage
+  and (.e2e.prod or .e2e.policy or .e2e.compose or .e2e.local | not) and .e2e.browsers == ["chromium","firefox","webkit"]' crates/micold-e2e/tests/ui/a.rs
+ENVV="EVENT=push CI_PLAN_E2E_FULL=1" plan "a push with the run-e2e switch selects every e2e target" '.e2e.full' crates/tool/src/lib.rs
 # #2845: a map line naming a target no job has would select nothing: the plan is full instead. An unreadable shard list too.
 broken="$work/broken-scripts"; cp -r "$ROOT/scripts" "$broken"
 echo 'crates/tool/*|listener3' >>"$broken/ci/ci-e2e-map.txt"

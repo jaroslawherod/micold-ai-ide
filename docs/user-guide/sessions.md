@@ -13,6 +13,8 @@ on a worktree shows its diff; comment on lines and **Send to session**. **Side b
 
 If a session reports `Not logged in`, or nothing comes online, ask your administrator.
 
+A long transcript opens on its newest entries. **Show earlier entries**, at the top, loads older ones.
+
 ## The message box
 
 Under a session's transcript, and under a coordinator's chat, the message box has one row:

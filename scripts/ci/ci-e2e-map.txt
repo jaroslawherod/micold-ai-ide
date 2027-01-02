@@ -1,4 +1,4 @@
-# Which e2e jobs a changed path selects on a pull request (#2826), read by scripts/ci/ci-plan.sh.
+# Which e2e jobs a changed path selects on a pull request (#2826) and a push to main (#3369), read by scripts/ci/ci-plan.sh.
 #
 # One rule per line: `<glob>|<target>[,<target>...]`. The glob is a bash pattern matched against the repo-relative path, and
 # `*` also matches `/`. A path takes the union of every line it matches. Targets:
@@ -10,7 +10,7 @@
 #                    catches it
 # A path no line matches gets a floor from its attributes: a daemon-runtime path selects `core`; a kube path (chart, image,
 # harness) selects every kind job (`core provisioning breakage prod policy compose local`). The browsers are chromium on a pull request and all three
-# on main, the nightly and a dispatch. Main, the nightly, a dispatch and the `full-ci` and `run-e2e` labels run every target.
+# on main, the nightly and a dispatch. The nightly, a dispatch and the `full-ci` and `run-e2e` labels run every target.
 #
 # `core` and `provisioning` run the tests and steps scripts/ci/ci-kind-checks.txt declares for pull requests; the other shards run what
 # it declares for the full set, each with a cluster-free twin. A pull request runs one of those only for a line that is such a
