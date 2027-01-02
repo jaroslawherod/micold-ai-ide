@@ -14,6 +14,15 @@
 **Plan** to **Review and ship** have limits; a task that finds the next one full is **paused**. After the merge
 the worker checks the issue's acceptance lines, and the issue is closed or left with what remains.
 
+## Start waiting tasks by itself
+
+Under **Settings › Projects**, a project's board limits have two settings for this. Save them with the limits.
+
+| Setting | Effect |
+|---|---|
+| **Start waiting items by itself** | Off by default. When on, the next task in **To do** starts once **Plan** has room, with no call from the coordinator |
+| **Planned items allowed to wait** | How many planned tasks may wait for **Implement** before auto-start pauses. 1 to 100; empty uses the global default, which is 1 unless the operator changed it |
+
 ## Act on a task
 
 The card's **⋮** menu holds its actions. You can also ask the coordinator in chat.

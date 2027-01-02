@@ -1414,6 +1414,7 @@ fn prompt_refusal(kind: ErrorKind, detail: Option<String>) -> String {
         Some("blank") => "blank_prompt".into(),
         Some("app_handled") => "app_handled".into(),
         Some("needs_terminal") => "needs_terminal".into(),
+        Some("no_pictures") => "pictures_unsupported".into(),
         _ => refusal_reason(kind),
     }
 }

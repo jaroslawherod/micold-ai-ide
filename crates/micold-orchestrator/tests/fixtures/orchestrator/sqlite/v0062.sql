@@ -1,4 +1,4 @@
--- Schema version 62 seed (#3513): version 61's rows; the journal holds the changes made to them.
+-- Schema version 62 seed (#3499): version 61's rows, with a project whose approval an owner set.
 -- Never edited once shipped: the chain test upgrades a database seeded with it to the newest schema.
 INSERT INTO daemons VALUES ('default','d1','host','alpha',81,'["fs"]','online',100,'u1');
 INSERT INTO projects VALUES ('default','p1','d1','proj','/srv/proj','u1',101);
@@ -16,7 +16,7 @@ INSERT INTO audit_log (tenant_id, at, actor, action, target, detail) VALUES ('de
 INSERT INTO imports VALUES ('default','registry.json','sha256:00',113);
 INSERT INTO github_tokens VALUES ('default','8f9c2b0e-1d2a-4c3b-9e4f-5a6b7c8d9e0f','acme','acme-org',114,'u1');
 INSERT INTO project_tokens VALUES ('default','remote:github.com/acme-org/app','8f9c2b0e-1d2a-4c3b-9e4f-5a6b7c8d9e0f','u1');
-INSERT INTO project_registry VALUES ('default','remote:github.com/acme-org/tool','tool','https://github.com/acme-org/tool.git','main','Ada','ada@example.org','u1','["SECRET_PROBE"]','{"connection":{"site":"https://acme.atlassian.net","project_key":"TOOL","email":"ada@example.org"},"base_url":"https://jira.example.org"}','Fix {issue_title} on {branch}','{"kind":"jira","github":{},"origin":"migrated","notice":"githubIssuesTurnedOff","noticeDismissed":false}',1,'{"limits":{"plan":1}}',1);
+INSERT INTO project_registry VALUES ('default','remote:github.com/acme-org/tool','tool','https://github.com/acme-org/tool.git','main','Ada','ada@example.org','u1','["SECRET_PROBE"]','{"connection":{"site":"https://acme.atlassian.net","project_key":"TOOL","email":"ada@example.org"},"base_url":"https://jira.example.org"}','Fix {issue_title} on {branch}','{"kind":"jira","github":{},"origin":"migrated","notice":"githubIssuesTurnedOff","noticeDismissed":false}',1,'{"limits":{"plan":1}}',1,1);
 INSERT INTO project_placements VALUES ('default','remote:github.com/acme-org/tool','d1','/srv/tool','u1','r1');
 INSERT INTO project_setup VALUES ('default','d1','p1','mise install','u1');
 INSERT INTO env_notices VALUES ('default','d1','["AWS_SECRET"]');

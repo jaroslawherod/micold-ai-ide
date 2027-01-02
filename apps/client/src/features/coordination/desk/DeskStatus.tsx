@@ -11,7 +11,7 @@ import { shape, spacing } from "../../../theme/tokens.generated";
 import { AppPopover, AppText, StateMark } from "../../../ui";
 import { AppIcon } from "../../../ui/AppIcon";
 import { IconAction } from "../../../ui/IconAction";
-import { planReading, Titled, usePlanUsages, type PlanReading } from "../../platform/navigation/PlanUsageStatus";
+import { planReading, Titled, usePlanUsages, worstOf, type PlanReading } from "../../platform/navigation/PlanUsageStatus";
 import { useSnapshot } from "../../platform/sidebar/SnapshotProvider";
 
 /** One plan reading and the daemons that report it. */
@@ -38,10 +38,7 @@ export function planEntries(daemons: readonly Pick<Daemon, "id" | "name">[], rea
 
 /** The one percentage of the closed line (FR-014): the highest at or over its warning level, else the highest. */
 export function closedPercent(entries: readonly PlanEntry[]): { percent: number; warning: boolean } | null {
-  const windows = entries.flatMap((e) => e.reading.windows);
-  const warned = windows.filter((w) => w.warning);
-  const of = warned.length > 0 ? warned : windows;
-  return of.length === 0 ? null : { percent: Math.max(...of.map((w) => w.percent)), warning: warned.length > 0 };
+  return worstOf(entries.flatMap((e) => e.reading.windows));
 }
 
 /** The panel's words, plain: a popover has no translator. */

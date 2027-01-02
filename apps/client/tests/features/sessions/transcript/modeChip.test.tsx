@@ -7,7 +7,7 @@ import { ApiError, daemonId, projectId, sessionId, type PermissionMode, type Tra
 import { createMockApi } from "@micold/protocol/mock";
 import { TranscriptView } from "../../../../src/features/sessions/transcript/TranscriptView";
 import { localeStore } from "../../../../src/i18n/localeStore";
-import { boxWidth, pickFromComposerMenu } from "../../../support/composer";
+import { boxWidth, pickFromComposerMenu, openChoice } from "../../../support/composer";
 import { renderWithApi } from "../../../support/renderWithApi";
 
 jest.mock("../../../../src/platform/composerKeys", () => ({ enterSends: jest.fn(() => true) }));
@@ -33,23 +33,21 @@ async function show(props: { permissionMode?: PermissionMode; autoUnavailable?: 
 describe("mode chip", () => {
   afterEach(() => localeStore.getState().setLocale("en"));
 
-  it("sits beside the effort chip and Send, naming the session's mode", async () => {
+  it("is named and shown on the indicator beside Send when it is not Default", async () => {
     await show({ permissionMode: "auto" });
     const row = screen.getByTestId("composer-actions");
-    expect(within(row).getByTestId("mode-chip")).toBeTruthy();
-    expect(within(row).getByTestId("effort-chip")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Mode: Auto" })).toBeTruthy();
+    expect(within(row).getByTestId("composer-menu")).toHaveTextContent("Default · Auto");
+    expect(screen.getByRole("button", { name: /Mode: Auto/ })).toBeTruthy();
   });
 
   it("shows Default for a session row that reports no mode", async () => {
     await show();
-    expect(screen.getByRole("button", { name: "Mode: Default" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Mode: Default( ·|$)/ })).toBeTruthy();
   });
 
   it("sends a mode picked from the + menu of a narrow box, whose entry names the current one (3030)", async () => {
     const { modes } = await show({ permissionMode: "auto" });
     await boxWidth(360);
-    expect(screen.queryByTestId("mode-chip")).toBeNull();
     await act(async () => fireEvent.press(screen.getByTestId("composer-menu")));
     expect(screen.getByTestId("composer-menu-mode")).toHaveTextContent(/Mode: Auto/);
     await act(async () => fireEvent.press(screen.getByTestId("composer-menu-mode")));
@@ -78,14 +76,14 @@ describe("mode chip", () => {
 
   it("sends the chosen mode", async () => {
     const { modes } = await show({ permissionMode: "auto" });
-    await act(async () => fireEvent.press(screen.getByTestId("mode-chip")));
+    await openChoice("mode");
     await act(async () => fireEvent.press(screen.getByText("Plan")));
     expect(modes).toEqual(["plan"]);
   });
 
   it("asks before Bypass, naming its effect, and leaves the mode when cancelled", async () => {
     const { modes } = await show({ permissionMode: "auto" });
-    await act(async () => fireEvent.press(screen.getByTestId("mode-chip")));
+    await openChoice("mode");
     await act(async () => fireEvent.press(screen.getByText("Bypass")));
     expect(screen.getByText(/without asking you first/)).toBeTruthy();
     expect(modes).toEqual([]);
@@ -96,7 +94,7 @@ describe("mode chip", () => {
 
   it("sends Bypass once confirmed", async () => {
     const { modes } = await show({ permissionMode: "auto" });
-    await act(async () => fireEvent.press(screen.getByTestId("mode-chip")));
+    await openChoice("mode");
     await act(async () => fireEvent.press(screen.getByText("Bypass")));
     await act(async () => fireEvent.press(screen.getByTestId("bypass-confirm-use")));
     expect(modes).toEqual(["bypass"]);
@@ -104,11 +102,11 @@ describe("mode chip", () => {
 
   it("says a refused change was not made, with the reason", async () => {
     await show({ permissionMode: "default" }, new ApiError("refused", "daemon_needs_upgrade"));
-    await act(async () => fireEvent.press(screen.getByTestId("mode-chip")));
+    await openChoice("mode");
     await act(async () => fireEvent.press(screen.getByText("Auto")));
     expect(screen.getByText(/The mode was not changed\./)).toBeTruthy();
     expect(screen.getByText(/This daemon is too old to run sessions in Auto\. Update it, or choose another mode\./)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Mode: Default" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Mode: Default( ·|$)/ })).toBeTruthy();
   });
 
   it("shows the Auto-unavailable notice only when the CLI fell back", async () => {
@@ -118,15 +116,15 @@ describe("mode chip", () => {
 
   it("sends the mode again when picked while the Auto-unavailable notice shows", async () => {
     const { modes } = await show({ permissionMode: "default", autoUnavailable: true });
-    await act(async () => fireEvent.press(screen.getByTestId("mode-chip")));
-    await act(async () => fireEvent.press(screen.getByTestId("mode-chip-default")));
+    await openChoice("mode");
+    await act(async () => fireEvent.press(screen.getByTestId("composer-menu-mode-default")));
     expect(modes).toEqual(["default"]);
   });
 
   it("does not send the mode it already has when no notice shows", async () => {
     const { modes } = await show({ permissionMode: "default" });
-    await act(async () => fireEvent.press(screen.getByTestId("mode-chip")));
-    await act(async () => fireEvent.press(screen.getByTestId("mode-chip-default")));
+    await openChoice("mode");
+    await act(async () => fireEvent.press(screen.getByTestId("composer-menu-mode-default")));
     expect(modes).toEqual([]);
   });
 
@@ -140,7 +138,7 @@ describe("mode chip", () => {
     const { view, rerender } = renderWithApi(el({ permissionMode: "default", autoUnavailable: true }), mock);
     await view;
     await act(async () => {});
-    await act(async () => fireEvent.press(screen.getByTestId("mode-chip")));
+    await openChoice("mode");
     await act(async () => fireEvent.press(screen.getByText("Auto")));
     expect(screen.getByText(/The mode was not changed\./)).toBeTruthy();
     await act(async () => rerender(el({ permissionMode: "plan", autoUnavailable: false })));
@@ -153,6 +151,6 @@ describe("mode chip", () => {
     expect(screen.getByTestId("mode-auto-unavailable")).toHaveTextContent(/Auto is not available for this session.*as in Default/);
     await act(async () => localeStore.getState().setLocale("pl"));
     expect(screen.getByTestId("mode-auto-unavailable")).toHaveTextContent(/Auto nie jest dostępne dla tej sesji/);
-    expect(screen.getByRole("button", { name: "Tryb: Domyślny" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Tryb: Domyślny/ })).toBeTruthy();
   });
 });

@@ -6316,6 +6316,13 @@
     "ContentEntry": {
       "description": "One entry of a structured session's content. No terminal bytes (FR-006).",
       "properties": {
+        "attachments": {
+          "description": "The names of the pictures sent with a user message (#3520); empty on every other entry.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "cli_exited": {
           "description": "The agent's CLI exited mid-turn (a turn outcome with no `result`): every subagent run it\nstarted, a background one included, ended with it (#2198 FR-010).",
           "type": "boolean"
@@ -11350,6 +11357,10 @@
         },
         "require_approval": {
           "description": "Whether a merge needs the owner's approval (FR-049). The project's own value: a\ncoordinator or a task may say otherwise.",
+          "type": "boolean"
+        },
+        "require_approval_set": {
+          "description": "Whether an owner set `require_approval` for this project; else it is the global default (#3499).",
           "type": "boolean"
         },
         "rules": {

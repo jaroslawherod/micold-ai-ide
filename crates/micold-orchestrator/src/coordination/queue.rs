@@ -1593,6 +1593,7 @@ impl crate::coordination::service::CoordinationService {
     {
         use micold_core::platform::client_api::messages::{BoardLimits, BoardRules, ProjectBoard};
         let rows = self.projects().rows.list().map_err(internal)?;
+        let chosen = self.projects().rows.approval_set().map_err(internal)?;
         let loaded = self.queue.board(&[]).map_err(internal)?;
         let live = self.live_coordinators().map_err(internal)?;
         Ok(rows
@@ -1627,6 +1628,7 @@ impl crate::coordination::service::CoordinationService {
                         .unwrap_or_default(),
                     global_cap: loaded.board.global_cap,
                     require_approval: !loaded.approval_off().contains(&row.identity),
+                    require_approval_set: chosen.contains(&row.identity),
                     overridden_by: overridden_by(&row.identity, &live, &loaded),
                     project: row.identity,
                 }

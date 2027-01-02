@@ -6,6 +6,7 @@ import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { ApiError, daemonId, projectId, sessionId, type TranscriptEvent } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { TranscriptView } from "../../../../src/features/sessions/transcript/TranscriptView";
+import { openChoice } from "../../../support/composer";
 import { renderWithApi } from "../../../support/renderWithApi";
 
 jest.mock("../../../../src/platform/composerKeys", () => ({ enterSends: jest.fn(() => true) }));
@@ -34,22 +35,22 @@ async function show(model?: string, answer: Answer = {}) {
 }
 
 async function pick(option: string) {
-  await act(async () => fireEvent.press(screen.getByTestId("model-chip")));
-  await act(async () => fireEvent.press(screen.getByTestId(`model-chip-${option}`)));
+  await openChoice("model");
+  await act(async () => fireEvent.press(screen.getByTestId(`composer-menu-model-${option}`)));
 }
 
 describe("model chip", () => {
   it("reads Default for a session without a model, with no menu opened (US1-1)", async () => {
     await show();
-    expect(within(screen.getByTestId("composer-actions")).getByTestId("model-chip")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Model: Default" })).toBeTruthy();
+    expect(within(screen.getByTestId("composer-actions")).getByTestId("composer-menu")).toHaveTextContent("Default");
+    expect(screen.getByRole("button", { name: /Model: Default( ·|$)/ })).toBeTruthy();
   });
 
   it("offers Default, Sonnet, Opus and Haiku, the current one selected (US1-2)", async () => {
     await show("opus");
-    await act(async () => fireEvent.press(screen.getByTestId("model-chip")));
+    await openChoice("model");
     for (const option of ["default", "sonnet", "opus", "haiku"]) {
-      const item = expect(screen.getByTestId(`model-chip-${option}`));
+      const item = expect(screen.getByTestId(`composer-menu-model-${option}`));
       if (option === "opus") item.toBeSelected();
       else item.not.toBeSelected();
     }
@@ -57,28 +58,28 @@ describe("model chip", () => {
 
   it("shows a name set elsewhere as is, listed as the selected fifth option (US1-5)", async () => {
     await show("claude-opus-4-1");
-    expect(screen.getByRole("button", { name: "Model: Opus 4.1" })).toBeTruthy();
-    await act(async () => fireEvent.press(screen.getByTestId("model-chip")));
-    expect(screen.getByTestId("model-chip-claude-opus-4-1")).toBeSelected();
-    expect(screen.getByTestId("model-chip-haiku")).not.toBeSelected();
+    expect(screen.getByRole("button", { name: /Model: Opus 4.1( ·|$)/ })).toBeTruthy();
+    await openChoice("model");
+    expect(screen.getByTestId("composer-menu-model-claude-opus-4-1")).toBeSelected();
+    expect(screen.getByTestId("composer-menu-model-haiku")).not.toBeSelected();
   });
 
   it("sends a pick, null for Default, and changes its label only with the row (US1-3)", async () => {
     const { models, rerender } = await show();
     await pick("opus");
     expect(models).toEqual(["opus"]);
-    expect(screen.getByRole("button", { name: "Model: Default" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Model: Default( ·|$)/ })).toBeTruthy();
     await rerender("opus");
-    expect(screen.getByRole("button", { name: "Model: Opus" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Model: Opus( ·|$)/ })).toBeTruthy();
     await pick("default");
     expect(models).toEqual(["opus", null]);
   });
 
   it("follows a model changed elsewhere, sending nothing (US3-1, T026)", async () => {
     const { models, rerender } = await show();
-    expect(screen.getByRole("button", { name: "Model: Default" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Model: Default( ·|$)/ })).toBeTruthy();
     await rerender("opus");
-    expect(screen.getByRole("button", { name: "Model: Opus" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Model: Opus( ·|$)/ })).toBeTruthy();
     expect(models).toEqual([]);
   });
 
@@ -88,14 +89,14 @@ describe("model chip", () => {
     const alert = screen.getByRole("alert");
     expect(alert).toHaveTextContent(/The model was not changed\./);
     expect(alert).toHaveTextContent(/That model name is not valid\./);
-    expect(screen.getByRole("button", { name: "Model: Sonnet" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Model: Sonnet( ·|$)/ })).toBeTruthy();
   });
 
   it("shows the daemon's generic refusal the same way (US1-6, FR-005)", async () => {
     await show(undefined, { refuse: new ApiError("refused", "refused") });
     await pick("haiku");
     expect(screen.getByRole("alert")).toHaveTextContent(/The model was not changed\..*The daemon refused the request\./);
-    expect(screen.getByRole("button", { name: "Model: Default" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Model: Default( ·|$)/ })).toBeTruthy();
   });
 
   it("drops a shown failure once the model changes from elsewhere (US3-2, FR-006)", async () => {
@@ -104,7 +105,7 @@ describe("model chip", () => {
     expect(screen.getByText(/The model was not changed\./)).toBeTruthy();
     await rerender("haiku");
     expect(screen.queryByText(/The model was not changed\./)).toBeNull();
-    expect(screen.getByRole("button", { name: "Model: Haiku" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Model: Haiku( ·|$)/ })).toBeTruthy();
   });
 
   it("stays enabled while a turn runs, so a pick during it is sent (US1-4)", async () => {
@@ -112,7 +113,8 @@ describe("model chip", () => {
     mock.api.orchestrator.sendPrompt = () => new Promise<void>(() => undefined);
     await act(async () => fireEvent.changeText(screen.getByTestId("composer-input"), "go"));
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "Send" })));
-    expect(screen.getByTestId("model-chip")).not.toBeDisabled();
+    await act(async () => fireEvent.press(screen.getByTestId("composer-menu")));
+    expect(screen.getByTestId("composer-menu-model")).not.toBeDisabled();
     await pick("opus");
     expect(models).toEqual(["opus"]);
   });
@@ -120,21 +122,23 @@ describe("model chip", () => {
   it("is disabled while its own request runs, the effort and mode chips still usable", async () => {
     await show(undefined, { hold: true });
     await pick("opus");
-    expect(screen.getByTestId("model-chip")).toBeDisabled();
-    expect(screen.getByTestId("effort-chip")).not.toBeDisabled();
-    expect(screen.getByTestId("mode-chip")).not.toBeDisabled();
+    await act(async () => fireEvent.press(screen.getByTestId("composer-menu")));
+    expect(screen.getByTestId("composer-menu-model")).toBeDisabled();
+    expect(screen.getByTestId("composer-menu-effort")).not.toBeDisabled();
+    expect(screen.getByTestId("composer-menu-mode")).not.toBeDisabled();
   });
 
   it("is disabled while the composer is not enabled", async () => {
     const { emit } = await show();
     await emit({ type: "closed" });
-    expect(screen.getByTestId("model-chip")).toBeDisabled();
+    await act(async () => fireEvent.press(screen.getByTestId("composer-menu")));
+    expect(screen.getByTestId("composer-menu-model")).toBeDisabled();
   });
 
   it("ends the options with Other model…, which opens the name dialog; nothing is sent for a bad name (#1737)", async () => {
     const { models } = await show();
-    await act(async () => fireEvent.press(screen.getByTestId("model-chip")));
-    await act(async () => fireEvent.press(screen.getByTestId("model-chip--other")));
+    await openChoice("model");
+    await act(async () => fireEvent.press(screen.getByTestId("composer-menu-model--other")));
     const input = screen.getByTestId("model-name-input");
     await act(async () => fireEvent.changeText(input, "my model"));
     expect(screen.getByTestId("model-name-problem")).toHaveTextContent("A model name is one word, with no spaces.");
@@ -148,8 +152,8 @@ describe("model chip", () => {
 
   it("sends a valid typed name and closes the dialog (#1737)", async () => {
     const { models } = await show();
-    await act(async () => fireEvent.press(screen.getByTestId("model-chip")));
-    await act(async () => fireEvent.press(screen.getByTestId("model-chip--other")));
+    await openChoice("model");
+    await act(async () => fireEvent.press(screen.getByTestId("composer-menu-model--other")));
     await act(async () => fireEvent.changeText(screen.getByTestId("model-name-input"), "claude-opus-4-7"));
     await act(async () => fireEvent.press(screen.getByTestId("model-name-confirm")));
     expect(models).toEqual(["claude-opus-4-7"]);
@@ -158,8 +162,8 @@ describe("model chip", () => {
 
   it("cancelling the name dialog sends nothing (#1737)", async () => {
     const { models } = await show();
-    await act(async () => fireEvent.press(screen.getByTestId("model-chip")));
-    await act(async () => fireEvent.press(screen.getByTestId("model-chip--other")));
+    await openChoice("model");
+    await act(async () => fireEvent.press(screen.getByTestId("composer-menu-model--other")));
     await act(async () => fireEvent.press(screen.getByTestId("model-name-cancel")));
     expect(models).toEqual([]);
     expect(screen.queryByTestId("model-name")).toBeNull();

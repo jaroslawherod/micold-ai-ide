@@ -56,6 +56,8 @@ const REASONS = [
   "needs_terminal",
   "not_a_terminal",
   "invalid_effort",
+  // Pictures to an agent that takes none (#3520).
+  "pictures_unsupported",
   // Model chip (#2344, FR-004).
   "invalid_model",
   "daemon_needs_upgrade",
