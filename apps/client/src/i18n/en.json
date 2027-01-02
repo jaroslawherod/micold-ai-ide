@@ -1232,6 +1232,7 @@
   "child.toQuestion": "Go to its question",
   "child.finished": "{count, plural, one {# finished worker} other {# finished workers}}",
   "child.showFinished": "Show finished",
+  "list.olderFailed": "Older items could not be loaded. {reason}",
   "list.showOlder": "Show older ({count})",
   "child.hideFinished": "Hide finished",
   "child.readyToClose": "Ready to close",

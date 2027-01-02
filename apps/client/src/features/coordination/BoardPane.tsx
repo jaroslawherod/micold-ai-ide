@@ -132,7 +132,7 @@ function ProjectBoardView({ project, coordinator, onOpenChild, onDecide, onRunFi
       </BoardColumn>
     );
   };
-  const counts = (c: BoardColumnView) => (c.limit === undefined ? t("board.count", { count: countOf(c) }) : t("board.countOfLimit", { count: c.count, limit: c.limit }));
+  const counts = (c: BoardColumnView) => (c.limit === undefined ? t("board.count", { count: countOf(c) }) : t("board.countOfLimit", { count: countOf(c), limit: c.limit }));
   return (
     <View testID={id} style={{ gap: spacing.sm }}>
       <View testID={`${id}-header`} style={HEADER}>

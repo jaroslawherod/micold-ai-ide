@@ -5,7 +5,8 @@ import { View } from "react-native";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { errorKeyOf } from "../../platform/api/errors";
-import { AppButton, AppText } from "../../ui";
+import { AppBanner } from "../../ui/AppBanner";
+import { AppButton } from "../../ui";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 
 /** The finished items of one list that show at first, and that each press adds. */
@@ -43,12 +44,8 @@ export function useOlder<T>(items: readonly T[], older: number, coordinators: re
   const control =
     left > 0 ? (
       <View style={{ alignSelf: "flex-start" }}>
-        {failed ? (
-          <AppText role="caption" tone="danger" testID={`${testID}-failed`}>
-            {t(failed)}
-          </AppText>
-        ) : null}
-        <AppButton compact testID={testID} label={t("list.showOlder", { count: left })} disabled={busy} onPress={more} />
+        {failed ? <AppBanner tone="error" testID={`${testID}-failed`} text={t("list.olderFailed", { reason: t(failed) })} /> : null}
+        <AppButton compact testID={testID} label={t("list.showOlder", { count: left })} disabled={busy} loading={busy} onPress={more} />
       </View>
     ) : null;
   return { shown, total: items.length + unread, control };
