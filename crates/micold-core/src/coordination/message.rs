@@ -238,7 +238,8 @@ pub struct MessageState {
     /// A pointer was typed for it and not acknowledged. In a coordinator's inbox: a line that was
     /// typed told of it (#3230), set on every message that the line counted.
     pub pointer_pending: bool,
-    /// When `read_inbox` last returned it to the coordinator (#3230).
+    /// When `read_inbox` last returned it to the coordinator (#3230); on a message to a worker, when
+    /// that worker was resumed to read it (#3552).
     pub listed_at: Option<i64>,
     /// When it left the coordinator's inbox as out of date (#3230).
     pub withdrawn_at: Option<i64>,
@@ -360,7 +361,7 @@ pub fn pointer_text(count: usize) -> String {
 /// One reader's inbox, oldest first (FR-034).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Inbox {
-    /// Open questions (coordinator).
+    /// Open questions (coordinator), acknowledged ones too.
     pub questions: Vec<StoredMessage>,
     /// Unacknowledged done reports (coordinator).
     pub dones: Vec<StoredMessage>,
@@ -393,14 +394,21 @@ impl Inbox {
 pub fn listed(m: &StoredMessage, s: &MessageState, reader: Option<&str>) -> bool {
     m.message.to_session.as_deref() == reader
         && s.asker_gone_at.is_none()
-        && s.acked_at.is_none()
         && s.withdrawn_at.is_none()
-        && (m.message.kind != MessageKind::Question
-            || (reader.is_none() && question_status(s) == QuestionStatus::Pending))
+        && match m.message.kind {
+            // A worker's open question blocks its task, acknowledged or not (#3552). One of the
+            // runtime, which has a type, is the user's: it is stored acknowledged to keep it out.
+            MessageKind::Question => {
+                reader.is_none()
+                    && question_status(s) == QuestionStatus::Pending
+                    && (m.message.event_type.is_none() || s.acked_at.is_none())
+            }
+            _ => s.acked_at.is_none(),
+        }
 }
 
 /// The inbox of `reader` (`None` = the coordinator's session) over one coordinator's `messages`.
-/// A question is listed while it is open and not acknowledged; every other kind is listed until
+/// A worker's question is listed while it is open, also once acknowledged; every other kind is listed until
 /// acknowledged (contracts/mcp-tools.md, `read_inbox`). A message whose `asker_gone_at` is set is not
 /// delivered, and neither is a withdrawn one (#3230).
 pub fn inbox(messages: &[(StoredMessage, MessageState)], reader: Option<&str>) -> Inbox {
@@ -739,30 +747,37 @@ mod tests {
     }
 
     #[test]
-    fn an_open_question_is_listed_until_acknowledged_or_answered() {
+    fn an_open_question_is_listed_until_answered_or_closed_also_once_acknowledged() {
         let store = MemoryMessageStore::default();
         let q = new(store.insert(question("w1", "r1"), 1).unwrap());
         let r = new(store.insert(question("w1", "r2"), 1).unwrap());
-        assert_eq!(inbox(&store.list("c1").unwrap(), None).questions.len(), 2);
-        // Acknowledged (contracts/mcp-tools.md: `read_inbox` lists what is not yet acknowledged).
-        store
-            .patch(
-                &q.id,
-                &StatePatch {
-                    acked_at: Some(2),
-                    ..Default::default()
-                },
-            )
-            .unwrap();
-        let listed = inbox(&store.list("c1").unwrap(), None).questions;
-        assert_eq!(
-            listed.iter().map(|m| &m.id).collect::<Vec<_>>(),
-            vec![&r.id]
-        );
+        // #3552: it still blocks its task, so the one who can answer it has to find it again.
+        let acked = StatePatch {
+            acked_at: Some(2),
+            ..Default::default()
+        };
+        store.patch(&q.id, &acked).unwrap();
+        let open = || {
+            let listed = inbox(&store.list("c1").unwrap(), None).questions;
+            listed.into_iter().map(|m| m.id).collect::<Vec<_>>()
+        };
+        assert_eq!(open(), [q.id.clone(), r.id.clone()]);
         store
             .claim_answer(&r.id, &AnsweredBy::Coordinator, "a")
             .unwrap();
-        assert!(inbox(&store.list("c1").unwrap(), None).questions.is_empty());
+        assert_eq!(open(), std::slice::from_ref(&q.id));
+        let gone = StatePatch {
+            asker_gone_at: Some(3),
+            ..Default::default()
+        };
+        store.patch(&q.id, &gone).unwrap();
+        assert!(open().is_empty());
+
+        let mut users = question("w1", "r3");
+        users.event_type = Some("worker_setting".to_owned());
+        let users = new(store.insert(users, 4).unwrap());
+        store.patch(&users.id, &acked).unwrap();
+        assert!(open().is_empty(), "the user's alone");
     }
 
     #[test]

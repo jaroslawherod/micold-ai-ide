@@ -31,7 +31,7 @@ Agent tools return `event`s through `read_inbox` too (see *Events* below); M3 ca
 |---|---|---|---|
 | `ask_coordinator` | worker | `{subject, body, options?, request_id?}` | `{request_id}`; runtime sets id when absent; same id and same input replays |
 | `report_done` | worker | `{outcome: succeeded\|failed, prs?: [{repository?, number}], body}` | `{id, pr_link?}`; the project is the unit's; `repository` required when the project has several (FR-030) |
-| `read_inbox` | worker, coordinator | `{ack?: [ids]}` | answers (each under its question's `request_id`) and `events` (worker) or questions, dones, `events` and `notices` (coordinator) not yet acknowledged, oldest first; `ack` clears pointers |
+| `read_inbox` | worker, coordinator | `{ack?: [ids]}` | answers (each under its question's `request_id`) and `events` (worker) or questions, dones, `events` and `notices` (coordinator) not yet acknowledged, oldest first; a worker's open question stays listed also once acknowledged (#3552); `ack` clears pointers |
 | `answer_question` | coordinator | `{request_id, text? , option?}` | `{answered_by, delivery}` (BUG-2899: `typed`, `queued`, `parked`, `outstanding`); `already_answered` names who answered first and what |
 | `escalate_question` | coordinator | `{request_id}` | flags it for the user; the coordinator may still answer it |
 | `close_unit` | coordinator | `{session}` | moves the unit to `done` (FR-026); `not_found` for a session not its own |

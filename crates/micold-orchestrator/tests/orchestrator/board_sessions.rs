@@ -11,7 +11,9 @@ use micold_core::coordination::board::{
     WaitCause,
 };
 use micold_core::coordination::coordinator::{SessionPicks, WorkerSession};
-use micold_core::coordination::message::{MessageKind, MessageStore, NewMessage, StatePatch};
+use micold_core::coordination::message::{
+    AnsweredBy, Insert, MessageKind, MessageStore, NewMessage, StatePatch,
+};
 use micold_core::coordination::pr_monitor::{Ci, Mergeable, PrDetails, PrRead, PrState, Review};
 use micold_core::coordination::unit::{CoordinatorId, NewUnit, StoredUnit, UnitId, UnitState};
 use micold_core::coordination::work_order::TaskId;
@@ -3144,6 +3146,65 @@ fn an_answer_leaves_a_worker_stopped_while_its_task_is_on_hold_or_has_no_room() 
         w.look();
         w.look();
         assert!(w.fake.called().is_empty(), "on hold");
+    });
+}
+
+/// #3552: one stored while the worker was not parked yet, and never read before the park, is
+/// delivered too.
+#[test]
+fn an_answer_stored_before_the_park_and_never_read_resumes_the_worker_once() {
+    each(|mut w| {
+        let (_, unit, session, _) = w.parked();
+        w.now -= 600;
+        w.answered(&unit, &session);
+        w.now += 600;
+        w.look();
+        assert_eq!(w.fake.called(), [format!("restart {session}")]);
+        assert_eq!(w.looks().len(), 1);
+
+        w.now += 60;
+        assert_eq!(w.looks(), [format!("stop {session}")]);
+        w.look();
+        w.look();
+        assert!(w.fake.called().is_empty(), "tried once");
+    });
+}
+
+/// #3552: the block goes with the answer, whether or not its worker can be brought back to read it.
+#[test]
+fn a_question_stops_blocking_once_answered_before_its_parked_worker_reads_it() {
+    each(|mut w| {
+        let (task, unit, session, _) = w.parked();
+        let question = NewMessage {
+            coordinator: C.to_owned(),
+            kind: MessageKind::Question,
+            from_session: session.clone(),
+            to_session: None,
+            unit: Some(unit.clone()),
+            request_id: "q1".to_owned(),
+            reply_to: None,
+            subject: "which?".to_owned(),
+            body: String::new(),
+            options: vec![],
+            outcome: None,
+            prs: vec![],
+            event_type: None,
+        };
+        let Insert::New(question) = w.messages.insert(question, w.now).unwrap() else {
+            panic!("a new question")
+        };
+        let blocked = |w: &World| {
+            advance(&w.env(), &Projects::default()).unwrap();
+            let blocks = w.queue.get(&task).unwrap().unwrap().blocks();
+            blocks.contains(&BlockCause::Question)
+        };
+        assert!(blocked(&w));
+
+        w.room = false;
+        let by = AnsweredBy::Coordinator;
+        assert!(w.messages.claim_answer(&question.id, &by, "a").unwrap());
+        w.answered(&unit, &session);
+        assert!(!blocked(&w));
     });
 }
 
