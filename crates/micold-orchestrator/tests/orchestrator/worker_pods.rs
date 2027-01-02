@@ -707,7 +707,7 @@ impl Stand {
         let settings = Arc::clone(&listener.settings);
         let minter = Arc::clone(&listener.minter);
         let options = ApiOptions {
-            pod_poll: LOOK * 5,
+            pod_poll: LOOK,
             upkeep_poll: LOOK,
             link_checks: Some(listener.link_checks.subscribe()),
             pr_poll: Some(PR_POLL),
