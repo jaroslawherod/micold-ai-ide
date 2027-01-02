@@ -12,6 +12,7 @@ import { COLUMN_WIDTH } from "../../../../src/theme/layout";
 import { localeStore } from "../../../../src/i18n/localeStore";
 import { enterSends } from "../../../../src/platform/composerKeys";
 import { WithBar } from "../../../support/bar";
+import { openChoice } from "../../../support/composer";
 import { renderWithApi } from "../../../support/renderWithApi";
 
 // Components run as native, where Enter is a new line; the web rule is the default under test.
@@ -679,14 +680,14 @@ describe("TranscriptView", () => {
     await send({ type: "opened", entries: [] });
     // The effort chip opens the levels (2174 FR-028).
     const pick = async (level: string) => {
-      await act(async () => fireEvent.press(screen.getByTestId("effort-chip")));
-      await act(async () => fireEvent.press(screen.getByText(level)));
+      await openChoice("effort");
+      await act(async () => fireEvent.press(screen.getByTestId(`composer-menu-effort-${level.toLowerCase()}`)));
       await settle();
     };
     await pick("Max");
     await pick("Default");
     expect(efforts).toEqual(["max", null]);
-    expect(screen.getByRole("button", { name: "Effort: High" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Effort: High( ·|$)/ })).toBeTruthy();
   });
 
   // #2296 FR-007 (T029-T031): a subagent run is a group line (type, entries, state); a prompt inside
@@ -758,6 +759,6 @@ describe("TranscriptView", () => {
     await send({ type: "opened", entries: [], prompts: [toolPrompt(7, "toolu_x")] });
     expect(screen.getByRole("button", { name: "Zezwól" })).toBeTruthy();
     expect(screen.getByText("Bash prosi o pozwolenie")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Wysiłek: Domyślny" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Wysiłek: Domyślny/ })).toBeTruthy();
   });
 });

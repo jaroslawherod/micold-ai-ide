@@ -34,6 +34,8 @@ Write in **Chat**, as to a colleague. Say what the result must be, and what is o
 - "Do the database change first; the page comes after it."
 - "Put the export task on hold."
 
+The chat has the same [message box](sessions.md#the-message-box) as a session: model, effort, mode and attachments.
+
 It makes a **task** for each piece of work: a project, a title and a brief. A new task waits in **To do**
 until the coordinator starts it. Each running task has its own **worker**, with its own pod and branch.
 

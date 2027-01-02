@@ -210,9 +210,11 @@ Colours are roles from the theme (`useTheme().colors`), never hex values outside
 ### Composer
 - **R-COMP-1** One box at the foot of the session's pane and as wide as it, with nothing below: `surfaceContainerLow`, 1 px
   `outlineVariant` (`primary` while the field has the focus), `shape.large`. The box is the field's outline (R-INPUT-1). Under the field one row of
-  controls: Attach, Commands, Mode, Effort, Model as chips, then the large editor and Send; Stop (tonal) before these
-  while a turn runs. Below `COMPOSER_ROW_MIN` of the box's
-  own width the row is `+`, Model and Send. Send is the one primary, and round: the one exception to R-SHAPE-1 and R-BTN-1. What
+  controls, the same at every width (#3521): Attach and Commands as icon buttons, then the indicator, a chip naming the
+  model, a permission mode that is not Default and the plan's usage, then Stop while a turn runs (its word from
+  `COMPOSER_ROW_MIN` of the box's own width, else its icon) and Send. The indicator's menu has the model, effort and
+  mode, the large editor and the usage figures. No other control sits at the input.
+  Send is the one primary, and round: the one exception to R-SHAPE-1 and R-BTN-1. What
   the composer has to say is above the box.
 
 ### Transcript cards

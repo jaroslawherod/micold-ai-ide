@@ -111,5 +111,5 @@ test("a model picked in the New session dialog is the new session's model", asyn
   await dialog.getByRole("radio", { name: "claude_code" }).click();
   await dialog.getByTestId("new-session-start").click();
   await expect(page.getByTestId("session-title")).toBeVisible();
-  await expect(page.getByTestId("composer-actions").getByTestId("model-chip")).toHaveAccessibleName("Model: Opus");
+  await expect(page.getByTestId("composer-actions").getByTestId("composer-menu")).toHaveAccessibleName(/Model: Opus ·/);
 });

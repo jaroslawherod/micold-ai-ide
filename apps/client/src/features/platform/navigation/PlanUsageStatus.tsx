@@ -105,6 +105,13 @@ export function planReading(t: Translate, locale: string, usage: PlanUsage): Pla
   return { all: each.map((w) => w.line).join("; "), windows: each };
 }
 
+/** The one figure that stands for several windows: the highest of the warned ones, else of all; null of none. */
+export function worstOf(windows: PlanReading["windows"]): { percent: number; warning: boolean } | null {
+  const warned = windows.filter((w) => w.warning);
+  const of = warned.length > 0 ? warned : windows;
+  return of.length === 0 ? null : { percent: Math.max(...of.map((w) => w.percent)), warning: warned.length > 0 };
+}
+
 /** react-native-web does not pass `title` on Text, so the web tooltip is a plain element around it. */
 export function Titled({ title, children }: { title: string; children: React.ReactElement }) {
   return Platform.OS === "web" ? React.createElement("div", { title, style: { display: "contents" } }, children) : children;

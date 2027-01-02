@@ -159,7 +159,8 @@ describe("US1: recalling a sent message", () => {
     await open(transcript("a", "/", "b"));
     await type("dr");
     await up();
-    await act(async () => fireEvent.press(screen.getByTestId("composer-expand")));
+    await act(async () => fireEvent.press(screen.getByTestId("composer-menu")));
+    await act(async () => fireEvent.press(screen.getByTestId("composer-menu-expand")));
     await act(async () => fireEvent.changeText(screen.getByTestId("large-editor-input"), "b from the editor"));
     await act(async () => fireEvent.press(screen.getByTestId("large-editor-done")));
     expect(shown()).toBe("b from the editor");
