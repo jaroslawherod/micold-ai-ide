@@ -31,8 +31,6 @@ crates/micold-e2e/tests/access/*|core,tokens2
 crates/micold-e2e/tests/coordinator/*|core,tokens2
 # The coordinator suite's rig and the tokens suite's helpers are the workers suite's too.
 crates/micold-e2e/tests/workers/*|workers,workers2
-# Not on kind: the provisioning client API with a fake cluster.
-crates/micold-e2e/tests/provisioning*|provisioning
 crates/micold-e2e/tests/policy/*|policy
 crates/micold-e2e/src/*|core
 # What the auth, tokens, coordinator and access tests are made of.

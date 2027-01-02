@@ -131,6 +131,16 @@ path = "tests/command_e2e.rs"
 name = "command_real_cli"
 path = "tests/command_real_cli.rs"
 
+# #1957 T029: the provisioning client API of an in-process orchestrator over a fake target (`provisioning_rig`).
+[[test]]
+name = "provisioning_api"
+path = "tests/provisioning_api.rs"
+
+# Running provisioned daemons survive an orchestrator restart (#1957 T047, FR-022, SC-007).
+[[test]]
+name = "provisioning_restart"
+path = "tests/provisioning_restart.rs"
+
 # #3417: replaces `fsync` for the whole process.
 [[test]]
 name = "store_no_sync"

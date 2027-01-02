@@ -189,15 +189,20 @@ seeded "a test that walks every crate runs with a changed crate test" '.rust.cra
   crates/core/tests/walk.rs '//! ci-reads: every crate' crates/tool/tests/x.rs
 seeded "and not with a crate file that is not Rust" '.rust.crates == ["tool"]' \
   crates/core/tests/walk.rs '//! ci-reads: every crate' crates/tool/README.txt
-# #3370, over the sources of this checkout. The metadata leaves out micold-daemon's dev-dependency on micold-e2e, which
-# selects the daemon with every orchestrator change today: the reads by path have to hold without it.
+# #3370, over the sources of this checkout, with the workspace's path dependencies as they are: micold-daemon's tests use
+# micold-e2e's fakes, and micold-e2e depends on no product crate that the daemon does not (#3492).
 cat >"$work/real.json" <<'JSON'
 {"workspace_root":"/ws","packages":[
  {"name":"micold-core","manifest_path":"/ws/crates/micold-core/Cargo.toml","dependencies":[]},
- {"name":"micold-daemon","manifest_path":"/ws/crates/micold-daemon/Cargo.toml","dependencies":[{"name":"micold-core","path":"x"}]},
+ {"name":"micold-daemon","manifest_path":"/ws/crates/micold-daemon/Cargo.toml","dependencies":[{"name":"micold-core","path":"x"},{"name":"micold-e2e","path":"x"}]},
  {"name":"micold-orchestrator","manifest_path":"/ws/crates/micold-orchestrator/Cargo.toml","dependencies":[{"name":"micold-daemon","path":"x"}]},
- {"name":"micold-e2e","manifest_path":"/ws/crates/micold-e2e/Cargo.toml","dependencies":[{"name":"micold-orchestrator","path":"x"}]}]}
+ {"name":"micold-e2e","manifest_path":"/ws/crates/micold-e2e/Cargo.toml","dependencies":[{"name":"micold-core","path":"x"}]}]}
 JSON
+# The fixture above says so; the manifest has to agree.
+cases=$((cases + 1))
+if grep -qE '^micold-(orchestrator|daemon)\b' "$ROOT/crates/micold-e2e/Cargo.toml"; then
+  failures=$((failures + 1)); echo "FAIL micold-e2e depends on a crate above the daemon"
+fi
 real="$(new_repo)"; cp -R "$ROOT/crates" "$real/"; cp "$ATTRS" "$real/.gitattributes"
 git -C "$real" add -A; git -C "$real" commit -qm crates
 # real_plan <name> <expr> <changed-path>: change one real source and plan it.

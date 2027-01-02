@@ -1863,7 +1863,6 @@ version = "0.19.0"
 dependencies = [
  "base64 0.23.1",
  "micold-core",
- "micold-orchestrator",
  "ring",
  "serde",
  "serde_json",
