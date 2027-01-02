@@ -16,6 +16,8 @@
 # helm comes first in the list or is installed already. KUBE_TOOLS_URL_<TOOL>
 # (upper case, `-` as `_`) replaces a tool's download URL, for the shell test's local file; the pinned sha256
 # still applies, so it cannot install anything but the pinned bytes. Linux amd64 only.
+# A download that fails is tried again (#3458: GitHub answered 403 once): KUBE_TOOLS_TRIES times in all
+# (default 4), waiting KUBE_TOOLS_PAUSE seconds (default 5) times the number of the failed try.
 #
 # The versions and sha256 values come from the upstream release checksum files:
 #   helm        https://get.helm.sh/helm-<version>-linux-amd64.tar.gz.sha256sum
@@ -135,11 +137,13 @@ if [ "$(uname -s)-$(uname -m)" != Linux-x86_64 ]; then
 fi
 
 dest="${KUBE_TOOLS_DEST:-$HOME/.local/bin}"
+tries="${KUBE_TOOLS_TRIES:-4}"
+pause="${KUBE_TOOLS_PAUSE:-5}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-# download <tool> <url> <file>
-download() {
+# fetch <tool> <url> <file>: one try.
+fetch() {
   case "$2" in
     oci://*)
       mkdir -p "$work/pull"
@@ -148,6 +152,18 @@ download() {
       ;;
     *) curl -sSLfo "$3" "$2" ;;
   esac
+}
+
+# download <tool> <url> <file>. Only a failed fetch is tried again, never a checksum mismatch.
+# (`curl --retry` does not retry a 403.)
+download() {
+  local attempt
+  for ((attempt = 1; attempt <= tries; attempt++)); do
+    fetch "$@" && return 0
+    echo "install-kube-tools: $1: attempt $attempt of $tries failed: $2" >&2
+    ((attempt < tries)) && sleep "$((pause * attempt))"
+  done
+  return 1
 }
 
 for t in "$@"; do

@@ -17,6 +17,7 @@ fail() { cases=$((cases + 1)); failures=$((failures + 1)); printf 'FAIL  %s\n' "
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
+export KUBE_TOOLS_PAUSE=0
 
 # A tarball shaped like helm's, whose bytes cannot match the pin.
 mkdir -p "$work/src/linux-amd64" "$work/dest"
@@ -39,6 +40,29 @@ if [ "$rc" -ne 0 ] && [ ! -e "$work/dest/kubeconform" ]; then ok "failed downloa
 out="$(KUBE_TOOLS_DEST="$work/dest" "$SCRIPT" nosuchtool 2>&1)"
 rc=$?
 if [ "$rc" -eq 2 ] && grep -q 'nosuchtool' <<<"$out"; then ok "unknown tool is a usage error naming it"; else fail "unknown tool is a usage error naming it (exit $rc: $out)"; fi
+
+# #3458: a refused download is tried again. The stub curl refuses the first $REFUSALS calls as GitHub's
+# 403 does (exit 22 under -f), then delivers the wrong bytes: the pin still stops the install.
+mkdir -p "$work/flaky"
+cat >"$work/flaky/curl" <<'STUB'
+#!/usr/bin/env bash
+# curl -sSLfo <file> <url>
+echo x >>"$CALLS"
+[ "$(wc -l <"$CALLS")" -gt "$REFUSALS" ] || exit 22
+echo wrong >"$2"
+STUB
+chmod +x "$work/flaky/curl"
+flaky() { # <refusals>
+  : >"$work/calls"
+  out="$(PATH="$work/flaky:$PATH" CALLS="$work/calls" REFUSALS="$1" KUBE_TOOLS_DEST="$work/dest" "$SCRIPT" kind 2>&1)"
+  rc=$?
+  calls="$(wc -l <"$work/calls")"
+}
+flaky 1
+if [ "$calls" -eq 2 ] && ! grep -q 'download failed' <<<"$out"; then ok "a download refused once is tried again and gets through"; else fail "a download refused once is tried again and gets through ($calls calls: $out)"; fi
+if [ "$rc" -ne 0 ] && [ ! -e "$work/dest/kind" ] && grep -q 'kind: sha256 mismatch' <<<"$out"; then ok "a wrong file is never installed, nor fetched again"; else fail "a wrong file is never installed, nor fetched again (exit $rc: $out)"; fi
+flaky 99
+if [ "$rc" -ne 0 ] && [ "$calls" -eq 4 ] && grep -qE 'kind: download failed: https://github\.com/kubernetes-sigs/kind/' <<<"$out"; then ok "a download that keeps failing fails after four tries and names the URL"; else fail "a download that keeps failing fails after four tries and names the URL (exit $rc, $calls calls: $out)"; fi
 
 # kind and kubectl download as the bare binary: a mismatching one installs nothing either.
 printf '#!/bin/sh\necho fake kind\n' >"$work/kind"
