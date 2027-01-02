@@ -140,5 +140,6 @@ describe("home layout", () => {
     await view;
     await act(async () => {});
     expect(screen.getByText("No worktrees to show.")).toBeTruthy();
+    expect(screen.getByText("Add a project to see its worktrees and sessions.")).toBeTruthy();
   });
 });

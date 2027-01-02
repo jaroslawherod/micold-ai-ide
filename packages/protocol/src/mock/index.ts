@@ -491,7 +491,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
     !p.repositoryUrl && !p.defaultBranch && !p.gitIdentity && p.token === null && p.envAllowlist.length === 0 && !p.jira && p.defaultPrompt === null && p.tracker === null && !p.jiraTokenSaved && !upstreamStore.some((u) => u.mappedProjects.includes(p.identity)) && !hasLimits(p.identity);
   // #2814: what holds on each project's board. The mock keeps the values and nothing else: a test
   // pushes the items (`pushBatch`), and no rule here moves one.
-  const mockBoard = (identity: string, own: KanbanOverride, requireApproval = snap.projectBoards?.find((b) => b.project === identity)?.require_approval ?? true): ProjectBoard => {
+  const mockBoard = (identity: string, own: KanbanOverride, requireApproval = snap.projectBoards?.find((b) => b.project === identity)?.require_approval ?? true, approvalSet = snap.projectBoards?.find((b) => b.project === identity)?.require_approval_set ?? false): ProjectBoard => {
     const value = <T,>(set: T | null | undefined, fallback: T): T => set ?? fallback;
     const { limits: l = {}, rules: r = {} } = own;
     return {
@@ -501,6 +501,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
       own: { ...own },
       global_cap: 8,
       require_approval: requireApproval,
+      require_approval_set: approvalSet,
     };
   };
   const mockKanban = ({ limits = {}, rules = {} }: KanbanOverride) => {
@@ -1997,7 +1998,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (patch.kanban !== undefined) pushBatch([{ kind: "upsert", entity: { type: "project-board", value: mockBoard(identity, patch.kanban) } }]);
         if (patch.requireApproval !== undefined) {
           const own = patch.kanban ?? snap.projectBoards?.find((b) => b.project === identity)?.own ?? {};
-          pushBatch([{ kind: "upsert", entity: { type: "project-board", value: mockBoard(identity, own, patch.requireApproval) } }], true);
+          pushBatch([{ kind: "upsert", entity: { type: "project-board", value: mockBoard(identity, own, patch.requireApproval, true) } }], true);
         }
         if (patch.tracker !== undefined) entry.tracker = { ...patch.tracker, github: { ...patch.tracker.github } };
         if (patch.placements !== undefined) {
