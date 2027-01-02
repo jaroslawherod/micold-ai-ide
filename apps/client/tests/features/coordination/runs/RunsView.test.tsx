@@ -92,6 +92,7 @@ describe("RunsView", () => {
     await open(empty, mock);
     for (const s of snap.sessions.filter((x) => x.locationId === empty)) await act(async () => mock.control.pushChange({ kind: "remove", entity: { type: "session", id: s.id } }));
     expect(screen.getByTestId("runs-empty")).toHaveTextContent(/No runs in this worktree yet\./);
+    expect(screen.getByTestId("runs-empty")).toHaveTextContent(/Start a session here/);
     await fireEvent.press(screen.getByTestId("runs-new-session"));
     await act(async () => {});
     expect(screen.getByTestId("new-session-dialog")).toBeTruthy();

@@ -945,6 +945,39 @@ fn the_removed_name_migration_frees_the_names_of_removed_coordinators() {
     }
 }
 
+/// #3499: the upgrade takes a project that merges without approval as set by an owner, since the
+/// default is "required"; one at "required" reads as the global default.
+#[test]
+fn the_approval_set_migration_marks_the_projects_that_merge_without_approval() {
+    for dialect in ["sqlite", "postgres"] {
+        let target = match dialect {
+            "sqlite" => Target::sqlite(),
+            _ => match Target::postgres() {
+                Some(target) => target,
+                None => continue,
+            },
+        };
+        let before = migration_names(dialect)
+            .iter()
+            .position(|n| n.starts_with("0062_"))
+            .unwrap();
+        target
+            .run_migrations(migration_dir(dialect, before, &[]).path())
+            .unwrap();
+        for (identity, required) in [("off", 0), ("on", 1)] {
+            target.execute(&format!(
+                "INSERT INTO project_registry (tenant_id, identity, owner_user_id, \
+                 require_approval) VALUES ('default','{identity}','u1',{required});"
+            ));
+        }
+        drop(target.open().unwrap());
+
+        let set = "SELECT require_approval_set FROM project_registry WHERE identity =";
+        assert_eq!(target.int(&format!("{set} 'off'")), 1, "{dialect}");
+        assert_eq!(target.int(&format!("{set} 'on'")), 0, "{dialect}");
+    }
+}
+
 /// #1729 (research R10): upgrading a version 2 database gives every existing enrollment, pending
 /// ones included, its own non-null `token_id`, and leaves the rest of the row as it was.
 #[test]

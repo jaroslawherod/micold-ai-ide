@@ -31,9 +31,9 @@
 
 ## Phase 5: User Story 4 — web board settings (P2)
 
-- [ ] T015 [US4] Failing Jest test in `apps/client/tests/settings/projectKanbanGroup.test.tsx`: defaults off and 1, save and reload persist, out-of-range message shows the range
-- [ ] T016 [US4] Switch and number field in `apps/client/src/features/settings/ProjectKanbanGroup.tsx` reusing the neighbouring controls; i18n `settings.project.kanban.autoStart`, `settings.project.kanban.maxWaitingInPlan` in `en.json` and `pl.json`
-- [ ] T017 [US4] User guide `docs/user-guide/projects.md` (board settings section): the two controls and their range; quickstart §B visual pass
+- [X] T015 [US4] Failing Jest test in `apps/client/tests/settings/projectKanbanGroup.test.tsx`: defaults off and 1, save and reload persist, out-of-range message shows the range
+- [X] T016 [US4] Switch and number field in `apps/client/src/features/settings/ProjectKanbanGroup.tsx` reusing the neighbouring controls; i18n `settings.project.kanban.autoStart`, `settings.project.kanban.maxWaitingInPlan` in `en.json` and `pl.json`
+- [X] T017 [US4] User guide `docs/user-guide/board.md` (board settings section): the two controls and their range; quickstart §B visual pass
 
 ## Dependencies and Strategy
 

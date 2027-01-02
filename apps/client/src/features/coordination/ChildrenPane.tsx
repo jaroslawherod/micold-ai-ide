@@ -10,6 +10,7 @@ import { AppButton, AppTable, AppText, StateMark, useTableStacked, type AppTable
 import { LIST_ROW_MIN_HEIGHT } from "../../ui/AppListRow";
 import { TOUCH_TARGET } from "../../ui/IconAction";
 import { RelativeTime } from "../../ui/RelativeTime";
+import { EmptyState } from "../../ui/EmptyState";
 import { PR_COLUMN_MIN_WIDTH, TIME_COLUMN_MIN_WIDTH, WORKERS_TABLE_MIN_WIDTH } from "../../theme/layout";
 import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
@@ -130,9 +131,7 @@ export function ChildrenPane({ coordinator, onOpenChild, onOpenQuestion }: Child
         {t("coordinator.page.children")}
       </AppText>
       {sorted.length === 0 ? (
-        <AppText role="caption" testID="children-empty">
-          {t("child.childrenEmpty")}
-        </AppText>
+        <EmptyState testID="children-empty" icon="account-group-outline" title={t("child.childrenEmpty")} text={t("child.childrenEmptyHint")} />
       ) : (
         <AppTable testID="children-list" stackBelow={WORKERS_TABLE_MIN_WIDTH} label={t("coordinator.page.children")} columns={columns} rows={[...live, ...(showFinished ? finished : [])].map(row)} />
       )}

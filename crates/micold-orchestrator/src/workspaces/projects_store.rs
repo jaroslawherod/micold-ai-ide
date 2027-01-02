@@ -2,7 +2,7 @@
 //! 0004): one row per project identity, its placements, and its token mapping (kept in
 //! `project_tokens`, migration 0002); its Jira settings since #2126 M8 (migration 0011) and its default prompt since #2277 (0012).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -247,6 +247,20 @@ impl SqlProjectStore {
         })
     }
 
+    /// The projects whose approval before a merge an owner set (#3499).
+    pub fn approval_set(&self) -> Result<BTreeSet<String>, StoreError> {
+        self.db.run(async {
+            let set: Vec<String> = sqlx::query_scalar(
+                "SELECT identity FROM project_registry \
+                 WHERE tenant_id = $1 AND require_approval_set = 1",
+            )
+            .bind(self.tenant())
+            .fetch_all(self.db.pool())
+            .await?;
+            Ok(set.into_iter().collect())
+        })
+    }
+
     /// Apply `change` to project `identity`, adding its row when it is new, in one transaction.
     pub fn update(&self, identity: &str, change: &RowChange) -> Result<RowUpdate, StoreError> {
         self.db.run(async {
@@ -409,7 +423,7 @@ impl SqlProjectStore {
                 let board = SqlQueueStore::new(Arc::clone(&self.db), self.tenant.clone());
                 board.settle_in(&mut tx).await?;
                 sqlx::query(
-                    "UPDATE project_registry SET require_approval = $1 \
+                    "UPDATE project_registry SET require_approval = $1, require_approval_set = 1 \
                      WHERE tenant_id = $2 AND identity = $3",
                 )
                 .bind(i64::from(required))
@@ -483,7 +497,7 @@ const EMPTY: &str = "(r.repository_url IS NULL OR r.repository_url = '') \
      AND (r.default_branch IS NULL OR r.default_branch = '') \
      AND r.git_author_name IS NULL AND r.jira_settings IS NULL AND r.issue_tracker IS NULL \
      AND (r.default_prompt IS NULL OR r.default_prompt = '') \
-     AND r.kanban IS NULL AND r.require_approval = 1 \
+     AND r.kanban IS NULL AND r.require_approval = 1 AND r.require_approval_set = 0 \
      AND (r.env_allowlist = '[]' OR r.env_allowlist = '') \
      AND NOT EXISTS (SELECT 1 FROM project_tokens t \
        WHERE t.tenant_id = r.tenant_id AND t.project_identity = r.identity) \
