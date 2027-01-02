@@ -1640,7 +1640,7 @@
   "desk.activity.actions": "Recent actions",
   "desk.activity.none": "No actions yet. The worker's tool calls are listed here.",
   "desk.activity.terminal": "A terminal session keeps no action history.",
-  "desk.activity.unread": "The actions are not read yet.",
+  "desk.activity.unread": "The actions could not be read. The worker's session says why.",
   "desk.activity.loading": "Reading the actions…",
   "desk.side.show": "Show the side column",
   "desk.side.hide": "Hide the side column",

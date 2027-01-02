@@ -150,7 +150,7 @@ function usePaneWidth(): number {
 type Layout = "phone" | "compact" | "full";
 
 /** Which views a layout has: the full desk shows them all at the side or in a tab but `state`, compact has tabs for two. */
-const VIEWS: Record<Layout, readonly DeskViewId[]> = { phone: DESK_VIEWS, compact: ["needs", "queue", "state", "settings"], full: ["queue", "state", "settings"] };
+const VIEWS: Record<Layout, readonly DeskViewId[]> = { phone: DESK_VIEWS.filter((v) => v !== "activity"), compact: ["needs", "queue", "state", "settings"], full: ["queue", "state", "settings"] };
 const VIEW: Record<DeskViewId, { label: MessageId; icon: string }> = {
   needs: { label: "coordinator.page.needsYou", icon: "bell-outline" },
   board: { label: "needsYou.tabs.board", icon: "view-column-outline" },
@@ -235,7 +235,7 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
           <WorkerTranscript key={worker.unit} worker={worker} />
         </View>
         {activity ? (
-          <ScrollView testID="desk-activity" style={{ position: "absolute", top: 0, bottom: 0, start: 0, end: 0 }} contentContainerStyle={{ gap: spacing.lg, padding: spacing.md }}>
+          <ScrollView testID="desk-activity" role="region" accessibilityLabel={t("desk.activity.title")} tabIndex={0} style={{ position: "absolute", top: 0, bottom: 0, start: 0, end: 0 }} contentContainerStyle={{ gap: spacing.lg, padding: spacing.md }}>
             <WorkerActivity key={worker.unit} worker={worker} />
           </ScrollView>
         ) : null}
@@ -280,7 +280,7 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
     onTab: openTab,
     onSettings: () => openView("settings"),
     // A worker's column holds no questions, so its bar counts them; with the column shown they are one level up.
-    ...(side && !worker ? {} : { onOpenNeeds: side ? address.closeWorker : () => openView("needs") }),
+    ...(side && !worker ? {} : { onOpenNeeds: side ? () => openTab("chat") : () => openView("needs") }),
     ...(full ? { side: { shown: side, toggle: toggleSide } } : {}),
     menu: [...views.map((v) => ({ id: `desk-open-${v}`, label: t(VIEW[v].label), icon: VIEW[v].icon, onPress: () => openView(v) })),
       ...(side && resized ? [{ id: "desk-side-reset", label: t("desk.side.reset"), icon: "arrow-collapse-horizontal", onPress: () => preferences.getState().setSideWidth(DESK_SIDE_WIDTH) }] : []),

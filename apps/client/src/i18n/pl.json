@@ -1640,7 +1640,7 @@
   "desk.activity.actions": "Ostatnie działania",
   "desk.activity.none": "Nie ma jeszcze działań. Pojawią się tu wywołania narzędzi pracownika.",
   "desk.activity.terminal": "Sesja terminalowa nie przechowuje historii działań.",
-  "desk.activity.unread": "Działania nie zostały jeszcze odczytane.",
+  "desk.activity.unread": "Nie udało się odczytać działań. Przyczynę pokazuje sesja pracownika.",
   "desk.activity.loading": "Odczytywanie działań…",
   "desk.side.show": "Pokaż boczną kolumnę",
   "desk.side.hide": "Ukryj boczną kolumnę",

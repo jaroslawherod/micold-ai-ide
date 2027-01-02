@@ -7,7 +7,7 @@ import { preferences } from "../../../../src/platform/preferences";
 import { publishEntries, useFollowed } from "../../../../src/features/sessions/transcript/followed";
 import { RECENT_ACTIONS, recentActions } from "../../../../src/features/coordination/desk/WorkerActivity";
 import { back, routerCalls } from "../../../support/mockRouter";
-import { childRow, openDesk, press, push, run, taskRow, withCoordinators } from "./support";
+import { childRow, openDesk, press, push, questionRow, run, taskRow, withCoordinators } from "./support";
 
 jest.mock("expo-router", () => require("../../../support/mockRouter").expoRouter);
 let mockWidth = 1440;
@@ -130,4 +130,21 @@ it("names the shown worker in the bar, following a change of its task", async ()
   await push(mock, { type: "task", value: taskRow(id, "t1", { unit: "u1", phase: "implement", title: "Second name" }) });
   expect(screen.getByTestId("worker-title")).toHaveTextContent("Second name");
   expect(screen.queryByTestId("coordinator-name")).toBeNull();
+});
+
+it("leads from a worker opened on the Board to what waits for the user", async () => {
+  const { mock, id } = await desk();
+  await push(mock, { type: "child", value: childRow(id, "u1") }, { type: "question", value: questionRow(id, "q1") });
+  await press("coordinator-tab-children");
+  await press("child-row-u1");
+  await press("desk-needs-badge");
+  expect(screen.getByTestId("question-q1")).toBeTruthy();
+});
+
+it("offers the activity view from its row alone, not from a phone's menu", async () => {
+  mockWidth = 400;
+  await desk();
+  await press("desk-menu");
+  expect(screen.getByTestId("desk-open-needs")).toBeTruthy();
+  expect(screen.queryByTestId("desk-open-activity")).toBeNull();
 });
