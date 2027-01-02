@@ -1152,11 +1152,12 @@ pub(crate) fn reported_fresh(
     Ok(pointers)
 }
 
-/// Run the shared poller (R15): a cycle every [`poll_interval`] while a monitor is open, else wait
+/// Run the shared poller (R15): a cycle every `every`, else [`poll_interval`], while a monitor is open, else wait
 /// for a registration. The first cycle after a boot is the reconcile read of FR-077.
 pub(crate) fn watch(
     shared: std::sync::Weak<crate::platform::runtime::Shared>,
     coordination: std::sync::Arc<crate::coordination::service::CoordinationService>,
+    every: Option<std::time::Duration>,
 ) {
     tokio::spawn(async move {
         let wake = std::sync::Arc::clone(&coordination.prs_wake);
@@ -1175,7 +1176,7 @@ pub(crate) fn watch(
                 .unwrap_or(true);
             if open {
                 tokio::select! {
-                    () = tokio::time::sleep(poll_interval()) => {}
+                    () = tokio::time::sleep(every.unwrap_or_else(poll_interval)) => {}
                     () = wake.notified() => {}
                 }
             } else {

@@ -50,7 +50,7 @@ impl Stand {
     /// again only once the clock goes on.
     pub(super) async fn settle(&self) {
         until("the pods that are up are linked", async || {
-            // The link is looked at every second.
+            // A check of the link may pass first.
             for _ in 0..100 {
                 if self.settled().await {
                     return true;
