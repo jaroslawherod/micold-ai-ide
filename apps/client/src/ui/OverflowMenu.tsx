@@ -3,7 +3,7 @@
 // in the overlay stack, so Escape closes it alone, even over a dialog; closing returns the keyboard to
 // the button. Destructive items show in the error colour. An item with `choices` shows them in place of the
 // items (#3030): a choice is two presses away.
-import React, { useEffect, useImperativeHandle, useState } from "react";
+import React, { useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { View } from "react-native";
 import { useMenuOverlay, type MenuHandle } from "./useMenuOverlay";
 import { AppChip } from "./AppChip";
@@ -42,6 +42,8 @@ export interface OverflowMenuNote {
   id: string;
   note: string;
   divider?: boolean;
+  /** It says what changed while the menu is open (#3414): announced, and wrapped so as not to widen the menu. */
+  wraps?: boolean;
 }
 
 export interface OverflowMenuProps {
@@ -61,9 +63,11 @@ export interface OverflowMenuProps {
   disabled?: boolean;
   testID?: string;
   menu?: React.Ref<MenuHandle>;
+  /** Told when the menu opens, and when it closes or goes with its button. */
+  onOpenChange?(open: boolean): void;
 }
 
-export function OverflowMenu({ label, items, chip, chipIcon, icon = "dots-vertical", tabbable = true, compact, disabled = false, testID, menu }: OverflowMenuProps) {
+export function OverflowMenu({ label, items, chip, chipIcon, icon = "dots-vertical", tabbable = true, compact, disabled = false, testID, menu, onOpenChange }: OverflowMenuProps) {
   // The ref is Paper's button container; on the web the focusable pressable is inside it.
   const { open, setOpen, anchorRef: button } = useMenuOverlay<React.ComponentRef<typeof View>>(disabled);
   const anchor =
@@ -91,6 +95,13 @@ export function OverflowMenu({ label, items, chip, chipIcon, icon = "dots-vertic
   useEffect(() => {
     if (disabled) setOpen(false);
   }, [disabled, setOpen]);
+  const told = useRef(onOpenChange);
+  told.current = onOpenChange;
+  useEffect(() => {
+    if (!open) return;
+    told.current?.(true);
+    return () => told.current?.(false);
+  }, [open]);
   // Mounted only while open, as ChoiceChip's: Paper's Menu shows and hides on animation frames.
   if (!open || disabled) return anchor;
   const close = () => setOpen(false);
@@ -122,7 +133,7 @@ export function OverflowMenu({ label, items, chip, chipIcon, icon = "dots-vertic
       key="items"
       onDismiss={close}
       anchor={anchor}
-      items={items.map((item) => "note" in item ? { key: item.id, testID: item.id, label: item.note, note: true, divider: item.divider ?? false, onPress: close } : ({
+      items={items.map((item) => "note" in item ? { key: item.id, testID: item.id, label: item.note, note: true, wraps: item.wraps ?? false, divider: item.divider ?? false, onPress: close } : ({
         key: item.id,
         testID: item.id,
         label: item.label,
