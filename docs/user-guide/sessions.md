@@ -18,6 +18,8 @@ If a session reports `Not logged in`, or nothing comes online, ask your administ
 Under a session's transcript, and under a coordinator's chat, the message box has one row:
 
 - **Attach pictures** (the paperclip): PNG, JPEG, GIF or WebP, up to 3.75 MB each, 20 and 9 MB in one message.
+  You can also drag files onto the chat, or paste them with **Ctrl+V** (**Cmd+V** on macOS). Remove one before
+  sending with the cross on its name.
 - **Slash commands** (`/`).
 - The **indicator**: the model, the permission mode when it is not Default, and how much of your Claude plan is
   used. Press it for:

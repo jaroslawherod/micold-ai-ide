@@ -202,3 +202,54 @@ test("the open menu follows the session's list, which stays that session's own",
   await prompt.fill("/");
   await expect(menuRows(page)).toHaveText([/new-skill/]);
 });
+
+// #3526: files dropped on the chat or pasted into it are attached, checked as picked ones are.
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+/** Dispatches `type` on `target` with a clipboard or drag payload of these files; answers whether it was taken. */
+const hand = (target: Locator, type: "dragover" | "drop" | "paste", files: { name: string; base64: string }[], text = "") =>
+  target.evaluate(
+    (node, { type, files, text }) => {
+      const data = new DataTransfer();
+      for (const f of files) data.items.add(new File([Uint8Array.from(atob(f.base64), (c) => c.charCodeAt(0))], f.name));
+      if (text) data.setData("text/plain", text);
+      // Neither event's constructor takes the payload in every browser.
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, type === "paste" ? "clipboardData" : "dataTransfer", { value: data });
+      return !node.dispatchEvent(event);
+    },
+    { type, files, text },
+  );
+
+test("files dropped on the chat or pasted are attached, removable, and refused with a reason", async ({ page }) => {
+  await signIn(page);
+  await page.getByTestId("session-row").first().click();
+  const transcript = page.getByTestId("transcript-scroll");
+  const prompt = page.getByLabel("Prompt", { exact: true });
+  const chips = page.getByTestId("composer-picture");
+
+  await hand(transcript, "dragover", [{ name: "drop.png", base64: PNG }]);
+  await expect(page.getByTestId("drop-target")).toBeVisible();
+  expect(await hand(transcript, "drop", [{ name: "drop.png", base64: PNG }])).toBe(true);
+  await expect(page.getByTestId("drop-target")).toHaveCount(0);
+  await expect(chips).toHaveCount(1);
+
+  expect(await hand(prompt, "paste", [{ name: "paste.png", base64: PNG }])).toBe(true);
+  await expect(chips).toHaveCount(2);
+  // Text pastes as it did.
+  expect(await hand(prompt, "paste", [], "words")).toBe(false);
+  await page.getByRole("button", { name: "Remove paste.png" }).click();
+  await expect(chips).toHaveCount(1);
+
+  await hand(prompt, "paste", [{ name: "notes.txt", base64: "aGVsbG8=" }]);
+  await expect(page.getByTestId("composer-attach-refused")).toContainText("notes.txt was not attached");
+  await hand(transcript, "drop", [{ name: "big.png", base64: Buffer.concat([Buffer.from(PNG, "base64"), Buffer.alloc(3_800_000)]).toString("base64") }]);
+  await expect(page.getByTestId("composer-attach-refused")).toContainText("big.png was not attached: a picture can be at most 3.75 MB.");
+  await expect(chips).toHaveCount(1);
+
+  await prompt.fill("with a picture");
+  await page.getByTestId("composer-send").click();
+  await expect(page.getByTestId("transcript-attachments").last()).toContainText("drop.png");
+  await expect(chips).toHaveCount(0);
+});
+

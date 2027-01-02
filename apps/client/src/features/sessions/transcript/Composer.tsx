@@ -2,7 +2,8 @@
 // Ctrl+Enter or Cmd+Enter sends too (#2208). On a touch-only device and on native Enter makes a new line and
 // Send sends (platform/composerKeys). Nothing is sent while disconnected (FR-009); a refused prompt keeps
 // its text and says so.
-// Pictures are picked or dropped (#2061 T060), checked against the daemon's limits, and sent with it.
+// Pictures are picked, dropped on the chat or pasted (#2061 T060, #3526), checked against the daemon's limits, and
+// sent with it.
 // One bordered box as wide as its pane (#3030, replacing #2296's bar): the field, and under it one row of
 // controls (#2381 M5.4, R-COMP-1), the same at every width (#3521): attach and commands as icon buttons, then the
 // indicator and Send. The indicator names the model, a mode that is not Default and the plan's usage, and its menu
@@ -34,7 +35,7 @@ import { useDraft } from "../../../platform/drafts";
 import { isMac } from "../../../platform/keyboard";
 import { errorKeyOf } from "../../../platform/api/errors";
 import { reveal, type Measurable } from "../../../platform/reveal";
-import { onFileDrop, pickFiles as browserPick, type PickedFile } from "../../../platform/files";
+import { onFileDrop, onFilePaste, pickFiles as browserPick, type PickedFile } from "../../../platform/files";
 import { admitPicture, promptImages } from "./attachments";
 import { NO_PICTURES, useComposerDraft, useQueueTake } from "./composerDraft";
 import { appCommandOf, commandKey, menuCommands, narrow, paletteQuery, terminalOnlyOf, type AppCommand, type SlashCommand } from "./commands";
@@ -100,6 +101,10 @@ export interface ComposerProps {
   turn?: RunningTurn | null;
   /** The session's own command list (#2351); null while it has reported none: the fixed list. */
   commands?: readonly SessionCommand[] | null;
+  /** The chat around the box, which takes a drop or a paste too; the box alone without one. */
+  chat?: React.RefObject<unknown>;
+  /** Told while files are dragged over the chat. */
+  onDragging?: (over: boolean) => void;
   /** The prompt field, for what gives it the focus. */
   fieldRef?: AppTextFieldProps["fieldRef"];
 }
@@ -127,7 +132,7 @@ function Shown({ of, onAppear, children }: { of: unknown; onAppear(node: Measura
 /** A session choice as an entry of the indicator's menu. */
 const entry = (id: string, icon: string, { label, value, options, onChange, repick, disabled }: SessionChoice) => ({ id, icon, label, disabled, choices: { value, options, onChange, repick } });
 
-export function Composer({ daemon, sessionId, model, models, resolvedModel, provider, effort, permissionMode, autoUnavailable, enabled, connected, entries = NO_ENTRIES, pickFiles = browserPick, onSend, coordinator, room, onNotes, turn = null, commands = null, fieldRef }: ComposerProps) {
+export function Composer({ daemon, sessionId, model, models, resolvedModel, provider, effort, permissionMode, autoUnavailable, enabled, connected, entries = NO_ENTRIES, pickFiles = browserPick, onSend, coordinator, room, onNotes, turn = null, commands = null, fieldRef, chat, onDragging }: ComposerProps) {
   const t = useT();
   const { locale } = useTranslator();
   const theme = useTheme<AppTheme>();
@@ -206,7 +211,16 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
   const drop = (i: number) => setPictures((now) => now.filter((_, j) => j !== i));
   const attachRef = useRef(attach);
   attachRef.current = attach;
-  useEffect(() => onFileDrop(dropZone.current, (files) => attachRef.current(files)), []);
+  useEffect(() => {
+    const area = chat?.current ?? dropZone.current;
+    const take = (files: PickedFile[]) => attachRef.current(files);
+    const undrop = onFileDrop(area, take, onDragging);
+    const unpaste = onFilePaste(area, dropZone.current, take);
+    return () => {
+      undrop();
+      unpaste();
+    };
+  }, [chat, onDragging]);
 
   const edit = (next: string) => {
     history.edited(next);
