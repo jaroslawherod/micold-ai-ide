@@ -4,7 +4,8 @@
 import React, { useState } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 import type { ChildRow, SettingInForce, TaskRow } from "@micold/protocol";
-import { useChangingState } from "../../platform/api/useMayChange";
+import { useChangingState, useMayChange } from "../../platform/api/useMayChange";
+import { EmptyState } from "../../ui/EmptyState";
 import { BoardColumn } from "./BoardColumn";
 import { AppText } from "../../ui/AppText";
 import { IconAction } from "../../ui/IconAction";
@@ -16,6 +17,7 @@ import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 import { approvalFor, boardOf, boardProjects, PHASE_KEY, reachedCap, type BoardColumnView, type ColumnId } from "./board";
 import { BoardItem } from "./BoardItem";
 import { Mark } from "./Mark";
+import { PlanDialog } from "./PlanDialog";
 import { projectLabel } from "./coordinatorCauseKey";
 import { DecisionDialog, type DecisionAsk } from "./DecisionDialog";
 import { RunFirstDialog } from "./RunFirstDialog";
@@ -52,6 +54,7 @@ export function BoardPane({ coordinator, projects, onOpenChild, onCoordinatorSet
   // Held here, not by the item: an item that changes its column is drawn anew, the dialog stays.
   const [deciding, setDeciding] = useChangingState<Deciding | null>(null);
   const [first, setFirst] = useChangingState<TaskRow | null>(null);
+  const [planOf, setPlanOf] = useState<TaskRow | null>(null);
   const [stepsOf, setStepsOf] = useState<string | null>(null);
   const [settingsOf, setSettingsOf] = useState<string | null>(null);
   const restarts = useWorkerRestarts();
@@ -70,10 +73,11 @@ export function BoardPane({ coordinator, projects, onOpenChild, onCoordinatorSet
       {/* With one project the title shares its line; else it has its own, so no project reads as part of it. */}
       {shownProjects.length !== 1 ? <View style={HEADER}>{title}</View> : null}
       {shownProjects.map((project) => (
-        <ProjectBoardView key={project} lead={shownProjects.length === 1 ? title : null} project={project} coordinator={coordinator} onOpenChild={onOpenChild} onDecide={(task, ask) => setDeciding({ task, ask })} onRunFirst={setFirst} onSteps={setStepsOf} onSettings={setSettingsOf} restarts={restarts} />
+        <ProjectBoardView key={project} lead={shownProjects.length === 1 ? title : null} project={project} coordinator={coordinator} onOpenChild={onOpenChild} onDecide={(task, ask) => setDeciding({ task, ask })} onRunFirst={setFirst} onPlan={setPlanOf} onSteps={setStepsOf} onSettings={setSettingsOf} restarts={restarts} />
       ))}
       {deciding ? <DecisionDialog task={deciding.task} ask={deciding.ask} onDismiss={() => setDeciding(null)} /> : null}
       {first ? <RunFirstDialog task={first} onDismiss={() => setFirst(null)} /> : null}
+      {planOf ? <PlanDialog task={planOf} onDismiss={() => setPlanOf(null)} /> : null}
       {stepsOf ? <StepsDialog task={stepsOf} onDismiss={() => setStepsOf(null)} /> : null}
       {settingsOf ? <TaskSettings task={settingsOf} onClose={() => setSettingsOf(null)} {...(onCoordinatorSettings ? { onCoordinatorSettings } : {})} /> : null}
     </View>
@@ -85,19 +89,35 @@ interface ProjectBoardViewProps extends Pick<BoardPaneProps, "coordinator" | "on
   onDecide(task: TaskRow, ask: DecisionAsk): void;
   onRunFirst(task: TaskRow): void;
   onSettings(task: string): void;
+  onPlan(task: TaskRow): void;
   onSteps(task: string): void;
   restarts: WorkerRestarts;
   /** What leads the project's header line: the board's title, on the first project's. */
   lead: React.ReactNode;
 }
 
-function ProjectBoardView({ project, coordinator, onOpenChild, onDecide, onRunFirst, onSteps, onSettings, restarts, lead }: ProjectBoardViewProps) {
+function ProjectBoardView({ project, coordinator, onOpenChild, onDecide, onRunFirst, onPlan, onSteps, onSettings, restarts, lead }: ProjectBoardViewProps) {
   const t = useT();
+  const mayChange = useMayChange();
   const snapshot = useSnapshot((s) => s.snapshot);
   const phone = useWindowDimensions().width < 600;
   const [shown, setShown] = useState<ColumnId>("todo");
   const name = projectLabel(project, snapshot?.projects);
   const columns = boardOf(snapshot, project, coordinator);
+  // The card whose menu is open, and where it was drawn when the menu opened (#3414): it stays there, so
+  // that the menu does not go with it. Its column's counts say where the task is.
+  const [held, setHeld] = useState<{ task: string; column: ColumnId; index: number } | null>(null);
+  const moved = held ? columns.flatMap((c) => c.items.map((task) => ({ task, column: c.id }))).find((x) => x.task.id === held.task && x.column !== held.column) : undefined;
+  const itemsOf = (c: BoardColumnView) => {
+    if (!moved) return c.items;
+    const items = c.items.filter((task) => task.id !== moved.task.id);
+    return c.id === held!.column ? [...items.slice(0, held!.index), moved.task, ...items.slice(held!.index)] : items;
+  };
+  const onMenu = (task: string, open: boolean) => {
+    if (!open) return setHeld((h) => (h?.task === task ? null : h));
+    const column = columns.find((c) => c.items.some((x) => x.id === task));
+    if (column) setHeld({ task, column: column.id, index: column.items.findIndex((x) => x.id === task) });
+  };
   const board = snapshot?.projectBoards?.find((b) => b.project === project);
   const cap = reachedCap(snapshot, board);
   const approval = approvalFor(snapshot, coordinator, project);
@@ -120,8 +140,8 @@ function ProjectBoardView({ project, coordinator, onOpenChild, onDecide, onRunFi
         foldable={c.id === "done" && !phone}
         wide={phone}
       >
-        {c.items.map((task) => (
-          <BoardItem key={task.id} task={task} coordinator={coordinator} onOpenChild={onOpenChild} onDecide={onDecide} onRunFirst={onRunFirst} onSteps={onSteps} onSettings={onSettings} restart={restarts.of(task.id)} onRestart={restarts.restart} />
+        {itemsOf(c).map((task) => (
+          <BoardItem key={task.id} task={task} coordinator={coordinator} onOpenChild={onOpenChild} onDecide={onDecide} onRunFirst={onRunFirst} onPlan={onPlan} onSteps={onSteps} onMenu={onMenu} movedTo={moved?.task.id === task.id ? t(PHASE_KEY[moved.column]) : undefined} onSettings={onSettings} restart={restarts.of(task.id)} onRestart={restarts.restart} />
         ))}
       </BoardColumn>
     );
@@ -151,9 +171,7 @@ function ProjectBoardView({ project, coordinator, onOpenChild, onDecide, onRunFi
         </AppText>
       ) : null}
       {columns.every((c) => c.items.length === 0) ? (
-        <AppText role="caption" tone="muted" testID={`${id}-empty`}>
-          {t("board.empty")}
-        </AppText>
+        <EmptyState testID={`${id}-empty`} icon="clipboard-text-outline" title={t("board.empty")} text={t(mayChange ? "board.emptyHint" : "board.emptyHint.viewer")} />
       ) : null}
       {phone ? (
         <>

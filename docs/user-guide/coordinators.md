@@ -84,7 +84,7 @@ A project's card in **Settings › Projects** says whether its value is the glob
 - It holds from the next merge. Switching back to **Required** also stops an automatic merge not yet sent to
   GitHub; a merge you approved still goes out.
 - No agent can change it.
-- **Settings** on a task's card sets **Required**, **Not required** or **Default** for that task, before the
+- **⋮ → Settings** on a task's card sets **Required**, **Not required** or **Default** for that task, before the
   coordinator's and the project's value.
 - **Not required** holds for that task only. If the task later reports a pull request that a task needing approval
   also reported, it shows **Required** again until an owner chooses **Not required** once more.
@@ -104,11 +104,11 @@ through Handoff too.
 
 | What | Where |
 |---|---|
-| Approval before a merge, for one coordinator | **⋮ → This coordinator's settings**; per task, **Settings** on its card |
+| Approval before a merge, for one coordinator | **⋮ → This coordinator's settings**; per task, **⋮ → Settings** on its card |
 | Model and effort of this coordinator and its new workers | **⋮ → This coordinator's settings** |
 | Which projects this coordinator has | **⋮ → Edit projects** |
 | Global default models | **Settings › All coordinators** |
-| Fix failed checks and conflicts without asking | **⋮ → This coordinator's settings**; per task, **Settings** on its card |
+| Fix failed checks and conflicts without asking | **⋮ → This coordinator's settings**; per task, **⋮ → Settings** on its card |
 | Memory, CPU, start-up script, extra instructions of a project's workers | Ask the coordinator, or see **Worker settings** in the project's settings, where you can **Revert** a change |
 | Board limits, and a project's approval | **Settings › Projects** |
 

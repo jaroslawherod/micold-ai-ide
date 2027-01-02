@@ -70,6 +70,23 @@ describe("project board limits (#2814 US6)", () => {
     expect(autoStart().props.value).toBe(false);
   });
 
+  it("shows the global default of auto-start as soon as the project's own value is taken back (#3546)", async () => {
+    for (const global of [true, false]) {
+      const mock = createMockApi();
+      const held = await board(mock);
+      mock.control.pushBatch([{ kind: "upsert", entity: { type: "project-board", value: { ...held, auto_start_default: global } } }]);
+      await openSettings(mock);
+      await flip(!global);
+      await press(save);
+      expect(autoStart().props.value).toBe(!global);
+      await press(`kanban-default-auto_start-${APP}`);
+      expect(autoStart().props.value).toBe(global);
+      await press(save);
+      expect(autoStart().props.value).toBe(global);
+      await screen.unmount();
+    }
+  });
+
   it("refuses a waiting limit out of range with the range (#2942)", async () => {
     await openSettings();
     for (const bad of ["0", "101"]) {

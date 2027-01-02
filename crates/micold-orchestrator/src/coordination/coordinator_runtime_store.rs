@@ -549,7 +549,7 @@ pub(super) async fn runtime_rows_in(
     read.rows(&sql, &[tenant])
         .await?
         .iter()
-        .map(runtime_row)
+        .map(|row| runtime_row(row))
         .collect()
 }
 

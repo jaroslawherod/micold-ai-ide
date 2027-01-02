@@ -162,7 +162,7 @@ describe("the board pane (#2814 US2)", () => {
 
   it("shows the empty state, then n/limit with a mark in words", async () => {
     const { task, push } = await mounted();
-    expect(screen.getByTestId(`${BOARD}-empty`)).toHaveTextContent("The coordinator has queued nothing in this project.");
+    expect(screen.getByTestId(`${BOARD}-empty`)).toHaveTextContent(/The coordinator has queued nothing in this project\..*Give the coordinator a goal in the chat and it queues the work\./);
     await push(task("a", "implement", 0), task("b", "implement", 1), task("c", "todo", 2));
     expect(screen.queryByTestId(`${BOARD}-empty`)).toBeNull();
     expect(screen.getByTestId(`${BOARD}-implement-count`)).toHaveTextContent("2/2");
@@ -341,6 +341,14 @@ describe("the board pane (#2814 US2)", () => {
       expect(screen.getByTestId(`task-title-${t}`)).toHaveTextContent(`Task ${t}`);
       expect(screen.queryByRole("link", { name: `Task ${t}` })).toBeNull();
     }
+  });
+
+  it("tells a viewer of an empty board what shows there, and asks nothing of them (#3547)", async () => {
+    const { mock } = await mounted();
+    await act(async () => mock.control.setRole("viewer"));
+    const empty = screen.getByTestId(`${BOARD}-empty`);
+    expect(empty).toHaveTextContent(/Work shows here once the coordinator queues it\./);
+    expect(empty).not.toHaveTextContent(/Give the coordinator/);
   });
 
   it("offers a viewer the board and no action", async () => {
