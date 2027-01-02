@@ -198,12 +198,26 @@ jobs:
       # `page-checks.mjs` drives a real browser: axe-core's rules are about a rendered page --
       # contrast as painted, focus as drawn, names as computed -- and there is nothing in the Rust
       # toolchain that could stand in for one.
+      #
+      # Its system packages come from the cache `ci.yml`'s `client-e2e (chromium)` saves on main, so a
+      # slow Ubuntu mirror has little or nothing to deliver (#3518). Restored only, never saved here.
+      - name: Runner image, for the package cache key
+        id: image
+        run: echo "id=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-debs
+          key: apt-debs-chromium-${{ steps.image.outputs.id }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: apt-debs-chromium-
+
       - name: Install the page checks' browser
-        working-directory: site/checks
+        env:
+          PLAYWRIGHT_DEB_CACHE: /home/runner/.cache/apt-debs
+          PLAYWRIGHT_INSTALL_CMD: site/checks/node_modules/.bin/playwright install --with-deps
         run: |
           set -euo pipefail
-          npm ci
-          npx playwright install --with-deps chromium
+          npm ci --prefix site/checks
+          scripts/ci/playwright-install.sh chromium
 
       # --- 3. the checks' own cases --------------------------------------------------------------
       #

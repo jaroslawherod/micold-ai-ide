@@ -659,7 +659,7 @@ done
 # The CloudNativePG chart cannot be fetched: named with its URL, exit 1, a kept cluster untouched (FR-019).
 for reuse in "" micold-local; do
   mkdir -p "$tmp/nomanifests"
-  run_fg "$tmp/nocnpg" KUBE_MANIFESTS_DEST="$tmp/nomanifests" STUB_CLUSTERS="$reuse" STUB_MOUNTS="/var/micold-local=$data" MICOLD_LOCAL_DATA_DIR="$data"
+  run_fg "$tmp/nocnpg" KUBE_TOOLS_PAUSE=0 KUBE_MANIFESTS_DEST="$tmp/nomanifests" STUB_CLUSTERS="$reuse" STUB_MOUNTS="/var/micold-local=$data" MICOLD_LOCAL_DATA_DIR="$data"
   rc=$?
   all "a CloudNativePG fetch failure exits 1 with its message before any cluster change (cluster: ${reuse:-none})" '[ "$rc" = 1 ]' \
     'grep -q "^local-stack: cannot get the CloudNativePG chart (https://github.com/cloudnative-pg/charts/releases/download/.*): .*; check the network and run it again, or run scripts/dev/install-kube-tools.sh cloudnative-pg$" "$tmp/nocnpg.out"' \
