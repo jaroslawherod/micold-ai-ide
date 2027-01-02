@@ -3565,6 +3565,12 @@ pub struct CoordinatorView {
     pub settings: Option<CoordinatorSettingsRow>,
     /// Its runtime, daemon-free.
     pub runtime: CoordinatorRuntime,
+    /// Its finished workers that the feed leaves out; `list_children` has them (#3549).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub older_workers: u32,
+    /// Its merged and closed pull requests that the feed leaves out; `list_prs` has them (#3549).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub older_prs: u32,
 }
 
 /// A coordinator's runtime in the client's list and feed (#2778, data-model.md): the built
@@ -4850,6 +4856,9 @@ pub struct ProjectBoard {
     /// The coordinators whose own value goes before the project's (#3247, FR-020).
     #[serde(default, skip_serializing_if = "OverriddenBy::is_empty")]
     pub overridden_by: OverriddenBy,
+    /// Its ended tasks that the feed leaves out; `list_queue` has them (#3549).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub older_done: u32,
 }
 
 /// A monitored pull request as the client sees it (#2778 M6, FR-071, FR-079): keyed by `key`

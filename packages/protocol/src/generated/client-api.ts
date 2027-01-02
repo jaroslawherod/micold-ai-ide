@@ -6021,6 +6021,14 @@ export interface CoordinatorView {
    */
   name: string;
   /**
+   * Its merged and closed pull requests that the feed leaves out; `list_prs` has them (#3549).
+   */
+  older_prs?: number;
+  /**
+   * Its finished workers that the feed leaves out; `list_children` has them (#3549).
+   */
+  older_workers?: number;
+  /**
    * The projects it may use, sorted.
    */
   projects: string[];
@@ -6190,6 +6198,10 @@ export interface ProjectBoard {
    * The limits.
    */
   limits: BoardLimits;
+  /**
+   * Its ended tasks that the feed leaves out; `list_queue` has them (#3549).
+   */
+  older_done?: number;
   /**
    * The coordinators whose own value goes before the project's (#3247, FR-020).
    */

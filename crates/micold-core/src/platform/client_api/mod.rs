@@ -11,6 +11,7 @@ pub mod commands;
 pub mod content;
 pub mod diff;
 pub mod flow_refusal;
+pub mod history;
 pub mod log;
 pub mod messages;
 pub mod models;

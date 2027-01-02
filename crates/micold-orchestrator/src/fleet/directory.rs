@@ -4625,7 +4625,10 @@ impl InProcess {
             prompting.contains(s)
         });
         *last = next;
-        last.clone()
+        // Trimmed on the way out: `last` stays whole, as it stands in for a read that fails.
+        let mut out = last.clone();
+        micold_core::platform::client_api::history::trim_history(&mut out);
+        out
     }
 }
 

@@ -6851,6 +6851,18 @@
           "description": "Its name.",
           "type": "string"
         },
+        "older_prs": {
+          "description": "Its merged and closed pull requests that the feed leaves out; `list_prs` has them (#3549).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "older_workers": {
+          "description": "Its finished workers that the feed leaves out; `list_children` has them (#3549).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
         "projects": {
           "description": "The projects it may use, sorted.",
           "items": {
@@ -11334,6 +11346,12 @@
             }
           ],
           "description": "The limits."
+        },
+        "older_done": {
+          "description": "Its ended tasks that the feed leaves out; `list_queue` has them (#3549).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
         },
         "overridden_by": {
           "allOf": [

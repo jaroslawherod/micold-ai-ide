@@ -1606,6 +1606,7 @@ impl crate::coordination::service::CoordinationService {
                     .cloned()
                     .unwrap_or_default();
                 ProjectBoard {
+                    older_done: 0,
                     limits: BoardLimits {
                         plan: l.plan,
                         implement: l.implement,
