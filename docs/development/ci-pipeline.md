@@ -87,6 +87,13 @@ the flow program, in Chromium (`mise run client-e2e-real` runs these and the oth
 The Actions cache holds 10 GB. On each push to `main`, `ci complete` deletes the entries a newer lockfile
 superseded (`scripts/ci/ci-cache-prune.sh`).
 
+## How `build + test` runs the tests
+
+The tests are CPU-bound, mostly the orchestrator's. The job builds the dependencies at `opt-level = 2`
+(`--config` on the command line, so local builds are unchanged) and runs 8 tests at once on the
+runner's 4 cores. The workspace's own crates are not optimized. Its rust-cache entry has its own
+`key`; a run that finds none compiles the optimized dependencies first, some minutes more.
+
 ## Reusing a green result
 
 A job does not run again when its inputs have passed before (`scripts/ci/ci-reuse.sh`, run by

@@ -754,6 +754,9 @@ jobs:
           components: llvm-tools-preview # cargo-llvm-cov, below
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          # The test step optimizes the dependencies (below). Main's cache holds them that way, and a key
+          # of its own keeps this job from restoring an unoptimized one, which it would never replace.
+          key: opt-deps
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: ./.github/actions/install-test-tools
       - name: Test (selected crates, with coverage)
@@ -793,7 +796,12 @@ jobs:
           only="$(scripts/ci/ci-plan-select.sh nextest-filter)"
           filter="not ($NEXTEST_TIMED)"
           if [ -n "$only" ]; then filter="$filter & ($only)"; selected+=(--no-tests pass); fi
-          cargo llvm-cov nextest "${selected[@]}" --no-report --no-fail-fast -E "$filter" || rc=$?
+          # #3249: the tests are CPU-bound, so the dependencies (bundled SQLite among them) are optimized:
+          # about 30% less CPU, paid for in compile time only when the cache has none. The workspace's
+          # own crates, their assertions and overflow checks are as in a plain `cargo test`. That
+          # leaves room for two tests per core of the runner's four.
+          cargo llvm-cov nextest "${selected[@]}" --config 'profile.dev.package."*".opt-level=2' --test-threads 8 \
+            --no-report --no-fail-fast -E "$filter" || rc=$?
           cargo llvm-cov report --failure-mode all --lcov --output-path lcov.info || rc=$?
           exit "$rc"
       # #1931: do the tests run the lines this pull request changed? Checks the changed executable lines in
