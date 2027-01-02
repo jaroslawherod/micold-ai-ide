@@ -20,6 +20,7 @@ import { QuestionCard } from "../QuestionCard";
 import { useItemText } from "../useItemText";
 import { needsYouItems, workerTitle, type WaitingItem } from "./derive";
 import { Section } from "./Section";
+import { useUsersWorkers, WorkerRow } from "./WorkerRow";
 
 /** The question to bring into view; a new object for each request. */
 export interface QuestionFocus {
@@ -95,12 +96,13 @@ function Question({ question: q, cards, focus }: { question: QuestionRow; cards:
   );
 }
 
-export function NeedsYou({ coordinator, focus, onOpenBoard }: { coordinator: string; focus?: QuestionFocus; onOpenBoard(): void }) {
+export function NeedsYou({ coordinator, focus, onOpenBoard, onOpenWorker }: { coordinator: string; focus?: QuestionFocus; onOpenBoard(): void; onOpenWorker(unit: string): void }) {
   const t = useT();
   const cards = useWaitingCards(coordinator);
+  const workers = useUsersWorkers(coordinator);
   return (
     <Section title={t("coordinator.page.needsYou")} count={cards.count} countTestID="needs-you-count" testID="coordinator-needs-you">
-      {cards.items.length + cards.kept.length + cards.gone.length === 0 ? (
+      {cards.items.length + cards.kept.length + cards.gone.length + workers.length === 0 ? (
         <AppText tone="muted" testID="needs-you-empty">
           {t("coordinator.page.needsYouEmpty")}
         </AppText>
@@ -111,6 +113,9 @@ export function NeedsYou({ coordinator, focus, onOpenBoard }: { coordinator: str
       ))}
       {cards.gone.map((q) => (
         <Question key={q.request_id} question={q} cards={cards} focus={focus} />
+      ))}
+      {workers.map((w) => (
+        <WorkerRow key={w.unit} worker={w} onOpen={() => onOpenWorker(w.unit)} />
       ))}
       <AllowNotifications />
     </Section>

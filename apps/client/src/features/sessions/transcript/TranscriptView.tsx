@@ -42,6 +42,7 @@ import { commandRuns } from "./queue";
 import { firstCallIds, inputSummary, oneLine, parseQuestions, toolCards, toolName, type ToolCardData, type TranscriptItem } from "./toolCards";
 import { RUN_MARK, runStatus } from "./runStatus";
 import { activityOf, usageOf } from "./usage";
+import { publishEntries, withdrawEntries } from "./followed";
 import { initialTranscript, onTranscriptEvent, reopenTranscript, type TranscriptState } from "./stream";
 import { DocsLink } from "../../../ui/DocsLink";
 import { CLAUDE_SETUP_DOCS_URL } from "../../../platform/docs";
@@ -470,6 +471,9 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
     };
   }, [orchestrator, daemon, project, sessionId, showRaw]);
   useEffect(() => setPages(place.current?.pages ?? 1), [daemon, project, sessionId]);
+  // What is followed is shared, for a worker's recent actions beside it (#3524).
+  useEffect(() => publishEntries(sessionId, state.connection, state.entries), [sessionId, state.connection, state.entries]);
+  useEffect(() => () => withdrawEntries(sessionId), [sessionId]);
 
   const answerable = connected && state.connection === "live";
   const mayChange = useMayChange();

@@ -2,8 +2,14 @@
 //! immutable `messages` rows and the mutable `message_state` beside them. First answer wins by a
 //! conditional update (data-model.md, `message_state`); a replay finds its row by the unique
 //! request key (FR-033).
+//!
+//! The mailbox is listed many times a second, and mostly nothing changed (#3512). So the store keeps
+//! the tenant's messages and reads only the rows written since its last look: migration 0061 stamps
+//! each write, also one made beside this store. No message is ever deleted.
 
-use std::sync::Arc;
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use micold_core::coordination::message::{
     AnsweredBy, Insert, MessageKind, MessageState, MessageStore, NewMessage, Outcome, PrRef,
@@ -25,12 +31,33 @@ const COLUMNS: &str = "m.id, m.kind, m.seq, m.created_at, m.coordinator_id, m.fr
 pub struct SqlMessageStore {
     db: Arc<StoreHandle>,
     tenant: TenantId,
+    held: Mutex<Held>,
+    rows_read: AtomicU64,
+}
+
+/// The messages read so far.
+#[derive(Default)]
+struct Held {
+    /// What the last read had seen: the revision the next one starts at (SQLite), or the snapshot
+    /// taken before it (PostgreSQL). `None` before the first read, which reads every message.
+    seen: Option<String>,
+    by_seq: BTreeMap<i64, (StoredMessage, MessageState)>,
 }
 
 impl SqlMessageStore {
     /// The messages of `tenant` in `db`.
     pub fn new(db: Arc<StoreHandle>, tenant: TenantId) -> Self {
-        Self { db, tenant }
+        Self {
+            db,
+            tenant,
+            held: Mutex::default(),
+            rows_read: AtomicU64::new(0),
+        }
+    }
+
+    /// How many message rows the listings of this store have read from the database.
+    pub fn rows_read(&self) -> u64 {
+        self.rows_read.load(Ordering::Relaxed)
     }
 
     fn tenant(&self) -> String {
@@ -118,28 +145,74 @@ impl SqlMessageStore {
         Ok(Some((message, state)))
     }
 
+    /// The messages of `coordinator`, or all of them, oldest first: what changed since the last call
+    /// is read, and the rest is what was held.
     fn select(
         &self,
         coordinator: Option<&str>,
     ) -> Result<Vec<(StoredMessage, MessageState)>, StoreError> {
-        let filter = if coordinator.is_some() {
-            " AND m.coordinator_id = $2"
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        self.catch_up(&mut held)?;
+        let wanted = |m: &StoredMessage| coordinator.is_none_or(|c| m.message.coordinator == c);
+        Ok(held
+            .by_seq
+            .values()
+            .filter(|(m, _)| wanted(m))
+            .cloned()
+            .collect())
+    }
+
+    /// Brings `held` to what the database has now. A failure leaves it where it was.
+    fn catch_up(&self, held: &mut Held) -> Result<(), StoreError> {
+        // What this read will have seen. Taken before it: what is written meanwhile is read again,
+        // never passed over.
+        let clock = if self.db.is_postgres() {
+            "SELECT pg_current_snapshot()::text"
         } else {
-            ""
+            "SELECT CAST(COALESCE(MAX(rev), 0) + 1 AS TEXT) FROM message_clock WHERE tenant_id = $1"
         };
-        let sql = format!(
-            "SELECT {COLUMNS} FROM messages m LEFT JOIN message_state s \
-             ON s.tenant_id = m.tenant_id AND s.message_id = m.id \
-             WHERE m.tenant_id = $1{filter} ORDER BY m.seq"
-        );
+        let next: (String,) = self.db.run(async {
+            let mut query = sqlx::query_as(clock);
+            if !self.db.is_postgres() {
+                query = query.bind(self.tenant());
+            }
+            query.fetch_one(self.db.pool()).await
+        })?;
+        let join = "s.tenant_id = m.tenant_id AND s.message_id = m.id";
+        // On PostgreSQL a revision is its writer's transaction, and a late commit has a low one: the
+        // rows are those the last snapshot did not see, whatever else was open then. The index on
+        // `rev` bounds the search by the snapshot's `xmin`.
+        let changed = if self.db.is_postgres() {
+            "s.rev >= pg_snapshot_xmin($2::text::pg_snapshot)::text::bigint \
+             AND NOT pg_visible_in_snapshot(s.rev::text::xid8, $2::text::pg_snapshot)"
+        } else {
+            "s.rev >= CAST($2 AS INTEGER)"
+        };
+        let sql = match held.seen {
+            None => format!(
+                "SELECT {COLUMNS} FROM messages m LEFT JOIN message_state s ON {join} \
+                 WHERE m.tenant_id = $1"
+            ),
+            Some(_) => format!(
+                "SELECT {COLUMNS} FROM message_state s JOIN messages m ON {join} \
+                 WHERE s.tenant_id = $1 AND {changed}"
+            ),
+        };
+        let seen = held.seen.as_ref();
         let rows = self.db.run(async {
             let mut query = sqlx::query(&sql).bind(self.tenant());
-            if let Some(c) = coordinator {
-                query = query.bind(c.to_owned());
+            if let Some(seen) = seen {
+                query = query.bind(seen.clone());
             }
             query.fetch_all(self.db.pool()).await
         })?;
-        rows.iter().map(|r| self.row(r)).collect()
+        self.rows_read
+            .fetch_add(rows.len() as u64, Ordering::Relaxed);
+        let read: Vec<_> = rows.iter().map(|r| self.row(r)).collect::<Result<_, _>>()?;
+        held.by_seq
+            .extend(read.into_iter().map(|row| (row.0.seq, row)));
+        held.seen = Some(next.0);
+        Ok(())
     }
 
     fn find_request(
