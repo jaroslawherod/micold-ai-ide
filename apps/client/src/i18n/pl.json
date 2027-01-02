@@ -1232,6 +1232,7 @@
   "child.toQuestion": "Przejdź do pytania",
   "child.finished": "{count, plural, one {# zakończony pracownik} few {# zakończonych pracowników} many {# zakończonych pracowników} other {# zakończonego pracownika}}",
   "child.showFinished": "Pokaż zakończone",
+  "list.showOlder": "Pokaż starsze ({count})",
   "child.hideFinished": "Ukryj zakończone",
   "child.readyToClose": "Gotowe do zamknięcia",
   "pr.title": "Pull requesty",

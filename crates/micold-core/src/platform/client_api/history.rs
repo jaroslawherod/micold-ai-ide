@@ -107,7 +107,13 @@ pub fn trim_history(snapshot: &mut Snapshot) {
     );
     let recent_tasks = recent(
         &snapshot.tasks,
-        |t| (ended(t) && boards.contains(t.project.as_str())).then_some(&t.project),
+        // `list_queue` of a removed coordinator is not asked, so its tasks stay.
+        |t| {
+            (ended(t)
+                && boards.contains(t.project.as_str())
+                && coordinators.contains(t.coordinator.as_str()))
+            .then_some(&t.project)
+        },
         |t| t.phase_since.into(),
     );
     // A monitor has no time: its number is the order within a repository, and near enough across.
@@ -149,6 +155,7 @@ pub fn trim_history(snapshot: &mut Snapshot) {
         .map(|(i, t)| {
             !ended(t)
                 || !boards.contains(t.project.as_str())
+                || !coordinators.contains(t.coordinator.as_str())
                 || recent_tasks.contains(&i)
                 || after.contains(t.id.as_str())
                 || t.unit.as_deref().is_some_and(|u| kept.contains(u))
@@ -236,11 +243,10 @@ mod tests {
     }
 
     fn history(children: Vec<Value>, tasks: Vec<Value>, prs: Vec<Value>) -> Snapshot {
-        let mut s = Snapshot::default();
-        s.coordinators = vec![serde_json::from_value(json!({"id": "c", "name": "c",
+        let coordinators = vec![serde_json::from_value(json!({"id": "c", "name": "c",
             "projects": ["p"], "runtime": {"state": "running", "attempts": 0}}))
         .unwrap()];
-        s.project_boards = vec![serde_json::from_value(json!({"project": "p",
+        let project_boards = vec![serde_json::from_value(json!({"project": "p",
             "limits": {"plan": 1, "implement": 1, "ci": 1, "review_ship": 1},
             "rules": {"max_ci_bounces": 1, "return_overflow": 1, "review_reminder_hours": 1,
                 "fast_path_label": "", "no_checks_green": false, "auto_start": false,
@@ -248,10 +254,14 @@ mod tests {
             "global_cap": 1, "require_approval": true, "require_approval_set": false,
             "overridden_by": {}}))
         .unwrap()];
-        s.children = from(children);
-        s.tasks = from(tasks);
-        s.prs = from(prs);
-        s
+        Snapshot {
+            coordinators,
+            project_boards,
+            children: from(children),
+            tasks: from(tasks),
+            prs: from(prs),
+            ..Snapshot::default()
+        }
     }
 
     fn from<T: serde::de::DeserializeOwned>(rows: Vec<Value>) -> Vec<T> {
