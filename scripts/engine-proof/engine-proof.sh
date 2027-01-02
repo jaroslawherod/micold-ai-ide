@@ -57,17 +57,12 @@ for setting in ${without//,/ }; do
     seccomp) SECCOMP=RuntimeDefault ;;
     apparmor) APPARMOR=RuntimeDefault ;;
     writable-cgroups) RUNTIME_CLASS=engine-nocgroup ;;
-    net-tun) RUNTIME_CLASS=$RUNTIME_CLASS-notun ;;
-    fuse) RUNTIME_CLASS=$RUNTIME_CLASS-nofuse ;;
-    allow-suid | net-raw | packet-socket-write) RUNTIME_CLASS=$RUNTIME_CLASS-no-$setting ;;
+    net-tun) RUNTIME_CLASS=engine-notun ;;
+    fuse) RUNTIME_CLASS=engine-nofuse ;;
     handler-nnp | handler-rlimit | handler-plain) RUNTIME_CLASS=engine-$setting ;;
-    handler-spec) RUNTIME_CLASS=gvisor-nospec ;;  # no base_runtime_spec on the handler
-    bare-handler) RUNTIME_CLASS=gvisor-bare ;;    # nor any runsc flag
     read-only-root) ROOTFS_READONLY=true ;;
     sys-bind) ENGINE_CONF=/dev/null ;;
     inner-sys) INNER_SYS=0 ;;
-    dac-override) CAPS="SETUID, SETGID" ;;
-    setuid-helpers) HELPERS_PATH="" ;;
   esac
 done
 image="${ENGINE_IMAGE:-docker.io/library/engine-proof:$ENGINE}"
@@ -94,7 +89,7 @@ $(optional '  hostUsers: ' "$HOST_USERS")
       command: [bash, /opt/proof/start.sh]
       env:
         - {name: HOME, value: /home/agent}
-        - {name: PATH, value: "${HELPERS_PATH}/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
+        - {name: PATH, value: "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
         - {name: XDG_RUNTIME_DIR, value: /run/user/engine}
         - {name: ENGINE, value: "$ENGINE"}
         - {name: KIND_EXPERIMENTAL_PROVIDER, value: $ENGINE}

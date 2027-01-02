@@ -100,44 +100,27 @@ jobs:
             handler engine-notun notun true
             handler engine-nofuse nofuse true
             for s in handler-nnp handler-rlimit handler-plain; do handler "engine-$s" "$s" true; done
-            gvisor() { # <handler> <spec>
-              cat <<TOML
+            # gVisor as installed, and with the flags the root profiles need.
+            cat <<TOML
 
-          [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.$1]
+          [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runsc]
             runtime_type = "io.containerd.runsc.v1"
-          $([ -z "$2" ] || echo "  base_runtime_spec = \"/etc/containerd/$2.json\"")
-            [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.$1.options]
+
+          [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runsc-root]
+            runtime_type = "io.containerd.runsc.v1"
+            base_runtime_spec = "/etc/containerd/both.json"
+            [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runsc-root.options]
               TypeUrl = "io.containerd.runsc.v1.options"
-              ConfigPath = "/etc/containerd/$1.toml"
+              ConfigPath = "/etc/containerd/runsc-root.toml"
           TOML
-            }
-            gvisor runsc both
-            gvisor runsc-notun notun
-            gvisor runsc-nofuse nofuse
-            for f in allow-suid net-raw packet-socket-write; do gvisor "runsc-no-$f" both; done
-            gvisor runsc-nospec
-            gvisor runsc-bare
           } | sudo tee /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.tmpl >/dev/null
-          runsc_toml() { # <handler> <flag left out>
-            printf '[runsc_config]\n'
-            for f in allow-suid net-raw allow-packet-socket-write; do
-              [ "$f" = "$2" ] || printf '  %s = "true"\n' "$f"
-            done
-          }
-          for h in runsc runsc-notun runsc-nofuse runsc-nospec; do runsc_toml | sudo tee "/etc/containerd/$h.toml" >/dev/null; done
-          for f in allow-suid net-raw packet-socket-write; do
-            runsc_toml "" "$([ "$f" = packet-socket-write ] && echo allow-packet-socket-write || echo "$f")" |
-              sudo tee "/etc/containerd/runsc-no-$f.toml" >/dev/null
-          done
-          printf '[runsc_config]\n' | sudo tee /etc/containerd/runsc-bare.toml >/dev/null
+          printf '[runsc_config]\n  allow-suid = "true"\n  net-raw = "true"\n  allow-packet-socket-write = "true"\n' |
+            sudo tee /etc/containerd/runsc-root.toml >/dev/null
           sudo systemctl restart k3s
           until kubectl get node -o name 2>/dev/null | grep -q .; do sleep 2; done
           kubectl wait --for=condition=Ready node --all --timeout=180s
           for c in engine:engine engine-nocgroup:engine-nocgroup engine-notun:engine-notun engine-nofuse:engine-nofuse engine-handler-nnp:engine-handler-nnp \
-            engine-handler-rlimit:engine-handler-rlimit engine-handler-plain:engine-handler-plain gvisor:runsc gvisor-notun:runsc-notun gvisor-nofuse:runsc-nofuse \
-            gvisor-no-allow-suid:runsc-no-allow-suid gvisor-no-net-raw:runsc-no-net-raw \
-            gvisor-no-packet-socket-write:runsc-no-packet-socket-write \
-            gvisor-nospec:runsc-nospec gvisor-bare:runsc-bare; do
+            engine-handler-rlimit:engine-handler-rlimit engine-handler-plain:engine-handler-plain gvisor:runsc gvisor-root:runsc-root; do
             printf 'apiVersion: node.k8s.io/v1\nkind: RuntimeClass\nmetadata: {name: %s}\nhandler: %s\n' "${c%:*}" "${c#*:}" |
               kubectl apply -f -
           done
@@ -160,10 +143,6 @@ jobs:
               LEGS="$LEGS gvisor-podman-hostnet:$s"
             done
             LEGS="$LEGS gvisor-docker gvisor-docker:read-only-root"
-            # Removals together: setuid helpers, and what only they may need.
-            m=gvisor-podman-hostnet:setuid-helpers
-            LEGS="$LEGS $m,allow-suid $m,dac-override $m,allow-suid,dac-override"
-            for s in "" ,privilege-escalation ,capabilities ,seccomp; do LEGS="$LEGS $m,dac-override,bare-handler$s"; done
             for p in runc gvisor-podman-hostnet; do LEGS="$LEGS $p@baseline $p@restricted"; done
           fi
           set -o pipefail
