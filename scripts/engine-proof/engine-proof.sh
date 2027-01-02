@@ -5,7 +5,7 @@
 #
 #   engine-proof.sh                    runc; exit 0 only when every goal works
 #   engine-proof.sh --profile NAME     another runtime: a file of profiles/
-#   engine-proof.sh --without SETTING  one setting removed
+#   engine-proof.sh --without SETTING  one setting removed; "a,b" removes both
 #   engine-proof.sh --goals "..."      only these of the profile's goals
 #   engine-proof.sh --render           print the pod and stop
 #   engine-proof.sh --pod-security L   only ask the API server whether a namespace that enforces the
@@ -47,26 +47,28 @@ done
 . "$here/profiles/$profile.sh"
 goals="${goals:-$GOALS}"
 
-if [ -n "$without" ]; then
-  case " $SETTINGS " in *" $without "*) ;; *) echo "profile $profile has no setting '$without'; one of: $SETTINGS" >&2; exit 2 ;; esac
-fi
-case "$without" in
-  user-namespace) HOST_USERS="" ;;
-  privilege-escalation) ESCALATION=false ;;
-  capabilities) CAPS="" ;;
-  proc-mount) PROC_MOUNT="" ;;
-  seccomp) SECCOMP=RuntimeDefault ;;
-  apparmor) APPARMOR=RuntimeDefault ;;
-  writable-cgroups) RUNTIME_CLASS=engine-nocgroup ;;
-  net-tun) RUNTIME_CLASS=$RUNTIME_CLASS-notun ;;
-  fuse) RUNTIME_CLASS=$RUNTIME_CLASS-nofuse ;;
-  allow-suid | net-raw | packet-socket-write) RUNTIME_CLASS=$RUNTIME_CLASS-no-$without ;;
-  read-only-root) ROOTFS_READONLY=true ;;
-  sys-bind) ENGINE_CONF=/dev/null ;;
-  inner-sys) INNER_SYS=0 ;;
-  dac-override) CAPS="SETUID, SETGID" ;;
-  setuid-helpers) HELPERS_PATH="" ;;
+for setting in ${without//,/ }; do
+  case " $SETTINGS " in *" $setting "*) ;; *) echo "profile $profile has no setting '$setting'; one of: $SETTINGS" >&2; exit 2 ;; esac
+  case "$setting" in
+    user-namespace) HOST_USERS="" ;;
+    privilege-escalation) ESCALATION=false ;;
+    capabilities) CAPS="" ;;
+    proc-mount) PROC_MOUNT="" ;;
+    seccomp) SECCOMP=RuntimeDefault ;;
+    apparmor) APPARMOR=RuntimeDefault ;;
+    writable-cgroups) RUNTIME_CLASS=engine-nocgroup ;;
+    net-tun) RUNTIME_CLASS=$RUNTIME_CLASS-notun ;;
+    fuse) RUNTIME_CLASS=$RUNTIME_CLASS-nofuse ;;
+    allow-suid | net-raw | packet-socket-write) RUNTIME_CLASS=$RUNTIME_CLASS-no-$setting ;;
+    handler-spec) RUNTIME_CLASS=gvisor-nospec ;;  # no base_runtime_spec on the handler
+    bare-handler) RUNTIME_CLASS=gvisor-bare ;;    # nor any runsc flag
+    read-only-root) ROOTFS_READONLY=true ;;
+    sys-bind) ENGINE_CONF=/dev/null ;;
+    inner-sys) INNER_SYS=0 ;;
+    dac-override) CAPS="SETUID, SETGID" ;;
+    setuid-helpers) HELPERS_PATH="" ;;
 esac
+done
 image="${ENGINE_IMAGE:-docker.io/library/engine-proof:$ENGINE}"
 
 optional() { [ -z "$2" ] || printf '%s%s\n' "$1" "$2"; }
