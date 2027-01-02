@@ -16,25 +16,36 @@ class Ended(BaseException):
     """This program was told to end while the command ran."""
 
 
-def _on_signal(number, _):
-    raise Ended(number)
-
-
 def run(line, folder, environment, number, seconds, grace):
     """Run `line` with `bash -c` for at most `seconds`: its exit code, None at the limit, and the end of its output."""
     signals = [signal.SIGTERM, signal.SIGINT, signal.SIGHUP]
-    before = {one: signal.signal(one, _on_signal) for one in signals}
+    heard, waiting = [], False
+
+    # Raised only while the command is waited for, and once. The command can run before `Popen` has returned: raised
+    # there, nobody would know the process to end.
+    def hear(number, _):
+        nonlocal waiting
+        heard.append(number)
+        if waiting:
+            waiting = False
+            raise Ended(number)
+
+    before = {one: signal.signal(one, hear) for one in signals}
     process = None
     with tempfile.TemporaryFile() as output:
         try:
             process = subprocess.Popen(["bash", "-c", line], cwd=folder, env={**environment, RUN: number}, stdin=subprocess.DEVNULL,
                                        stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+            waiting = True
+            if heard:
+                raise Ended(heard[0])
             code = process.wait(seconds)
         except subprocess.TimeoutExpired:
             code = None
         except OSError as error:
             return 126, str(error)
         finally:
+            waiting = False
             # A second signal must not cut the end short.
             for one in signals:
                 signal.signal(one, signal.SIG_IGN)
